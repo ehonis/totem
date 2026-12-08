@@ -8,6 +8,8 @@ import type { Access, ModelRow, ModelSettings } from './types'
 import { TI, ProviderLogo, useDismiss, usePopoverPlacement } from './ui'
 import { IconBolt, IconCheck, IconChevronDown, IconChevronRight, IconChevronUp, IconSearch } from './icons'
 import { StarIcon, StarSolidIcon, Hi } from '../icons'
+import type { Host } from '../hosts/api'
+import { accessAllowed, hostDrivers } from '../hosts/store'
 
 // The composer's model chip and its picker, shaped like T3 Code's: a rail of
 // sources down the left (favourites, then one logo per account), a search box and
@@ -44,7 +46,11 @@ export function chipLabel(settings: ModelSettings, provider: string, models: Rec
   return findModel(models, provider, settings.modelId)?.name || row?.name || provider
 }
 
-export default function ModelPicker({ provider, settings, onChange, started = false, locked = false, align = 'start', traits = false, compact = false }: {
+/** Why a voice hand-off's chat stays Supervised (docs/home.md → Voice). */
+export const VOICE_ACCESS_WHY = 'You started this chat by voice, through the speaker at home. Anyone in the room can speak to it, so it stays Supervised: every connector, browser step or file change waits for your approval here. "Always allow" rules you grant in this chat still apply.'
+export const VOICE_CLAUDE_NOTE = 'A chat started by voice runs on Claude, which asks before every step. Whichever account you pick, the reply comes from Claude.'
+
+export default function ModelPicker({ provider, settings, onChange, started = false, locked = false, align = 'start', traits = false, compact = false, voiceHandoff = false, host = null }: {
   provider: string
   settings: ModelSettings
   onChange: (patch: { provider: string; modelSettings: ModelSettings }) => void
@@ -58,6 +64,14 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
   traits?: boolean
   /** The chip names the model only (the composer is busy with answer buttons). */
   compact?: boolean
+  /** A chat a voice hand-off started (`origin: 'voice'`): Supervised for good, run on Claude. */
+  voiceHandoff?: boolean
+  /**
+   * The chat runs on another computer (docs/agent-hosts.md): only the CLIs it has, one
+   * row per CLI (it is that computer's own login, not one of this server's accounts),
+   * and no access above what it allows.
+   */
+  host?: Host | null
 }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('favorites')
@@ -94,8 +108,10 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
   const current = findModel(models, provider, settings.modelId)
   const effort = traits ? effortFor(current, settings) : null
   const speed = traits ? speedFor(row?.driver, settings) : null
-  const access = accessMode(settings.access)
+  // A voice hand-off's chat is Supervised whatever is picked: the bridge holds it there.
+  const access = voiceHandoff ? { ...accessMode('supervised'), label: 'Supervised (voice hand-off)' } : accessMode(settings.access)
   const restricted = access.id !== 'full'
+  const notClaude = (id: string | undefined) => !!id && providerById(id)?.driver !== 'claude'
 
   // Up from the chip when there is room; down (or shorter) when the composer sits
   // high on the page, as on an empty chat or a project's home. At the composer's
@@ -110,9 +126,17 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
   const accessPlacement = usePopoverPlacement(accessOpen, accessBtn, { width: 300, height: 340, gap: 6, align: 'end', narrow: 0, minHeight: 120, fit: true })
 
   const lockedTo: null | string = locked ? provider : null
-  const ordered = useMemo(() => [...providers]
-    .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0))
-    .filter((p) => !lockedTo || p.id === lockedTo), [providers, lockedTo])
+  const ordered = useMemo(() => {
+    const list = [...providers]
+      .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0))
+      .filter((p) => !lockedTo || p.id === lockedTo)
+    if (!host) return list
+    const there = hostDrivers(host) as string[]
+    const seen = new Set<string>()
+    // The chat's own account first, so its driver keeps the row it has.
+    return [...list.filter((p) => p.id === provider), ...list.filter((p) => p.id !== provider)]
+      .filter((p) => there.includes(p.driver) && !seen.has(p.driver) && seen.add(p.driver))
+  }, [providers, lockedTo, host, provider])
 
   // Every account's catalogue, so favourites and search span all of them.
   useEffect(() => {
@@ -284,12 +308,17 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
           )}
           {shown.slice(rows.length).map((r, i) => renderRow(r, rows.length + i))}
         </div>
+        {host && (
+          <div className="vc-picker-lock">{`Runs on ${host.name}, with its own ${hostDrivers(host).map((d) => (d === 'claude' ? 'Claude Code' : 'Codex')).join(' and ')} sign-in.`}</div>
+        )}
         {lockedTo && (
           <div className="vc-picker-lock">
             {`A ghost chat stays on ${providerById(lockedTo)?.name || lockedTo}. Start a regular chat to use another account.`}
           </div>
         )}
-        {started && !lockedTo && shown[sel] && shown[sel].provider !== provider && (
+        {voiceHandoff && (notClaude(shown[sel]?.provider) || notClaude(provider)) ? (
+          <div className="vc-picker-lock">{VOICE_CLAUDE_NOTE}</div>
+        ) : started && !lockedTo && shown[sel] && shown[sel].provider !== provider && (
           <div className="vc-picker-lock">{handoffNote(providerById(provider)?.name || provider, shown[sel].source)}</div>
         )}
       </div>
@@ -336,9 +365,9 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
             type="button"
             className={`vc-picker-access ${accessOpen ? 'on' : ''} ${restricted ? 'restricted' : ''}`}
             onClick={() => setAccessOpen((o) => !o)}
-            aria-haspopup="menu"
+            aria-haspopup={voiceHandoff ? 'dialog' : 'menu'}
             aria-expanded={accessOpen}
-            title={access.hint}
+            title={voiceHandoff ? 'Locked: this chat was started by voice' : access.hint}
           >
             <TI icon={access.icon} size={15} />
             <span>{access.label}</span>
@@ -350,25 +379,34 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
     document.body,
   )
 
-  const menu = accessOpen && accessPlacement && createPortal(
+  const menu = accessOpen && accessPlacement && createPortal(voiceHandoff ? (
+    <div ref={accessMenu} className="vc-picker-access-menu vc-voice-access" style={accessPlacement.style} role="note" aria-label="Access" tabIndex={-1}>
+      <strong>Supervised (voice hand-off)</strong>
+      <p>{VOICE_ACCESS_WHY}</p>
+      {notClaude(provider) && <p>{VOICE_CLAUDE_NOTE}</p>}
+    </div>
+  ) : (
     <div ref={accessMenu} className="vc-picker-access-menu" style={accessPlacement.style} role="menu" aria-label="Access" onKeyDown={onGroupKeys}>
-      {ACCESS_MODES.map((m) => (
-        <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === access.id} className={m.id === access.id ? 'on' : ''} onClick={() => chooseAccess(m.id)}>
+      {ACCESS_MODES.map((m) => {
+        // Above what the chat's computer allows: shown, not offered (its runner would refuse it).
+        const over = !accessAllowed(host, m.id)
+        return (
+        <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === access.id} aria-disabled={over || undefined} className={`${m.id === access.id ? 'on' : ''} ${over ? 'vc-host-blocked' : ''}`} onClick={() => { if (!over) chooseAccess(m.id) }}>
           <TI icon={m.icon} size={16} />
           <span className="vc-picker-access-text">
             <span>{m.label}</span>
-            <small>{m.hint}</small>
+            <small>{over ? `${host?.name} allows up to ${ACCESS_MODES.find((x) => x.id === host?.maxAccess)?.label || host?.maxAccess}` : m.hint}</small>
           </span>
           <TI icon={IconCheck} size={15} className="vc-picker-effort-check" />
         </button>
-      ))}
-    </div>,
-    document.body,
-  )
+        )
+      })}
+    </div>
+  ), document.body)
 
   // The access menu takes focus when it opens, on its checked mode.
   useEffect(() => {
-    if (accessOpen) requestAnimationFrame(() => accessMenu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+    if (accessOpen) requestAnimationFrame(() => (voiceHandoff ? accessMenu.current : accessMenu.current?.querySelector<HTMLElement>('[aria-checked="true"]'))?.focus())
   }, [accessOpen, accessPlacement !== undefined]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (

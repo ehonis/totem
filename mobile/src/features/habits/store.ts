@@ -3,7 +3,8 @@
 // their own routes, so the payload lives in a tiny external store instead. Every
 // bridge mutation answers with the whole payload, so a write is "send, swap in".
 import { useSyncExternalStore } from 'react'
-import { AuthError, clearSecret, getHabits, isAccountChanged, peekHabits } from '../../lib/api'
+import { AuthError, clearSecret, getHabitShares, getHabits, isAccountChanged, peekHabits } from '../../lib/api'
+import type { SharesPayload } from '../../lib/habits/shares'
 import { pushToast } from '../../lib/toast'
 import type { HabitsPayload } from './logic'
 import { rememberSiblingApps } from '../../lib/siblingApps'
@@ -54,7 +55,17 @@ export function failed(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+// Who each habit is shared with (lib/habits/shares.ts): read beside the habits, and
+// a failed read leaves the rows without their friends rather than failing the page.
+let shares: SharesPayload | null = null
+export function setHabitShares(next: SharesPayload) { shares = next; emit() }
+export const useHabitShares = () => useSyncExternalStore(subscribe, () => shares)
+export function loadHabitShares(): Promise<void> {
+  return getHabitShares().then((next: SharesPayload) => setHabitShares(next), () => {})
+}
+
 export async function loadHabits(): Promise<void> {
+  void loadHabitShares()
   // The first load draws the cached payload at once while the bridge is asked.
   const cached = data ? undefined : peekHabits()
   if (cached) setHabits(cached)

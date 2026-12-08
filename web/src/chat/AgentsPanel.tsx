@@ -12,7 +12,7 @@ import Markdown from '../components/Markdown'
 // and what it is doing right now. Past T3, a row opens into that agent's own log:
 // what it thought, what it said and every tool it called, live while it runs.
 // The bridge fills `part.agent` from the parent's stream or the child CLI's own
-// session file (chat/subagents.mjs); this panel only reads the thread.
+// session file (chat/subagents.ts); this panel only reads the thread.
 
 export interface AgentEntry { toolId: string; agent: AgentInfo; part: ToolPart }
 
@@ -162,7 +162,7 @@ function AgentLog({ agent: a }: { agent: AgentInfo }) {
         <p className="vc-agent-note"><Spark size={13} />{a.log === 'none' || a.log === 'off' ? `${name} is working. Its steps aren't visible from here; what it hands back appears when it finishes.` : `Waiting for ${name}'s first step…`}</p>
       )}
       {(a.log === 'none' || a.log === 'off') && !running && !a.steps.length && (
-        <p className="vc-agent-note">{a.log === 'off' ? `${name} was started without a session log, so only what it printed is shown.` : a.via === 'cli' && (a.provider === 'codex' || a.provider === 'claude') ? `${name}'s own log wasn't found, so only what it printed is shown.` : `${name} keeps no log Totem can read, so only what it printed is shown.`}</p>
+        <p className="vc-agent-note">{a.log === 'off' ? `${name} was started without a session log, so only what it printed is shown.` : a.via === 'cli' && (a.provider === 'codex' || a.provider === 'claude' || a.provider === 'antigravity') ? `${name}'s own log wasn't found, so only what it printed is shown.` : `${name} keeps no log Totem can read, so only what it printed is shown.`}</p>
       )}
       {showResult && (
         <div className="vc-agent-result">

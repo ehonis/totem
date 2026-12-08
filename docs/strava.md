@@ -9,7 +9,7 @@ record the AI coach in Bushido reasons from.
 
 **The grant is Bushido's** (since 2026-10-14). Bushido, the training app, holds the owner's
 Strava login, its OAuth client and the full activity mirror; Totem holds no Strava
-credentials and reads everything below from Bushido through `strava/remote.mjs`. Every
+credentials and reads everything below from Bushido through `strava/remote.ts`. Every
 surface here (HTTP, MCP, gateway, CLI, goals) is unchanged; only where the calls land moved.
 One holder per account: never give Totem a grant of its own again, or two refreshers
 rotate each other's tokens away.
@@ -24,13 +24,13 @@ change to it.
 
 | Piece | Path | Job |
 |---|---|---|
-| Shaping | `strava/shape.mjs` | Pure. An activity → a record carrying **both** unit systems (`distanceMi`/`distanceKm`, `avgMph`/`avgKph`, `elevationFt`/`elevationM`, `movingMin`/`movingSec`), a `family` (ride/run/walk/…), and the athlete's **local** date. Also the mileage roll-up. Tested in `shape.test.mjs`. |
-| Cache | `strava/cache.mjs` | `cachedActivities()`: the activity mirror (raw `SummaryActivity` rows keyed by id) as a list, newest first. The mirror itself is Bushido's (`strava-activities.json` in its data dir); goals do their arithmetic over the copy `readCache()` returns. Tested in `cache.test.mjs`. |
-| Client | `strava/remote.mjs` | The same methods the old client had (`activities`, `activity`, `gear`, `sync`, `readCache`, `status`, …), each run on Bushido's copy over `POST <BUSHIDO_API_URL or BUSHIDO_URL>/api/strava/owner` with `BUSHIDO_API_TOKEN`. A `StravaError` from Bushido keeps its message and flags. The mirror is memoised for a minute. No connect or disconnect: those are Bushido's. Tested in `remote.test.mjs`. |
-| OAuth and the API | Bushido `server/strava-api/client.mjs` | Authorize, exchange, refresh, revoke, the API wrapper with rate-limit capture, every read and its shaping (athlete, gear, stats, laps, streams, routes, segments, clubs), the writes, the mirror's syncs. Moved there from here. |
-| Agent CLI | `strava/cli.mjs` | `node strava/cli.mjs <command>` — the agent CLIs' way in. Talks to the **bridge** (`/api/strava/*`) with the bridge secret from the environment or `.env`; never holds Strava credentials. |
-| Bridge | `bridge.mjs` "Strava" block | The remote `strava` client, `stravaApi()` route dispatcher, `STRAVA_RULES` (injected into every agent prompt once configured), the `totem_strava_*` MCP tools and their `MCP_TOOL_META`, the `strava-sync` job. |
-| Gateway | `mcp-gateway.mjs` `BUILTIN_SERVERS` | Re-serves the `totem_strava_*` slice of the bridge's `/mcp` to the agent CLIs as `strava__*` (e.g. `strava__get_mileage`). |
+| Shaping | `strava/shape.ts` | Pure. An activity → a record carrying **both** unit systems (`distanceMi`/`distanceKm`, `avgMph`/`avgKph`, `elevationFt`/`elevationM`, `movingMin`/`movingSec`), a `family` (ride/run/walk/…), and the athlete's **local** date. Also the mileage roll-up. Tested in `shape.test.ts`. |
+| Cache | `strava/cache.ts` | `cachedActivities()`: the activity mirror (raw `SummaryActivity` rows keyed by id) as a list, newest first. The mirror itself is Bushido's (`strava-activities.json` in its data dir); goals do their arithmetic over the copy `readCache()` returns. Tested in `cache.test.ts`. |
+| Client | `strava/remote.ts` | The same methods the old client had (`activities`, `activity`, `gear`, `sync`, `readCache`, `status`, …), each run on Bushido's copy over `POST <BUSHIDO_API_URL or BUSHIDO_URL>/api/strava/owner` with `BUSHIDO_API_TOKEN`. A `StravaError` from Bushido keeps its message and flags. The mirror is memoised for a minute. No connect or disconnect: those are Bushido's. Tested in `remote.test.ts`. |
+| OAuth and the API | Bushido `server/strava-api/client.ts` | Authorize, exchange, refresh, revoke, the API wrapper with rate-limit capture, every read and its shaping (athlete, gear, stats, laps, streams, routes, segments, clubs), the writes, the mirror's syncs. Moved there from here. |
+| Agent CLI | `strava/cli.ts` | `node strava/cli.ts <command>` (a job saved before #419 names `strava/cli.mjs`, gone since #420: change its prompt to `strava/cli.ts`) — the agent CLIs' way in. Talks to the **bridge** (`/api/strava/*`) with the bridge secret from the environment or `.env`; never holds Strava credentials. |
+| Bridge | `bridge.ts` "Strava" block | The remote `strava` client, `stravaApi()` route dispatcher, `STRAVA_RULES` (injected into every agent prompt once configured), the `totem_strava_*` MCP tools and their `MCP_TOOL_META`, the `strava-sync` job. |
+| Gateway | `mcp-gateway.ts` `BUILTIN_SERVERS` | Re-serves the `totem_strava_*` slice of the bridge's `/mcp` to the agent CLIs as `strava__*` (e.g. `strava__get_mileage`). |
 | Dashboard | `web/src/components/StravaConnection.tsx` | Settings → Connections › Accounts: status as Bushido reports it, a link to Bushido to connect, sync buttons, Strava's own totals, each bike's odometer, API budget, scopes. |
 | Bushido | `~/bushido/server/strava.js`, `~/bushido/app/src/strava.jsx` | Attaches a Strava activity to a logged session (the *Other training* card especially) with all its stats; see "Bushido" below. |
 
@@ -47,7 +47,7 @@ change to it.
    an auth proxy a server cannot pass (Cloudflare Access), set `BUSHIDO_API_URL` to an
    address the bridge can reach directly, such as `http://127.0.0.1:8099` when both run on
    one machine. Restart the bridge.
-3. **Sync history** once (the Connections button, or `node strava/cli.mjs sync --full`), and
+3. **Sync history** once (the Connections button, or `node strava/cli.ts sync --full`), and
    turn on **Totems → Strava sync** to keep the mirror current (every 3 h by default). Both
    run on Bushido's copy.
 
@@ -111,13 +111,13 @@ miles are on my bike" is `get_gear` and that quantities come in both units;
 
 ### Gateway — `strava__*` for the agent CLIs
 
-`mcp-gateway.mjs` dials `http://127.0.0.1:${BRIDGE_PORT}/mcp` with `BRIDGE_SECRET` (from
+`mcp-gateway.ts` dials `http://127.0.0.1:${BRIDGE_PORT}/mcp` with `BRIDGE_SECRET` (from
 the environment the bridge exports to the CLIs it spawns, or from the repo's `.env` for a
 terminal session) and re-serves only the `totem_strava_*` tools, renamed by stripping
 the prefix. Nothing else on `/mcp` is re-served — local tasks are a separate in-process gateway
 built-in, Calendar is configured directly, and an agent staging prompts for another agent is a loop. The bridge's
 in-process gateway (`totem_call_connection`) is built with `{ builtins: false }` so it
-never dials itself. `node mcp-gateway.mjs --status` lists `strava` with `builtin: true`.
+never dials itself. `node mcp-gateway.ts --status` lists `strava` with `builtin: true`.
 
 ### Prompt — `STRAVA_RULES`
 
@@ -126,7 +126,7 @@ Appended to every agent prompt (web, Shortcut, jobs) **once Bushido is set
 than WHOOP's, and fixes the unit convention (quote miles/mph/feet unless asked). Where the
 gateway is on, the agent may use `strava__*` instead; both are the same reads.
 
-### CLI — `node strava/cli.mjs`
+### CLI — `node strava/cli.ts`
 
 ```
 status | athlete [--zones] | stats | zones

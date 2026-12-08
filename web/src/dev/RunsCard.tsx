@@ -8,7 +8,7 @@ import { CI_LABEL, ciTone, isStale, issueLabel, splitRuns, stageLabel, stageTone
 import './runs.css'
 
 // The Dev tab's first card: every orchestrated run whose ORCH thread pushes its
-// status here (POST /api/dev/runs/:slug, dev/runs.mjs). One block per active
+// status here (POST /api/dev/runs/:slug, dev/runs.ts). One block per active
 // run, newest first; archived runs fold into Finished. Nothing shows until a run
 // has reported. docs/dev-tab.md → Runs.
 

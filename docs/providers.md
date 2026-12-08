@@ -130,6 +130,6 @@ CODEX_HOME=~/.codex-totem/work codex login
 
 ## Tests
 
-`node --test providers/instances.test.mjs` — id rules, ordering, the environment each account is
+`node --test providers/instances.test.ts` — id rules, ordering, the environment each account is
 spawned with, and the shadow home against a real filesystem (shared config visible, `auth.json`
 private, symlinked `auth.json` refused, real file never deleted).

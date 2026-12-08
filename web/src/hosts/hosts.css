@@ -1,0 +1,62 @@
+/* Settings → Providers › Computers (hosts/HostsSection.tsx). Rows are the settings
+   rows (settings.css); this adds the title line's glyph, name and status dot, the
+   status tones, and the pairing panel. Colours come from the page's variables. */
+
+.hs-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.hs-title > .ti { color: var(--muted); flex: none; }
+.hs-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 500; cursor: text;
+}
+.hs-name { display: inline-flex; align-items: center; gap: 5px; }
+.hs-rename-ico { color: var(--muted); opacity: 0; transition: opacity .12s; }
+.hs-name:hover .hs-rename-ico, .hs-name:focus-visible .hs-rename-ico { opacity: 1; }
+@media (hover: none) { .hs-rename-ico { opacity: .7; } }
+.hs-name.static { cursor: default; }
+.hs-name.static:hover { text-decoration: none; }
+.hs-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.hs-meta { font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.hs-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
+.hs-dot.ok { background: var(--green); }
+.hs-dot.warn { background: var(--amber); }
+.hs-dot.off { background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.hs-status.ok { color: var(--text); }
+.hs-status.warn { color: var(--amber); }
+.hs-actions { display: inline-flex; align-items: center; gap: 6px; }
+.hs-rename .s-input { height: 28px; min-width: 200px; }
+.hs-inline-address { display: inline-flex; align-items: center; gap: 8px; }
+.hs-inline-address .s-input { height: 28px; min-width: 260px; }
+.hs-inline-address span { white-space: nowrap; }
+
+.hs-pair { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; }
+.hs-pair-head { display: flex; align-items: center; gap: 10px; }
+.hs-pair-head strong { font-size: 13.5px; font-weight: 600; }
+.hs-pair-clock { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hs-pair-clock.warn { color: var(--amber); }
+.hs-pair-close { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.hs-pair-close:hover { color: var(--text); background: var(--bg-3); }
+.hs-pair-code { display: flex; align-items: center; gap: 10px; }
+.hs-pair-code .s-code-big { letter-spacing: .12em; font-size: 22px; }
+.hs-pair-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.hs-pair-steps li { padding-left: 2px; }
+.hs-pair-steps li > span { display: block; }
+.hs-pair-steps strong { color: var(--text); font-weight: 500; }
+.hs-pair-steps em { font-style: normal; color: var(--text); }
+.hs-pair-row { margin-top: 8px; }
+.hs-pair-cmd {
+  display: flex !important; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 10px; border-radius: 8px;
+  border: 1px solid var(--stg-line, var(--line)); background: var(--bg);
+}
+.hs-pair-cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); scrollbar-width: none; }
+.hs-pair-cmd code::-webkit-scrollbar { display: none; }
+.hs-pair-hint { margin-top: 6px; }
+.hs-pair-hint code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
+.hs-pair-address { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text); }
+.hs-pair-address .s-input { width: 100%; max-width: 420px; }
+.hs-pair-address small { font-size: 12px; color: var(--muted); line-height: 1.45; max-width: 560px; }
+.hs-pair-address small.hs-warn { color: var(--amber); }
+
+@media (max-width: 600px) {
+  .hs-inline-address { flex-direction: column; align-items: flex-start; }
+  .hs-inline-address .s-input, .hs-rename .s-input { min-width: 0; width: 100%; }
+}

@@ -24,7 +24,10 @@ WorkingDirectory=%h/projects/totem
 # name; they live in ~/.local/bin and the nvm bin dir, which are NOT on systemd's default
 # PATH. Self-update refuses to pull when it finds neither pnpm nor corepack here.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/env node --env-file=.env bridge.mjs
+# A unit installed before #419 names bridge.mjs, the old name #420 deleted; a deploy
+# (.github/workflows/deploy.yml, Deploy Totem, or the build's service-entry-check) moves it
+# to bridge.ts.
+ExecStart=/usr/bin/env node --env-file=.env bridge.ts
 Restart=always
 RestartSec=3
 

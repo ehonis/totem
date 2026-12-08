@@ -22,7 +22,8 @@ import { Press } from '../../ui/kit'
 import { tap } from '../../ui/haptics'
 import { ACCESS_MODES, hintFor } from './controls'
 import { TI, ProviderLogo, vc } from './ui'
-import { IconChevronDown, IconChevronRight, IconSearch, IconCheck, IconStar, IconStarFilled, IconX } from './icons'
+import { IconChevronDown, IconChevronRight, IconSearch, IconCheck, IconLock, IconStar, IconStarFilled, IconX } from './icons'
+import { VOICE_ACCESS_LABEL, VOICE_ACCESS_WHY, VOICE_CLAUDE_NOTE } from './voiceHandoff'
 
 type Tab = 'favorites' | string
 
@@ -55,6 +56,8 @@ export interface PickerRequest {
   started: boolean
   /** A started temporary chat: the bridge holds it to the default account. */
   locked?: boolean
+  /** A chat a voice hand-off started: Supervised for good, run on Claude. */
+  voiceHandoff?: boolean
   onChange: (patch: { provider: string; modelSettings: ModelSettings }) => void
 }
 let request: PickerRequest | null = null
@@ -65,13 +68,13 @@ export function openModelPicker(r: PickerRequest) {
 }
 
 /** The chip in the composer: the account's logo and the model's name. */
-export function ModelChip({ provider, settings, onChange, started = false, locked = false }: PickerRequest) {
+export function ModelChip({ provider, settings, onChange, started = false, locked = false, voiceHandoff = false }: PickerRequest) {
   const models = useChat((s) => s.models)
   const row = providerById(provider)
   const label = chipLabel(settings, provider, models)
   return (
     <Press
-      onPress={() => openModelPicker({ provider, settings, started, locked, onChange })}
+      onPress={() => openModelPicker({ provider, settings, started, locked, voiceHandoff, onChange })}
       accessibilityLabel={`Model: ${label}. Choose a model`}
       style={st.chip}
     >
@@ -299,7 +302,12 @@ export default function ModelPickerSheet() {
         </Section>
       ) : null}
 
-      <Section title="Access">
+      {req.voiceHandoff ? (
+        <Section title="Access">
+          <Choice on icon={IconLock} title={VOICE_ACCESS_LABEL} hint={VOICE_ACCESS_WHY} onPress={() => {}} />
+          {providerById(provider)?.driver !== 'claude' ? <Choice on={false} title="Runs on Claude" hint={VOICE_CLAUDE_NOTE} onPress={() => {}} /> : null}
+        </Section>
+      ) : <Section title="Access">
         {ACCESS_MODES.map((m) => (
           <Choice
             key={m.id}
@@ -310,7 +318,7 @@ export default function ModelPickerSheet() {
             onPress={() => apply({ provider, modelSettings: { ...settings, access: m.id as Access } })}
           />
         ))}
-      </Section>
+      </Section>}
     </ScrollView>
   )
 }

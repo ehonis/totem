@@ -118,21 +118,32 @@ if ! resolved_node="$(env -i HOME="$HOME" "$LIB_DIR/with-node.sh" --version 2>/d
   echo "  Or point at one: NODE_BIN=/path/to/node $0" >&2
   exit 1
 fi
+# The engine is TypeScript that node runs as it is, which needs node 22.18 or later.
+if ! [[ "$resolved_node" =~ ^v([0-9]+)\.([0-9]+)\. ]] \
+  || (( BASH_REMATCH[1] < 22 || (BASH_REMATCH[1] == 22 && BASH_REMATCH[2] < 18) )); then
+  echo "node is ${resolved_node:-unknown}; the camera engine needs 22.18 or later." >&2
+  echo "  Update it:  brew upgrade node" >&2
+  echo "  Or point at one: NODE_BIN=/path/to/node $0" >&2
+  exit 1
+fi
 say "node:    $resolved_node"
 
 # ---- the engine --------------------------------------------------------------
 # Copied rather than referenced, so the agents don't break if this checkout is
 # moved or deleted.
-for module in paths.mjs exif.mjs ledger.mjs volumes.mjs sync.mjs ack.mjs; do
+for module in paths.ts exif.ts ledger.ts volumes.ts sync.ts ack.ts; do
   install -m 644 "$REPO/camera/$module" "$LIB_DIR/$module"
 done
-chmod 755 "$LIB_DIR/sync.mjs" "$LIB_DIR/ack.mjs" "$LIB_DIR/volumes.mjs"
+chmod 755 "$LIB_DIR/sync.ts" "$LIB_DIR/ack.ts" "$LIB_DIR/volumes.ts"
 say "engine:  $LIB_DIR"
 
 mkdir -p "$BIN_DIR" "$AGENT_DIR" "$(dirname "$LOG")" \
   "$HOME/Pictures/camera-inbox" "$HOME/Pictures/TotemCameraInbox"
 install -m 755 "$HERE/totem-photo-import.sh" "$BIN_DIR/totem-photo-import.sh"
 install -m 755 "$HERE/totem-camera-pull.sh" "$BIN_DIR/totem-camera-pull.sh"
+# The importer just installed runs ack.ts. An older install left ack.mjs in the
+# engine (a copy before #407, a link to ack.ts until #420); nothing runs it now.
+rm -f "$LIB_DIR/ack.mjs"
 say "scripts: $BIN_DIR"
 
 # ---- ssh to the Linux box ----------------------------------------------------
@@ -221,5 +232,5 @@ Then set the camera to Menu → Settings → USB Mode → Storage and plug it in
 
   Watch it:      tail -f $LOG
   Import now:    launchctl kickstart -k gui/\$(id -u)/$LABEL_IMPORT
-  Test the scan: $LIB_DIR/with-node.sh $LIB_DIR/volumes.mjs
+  Test the scan: $LIB_DIR/with-node.sh $LIB_DIR/volumes.ts
 EOF

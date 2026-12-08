@@ -97,6 +97,16 @@ Shortcuts use [Tauri's accelerator syntax](https://v2.tauri.app/plugin/global-sh
 An empty string turns one off. A hotkey another app already holds is skipped.
 Restart the app after editing.
 
+## Run AI on this computer
+
+Settings → Providers → Computers in the app has a switch, **Run AI on this computer**.
+Switched on, the app pairs this computer with your Totem and keeps its runner going,
+so a chat can run Claude Code or Codex here, with this computer's files and shell
+(`docs/agent-hosts.md`). It needs Node 22 or later, and Claude Code or Codex
+signed in on this computer. The runner ships inside the app
+(`src-tauri/src/runner.rs`), stops when the app quits, and is switched off with the
+same switch. `"runAgents": true` in `desktop.json` is that switch's saved state.
+
 ## Limits
 
 - No push notifications. Web Push doesn't work inside a desktop webview; use
@@ -122,12 +132,18 @@ npm run build    # installers in src-tauri/target/release/bundle/
 
 CI builds both platforms in `.github/workflows/desktop.yml` on any PR that touches
 `desktop/`, on every merge to main that does, and by hand from the Actions tab.
-Each build is version `0.2.<run number>`. With the updater's private key in the
-repository's secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`)
+Each build is version `0.2.<run number>`. Only a build of main signs: with the
+updater's private key (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`)
 it also writes the signed update files (`*-setup.exe.sig`, `*.app.tar.gz` and its
-`.sig`); without the key it builds installers only. A main build is published as
-a release, with its `latest.json`, by the owner's release tooling once the code it
-was built from is public. Running your own copy? Make a key with
+`.sig`), and privately a build of main fails without the key. Privately the key
+belongs in the `desktop-release` environment, which only main can use; until it
+is moved there it may still be a repository secret.
+A PR build, any other branch, and a build without the key make installers only.
+The private repo builds on the owner's own runners (macOS on a Mac, Windows
+cross-compiled from Linux with cargo-xwin, NSIS installer only); a public copy
+builds on GitHub's hosted runners. A main build is published as a release, with
+its `latest.json`, by the owner's release tooling once the code it was built from
+is public. Running your own copy? Make a key with
 `npx tauri signer generate`, put the public half in `tauri.conf.json` and the
 endpoint at your own releases. `npm run icons` regenerates `src-tauri/icons/` from
 `web/assets-src/totem-logo.svg`. Delete the `android/`, `ios/` and `Square*`

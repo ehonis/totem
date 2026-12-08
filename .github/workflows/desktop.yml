@@ -2,87 +2,285 @@ name: Desktop
 
 # Builds the desktop app (desktop/) for macOS and Windows: on a PR that touches
 # it, on every merge to main that touches it, and by hand from the Actions tab.
+# The app bundles the runner ("Run AI on this computer"): build.rs strips the
+# types from runner/totem-runner.ts with runner/build.ts, so a change to either
+# builds it too.
 #
 # Each build is version 0.2.<run number>, so every one is newer than the last.
-# With the updater key in the repo's secrets (TAURI_SIGNING_PRIVATE_KEY and
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD) it also signs the update files the app
-# installs itself (desktop/src-tauri/src/update.rs). The owner's release
-# tooling publishes a main build's artifacts as a release, with the
-# `latest.json` the app checks (docs: desktop/README.md › Updates). A copy of
-# this repo without the key still builds, just without update files.
+# A build of main also signs the update files the app installs itself
+# (desktop/src-tauri/src/update.rs) with the updater key
+# (TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD). Privately the
+# key belongs in the `desktop-release` environment, whose deployment branches
+# GitHub limits to main, so a workflow written on another branch cannot select
+# it; only main's jobs use that environment, and only the Build step sees the
+# key. Any other branch, and a copy of this repo without the key, builds without
+# update files. The owner's release tooling publishes a main build's artifacts
+# as a release, with the `latest.json` the app checks (desktop/README.md ›
+# Updates).
+#
+# Where it runs: the private repo builds on the owner's own machines, a public
+# copy on GitHub's hosted runners (`github.event.repository.private` picks, as
+# in ci.yml). Privately, macOS builds on a Mac runner labelled
+# `totem-mac-build` (not the deploy runner, so builds and deploys never queue
+# behind each other) and Windows is cross-compiled on the Linux `box` runner
+# with cargo-xwin, as Tauri's "Windows installer from Linux" guide does (NSIS
+# only: an MSI cannot be cross-built). On `box` the job installs NSIS, clang,
+# lld, llvm and pkgconf with apt the first time, into that runner container's
+# own layer.
+#
+# Caches: a build of main starts cold, with its Rust toolchain, registry,
+# target dir and Windows SDK in the job's temp folder, removed when it ends.
+# Every other branch shares one cache beside the runner's work folder
+# (`_work/_desktop-cache-branches`), outside the checkout the checkout step
+# wipes; delete that folder to reset it. Before each build a target dir over
+# TARGET_BUDGET_GB and a registry over 1 GB are dropped, and a toolchain that
+# no longer runs is reinstalled. That cache holds at most about its target
+# budget plus 3 GB, plus what one build adds until the next run.
+#
+# What this protects: a signed build never reuses what a branch's build left in
+# a cache, and never uploads an older build's files. It does not stand up to a
+# hostile branch build. Branch and main builds run as the same user on the same
+# runner, so a branch's build can change what main's build runs later (the
+# runner's own files, the apt tools on `box`). The runners are trusted, and how
+# far that user reaches is the owner's runner isolation decision.
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'runner/totem-runner.ts', 'runner/build.ts', '.github/workflows/desktop.yml']
   push:
     branches: [main]
-    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'runner/totem-runner.ts', 'runner/build.ts', '.github/workflows/desktop.yml']
 
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: build (${{ matrix.artifact }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - artifact: macOS
+            hosted: macos-latest
+            own: [self-hosted, macOS, totem-mac-build]
             target: universal-apple-darwin
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            target-budget-gb: 6
+            # Inside the bundle folder: what every build must make, and what a
+            # signed one adds beside its .sig.
+            installer: dmg/*.dmg
+            update: macos/*.app.tar.gz
             bundles: |
               desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
               desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
               desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
-          - os: windows-latest
+          - artifact: Windows
+            hosted: windows-latest
+            own: [box]
             target: x86_64-pc-windows-msvc
             rust-targets: x86_64-pc-windows-msvc
+            target-budget-gb: 3
+            installer: nsis/*-setup.exe
+            update: nsis/*-setup.exe
             bundles: |
               desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
               desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sig
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ github.event.repository.private && matrix.own || matrix.hosted }}
+    # The updater key's home (see the top). No environment for other branches,
+    # or for a public copy.
+    environment: ${{ github.event.repository.private && github.ref == 'refs/heads/main' && 'desktop-release' || '' }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: desktop
         shell: bash
     env:
       VERSION: 0.2.${{ github.run_number }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      SELF_HOSTED: ${{ github.event.repository.private }}
+      MAIN: ${{ github.ref == 'refs/heads/main' }}
+      TARGET_BUDGET_GB: ${{ matrix.target-budget-gb }}
+      REGISTRY_BUDGET_GB: 1
     steps:
       - uses: actions/checkout@v4
+      - name: Build cache on this machine
+        if: env.SELF_HOSTED == 'true'
+        run: |
+          set -euo pipefail
+          if [ "$MAIN" = true ]; then
+            # Main builds cold: nothing a branch's build wrote is reused.
+            cache="${RUNNER_TEMP:?}/desktop-cache"
+            rm -rf "${cache:?}"
+          else
+            cache="$(dirname "${RUNNER_WORKSPACE:?}")/_desktop-cache-branches"
+          fi
+          over() { # over <dir> <budget in GB>
+            local dir=$1 budget_gb=$2 kb
+            [ -d "$dir" ] || return 1
+            kb=$(du -sk "$dir" | cut -f1)
+            [ "$kb" -gt $(( budget_gb * 1024 * 1024 )) ] && echo "$dir: $(( kb / 1024 )) MB, over $budget_gb GB"
+          }
+          if over "$cache/target" "$TARGET_BUDGET_GB"; then rm -rf "${cache:?}/target"; fi
+          if over "$cache/cargo/registry" "$REGISTRY_BUDGET_GB"; then rm -rf "${cache:?}/cargo/registry"; fi
+          # An earlier build's installers must never be uploaded as this one's.
+          rm -rf "${cache:?}"/target/*/release/bundle "${cache:?}/target/version.txt"
+          mkdir -p "$cache/target"
+          rm -rf src-tauri/target
+          ln -s "$cache/target" src-tauri/target
+          # Everything the build keeps stays in the cache: the runner's home
+          # directory, and its shell profiles above all, are never written.
+          export CARGO_HOME="$cache/cargo" RUSTUP_HOME="$cache/rustup"
+          {
+            echo "CARGO_HOME=$CARGO_HOME"
+            echo "RUSTUP_HOME=$RUSTUP_HOME"
+            echo "XWIN_CACHE_DIR=$cache/xwin"
+            echo "npm_config_cache=$cache/npm"
+            echo "XDG_CACHE_HOME=$cache/xdg"
+            echo "YIELD=nice -n 10"
+          } >> "$GITHUB_ENV"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          # A run stopped mid-install can leave a toolchain that no longer runs,
+          # which would fail every later build: install that one again.
+          runs() { "$CARGO_HOME/bin/rustup" --version && "$CARGO_HOME/bin/cargo" --version && "$CARGO_HOME/bin/rustc" --version; } >/dev/null 2>&1
+          if ! runs; then
+            if [ -e "$CARGO_HOME/bin" ] || [ -e "$RUSTUP_HOME" ]; then echo "The cached Rust toolchain does not run: reinstalling it."; fi
+            rm -rf "${cache:?}/cargo/bin" "${cache:?}/rustup"
+            # rustup-init edits ~/.profile, ~/.zshenv and others unless told
+            # not to, and the toolchain action installs it without --no-modify-path.
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+              sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+          fi
+          du -sh "$cache"/* 2>/dev/null || true
+          df -h "$cache" | tail -1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          # A self-hosted runner keeps npm's cache on disk; saving it to GitHub took minutes.
+          cache: ${{ env.SELF_HOSTED != 'true' && 'npm' || '' }}
           cache-dependency-path: desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust-targets }}
       - uses: Swatinem/rust-cache@v2
+        if: env.SELF_HOSTED != 'true'
         with:
           workspaces: desktop/src-tauri
+      - name: Windows cross toolchain
+        if: runner.os == 'Linux'
+        env:
+          XWIN_VERSION: v0.24.2
+          XWIN_SHA256: b17075336a26dbbb11e6ad02c91b198da175f2fab7e252ca60cce532ab61337d
+        run: |
+          set -euo pipefail
+          missing() {
+            local tool some=1
+            for tool in makensis clang lld-link llvm-rc llvm-lib pkg-config; do
+              command -v "$tool" >/dev/null || { echo "missing: $tool"; some=0; }
+            done
+            return $some
+          }
+          if missing; then
+            # Into the runner container's own layer. A run stopped during an
+            # install leaves dpkg half done, so that is finished first.
+            sudo DEBIAN_FRONTEND=noninteractive dpkg --configure -a
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nsis clang lld llvm pkgconf
+            if missing; then echo "::error::apt finished, but tools are still missing"; exit 1; fi
+          fi
+          # The installer's NSIS is the distro's, not the one Tauri downloads.
+          echo "makensis $(makensis -VERSION)"
+          # Pinned and checked, so a new cargo-xwin is a deliberate change. It
+          # lives in the job's temp folder, which the runner empties.
+          bin="$RUNNER_TEMP/xwin-bin"
+          mkdir -p "$bin"
+          curl -sSfL -o "$RUNNER_TEMP/xwin.tgz" "https://github.com/rust-cross/cargo-xwin/releases/download/$XWIN_VERSION/cargo-xwin-$XWIN_VERSION.x86_64-unknown-linux-musl.tar.gz"
+          echo "$XWIN_SHA256  $RUNNER_TEMP/xwin.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/xwin.tgz" -C "$bin" cargo-xwin
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/cargo-xwin" --version
+          # Tauri's CLI on Linux looks up the tray library (appindicator) with
+          # pkg-config whenever the app has a tray, whatever the target, and
+          # panics without it. The answer only feeds Linux bundles, so a stub
+          # package description stands in for GTK's dev packages.
+          pc="$RUNNER_TEMP/pkgconfig"
+          mkdir -p "$pc"
+          printf '%s\n' 'libdir=/usr/lib' 'Name: ayatana-appindicator3-0.1' \
+            'Description: stub for a Windows cross build' 'Version: 0.5' 'Libs: -L${libdir}' \
+            > "$pc/ayatana-appindicator3-0.1.pc"
+          echo "PKG_CONFIG_PATH=$pc${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
       - run: npm ci
       # The Access sign-in's token transfer (src/access/transfer.rs) has unit
       # tests, including one against a box sealed by tweetnacl. One OS is enough.
       - name: Test
         if: runner.os == 'macOS'
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib access::transfer
+        run: ${YIELD:-} cargo test --manifest-path src-tauri/Cargo.toml --lib access::transfer
       - name: Build
+        env:
+          # The only step that sees the key. The ref check stays while the key
+          # may still be a repository secret (see the top).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          INSTALLER: ${{ matrix.installer }}
+          UPDATE: ${{ matrix.update }}
+          # Privately, a build of main is a release, so it must sign.
+          MUST_SIGN: ${{ github.event.repository.private && github.ref == 'refs/heads/main' }}
         run: |
+          set -euo pipefail
+          if [ "$MUST_SIGN" = true ]; then
+            for secret in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+              if [ -z "${!secret}" ]; then
+                echo "::error::A build of main must sign, but $secret is empty. Set it as a secret of the desktop-release environment."
+                exit 1
+              fi
+            done
+          fi
+          signed=false
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            signed=true
             config="{\"version\":\"$VERSION\"}"
           else
-            echo "No updater key: building without update files."
+            echo "No updater key (or not main): building without update files."
             config="{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":false}}"
           fi
-          npx tauri build --target ${{ matrix.target }} --config "$config"
+          ${YIELD:-} npx tauri build --target ${{ matrix.target }} ${{ runner.os == 'Linux' && '--runner cargo-xwin' || '' }} --config "$config"
+          # A bundler can exit 0 without writing a file, and an upload holding
+          # only version.txt must not pass for a build. The release tooling
+          # takes the first installer and its own .sig, so each kind of file
+          # must be exactly one, and a signature must belong to it.
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          only() { # only <pattern>: prints the one file it matches, or fails
+            local f found=""
+            for f in $bundle/$1; do
+              [ -e "$f" ] || continue
+              if [ -n "$found" ]; then echo "::error::More than one $bundle/$1: $found, $f" >&2; return 1; fi
+              found=$f
+            done
+            if [ -z "$found" ]; then echo "::error::The build made no $bundle/$1" >&2; return 1; fi
+            echo "$found"
+          }
+          installer=$(only "$INSTALLER")
+          case "$installer" in
+            *"_${VERSION}_"*) ;;
+            *) echo "::error::$installer is not version $VERSION"; exit 1 ;;
+          esac
+          if [ "$signed" = true ]; then
+            update=$(only "$UPDATE")
+            if [ ! -s "$update.sig" ]; then echo "::error::$update has no signature ($update.sig)"; exit 1; fi
+          fi
+          ls -l "$bundle"/*/
           echo "$VERSION" > src-tauri/target/version.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: totem-desktop-${{ runner.os }}
+          name: totem-desktop-${{ matrix.artifact }}
           path: |
             ${{ matrix.bundles }}
             desktop/src-tauri/target/version.txt
-          # A build without the key has no .sig or .app.tar.gz files; the installers are what must be there.
+          # The Build step has already checked what each kind of build must make.
           if-no-files-found: warn
+      - name: Remove main's cold cache
+        if: always() && env.SELF_HOSTED == 'true' && env.MAIN == 'true'
+        run: rm -rf "${RUNNER_TEMP:?}/desktop-cache"

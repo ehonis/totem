@@ -60,19 +60,19 @@ to the previous day when he is clearly recapping, and note the assumption on the
 
 | Thing | Location |
 |---|---|
-| Lifecycle | `journal/service.mjs` — save → transcribing → transcribed → (grace) → ingested / skipped |
-| Storage | `journal/store.mjs` — one JSON per entry under `data/journal/entries/`, `data/journal/settings.json` |
-| Speech to text | `journal/transcribe.mjs` — `ffmpeg` (from the `ffmpeg-static` package) → 16 kHz mono WAV → `whisper-cli` `-oj` |
-| Text helpers | `journal/text.mjs` — paragraphing, the brain block, `JOURNAL_RESULT` parsing |
-| HTTP | `journal/http.mjs` — `/api/journal*`, mounted in `bridge.mjs` beside todos and goals |
+| Lifecycle | `journal/service.ts` — save → transcribing → transcribed → (grace) → ingested / skipped |
+| Storage | `journal/store.ts` — one JSON per entry under `data/journal/entries/`, `data/journal/settings.json` |
+| Speech to text | `journal/transcribe.ts` — `ffmpeg` (from the `ffmpeg-static` package) → 16 kHz mono WAV → `whisper-cli` `-oj` |
+| Text helpers | `journal/text.ts` — paragraphing, the brain block, `JOURNAL_RESULT` parsing |
+| HTTP | `journal/http.ts` — `/api/journal*`, mounted in `bridge.ts` beside todos and goals |
 | Digest prompt | `skills/seeds/voice-journal-ingest/SKILL.md` → editable at `data/skills/voice-journal-ingest/` |
 | Web | `web/src/components/JournalView.tsx`, `web/src/journal/{types,format,useRecorder,Waveform}.ts(x)` |
 | Install | `scripts/install-whisper.sh` — cmake (portable tarball if the box has none), whisper.cpp, model |
 | Waveform | `web/src/journal/Waveform.tsx` — canvas bars off the recorder's refs, no React renders |
 | Card menu | `web/src/journal/EntryMenu.tsx` — the bare ⋯ popover; items are built by the card |
 | Settings | `web/src/journal/JournalSettings.tsx` — modal, including the digest's model picker |
-| Push categories | `journal.ingested`, `journal.failed` in `notify/categories.mjs` |
-| Tests | `node --test journal/*.test.mjs`; `cd web && npx vitest run src/journal` |
+| Push categories | `journal.ingested`, `journal.failed` in `notify/categories.ts` |
+| Tests | `node --test journal/*.test.ts`; `cd web && npx vitest run src/journal` |
 
 ### Entry shape
 
@@ -127,7 +127,7 @@ never enumerates, and `resolveModelChoice` already corrects a stale one at run t
 
 `voice-journal-ingest` gets `{{transcript}}`, `{{recordedAt}}`, `{{entryDate}}`,
 `{{entryDateLong}}`, `{{previousDate}}`, `{{previousDateLong}}`, `{{journalFile}}`,
-`{{durationMin}}` (declared in `SKILL_CONTEXT_VARS`; `skills/seeds.test.mjs` mirrors the list). It
+`{{durationMin}}` (declared in `SKILL_CONTEXT_VARS`; `skills/seeds.test.ts` mirrors the list). It
 runs on the default provider through `runSkillAgent`, so it inherits the persona, `MEMORY_RULES`,
 `INBOX_RULES`, `HABIT_RULES`, `GOAL_RULES` and the gateway tools like every other job. It must end
 its reply with one line:
@@ -226,7 +226,7 @@ still save and sit as failed with a Retry button, so nothing is lost by recordin
   Worse, **cursor answers a killed run with prose** ("Agent finished without a final response."),
   not an error, so the entry went green and said "Digested" having filed nothing at all. Two things
   now prevent that: `JOURNAL_INGEST_TIMEOUT_MS` (default 30 min) is passed per-run through
-  `runAgent` → the backend → the spawn, and `ingestFailure()` in `journal/text.mjs` treats every
+  `runAgent` → the backend → the spawn, and `ingestFailure()` in `journal/text.ts` treats every
   known non-answer as a failed digest with a Retry button and a push. If you add a caller whose job
   is genuinely long, pass `timeoutMs`; do not raise the global.
 - **A re-digest does not undo the first one.** "Again" re-runs the skill, which is told not to

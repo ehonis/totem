@@ -99,3 +99,8 @@
   border-bottom: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
 }
 .tn-next:not(:has(.tn-section, .st-empty)) { display: none; }
+.st-task-rename {
+  flex: 1; min-width: 0; height: 28px; margin-right: 6px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 7px;
+  background: var(--bg); color: var(--vc-text); font: inherit; font-size: 13.5px; outline: none;
+}
+.st-task.renaming .st-task-acts, .st-task.renaming > .wk-due { display: none; }

@@ -11,12 +11,12 @@ already declined, and can quote their own track record.
 ## The rules that matter
 
 **No agent tool can decide.** An agent can record a recommendation and report its outcome;
-it cannot accept, decline or defer one. `recs/service.mjs` refuses a decision unless the
-call carries `via: 'dashboard'`, which only the HTTP adapter (`recs/http.mjs`) sets, and
+it cannot accept, decline or defer one. `recs/service.ts` refuses a decision unless the
+call carries `via: 'dashboard'`, which only the HTTP adapter (`recs/http.ts`) sets, and
 `recs__record` refuses a `decision` field outright rather than ignoring it. That adapter is
 behind the dashboard's sign-in, which also admits the `BRIDGE_SECRET` bearer (the iPhone app
 uses it). So whoever holds `BRIDGE_SECRET` can decide, including an agent able to read
-`.env`. Every decision is logged as the owner (`actor` is `OWNER_ACTOR` from `logs/store.mjs`)
+`.env`. Every decision is logged as the owner (`actor` is `OWNER_ACTOR` from `logs/store.ts`)
 with how it was authenticated in `detail.auth`: `session`, `bearer` or `proxy`.
 
 **A recent decline is not suggested again unless something changed.** `recs__record`
@@ -27,7 +27,7 @@ accepted: same direction, same subject terms), and returns the similar open ones
 `openSimilar`. The check runs before anything is written, so a refusal leaves nothing for
 the owner to decline twice.
 
-**The rule is in the instructions.** `recPromptRule` (`recs/mcp.mjs`) is in the gateway's
+**The rule is in the instructions.** `recPromptRule` (`recs/mcp.ts`) is in the gateway's
 instructions (`recs__*`) and in the bridge's `/mcp` instructions (`totem_recs_*`): check the
 ledger before recommending, and don't suggest again what was declined in the last 30 days
 unless circumstances changed, then say what changed.

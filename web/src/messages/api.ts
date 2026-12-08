@@ -18,9 +18,11 @@ export interface AppleStatus {
   node?: string
   sending?: string
   sources?: { messages?: AppleSource; contacts?: AppleSource; photos?: AppleSource }
+  /** Whether Totem can send tapbacks (the Totem Tapback helper is installed and allowed). */
+  reactions?: { available: boolean; reason?: string; checking?: boolean }
 }
 
-export interface ChatParticipant { handle: string; name: string | null }
+export interface ChatParticipant { handle: string; name: string | null; photo?: boolean }
 
 export interface ChatSummary {
   id: number
@@ -30,12 +32,34 @@ export interface ChatSummary {
   service: string
   identifier: string
   participants: ChatParticipant[]
+  /** A group's own photo, or a one-to-one contact's picture. */
+  photo?: boolean
   unread: number
-  last: { at: string; fromMe: boolean; text: string } | null
+  /** Marked unread in Totem. */
+  markedUnread?: boolean
+  pinned?: boolean
+  /** The newest message's id, for "seen up to". */
+  lastId?: number | null
+  last: { at: string; fromMe: boolean; text: string; sender?: string | null; kind?: string } | null
 }
 
-export interface MessageAttachment { id: number; name: string | null; mime: string | null; bytes: number; sticker: boolean }
-export interface MessageReaction { by: string; kind: string }
+export interface MessageAttachment { id: number; name: string | null; mime: string | null; bytes: number; sticker: boolean; missing?: boolean }
+export type TapbackType = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question' | 'emoji' | 'sticker'
+export interface MessageReaction {
+  by: string
+  /** The reactor's handle; null for the owner. */
+  handle?: string | null
+  fromMe?: boolean
+  type?: TapbackType
+  emoji?: string | null
+  stickerId?: number
+  /** Which part of the message: attachments first, then the text. */
+  part?: number
+  /** The verb, for older servers and agents: "loved", "reacted 🔥 to". */
+  kind: string
+}
+export interface LinkCard { url: string; title: string | null; summary: string | null; site: string | null; imageId: number | null; iconId: number | null }
+export interface ReplyRef { id: number; guid: string; fromMe: boolean; senderName: string | null; text: string; attachment?: MessageAttachment }
 
 export interface Message {
   id: number
@@ -47,16 +71,31 @@ export interface Message {
   service: string
   attachments: MessageAttachment[]
   reactions: MessageReaction[]
+  guid?: string
   readAt?: string
+  deliveredAt?: string
   failed?: boolean
+  link?: LinkCard
+  audio?: boolean
+  /** An iMessage-app balloon Totem cannot draw: 'Poll', 'Apple Cash', … */
+  app?: string
+  edited?: boolean
+  unsent?: boolean
+  downgraded?: boolean
+  effect?: string
+  replyCount?: number
+  replyTo?: ReplyRef
+  /** A group event line ("Leo left the conversation."); no bubble. */
+  event?: string
 }
 
-export interface ThreadPage { chat: ChatSummary; chatId: number; messages: Message[]; hasMore: boolean }
+export interface ThreadPage { chat: ChatSummary; chatId: number; messages: Message[]; hasMore: boolean; hasNewer?: boolean; around?: number }
 
 export interface SearchResult { messageId: number; chatId: number; chat: string; at: string; fromMe: boolean; sender: string | null; text: string }
 
 export interface Contact {
   name: string
+  photo?: boolean
   phones: { number: string; label?: string | null }[]
   emails: { address: string; label?: string | null }[]
 }
@@ -96,8 +135,17 @@ const qs = (params: Record<string, string | number | null | undefined>) => {
 export const getAppleStatus = () => call<AppleStatus>('/api/apple/status')
 export const listChats = (q = '', limit = 200) =>
   call<{ chats: ChatSummary[] }>(`/api/apple/chats${qs({ q: q.trim(), limit })}`).then((r) => r.chats)
-export const getThread = (id: number, opts: { limit?: number; before?: number | null } = {}) =>
-  call<ThreadPage>(`/api/apple/chats/${id}${qs({ limit: opts.limit ?? 60, before: opts.before ?? null })}`)
+export const getThread = (id: number, opts: { limit?: number; before?: number | null; around?: number | null } = {}) =>
+  call<ThreadPage>(`/api/apple/chats/${id}${qs({ limit: opts.limit ?? 60, before: opts.before ?? null, around: opts.around ?? null })}`)
+export const markSeen = (id: number, through: number) =>
+  call<{ ok: true }>(`/api/apple/chats/${id}/seen`, { method: 'POST', body: JSON.stringify({ through }) })
+export const markUnread = (id: number, on: boolean) =>
+  call<{ ok: true }>(`/api/apple/chats/${id}/unread`, { method: 'POST', body: JSON.stringify({ on }) })
+export const setPinned = (id: number, on: boolean) =>
+  call<{ pins: string[] }>(`/api/apple/chats/${id}/pin`, { method: 'POST', body: JSON.stringify({ on }) })
+/** A contact's picture by handle (404 when they have none; ChatSummary says). */
+export const avatarUrl = (handle: string) => `/api/apple/avatar?handle=${encodeURIComponent(handle)}`
+export const groupPhotoUrl = (chatId: number) => `/api/apple/chats/${chatId}/photo`
 export const searchMessages = (q: string, chat?: number | null) =>
   call<{ results: SearchResult[] }>(`/api/apple/search${qs({ q: q.trim(), chat: chat ?? null })}`).then((r) => r.results)
 export const findContacts = (q: string) =>
@@ -106,6 +154,43 @@ export const sendMessage = (body: { chat: number; text: string } | { to: string;
   call<SendResult>('/api/apple/send', { method: 'POST', body: JSON.stringify(body) })
 
 export const attachmentUrl = (id: number) => `/api/apple/attachments/${id}`
+
+export type ReactionKind = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question'
+/** A classic tapback on a chat's newest message, through the Totem Tapback helper. */
+export const sendReaction = (chat: number, message: number, kind: ReactionKind) =>
+  call<{ ok: true; removed: boolean; messageId: number }>(`/api/apple/chats/${chat}/react`, { method: 'POST', body: JSON.stringify({ message, kind }) })
+/** The agent's draft of the owner's next message; `hint` is what he typed, if anything. */
+export const draftReply = (chat: number, hint: string) =>
+  call<{ text: string }>(`/api/apple/chats/${chat}/draft`, { method: 'POST', body: JSON.stringify({ hint }) })
+export const getReplies = (chat: number, guid: string) =>
+  call<ThreadPage>(`/api/apple/chats/${chat}${qs({ thread: guid, limit: 500 })}`)
+export interface SharedItems {
+  media: (MessageAttachment & { at: string; fromMe: boolean })[]
+  links: { messageId: number; url: string; title: string | null; site: string | null; at: string }[]
+}
+export const getShared = (chat: number) => call<SharedItems>(`/api/apple/chats/${chat}/shared`)
+
+/** A photo or file to an existing conversation; the body is the file itself. */
+export async function sendFile(chat: number, file: File): Promise<{ sent: true; recorded: boolean; failed: boolean; chatId: number; messageId: number | null; name: string }> {
+  const path = `/api/apple/send-file${qs({ chat, name: file.name || 'file' })}`
+  // Always octet-stream: the bridge's request guard takes only JSON or raw bytes
+  // (auth/guard.ts), and the name says what the file is.
+  const headers = authHeaders({ 'content-type': 'application/octet-stream', ...approvalHeaders(path, 'POST') })
+  // A hung upload would hold every later send in this chat (they go one at a time).
+  // AbortSignal.timeout is missing in older WebKit; there it runs without a limit.
+  const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15 * 60_000) : undefined
+  let res: Response
+  try {
+    res = await fetch(path, { method: 'POST', headers, body: file, signal })
+  } catch (e) {
+    if (e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new AppleError('The upload took over 15 minutes and was stopped.', 0, 'upload_timeout')
+    throw e
+  }
+  if (res.status === 401) throw new AuthError()
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new AppleError(body?.error?.message || body?.error || res.statusText, res.status, body?.code ?? null)
+  return body
+}
 
 /** Whether the bridge has Apple data switched on (a 404 means a bridge with it off, or too old to know). */
 export const appleEnabled = (s: AppleStatus | null) =>

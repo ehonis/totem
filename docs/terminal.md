@@ -26,10 +26,10 @@ manager rather than one PTY per socket.
 
 | Thing | Location |
 |---|---|
-| Session manager (PTY lifecycle, scrollback, attach/detach) | `terminal/sessions.mjs` |
-| Command detection for the activity metric | `terminal/commands.mjs` |
-| WebSocket transport + handshake auth | `terminal/ws.mjs` |
-| Wiring, config, and the activity hook | `bridge.mjs` (search `TERMINAL_ENABLED`) |
+| Session manager (PTY lifecycle, scrollback, attach/detach) | `terminal/sessions.ts` |
+| Command detection for the activity metric | `terminal/commands.ts` |
+| WebSocket transport + handshake auth | `terminal/ws.ts` |
+| Wiring, config, and the activity hook | `bridge.ts` (search `TERMINAL_ENABLED`) |
 | Panel UI (tabs, xterm instances) | `web/src/components/TerminalPanel.tsx` |
 | Resize handle (shared with every side panel) | `web/src/components/ResizeHandle.tsx`, `panelResize.ts` |
 | Browser socket client (reconnect, multiplexing) | `web/src/terminal/client.ts` |
@@ -64,7 +64,7 @@ still gated off by default, and it is still worth understanding the three contro
 
 Cross-site WebSocket hijacking does not apply: a malicious page can open a socket, but
 authentication is a secret it cannot read, and there is no cookie or other ambient
-authority to ride on. The origin check in `ws.mjs` is defense in depth, not the
+authority to ride on. The origin check in `ws.ts` is defense in depth, not the
 load-bearing control.
 
 **The shell does not inherit the bridge's secrets.** The bridge runs with
@@ -84,7 +84,7 @@ an accomplishment.
 
 ### How a keystroke stream becomes a command
 
-A PTY carries keystrokes, not commands, so `terminal/commands.mjs` reconstructs the
+A PTY carries keystrokes, not commands, so `terminal/commands.ts` reconstructs the
 submitted line from the input stream. It models printable characters, backspace,
 <kbd>Ctrl</kbd>+<kbd>U</kbd>, <kbd>Ctrl</kbd>+<kbd>W</kbd>, and
 <kbd>Ctrl</kbd>+<kbd>C</kbd> — and nothing else, because emulating readline is a
@@ -113,7 +113,7 @@ password would otherwise land in a label. Two guards:
    type, so recomputing the flag per output chunk disarmed it after the first
    keystroke and leaked the secret. Only echo-off prompts like `sudo` survived that
    version, which the unit tests happily agreed was correct;
-   `terminal/e2e.test.mjs` driving a real shell is what caught it.
+   `terminal/e2e.test.ts` driving a real shell is what caught it.
 2. `redact()` runs over every label that does get stored, scrubbing inline
    `FOO_TOKEN=…` assignments, bearers, `sk-…` keys, and any value this process holds
    as a secret.
@@ -166,7 +166,7 @@ vim, password prompts) and the handshake rules — with no shell required.
 The integration test is opt-in because it boots a bridge and spawns real shells:
 
 ```
-TERMINAL_E2E=1 node --test terminal/e2e.test.mjs
+TERMINAL_E2E=1 node --test terminal/e2e.test.ts
 ```
 
 It asserts the things unit tests cannot: that it is a real tty, that reattach replays,

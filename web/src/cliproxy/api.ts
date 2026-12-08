@@ -1,4 +1,4 @@
-// The CLIProxy tab's calls (cliproxy/http.mjs). Changes are approval routes, so
+// The CLIProxy tab's calls (cliproxy/http.ts). Changes are approval routes, so
 // api() adds this device's approval code to them (approvalCode.ts).
 import { useCallback, useEffect, useState } from 'react'
 import { api, AuthError } from '../api'
@@ -66,7 +66,7 @@ export const refreshAllLogins = () => post<{ ok: boolean; results: { name: strin
 export const resetAccountCooldown = (name: string) => post('/api/cliproxy/accounts/cooldown', { name })
 export const deleteAccount = (name: string) => post('/api/cliproxy/accounts/delete', { name })
 export const getAccountModels = (name: string) => api<{ models: { id: string; name: string | null }[] }>(`/api/cliproxy/accounts/models${q(name)}`)
-export const startLogin = (provider: 'claude' | 'codex') =>
+export const startLogin = (provider: 'claude' | 'codex' | 'antigravity') =>
   post<{ state: string; url: string; provider: string; expiresAt: number; callback: string }>('/api/cliproxy/login', { provider })
 export const submitLoginCallback = (state: string, url: string) => post<{ ok: boolean; expiresAt?: number }>('/api/cliproxy/login/callback', { state, url })
 export const getLoginStatus = (state: string) =>

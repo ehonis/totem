@@ -9,7 +9,7 @@ Totem to edit them.
 
 The instructions that actually decided what Totem did were unreachable.
 
-`plaudMeetingsIngestPrompt()` was a ~60-line template literal inside `bridge.mjs`.
+`plaudMeetingsIngestPrompt()` was a ~60-line template literal inside `bridge.ts`.
 It encoded real judgement — which meetings count as day-job work versus side projects, what a
 staged GitHub issue body must contain, which repo each proposal routes to — and
 changing any of it meant editing the server and restarting the service. The Skills
@@ -104,7 +104,7 @@ and `npm test` fails if a *shipped* skill has one.
 Some skills get values only their caller has (the digest's facts, say; the voice
 journal's `{{transcript}}`, `{{entryDate}}`, `{{previousDate}}` and `{{journalFile}}`). Those
 are declared in `SKILL_CONTEXT_VARS` in
-`bridge.mjs` and allowed in that skill alone. `skills/seeds.test.mjs` mirrors that
+`bridge.ts` and allowed in that skill alone. `skills/seeds.test.ts` mirrors that
 list — if the two drift, the test says so.
 
 ## Seeding, editing, deleting
@@ -199,11 +199,11 @@ drawn as a chip in the sent message) so you can say what to use it on.
 - **A message that is only a command** (`/journal`) runs that Totem skill on its
   own, as before.
 - **A command inside a longer message** is context: the bridge
-  (`chatSkillContext` in `bridge.mjs`) adds the cited skill's instructions to the
+  (`chatSkillContext` in `bridge.ts`) adds the cited skill's instructions to the
   chat prompt (a Totem skill rendered with its variables, up to six per message)
   and the agent applies them to what the message asks.
 - **Agent skills** are the owner's Claude Code, Codex, Cursor and OpenCode skills,
-  found by `skills/agent-skills.mjs` under `~/.claude/skills` (or
+  found by `skills/agent-skills.ts` under `~/.claude/skills` (or
   `$CLAUDE_CONFIG_DIR/skills`, including skills synced from claude.ai),
   `~/.codex/skills` (or `$CODEX_HOME/skills`), `~/.agents/skills`,
   `~/.cursor/skills`, `~/.config/opencode/skill(s)`, the `.claude/skills` and
@@ -227,7 +227,7 @@ drawn as a chip in the sent message) so you can say what to use it on.
   menu offers a fill skill only when the box is otherwise empty.
 - **A mention is a whole token.** `/name` must start the text or follow a space or
   an opening bracket, and must not run on into more path (`/home/x` is not a
-  mention). `web/src/chat/mentions.ts` and `skills/agent-skills.mjs` share the
+  mention). `web/src/chat/mentions.ts` and `skills/agent-skills.ts` share the
   rule; change both together.
 - **An edited skill runs unattended with Totem's full tool access.** It can create
   tasks, edit the brain, and touch repos. Preview before you save something you

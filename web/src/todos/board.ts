@@ -4,7 +4,7 @@
 // DOM, so vitest and node's test runner both load it as is. Nothing here changes a
 // task; it only decides where each one is drawn. A task is open or done.
 import type { SheetFeed, SheetHiddenItem, SheetItem, SheetMark, Todo } from './types'
-import { dateKey, isDayKey } from './format.ts'
+import { dateKey, dueWhenRank, isDayKey } from './format.ts'
 
 /* ------------------------------------------------------------------ */
 /* The grouped list: tasks and sheet rows by when they are due         */
@@ -20,7 +20,8 @@ export interface TaskList {
   completed: Todo[]
 }
 
-export const SECTION_ORDER: readonly SectionKey[] = ['overdue', 'today', 'upcoming', 'nodate']
+/** Today first, then the rest of what is open: what is late, what is coming, what has no date. */
+export const SECTION_ORDER: readonly SectionKey[] = ['today', 'overdue', 'upcoming', 'nodate']
 export const SECTION_TITLE: Record<SectionKey, string> = { overdue: 'Overdue', today: 'Today', upcoming: 'Upcoming', nodate: 'No date' }
 
 /** Which section a due date falls in, against today's day key. A value that is not a real day key has no date. */
@@ -42,7 +43,7 @@ export function sheetName(feed: SheetFeed | null | undefined): string {
 /**
  * The feed with one row marked done or snoozed for the owner (moved from `items` to
  * `hidden`), or put back with null: what the bridge answers, drawn before it does.
- * The sheet itself is never changed (todos/sheet-marks.mjs).
+ * The sheet itself is never changed (todos/sheet-marks.ts).
  */
 export function withSheetMark(feed: SheetFeed, id: string, mark: SheetMark | null): SheetFeed {
   if (!feed.configured) return feed
@@ -115,8 +116,12 @@ const dueOf = (item: ListItem) => {
   return isDayKey(due) ? due : null
 }
 
+/** A task's part of the due day as a rank (morning first, any time last); a sheet row has none. */
+const whenOf = (item: ListItem) => dueWhenRank(item.kind === 'task' ? item.todo.dueWhen : null)
+
 /**
- * The order inside a section: due day (earliest first), then urgency, then tasks
+ * The order inside a section: due day (earliest first), then the part of the day
+ * (morning, midday, night, then any time that day), then urgency, then tasks
  * before sheet rows, then a task's manual position or a sheet row's row number, and
  * the id last so equal rows never swap between renders.
  */
@@ -127,6 +132,11 @@ export function compareListItems(a: ListItem, b: ListItem): number {
     if (dueA === null) return 1
     if (dueB === null) return -1
     return dueA < dueB ? -1 : 1
+  }
+  if (dueA !== null) {
+    const whenA = whenOf(a)
+    const whenB = whenOf(b)
+    if (whenA !== whenB) return whenA - whenB
   }
   const rankA = urgency(a)
   const rankB = urgency(b)
@@ -154,7 +164,7 @@ function setAside(todo: Todo, now: Date) {
 }
 
 /**
- * What needs doing, grouped Overdue, Today, Upcoming, No date, with the sheet's open
+ * What needs doing, grouped Today, Overdue, Upcoming, No date, with the sheet's open
  * rows mixed in by the same rules, and finished tasks apart. Today is the local
  * calendar day of `now`. The caller filters (search, scope); binned, archived and
  * still-snoozed tasks are left out here too, so a stale copy cannot draw them.
@@ -286,7 +296,7 @@ function startOfDay(value: Date) {
   return day.getTime()
 }
 
-/** The task a repeating one rolled into when it was finished (todos/service.mjs applyStatusChange), found among tasks that were not there before. */
+/** The task a repeating one rolled into when it was finished (todos/service.ts applyStatusChange), found among tasks that were not there before. */
 export function rolledOccurrence(before: Pick<Todo, 'id' | 'title' | 'recurrence'>, beforeIds: ReadonlySet<string>, after: readonly Todo[]): Todo | null {
   if (!before.recurrence) return null
   return after.find((todo) => !beforeIds.has(todo.id) && todo.id !== before.id && todo.status === 'todo'
@@ -295,7 +305,7 @@ export function rolledOccurrence(before: Pick<Todo, 'id' | 'title' | 'recurrence
 
 /**
  * Whether finishing a task rolls its next occurrence on the bridge
- * (todos/service.mjs applyStatusChange): any repeating task with a due date. Nothing
+ * (todos/service.ts applyStatusChange): any repeating task with a due date. Nothing
  * owns completion any more, so an issue link or a link left by the retired sheet sync
  * does not stop it.
  */

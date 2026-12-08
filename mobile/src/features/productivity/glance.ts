@@ -6,7 +6,7 @@
 // passing yesterday off as today. Known limits, both needing code outside the hub:
 // a write made on Overview reaches a tool's store only when that page next loads,
 // and a calendar answer carries no date range, so a days-old one can't be told apart.
-// Pure, so glance.test.mjs can run it.
+// Pure, so glance.test.ts can run it.
 import { habitTree, rowDone } from '../../lib/habits/groups'
 
 /** Local "YYYY-MM-DD" for a moment. */

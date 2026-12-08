@@ -7,7 +7,7 @@ import { pushError, pushSuccess } from '../../toast'
 import { copyText } from '../../clipboard'
 import { SettingsNote, SettingsPage, SettingsRow, SettingsSection } from './ui'
 
-// Settings → Security: the approval code (auth/approval-code.mjs, the second
+// Settings → Security: the approval code (auth/approval-code.ts, the second
 // credential that sending, running commands and opening prompts need, which an
 // agent holding the bridge secret does not have), the password, and sign-out.
 

@@ -74,7 +74,7 @@ describe('the socket', () => {
 
   it('names each panel with an id the bridge takes as its owner', () => {
     const a = newPanelOwner()
-    expect(a).toMatch(/^[0-9a-f]{32}$/) // browser/socket.mjs panelOwner: [A-Za-z0-9-]{16,64}
+    expect(a).toMatch(/^[0-9a-f]{32}$/) // browser/socket.ts panelOwner: [A-Za-z0-9-]{16,64}
     expect(newPanelOwner()).not.toBe(a)
   })
 

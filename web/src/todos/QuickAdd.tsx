@@ -31,7 +31,7 @@ interface Props {
 }
 
 function chipText(hint: Hint, now: Date, projects: readonly Project[]) {
-  if (hint.kind === 'due' && hint.dueDate) return dueText(hint.dueDate, now)
+  if (hint.kind === 'due' && hint.dueDate) return dueText(hint.dueDate, now, 'todo', hint.dueWhen)
   if (hint.kind === 'priority' && hint.priority) return priorityLabel(hint.priority)
   return folderLabel(hint.folderId, projects)
 }
@@ -56,6 +56,7 @@ const QuickAdd = forwardRef<QuickAddHandle, Props>(function QuickAdd({ now, fold
     const fields: TodoPatch & { title: string } = {
       title,
       dueDate: parsed.dueDate,
+      ...(parsed.dueWhen ? { dueWhen: parsed.dueWhen } : {}),
       ...(folderId ? { folderId } : {}),
       ...(parsed.priority ? { priority: parsed.priority } : {}),
     }

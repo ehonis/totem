@@ -1,5 +1,5 @@
 // Where a Settings link lands in the app, decided without touching the router so
-// it can be tested on its own (paneRoutes.test.mjs). A link names a web section
+// it can be tested on its own (paneRoutes.test.ts). A link names a web section
 // (/settings/<sub>#<row>); the retired ones go where their settings went, as the
 // web's router does with MOVED_SECTIONS.
 import { MOVED_SECTIONS, SETTINGS_SECTIONS, type SettingsSection } from '../../lib/components/settings/sections.ts'

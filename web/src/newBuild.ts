@@ -35,10 +35,11 @@ export function shouldReload(o: { running: string | null; served: string | null;
   return o.idleMs >= IDLE_MS && !o.unsentText
 }
 
-export function watchForNewBuild(): void {
+/** Watches for a deploy and reloads when that is safe. Returns the teardown (tests). */
+export function watchForNewBuild(reload: () => void = () => location.reload()): () => void {
   const running = runningBuild()
   // The Vite dev server serves /src/main.tsx, not a hashed bundle.
-  if (!running) return
+  if (!running) return () => {}
   let served: string | null = null
   let lastInput = Date.now()
   let reloading = false
@@ -47,7 +48,7 @@ export function watchForNewBuild(): void {
     if (reloading) return
     if (shouldReload({ running, served, hidden: document.visibilityState === 'hidden', idleMs: Date.now() - lastInput, unsentText: hasUnsentText(), downloading: downloads.getSnapshot().some(downloadActive) })) {
       reloading = true
-      location.reload()
+      reload()
     }
   }
   const check = async () => {
@@ -60,12 +61,27 @@ export function watchForNewBuild(): void {
     decide()
   }
 
-  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
-    window.addEventListener(type, () => { lastInput = Date.now() }, { passive: true, capture: true })
+  const touched = () => { lastInput = Date.now() }
+  // Coming back counts as activity. The desktop app only hides its window when
+  // closed, so the last key press is from before it was hidden: without this the
+  // window reloaded under the owner the moment it was shown again, taking with it
+  // whatever the hotkey had just opened. Hidden still reloads at once (decide).
+  const onReturn = () => {
+    if (document.visibilityState === 'visible') touched()
+    void check()
   }
-  document.addEventListener('visibilitychange', () => { void check() })
-  window.addEventListener('focus', () => { void check() })
-  window.setInterval(() => { void check() }, CHECK_MS)
+  const inputs = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+  for (const type of inputs) window.addEventListener(type, touched, { passive: true, capture: true })
+  document.addEventListener('visibilitychange', onReturn)
+  window.addEventListener('focus', onReturn)
+  const checker = window.setInterval(() => { void check() }, CHECK_MS)
   // Once a new build is known, a quiet minute is enough; no need to wait for the next check.
-  window.setInterval(decide, 30_000)
+  const decider = window.setInterval(decide, 30_000)
+  return () => {
+    for (const type of inputs) window.removeEventListener(type, touched, { capture: true })
+    document.removeEventListener('visibilitychange', onReturn)
+    window.removeEventListener('focus', onReturn)
+    window.clearInterval(checker)
+    window.clearInterval(decider)
+  }
 }

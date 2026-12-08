@@ -12,36 +12,44 @@ import { installWorkAuth } from './work/state'
 import { useShortcuts, useCommand } from './useShortcuts'
 import { useInboxCount, describeInboxCount } from './useInboxCount'
 import AuthGate from './components/AuthGate'
-import OverviewView from './components/OverviewView'
+import { PAGES, PRELOAD_ORDER, preloadPages } from './pages'
+// Pages load on demand (pages.ts); their styles stay in the first sheet, each where
+// its page's import used to be, so the cascade is what it always was (page-css.ts).
+import './components/OverviewView?page-css'
+// Not lazy: the chat's approval cards draw its cards (chat/InboxCardRow.tsx), so it is in the first bundle anyway.
 import InboxView from './components/InboxView'
-import ProductivityView from './components/ProductivityView'
-import BrainView from './components/BrainView'
-import SearchView from './components/SearchView'
-import DevView from './components/DevView'
-import FleetView from './fleet/FleetView'
-import CliproxyView from './cliproxy/CliproxyView'
+import './components/ProductivityView?page-css'
+import './components/BrainView?page-css'
+import './components/SearchView?page-css'
+import './components/DevView?page-css'
+import './fleet/FleetView?page-css'
+import './cliproxy/CliproxyView?page-css'
 import { useCliproxyStatus } from './cliproxy/api'
+import './home/HomeView?page-css'
+import { useHomeStatus, withHomeTab } from './home/status'
 import ChatView from './components/ChatView'
-import MessagesView from './messages/MessagesView'
+import './messages/MessagesView?page-css'
 import { useAppleStatus } from './messages/useAppleStatus'
 import { appleEnabled } from './messages/api'
-import ScreenView from './screen/ScreenView'
+import './screen/ScreenView?page-css'
 import { useScreenStatus } from './screen/useScreenStatus'
 import { screenEnabled } from './screen/api'
+import TitleStripUsage from './components/TitleStrip'
 import { Rail, SidePanel, MobileBar, MobileDrawer, NewChatFab, usePanelOpen, useEdgeSwipe } from './components/Shell'
 import { requestVoice, useChat } from './chat/store'
 import { newChatInScope } from './chat/ChatsNav'
 import { requestNewChat } from './chat/draftsWeb'
-import TotemsView from './components/TotemsView'
+import './components/TotemsView?page-css'
 import TotemsIcon from './components/TotemsIcon'
-import SettingsView from './components/SettingsView'
-import TerminalPanel from './components/TerminalPanel'
+import './components/SettingsView?page-css'
+import './components/TerminalPanel?page-css'
 import UsageQuickPanels from './components/UsageQuickPanels'
 import ShortcutOverlay from './components/ShortcutOverlay'
 import NotificationCenter from './components/NotificationCenter'
-import { getNotificationHistory } from './push'
+import { useUnreadNotifications } from './useUnreadNotifications'
 import ToastHost from './components/ToastHost'
 import TaskCardHost from './work/TaskCard'
+import ThreadSearchHost from './chat/ThreadSearch'
 import { installTaskNav } from './work/card'
 import HabitCheckin from './components/HabitCheckin'
 import RunningChats from './chat/RunningChats'
@@ -59,7 +67,6 @@ const PRIMARY_TABS: TabDef[] = [
   { id: 'search', label: 'Search', icon: NAV_ICONS.search },
   { id: 'chat', label: 'Chat', icon: NAV_ICONS.chat },
   { id: 'productivity', label: 'Productivity', icon: NAV_ICONS.productivity },
-  { id: 'inbox', label: 'Inbox', icon: NAV_ICONS.inbox },
   // CI, reviews and runners across the repos in data/dev.json, plus outside alerts.
   { id: 'dev', label: 'Dev', icon: NAV_ICONS.dev },
   // The owner's machines: health, uptime, resources, power and its cost.
@@ -68,8 +75,8 @@ const PRIMARY_TABS: TabDef[] = [
 
 // No longer on the nav: Brain opens from the Overview's app row, Code is the last
 // section of Dev, and the AI workshop (Studio's skills/jobs/connections, and Logs)
-// lives in Settings. Totems are on the rail, after Chat (TOTEMS_TAB_DEF): the
-// chats panel lists the owner's chats only.
+// lives in Settings. Totems open from the rail's logo (TOTEMS_TAB_DEF is the
+// phone drawer's row, after Chat): the chats panel lists the owner's chats only.
 // Their routes still work, so links and shortcuts to them keep landing.
 const MORE_TABS: TabDef[] = []
 
@@ -78,15 +85,20 @@ const MORE_TABS: TabDef[] = []
 // explains itself. Chat's two bubbles are taken, so this is the single round one.
 const MESSAGES_TAB_DEF: TabDef = { id: 'messages', label: 'Messages', icon: NAV_ICONS.messages }
 
-// The desktop of the machine Totem runs on (SCREEN_ENABLED). On the desktop rail
-// only, never in the phone drawer; /screen on a phone explains itself.
+// The desktop of the machine Totem runs on (SCREEN_ENABLED). Not on the rail: a
+// Screen button on Fleet opens it, and the rail lights Fleet while it is open.
+// Never in the phone drawer; /screen on a phone explains itself.
 const SCREEN_TAB_DEF: TabDef = { id: 'screen', label: 'Screen', icon: NAV_ICONS.screen }
 
 // The logins CLIProxy pools (cliproxy/), on the rail only once the proxy is set up
 // (CLIPROXY_URL and a key); /cliproxy explains itself either way.
 const CLIPROXY_TAB_DEF: TabDef = { id: 'cliproxy', label: 'CLIProxy', icon: NAV_ICONS.cliproxy }
 
-// On the rail and in the drawer right after Chat, with a badge for reports waiting.
+// Totem Home (home/): the room, music, health and automations, on the rail and in
+// the phone drawer after Fleet once Home Assistant is set up; /home explains itself either way.
+const HOME_TAB_DEF: TabDef = { id: 'home', label: 'Home', icon: NAV_ICONS.home }
+
+// The rail's logo opens it (badge for reports waiting); in the drawer right after Chat.
 const TOTEMS_TAB_DEF: TabDef = { id: 'totems', label: 'Totems', icon: TotemsIcon }
 
 // Settings lives at the bottom of the sidebar (replacing the old Disconnect link).
@@ -95,8 +107,10 @@ const TOTEMS_TAB_DEF: TabDef = { id: 'totems', label: 'Totems', icon: TotemsIcon
 const SETTINGS_TAB = 'settings'
 // Pages drawn over a moving colour glow (glow.css). The chat, editors and the
 // Totems scene keep a plain background.
-const GLOW_TABS = new Set(['overview', 'productivity', 'inbox', 'search', 'messages', 'fleet', SETTINGS_TAB])
+const GLOW_TABS = new Set(['overview', 'productivity', 'inbox', 'search', 'messages', 'fleet', 'home', SETTINGS_TAB])
 const SETTINGS_TAB_DEF: TabDef = { id: SETTINGS_TAB, label: 'Settings', icon: NAV_ICONS.settings }
+// Inbox sits at the rail's foot, just above Settings; in the drawer it keeps its place after Productivity.
+const INBOX_TAB_DEF: TabDef = { id: 'inbox', label: 'Inbox', icon: NAV_ICONS.inbox }
 
 // The bottom bar fits five items with a readable label under each; past that the
 // row silently scrolled and the last tabs sat off the right edge where nothing
@@ -138,11 +152,12 @@ export default function App() {
   // /settings/providers, /chat?thread=…. See router.ts.
   const [route, setRoute] = useState<Route>(() => parseLocation(window.location, getSettings().landingTab))
   const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [panelOpen, setPanelOpen] = usePanelOpen()
+  const [panelOpen, setPanelOpen] = usePanelOpen(route.tab === 'messages')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // On a phone an open Messages thread brings its own header (back, picture, name).
+  const [messagesDetail, setMessagesDetail] = useState(false)
   // Not under the Settings dialog: the drawer would open hidden beneath it.
   useEdgeSwipe(narrow && route.tab !== SETTINGS_TAB, drawerOpen, setDrawerOpen)
-  const [unreadNotifications, setUnreadNotifications] = useState(0)
 
   // Normalise the address bar once on boot: a legacy ?tab= link, or a bare "/"
   // resolved through the landing-tab pref, becomes the path it now maps to.
@@ -238,20 +253,8 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  // The badge on the utilities button. Polled rather than pushed: the count only
-  // changes when the bridge raises something, and a minute late on a dot is not a
-  // failure worth a socket.
-  useEffect(() => {
-    let alive = true
-    const read = () => {
-      getNotificationHistory()
-        .then((data) => { if (alive) setUnreadNotifications(data.unread) })
-        .catch(() => { /* the bell is not worth an error screen */ })
-    }
-    read()
-    const timer = setInterval(read, 60_000)
-    return () => { alive = false; clearInterval(timer) }
-  }, [notificationsOpen])
+  // The badge on the utilities button (useUnreadNotifications.ts).
+  const unreadNotifications = useUnreadNotifications(notificationsOpen)
 
   const tab = route.tab
   const settingsOpen = tab === SETTINGS_TAB
@@ -294,6 +297,7 @@ export default function App() {
   const { status: appleStatus, refresh: refreshAppleStatus } = useAppleStatus(unlocked, onAuthError)
   const { status: screenStatus, refresh: refreshScreenStatus } = useScreenStatus(unlocked, onAuthError)
   const { configured: cliproxyConfigured } = useCliproxyStatus(unlocked, onAuthError)
+  const { status: homeStatus } = useHomeStatus(unlocked, onAuthError)
 
   const toggleTerminal = useCallback(() => {
     setTerminalOpen((prev) => {
@@ -335,6 +339,17 @@ export default function App() {
   useEffect(() => installWorkAuth(onAuthError), [onAuthError])
 
   const terminalVisible = Boolean(terminalAvailable) && terminalOpen
+
+  // Every page's code, fetched while the window is idle once signed in, so a rail
+  // click draws at once as it did when everything was in one bundle (pages.ts).
+  useEffect(() => {
+    if (!unlocked) return
+    return preloadPages(PRELOAD_ORDER.map((id) => PAGES[id]))
+  }, [unlocked])
+  // The terminal's (xterm) only where the bridge has it switched on.
+  useEffect(() => {
+    if (terminalAvailable) return preloadPages([PAGES.terminal])
+  }, [terminalAvailable])
 
   // Reflect appearance prefs on the document root so they apply app-wide.
   useEffect(() => {
@@ -379,18 +394,22 @@ export default function App() {
   // Every tab is on the rail (desktop) or in the drawer (phone); nothing is
   // folded under "More" any more.
   const chatAt = PRIMARY_TABS.findIndex((t) => t.id === 'chat') + 1
-  const allTabs = [...PRIMARY_TABS.slice(0, chatAt), TOTEMS_TAB_DEF, ...PRIMARY_TABS.slice(chatAt), ...MORE_TABS]
+  const workAt = PRIMARY_TABS.findIndex((t) => t.id === 'productivity') + 1
+  const allTabs = withHomeTab([
+    ...PRIMARY_TABS.slice(0, chatAt), TOTEMS_TAB_DEF, ...PRIMARY_TABS.slice(chatAt, workAt), INBOX_TAB_DEF, ...PRIMARY_TABS.slice(workAt), ...MORE_TABS,
+  ], homeStatus, HOME_TAB_DEF)
+  // The desktop rail is slimmer: Totems is the logo, Inbox is at the foot, Screen is a button on Fleet.
   const railTabs = [
-    ...allTabs,
+    ...withHomeTab([...PRIMARY_TABS, ...MORE_TABS], homeStatus, HOME_TAB_DEF),
     ...(cliproxyConfigured ? [CLIPROXY_TAB_DEF] : []),
-    ...(screenEnabled(screenStatus) ? [SCREEN_TAB_DEF] : []),
     ...(appleEnabled(appleStatus) ? [MESSAGES_TAB_DEF] : []),
   ]
+  const railActive = tab === 'screen' ? 'fleet' : tab
   const badges: Record<string, { count: number; title?: string }> = {
     ...(inboxOpen ? { inbox: { count: inboxOpen, title: describeInboxCount(inboxOpen, inboxByKind) } } : {}),
     ...(totemReports ? { totems: { count: totemReports, title: totemReports === 1 ? 'A totem has a report waiting' : `${totemReports} totems have reports waiting` } } : {}),
   }
-  const tabLabel = [...allTabs, CLIPROXY_TAB_DEF, MESSAGES_TAB_DEF, SCREEN_TAB_DEF].find((t) => t.id === pageTab)?.label || 'Totem'
+  const tabLabel = [...allTabs, HOME_TAB_DEF, CLIPROXY_TAB_DEF, MESSAGES_TAB_DEF, SCREEN_TAB_DEF].find((t) => t.id === pageTab)?.label || 'Totem'
   const openChat = () => selectTab('chat')
   // As the panel's New chat: in the project the list is scoped to, else at Home (chat/ChatsNav.tsx).
   const newChat = () => { newChatInScope(); requestNewChat(); selectTab('chat') }
@@ -403,8 +422,9 @@ export default function App() {
       {!narrow && (
         <Rail
           tabs={railTabs}
+          foot={[INBOX_TAB_DEF]}
           bottom={SETTINGS_TAB_DEF}
-          active={tab}
+          active={railActive}
           onSelect={selectTab}
           panelOpen={panelOpen}
           onTogglePanel={() => setPanelOpen(!panelOpen)}
@@ -418,7 +438,7 @@ export default function App() {
       <main className="main" data-glow={GLOW_TABS.has(pageTab) ? pageTab : undefined}>
         {GLOW_TABS.has(pageTab) && <div className="page-glow" aria-hidden />}
         {/* The chat draws its own top bar; every other screen gets ChatGPT's. */}
-        {narrow && pageTab !== 'chat' && (
+        {narrow && pageTab !== 'chat' && !(pageTab === 'messages' && messagesDetail) && (
           <MobileBar
             title={tabLabel}
             onMenu={() => setDrawerOpen(true)}
@@ -428,27 +448,34 @@ export default function App() {
         )}
         {/* Keep Chat mounted so its conversation survives tab switches. */}
         <ChatView visible={pageTab === 'chat'} onAuthError={onAuthError} onOpenMenu={() => setDrawerOpen(true)} panelOpen={panelOpen} onShowPanel={() => setPanelOpen(true)} onManageUsage={cliproxyConfigured ? () => selectTab('cliproxy') : undefined} />
-        {pageTab === 'overview' && <OverviewView onNavigate={navigate} onAuthError={onAuthError} />}
+        {pageTab === 'overview' && <PAGES.overview onNavigate={navigate} onAuthError={onAuthError} />}
         {/* `/inbox#P12` is a release notification's "tap to update" link. */}
         {pageTab === 'inbox' && <InboxView onAuthError={onAuthError} focusId={page.hash} />}
         {pageTab === 'productivity' && (
-          <ProductivityView app={page.app || ''} onApp={selectApp} onAuthError={onAuthError} />
+          <PAGES.productivity app={page.app || ''} onApp={selectApp} onAuthError={onAuthError} />
         )}
-        {pageTab === 'search' && <SearchView onAuthError={onAuthError} onNavigate={navigate} />}
-        {pageTab === 'brain' && <BrainView onAuthError={onAuthError} openPath={page.hash ? safeDecode(page.hash) : undefined} />}
-        {pageTab === 'dev' && <DevView onAuthError={onAuthError} />}
+        {pageTab === 'search' && <PAGES.search onAuthError={onAuthError} onNavigate={navigate} />}
+        {pageTab === 'brain' && <PAGES.brain onAuthError={onAuthError} openPath={page.hash ? safeDecode(page.hash) : undefined} />}
+        {pageTab === 'dev' && <PAGES.dev onAuthError={onAuthError} />}
         {pageTab === 'fleet' && (
-          <FleetView onAuthError={onAuthError} deviceId={page.hash ? safeDecode(page.hash) : null} onOpen={(id) => navigate({ tab: 'fleet', hash: id })} />
+          <PAGES.fleet
+            onAuthError={onAuthError}
+            deviceId={page.hash ? safeDecode(page.hash) : null}
+            onOpen={(id) => navigate({ tab: 'fleet', hash: id })}
+            onOpenScreen={!narrow && screenEnabled(screenStatus) ? () => selectTab('screen') : undefined}
+          />
         )}
-        {pageTab === 'cliproxy' && <CliproxyView onAuthError={onAuthError} onNavigate={navigate} />}
+        {pageTab === 'home' && <PAGES.home sub={page.sub} hash={page.hash ? safeDecode(page.hash) : null} onNavigate={navigate} onAuthError={onAuthError} />}
+        {pageTab === 'cliproxy' && <PAGES.cliproxy onAuthError={onAuthError} onNavigate={navigate} />}
         {pageTab === 'messages' && (
-          <MessagesView status={appleStatus} onRefreshStatus={refreshAppleStatus} onAuthError={onAuthError} narrow={narrow} />
+          <PAGES.messages status={appleStatus} onRefreshStatus={refreshAppleStatus} onAuthError={onAuthError} narrow={narrow} onDetailChange={setMessagesDetail} />
         )}
-        {pageTab === 'screen' && <ScreenView status={screenStatus} onRefreshStatus={refreshScreenStatus} narrow={narrow} />}
-        {pageTab === 'totems' && <TotemsView onAuthError={onAuthError} onOpenChat={openChat} />}
+        {pageTab === 'screen' && <PAGES.screen status={screenStatus} onRefreshStatus={refreshScreenStatus} narrow={narrow} />}
+        {pageTab === 'totems' && <PAGES.totems onAuthError={onAuthError} onOpenChat={openChat} />}
       </main>
+      {!narrow && <TitleStripUsage onManage={cliproxyConfigured ? () => selectTab('cliproxy') : undefined} />}
       {settingsOpen && (
-        <SettingsView
+        <PAGES.settings
           onAuthError={onAuthError}
           subTab={route.sub || undefined}
           onSubTab={selectSettings}
@@ -475,7 +502,7 @@ export default function App() {
           unread={unreadNotifications}
         />
       )}
-      {terminalVisible && <TerminalPanel open onClose={toggleTerminal} />}
+      {terminalVisible && <PAGES.terminal open onClose={toggleTerminal} />}
       <NotificationCenter
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
@@ -504,6 +531,7 @@ export default function App() {
       <RunningChats onOpenChat={openChat} onShowPanel={showPanel} narrow={narrow} />
       {/* A task's settings, floating at the page's top right (chats panel, task strip, Tasks page). */}
       <TaskCardHost />
+      <ThreadSearchHost onOpenChat={openChat} />
       <ShortcutOverlay chord={chord} />
       <ToastHost />
       <DownloadActivity />

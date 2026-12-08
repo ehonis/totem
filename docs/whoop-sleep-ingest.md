@@ -7,13 +7,13 @@ re-scored.
 
 **The grant is Bushido's** (since 2026-10-14). Bushido, the training app, holds the
 owner's WHOOP login and OAuth client; Totem holds no WHOOP credentials and asks
-Bushido for the nights through `whoop/remote.mjs`. WHOOP rotates the refresh token
+Bushido for the nights through `whoop/remote.ts`. WHOOP rotates the refresh token
 on every refresh and voids the old one, so exactly one process may hold it. Never
 give Totem a grant of its own again, or two refreshers rotate each other's tokens
 away and one of them stops working without a sound.
 
 What stays in Totem: the habit, the job, which date a night is filed under, and the
-rule about which entries a sync may rewrite (`syncWhoopSleep` in `bridge.mjs`).
+rule about which entries a sync may rewrite (`syncWhoopSleep` in `bridge.ts`).
 
 ## Where to manage it
 
@@ -102,7 +102,7 @@ Scheduling is the job engine's (`docs/jobs.md`), not this feature's: it's an
 agentless job, so it picks no AI, and a run the box slept through is caught up
 within the job's grace window rather than lost.
 
-`syncWhoopSleep` in `bridge.mjs` asks Bushido for the nights over the last
+`syncWhoopSleep` in `bridge.ts` asks Bushido for the nights over the last
 `WHOOP_SLEEP_DAYS` (3) days: `whoop.sleepNights({ start, end, value })`, which is
 `POST <BUSHIDO_API_URL or BUSHIDO_URL>/api/whoop/owner` with
 `{ method: 'sleepNights', args: [{ start, end, value }] }` and `BUSHIDO_API_TOKEN`.

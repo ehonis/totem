@@ -1,9 +1,9 @@
-// Every known token shape (chat/redact.corpus.mjs, the corpus the bridge's test runs
+// Every known token shape (chat/redact.corpus.ts, the corpus the bridge's test runs
 // too), through every serializer that carries text the owner typed or a connector
 // supplied, and into the file name. The shapes are built at runtime from pieces, so
 // no literal in the repository looks like a credential.
 import { describe, expect, it } from 'vitest'
-import { ORDINARY, fill, shapes } from '../../../../chat/redact.corpus.mjs'
+import { ORDINARY, fill, shapes } from '../../../../chat/redact.corpus.ts'
 import {
   contextFileName, contextMarkdown, devRepoContext, fleetDeviceContext, goalContext, settingsContext,
   tasksContext, todoContext, type ChatContext,

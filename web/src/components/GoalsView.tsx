@@ -57,7 +57,7 @@ export default function GoalsView({ onAuthError }: { onAuthError: () => void }) 
    * what actually got done. The arrows step to any period of the tab's type, asking
    * the server for the window containing the day just outside the one on screen. The
    * client never learns where a week starts; it only knows "the day before" — so the
-   * calendar lives in exactly one place, goals/periods.mjs, arrows or no arrows.
+   * calendar lives in exactly one place, goals/periods.ts, arrows or no arrows.
    */
   const [anchor, setAnchor] = useState<{ type: GoalPeriodType; start: string } | null>(null)
   // The window the list is showing, from the server. Held separately from the goals
@@ -147,7 +147,7 @@ export default function GoalsView({ onAuthError }: { onAuthError: () => void }) 
    * identical figure and look broken. It pulls from Strava first.
    *
    * This is the one place allowed to spend an API read, and only because a person pressed
-   * it. `goals/sources.mjs` still never syncs on its own: a dashboard left open on a
+   * it. `goals/sources.ts` still never syncs on its own: a dashboard left open on a
    * second monitor must not be able to burn a rate limit.
    *
    * A failed sync does not stop the reload. Strava may simply not be connected, and

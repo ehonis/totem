@@ -56,7 +56,7 @@ describe('settings search', () => {
       voice: ['components/VoiceSettings.tsx'],
       notifications: ['components/NotificationsSettings.tsx'],
       shortcuts: ['components/ShortcutsSettings.tsx'],
-      providers: ['components/ProvidersView.tsx', 'components/settings/ProviderDefaults.tsx', 'components/settings/ApiKeysSection.tsx'],
+      providers: ['components/ProvidersView.tsx', 'components/settings/ProviderDefaults.tsx', 'components/settings/ApiKeysSection.tsx', 'hosts/HostsSection.tsx'],
       usage: ['components/UsageView.tsx'],
       skills: ['components/SkillsView.tsx'],
       connections: ['components/McpSettingsView.tsx', 'components/ClaudeToolsPanel.tsx', 'components/DataConnectionsPanel.tsx', 'sources/SourceHealthPanel.tsx'],

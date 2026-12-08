@@ -45,7 +45,7 @@ export const CHANNEL_META: Record<string, any> = {
 
 // Which agent backend served each request. Order pins the four known providers
 // first; any other id falls through with a generic label/color.
-export const PROVIDER_ORDER = ['cursor', 'codex', 'claude', 'opencode']
+export const PROVIDER_ORDER = ['cursor', 'codex', 'claude', 'antigravity', 'opencode']
 export const PROVIDER_META: Record<string, any> = {
   cursor: { label: 'Cursor', color: '#5b8cff' },
   codex: { label: 'Codex', color: '#f3f4f6' },

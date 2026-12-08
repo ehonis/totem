@@ -16,6 +16,8 @@ vi.mock('./store', () => ({
   startTaskDraft: vi.fn(),
   createProject: (...args: unknown[]) => createProject(...args),
   projectById: () => undefined,
+  onChatWake: () => () => {},
+  loadPrefs: vi.fn(),
 }))
 vi.mock('./api', () => ({ holdUploads: vi.fn(async () => ({ held: [], missing: [] })), deleteUpload: vi.fn() }))
 vi.mock('../toast', () => ({ pushToast: vi.fn(), pushError: vi.fn() }))
@@ -80,7 +82,7 @@ describe('a task picked from the new-chat page', () => {
 })
 
 describe('$task: a task made in the composer', () => {
-  const fields = { title: 'Renew passport', dueDate: null, priority: null, folderId: null }
+  const fields = { title: 'Renew passport', dueDate: null, dueWhen: null, priority: null, folderId: null }
 
   it('makes the task and starts a chat for it with an empty box', async () => {
     fake.threads = []
@@ -137,12 +139,67 @@ describe('$ghost and a new folder, picked from the `$` menu', () => {
     fake.projects = []
   })
 
-  it('a folder the bridge refuses leaves the words where they were', async () => {
+  it('a folder the bridge refuses leaves the words as they were, `$…` and all, and says so', async () => {
+    const home = drafts.keyAt({ kind: 'home' })
+    drafts.write(home, { text: 'keep me $receipts' }, { place: { kind: 'home' } })
+    createProject.mockRejectedValueOnce(new Error('nope'))
+    const made = withKind(() => {}).pickDestination({ kind: 'new-folder', key: 'new-folder:acme', name: 'Receipts', parent: { id: 'acme' } as any }, 'keep me', 0)
+    expect(await made).toBe(false)
+    expect(createProject).toHaveBeenLastCalledWith({ name: 'Receipts', parentId: 'acme' }, { open: false })
+    expect(drafts.get().drafts[home].text).toBe('keep me $receipts')
+  })
+
+  it('words typed while the folder is being made are kept; only the `$…` leaves them', async () => {
+    fake.threads = []
+    const home = drafts.keyAt({ kind: 'home' })
+    drafts.write(home, { text: 'sort the 1099s $taxx' }, { place: { kind: 'home' } })
+    let land: (p: { id: string; name: string }) => void = () => {}
+    createProject.mockImplementationOnce(() => new Promise((r) => { land = r }))
+    const made = withKind(() => {}).pickDestination({ kind: 'new-folder', key: 'new-project', name: 'Taxx' }, 'sort the 1099s', 0, '$taxx')
+    // He types on in the box while it is made.
+    drafts.write(home, { text: 'sort the 1099s $taxx and the W-2s' }, { place: { kind: 'home' } })
+    fake.projects = [{ id: 'taxx' }]
+    land({ id: 'taxx', name: 'Taxx' })
+    expect(await made).toBe(true)
+    expect(drafts.get().drafts[drafts.keyAt({ kind: 'project', id: 'taxx' })]?.text).toBe('sort the 1099s and the W-2s')
+    fake.projects = []
+  })
+
+  it('a made folder resolves true, and the moved draft tells the chat view its new key', async () => {
+    fake.threads = []
+    const onMoved = vi.fn()
     const home = drafts.keyAt({ kind: 'home' })
     drafts.write(home, { text: 'x' }, { place: { kind: 'home' } })
-    createProject.mockRejectedValueOnce(new Error('nope'))
-    withKind(() => {}).pickDestination({ kind: 'new-folder', key: 'new-folder:acme', name: 'Receipts', parent: { id: 'acme' } as any }, 'keep me', 0)
-    await vi.waitFor(() => expect(createProject).toHaveBeenLastCalledWith({ name: 'Receipts', parentId: 'acme' }, { open: false }))
-    expect(drafts.get().drafts[home].text).toBe('keep me')
+    createProject.mockResolvedValueOnce({ id: 'rcpt', name: 'Receipts' })
+    fake.projects = [{ id: 'rcpt' }]
+    const view = renderHook(() => useChatDrafts({
+      activeId: null, active: null, scopeProject: undefined, draftTaskId: null, draftKind: 'regular', setDraftKind: () => {},
+      composer: { current: null }, slot: '', visible: false, editing: false, onEditFiles: () => {}, onMoved,
+    })).result.current
+    expect(await view.pickDestination({ kind: 'new-folder', key: 'new-project', name: 'Receipts' }, 'file these', 0)).toBe(true)
+    const moved = drafts.keyAt({ kind: 'project', id: 'rcpt' })
+    expect(drafts.get().drafts[moved]?.text).toBe('file these')
+    expect(onMoved).toHaveBeenLastCalledWith(home, moved)
+    fake.projects = []
+  })
+})
+
+// #380: `$pin` or `$snooze`, then `$harbor`: the options are keyed by the draft, which a move re-keys.
+describe('a draft moved by `$` names its new key', () => {
+  it('reports the old and new key when a place is picked, so what was picked for it goes along', () => {
+    fake.threads = []
+    fake.projects = [{ id: 'harbor' }]
+    const onMoved = vi.fn()
+    const home = drafts.keyAt({ kind: 'home' })
+    drafts.write(home, { text: 'x' }, { place: { kind: 'home' } })
+    renderHook(() => useChatDrafts({
+      activeId: null, active: null, scopeProject: undefined, draftTaskId: null, draftKind: 'regular', setDraftKind: () => {},
+      composer: { current: null }, slot: '', visible: false, editing: false, onEditFiles: () => {}, onMoved,
+    })).result.current.pickDestination({ kind: 'project', key: 'p:harbor', name: 'harbor', project: { id: 'harbor' } as any }, 'pay it', 0)
+    const moved = drafts.keyAt({ kind: 'project', id: 'harbor' })
+    expect(moved).not.toBe(home)
+    expect(onMoved).toHaveBeenCalledWith(home, moved)
+    expect(drafts.get().drafts[moved]?.text).toBe('pay it')
+    fake.projects = []
   })
 })

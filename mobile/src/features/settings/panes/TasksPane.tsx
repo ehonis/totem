@@ -16,6 +16,8 @@ import { folderLabel } from '../../todos/folders'
 import { useFolders } from '../../todos/useFolders'
 import { IntegrationSection } from '../integrations'
 import { Code, Field, Loading, Picker, Row, Section } from '../ui'
+import { SnoozePresetsRow } from '../SnoozePresetsRow'
+import { setTaskPreferences } from '../../todos/store'
 
 /**
  * Settings → Tasks › Task sheet › File rows in: the chat project or folder the sheet's
@@ -146,6 +148,37 @@ function RetentionSection() {
   )
 }
 
+/** Settings → Tasks › Snooze options: every task's and sheet row's snooze menu. */
+function SnoozeSection() {
+  const [saved, setSaved] = useState<unknown>(undefined)
+  const [error, setError] = useState('')
+  const fail = (e: unknown) => { if (!(e instanceof AuthError)) setError(e instanceof ApiError ? e.message : String(e)) }
+  useEffect(() => { getTodoPreferences().then((r) => setSaved(r.preferences.snoozePresets ?? null)).catch(fail) }, [])
+  const footer = error ? <T size={12.5} lineHeight={17} color={colors.red}>{error}</T> : undefined
+  return (
+    <Section id="task-snooze" title="Snooze" footer={footer}>
+      {saved === undefined ? <Loading error={error} /> : (
+        <SnoozePresetsRow
+          id="task-snooze-options"
+          list="task"
+          saved={saved}
+          onSave={async (snoozePresets) => {
+            setError('')
+            try {
+              const next = (await updateTodoPreferences({ snoozePresets })).preferences
+              setSaved(next.snoozePresets ?? null)
+              // Every task menu in the app reads the board's copy.
+              setTaskPreferences(next)
+              success()
+            } catch (e) { fail(e); throw e }
+          }}
+          description="Choices in every task’s and sheet row’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
+        />
+      )}
+    </Section>
+  )
+}
+
 export default function TasksPane() {
   return (
     <>
@@ -161,6 +194,8 @@ export default function TasksPane() {
           <SheetFeedStatus fields={info.fields} />
         </>}
       </IntegrationSection>
+
+      <SnoozeSection />
 
       <RetentionSection />
     </>

@@ -5,7 +5,7 @@ third-party MCP server. Agents can search, read, label, archive, trash and draft
 **cannot send**. An email an agent wants sent goes into the Totem inbox, shown the way it
 will arrive, and the owner picks **Send**, **Save as draft** or **Skip** there.
 
-Code: `gmail/` (client and MIME), the "Gmail" blocks in `bridge.mjs` (tools, routes,
+Code: `gmail/` (client and MIME), the "Gmail" blocks in `bridge.ts` (tools, routes,
 the `email` inbox kind), `web/src/components/McpSettingsView.tsx` (Settings → Connections
 › Accounts), `web/src/components/InboxView.tsx` (the email card).
 

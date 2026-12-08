@@ -1,4 +1,4 @@
-// The browser half of realtime voice (chat/voice.mjs is the bridge half).
+// The browser half of realtime voice (chat/voice.ts is the bridge half).
 //
 // One WebRTC call to OpenAI: the mic goes up as an audio track, Totem's voice
 // comes back as one, and JSON events ride a data channel.

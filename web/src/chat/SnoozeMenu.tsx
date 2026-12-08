@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { useDismiss } from './ui'
-import { snoozePresets, customSnooze, HOUR_MS } from './settle'
+import { customSnooze, HOUR_MS } from './settle'
+import { pickSnoozePreset, resolveSnoozePresets, snoozePassedMessage } from '../snooze/presets'
+import { pushError } from '../toast'
+import { useChatSnoozePresets } from '../snooze/settings'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -51,20 +54,29 @@ function CustomForm({ onSnooze, onCancel }: { onSnooze: (until: number) => void;
   )
 }
 
-/** The snooze popover: T3's presets with their wake times, then Custom…. */
+/** The snooze popover: Settings → Chat › Snooze options with their wake times, then Custom…. */
 export default function SnoozeMenu({ onSnooze, onClose }: { onSnooze: (until: number) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [custom, setCustom] = useState(false)
-  // Worked out when the menu opens, so "In 1 hour" means an hour from now.
-  const presets = useMemo(() => snoozePresets(new Date()), [])
+  const settings = useChatSnoozePresets()
+  // Worked out when the menu opens; a duration is worked out again on the pick (pickSnoozePreset).
+  const presets = useMemo(() => resolveSnoozePresets(new Date(), settings), [settings])
   useDismiss(true, ref, onClose)
   const pick = (until: number) => { onClose(); onSnooze(until) }
+  const pickPreset = (id: string) => {
+    const chosen = pickSnoozePreset({ shown: presets, id, now: new Date(), presets: settings })
+    if (chosen) return pick(chosen.until)
+    // A set time that passed while the menu was open: say so rather than close as if snoozed.
+    const row = presets.find((p) => p.id === id)
+    if (row) pushError(snoozePassedMessage(row.until))
+    onClose()
+  }
   return (
     <div className="vc-menu vc-thread-menu vc-snooze-menu" ref={ref} role="menu" onClick={(e) => e.stopPropagation()}>
       {custom ? <CustomForm onSnooze={pick} onCancel={() => setCustom(false)} /> : (
         <>
           {presets.map((p) => (
-            <button key={p.id} type="button" role="menuitem" onClick={() => pick(p.until)} title={new Date(p.until).toLocaleString()}>
+            <button key={p.id} type="button" role="menuitem" onClick={() => pickPreset(p.id)} title={new Date(p.until).toLocaleString()}>
               <span className="vc-snooze-label">{p.label}</span>
               <span className="vc-snooze-when">{p.when}</span>
             </button>

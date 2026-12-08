@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import {
   getHabits, createHabit, reorderHabits, updateHabit, deleteHabit, logHabit,
-  syncSleep, AuthError,
+  syncSleep, AuthError, getHabitShares, shareHabit, unshareHabit, updateSharePerson,
 } from '../api'
+import { friendMarks, friendProgress, sharedWith, shareLink, type FriendProgress, type SharesPayload } from '../habits/shares'
 import { useWhoopStatus, WhoopBushidoLink, WhoopStatusNote } from './WhoopConnection'
 import { COMMANDS } from '../shortcuts'
 import { useCommand } from '../useShortcuts'
@@ -10,6 +11,7 @@ import {
   Hi, PlusIcon, MinusIcon, ArrowPathIcon, XMarkIcon, TrashIcon,
   PencilSquareIcon, CheckIcon, ChatBubbleLeftEllipsisIcon, FireIcon, ArchiveBoxIcon, Bars3Icon, ArrowTopRightOnSquareIcon,
   ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChatBubbleLeftRightIcon, MoonIcon, SunIcon, CheckBadgeSolidIcon,
+  LinkIcon, LinkSlashIcon, ClipboardDocumentIcon, UserGroupIcon,
 } from '../icons'
 import { foldGroups, flattenTree, groupProgress, groupToggle, groupWords, habitTree, handLogged, rowDone } from '../habits/groups'
 import { startChatAbout } from '../chat/about/start'
@@ -164,6 +166,132 @@ function streakOf(habit: Habit, entries: Entries, today: string): number {
   return n
 }
 
+// ---------- sharing a habit with a friend (habits/share-http.ts) ----------
+
+/** Who a habit is shared with, each with their link, and a line to add someone. */
+function ShareSection({ habit, shares, onShares }: {
+  habit: Habit
+  shares: SharesPayload | null
+  onShares: (next: SharesPayload) => void
+}) {
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  // A new link or an ended one cannot be undone. Its icon only arms it; the act is a
+  // button on its own line below the row, never under the pointer that armed it, and
+  // it ignores clicks for a moment, so a double-click cannot get through.
+  const [armed, setArmed] = useState<{ id: string; action: 'rotate' | 'remove'; at: number } | null>(null)
+  const people = sharedWith(shares, habit.id)
+  const arm = (id: string, action: 'rotate' | 'remove') =>
+    setArmed((a) => (a?.id === id && a.action === action ? null : { id, action, at: Date.now() }))
+  const run = async (fn: () => Promise<SharesPayload>, done?: (next: SharesPayload) => void) => {
+    setBusy(true)
+    try { const next = await fn(); onShares(next); done?.(next) } catch (e: any) { pushToast(e.message, 'error') } finally { setBusy(false) }
+  }
+  const copy = async (url: string, who: string) => {
+    try { await navigator.clipboard.writeText(url); pushToast(`Copied ${who}’s link.`, 'success', { duration: 2500 }) } catch { pushToast(url, 'info', { duration: 8000 }) }
+  }
+  const add = () => {
+    const who = name.trim()
+    if (!who) return
+    void run(() => shareHabit(habit.id, who), (next) => {
+      setName('')
+      const p = next.people.find((x) => x.name.toLowerCase() === who.toLowerCase())
+      if (p) void copy(shareLink(p, window.location.origin), p.name)
+    })
+  }
+  return (
+    <div className="field hb-share">
+      <span>Shared with</span>
+      {people.length > 0 && (
+        <ul className="hb-share-list">
+          {people.map((p) => {
+            const url = shareLink(p, window.location.origin)
+            return (
+              <li key={p.id} className="hb-share-item">
+                <span className="hb-share-row">
+                  <span className="hb-share-who">
+                    <strong>{p.name}</strong>
+                    <span className="hb-share-meta">
+                      {p.lastSeenAt ? `Opened ${new Date(p.lastSeenAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : 'Not opened yet'}
+                      {p.devices > 0 ? ` · notifications on` : ''}
+                    </span>
+                  </span>
+                  <button type="button" className="pk-btn pk-compact" onClick={() => void copy(url, p.name)} title={url} aria-label={`Copy ${p.name}’s link`}>
+                    <Hi icon={ClipboardDocumentIcon} size={14} /> Copy link
+                  </button>
+                  <button
+                    type="button"
+                    className="pk-icon-btn"
+                    disabled={busy}
+                    aria-pressed={armed?.id === p.id && armed.action === 'rotate'}
+                    title="A new link; the old one stops working"
+                    aria-label={`Give ${p.name} a new link`}
+                    onClick={() => arm(p.id, 'rotate')}
+                  ><Hi icon={ArrowPathIcon} size={16} /></button>
+                  <button
+                    type="button"
+                    className="pk-icon-btn"
+                    disabled={busy}
+                    aria-pressed={armed?.id === p.id && armed.action === 'remove'}
+                    title={`End ${p.name}’s link for every habit, with their marks`}
+                    aria-label={`End ${p.name}’s link`}
+                    onClick={() => arm(p.id, 'remove')}
+                  ><Hi icon={TrashIcon} size={16} /></button>
+                  <button
+                    type="button"
+                    className="pk-icon-btn"
+                    disabled={busy}
+                    title={`Stop sharing ${habit.name} with ${p.name}; their link stays for anything else`}
+                    aria-label={`Stop sharing ${habit.name} with ${p.name}`}
+                    onClick={() => void run(() => unshareHabit(habit.id, p.id))}
+                  ><Hi icon={LinkSlashIcon} size={16} /></button>
+                </span>
+                {armed?.id === p.id && (
+                  <span className="hb-share-confirm" role="group" aria-label="Confirm">
+                    <span>
+                      {armed.action === 'remove'
+                        ? `End ${p.name}’s link? It stops working for every habit, and their marks are deleted.`
+                        : `Give ${p.name} a new link? The old one stops working at once.`}
+                    </span>
+                    <button type="button" className="pk-btn pk-compact" onClick={() => setArmed(null)}>Cancel</button>
+                    <button
+                      type="button"
+                      className={`pk-btn pk-compact${armed.action === 'remove' ? ' pk-danger' : ' pk-primary'}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (Date.now() - armed.at < 400) return
+                        const action = armed.action
+                        setArmed(null)
+                        void run(() => updateSharePerson(p.id, action))
+                      }}
+                    >{armed.action === 'remove' ? 'End link' : 'New link'}</button>
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <span className="hb-share-add">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
+          placeholder="Their name, e.g. Alex"
+          maxLength={40}
+          aria-label="Share with"
+        />
+        <button type="button" className="pk-btn pk-compact" disabled={busy || !name.trim()} onClick={add}>
+          <Hi icon={LinkIcon} size={14} /> Share
+        </button>
+      </span>
+      <span className="habit-field-hint">
+        They get a link: they tick their own day, leave a note, and see your marks and this week's notes on this habit, with no account. You hear when they finish; they can turn on a ping for when you do. One link per name, for every habit you share with them.
+      </span>
+    </div>
+  )
+}
+
 // ---------- add / edit habit modal ----------
 interface HabitFormModalProps {
   initial?: Habit | null
@@ -180,6 +308,8 @@ interface HabitFormModalProps {
   hasChildren?: boolean
   /** Close this and start a new habit inside it. */
   onAddSub?: () => void
+  /** Who it is shared with (ShareSection), for a habit that already exists. */
+  shareSection?: React.ReactNode
 }
 
 // The metric half of the habit form, kept as loose strings so a half-typed
@@ -254,7 +384,7 @@ function metricFromDraft(draft: MetricDraft, existing: MetricPart[] = []): Metri
   }
 }
 
-function HabitFormModal({ initial, palette, usedColors, onClose, onSubmit, onDelete, parents = [], defaultParent = null, hasChildren = false, onAddSub }: HabitFormModalProps) {
+function HabitFormModal({ initial, palette, usedColors, onClose, onSubmit, onDelete, parents = [], defaultParent = null, hasChildren = false, onAddSub, shareSection }: HabitFormModalProps) {
   const [form, setForm] = useState({
     name: initial?.name || '',
     description: initial?.description || '',
@@ -402,6 +532,7 @@ function HabitFormModal({ initial, palette, usedColors, onClose, onSubmit, onDel
                 : `e.g. gym 3× a week, or deep-clean once a month. You still check it off on the day you do it; the check-in shows ${periodLabel(form.cadence)}’s progress.`}
             </span>
           </>)}
+          {!hasChildren && shareSection}
           <div className="field">
             <span>Color</span>
             <div className="habit-swatches">
@@ -1456,12 +1587,89 @@ interface DragProps {
   onDragEnd: () => void
 }
 
-function HabitHistory({ habit, entries, today, group, actions }: {
+const shortDay = (iso: string): string => toDate(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
+
+/** What one of a friend's days says, in words: for a cell's label and the picked-day line. */
+function friendDayWords(habit: Habit, d: FriendProgress['days'][number]): string {
+  const state = d.level >= 4 ? 'done' : d.count > 0 ? `${d.count} of ${habit.target}` : 'not marked'
+  return `${dayLabel(d.date)}: ${state}${d.note ? `. “${d.note}”` : ''}`
+}
+
+/**
+ * A friend's history on a shared habit, under the owner's own (habits/shares.ts
+ * friendProgress): their streak, ten weeks of days and their notes, so the owner
+ * never needs their link to see how they are doing. Read only.
+ */
+function FriendHistory({ habit, friend, today }: { habit: Habit; friend: FriendProgress; today: string }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const day = picked ? friend.days.find((d) => d.date === picked) : undefined
+  const daily = habit.cadence === 'daily'
+  return (
+    <section className="hb-friend-hist" aria-label={`${friend.name}’s progress`}>
+      <div className="hb-friend-hist-head">
+        <Hi icon={UserGroupIcon} size={14} />
+        <strong>{friend.name}</strong>
+        <span className="hb-friend-hist-seen">
+          {friend.lastSeenAt ? `opened ${new Date(friend.lastSeenAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : 'hasn’t opened the link yet'}
+        </span>
+      </div>
+      <div className="hb-stats hb-friend-stats">
+        {daily && (
+          <div className="hb-stat">
+            <span className={`hb-stat-n${friend.streak > 1 ? ' hot' : ''}`}>{friend.streak}</span>
+            <span className="hb-stat-l">day streak</span>
+          </div>
+        )}
+        {daily && (
+          <div className="hb-stat" title="The longest run in the last 10 weeks">
+            <span className="hb-stat-n">{friend.best}</span><span className="hb-stat-l">best streak</span>
+          </div>
+        )}
+        <div className="hb-stat" title={daily ? 'Days done in the last 30' : 'Days marked in the last 30'}>
+          <span className="hb-stat-n">{friend.recent}<small className="hb-stat-of">/30</small></span>
+          <span className="hb-stat-l">last 30 days</span>
+        </div>
+      </div>
+      <div className="habit-grid hb-friend-grid" role="grid" aria-label={`${friend.name}’s last 10 weeks of ${habit.name}`}>
+        {friend.days.map((d) => {
+          const words = `${friend.name}, ${friendDayWords(habit, d)}`
+          return (
+            <button
+              key={d.date}
+              type="button"
+              className={`habit-cell l${d.level}${d.date === today ? ' today' : ''}${d.note ? ' noted' : ''}${d.future ? ' future' : ''}${picked === d.date ? ' picked' : ''}`}
+              style={cellStyle(habit.color, d.level)}
+              title={d.future ? undefined : words}
+              aria-label={d.future ? undefined : words}
+              aria-pressed={picked === d.date}
+              disabled={d.future}
+              onClick={() => setPicked((p) => (p === d.date ? null : d.date))}
+            />
+          )
+        })}
+      </div>
+      {day && <p className="hb-friend-day" aria-live="polite">{friendDayWords(habit, day)}</p>}
+      {friend.notes.length > 0 ? (
+        <ul className="hb-friend-notes" aria-label={`${friend.name}’s notes`}>
+          {friend.notes.slice(0, 5).map((n) => (
+            <li key={n.date}><span className="hb-friend-notes-day">{shortDay(n.date)}</span><span>{n.note}</span></li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hb-hint">No notes from {friend.name} yet.</p>
+      )}
+    </section>
+  )
+}
+
+function HabitHistory({ habit, entries, today, group, actions, friends = [] }: {
   habit: Habit
   entries: Entries
   today: string
   group: boolean
   actions: RowActions
+  /** The friends it is shared with, each with their history (FriendHistory). */
+  friends?: FriendProgress[]
 }) {
   const counted = group ? wholeDays(habit, entries) : entries
   const shape = group ? { ...habit, target: 1 } : habit
@@ -1499,6 +1707,7 @@ function HabitHistory({ habit, entries, today, group, actions }: {
           onSync={habit.metric.source === 'whoop-sleep' ? actions.onSyncSleep : undefined}
         />
       )}
+      {friends.map((f) => <FriendHistory key={f.id} habit={habit} friend={f} today={today} />)}
       <div className="hb-history-actions">
         <button type="button" className="pk-btn pk-compact" onClick={() => actions.onEdit(habit)}>
           <Hi icon={PencilSquareIcon} size={14} /> Edit {group ? 'group' : 'habit'}
@@ -1515,8 +1724,12 @@ function HabitHistory({ habit, entries, today, group, actions }: {
  * One habit: its name, chips and week strip open its history; the controls on the
  * right answer the day. `nested` is a sub-habit's row inside its group's card.
  */
-function HabitCard({ habit, entries, date, today, open, busy, nested, group, actions, drag, onToggle }: {
+function HabitCard({ habit, entries, date, today, open, busy, nested, group, actions, drag, onToggle, friends = [], shares = null }: {
   habit: Habit
+  /** Everyone the owner shares with; an open card draws each friend's history from it. */
+  shares?: SharesPayload | null
+  /** The friends it is shared with and whether each finished it on `date` (habits/shares.ts). */
+  friends?: { id: string; name: string; done: boolean; streak: number; note?: string }[]
   /** Entries with groups folded in (foldGroups). */
   entries: Entries
   date: string
@@ -1547,6 +1760,7 @@ function HabitCard({ habit, entries, date, today, open, busy, nested, group, act
     streak > 1 ? `${streak}-${CADENCE_NOUN[habit.cadence]} streak` : '',
     !group && habit.cadence !== 'daily' ? `${periodCount} of ${habit.target} ${periodLabel(habit.cadence)}` : '',
     `done ${recent} of the last 7 days`,
+    ...friends.map((f) => `${f.name} ${f.done ? 'done' : 'not done yet'}${f.note ? `, note: ${f.note}` : ''}`),
     open ? 'history shown' : 'open for its history',
   ].filter(Boolean).join(', ')
 
@@ -1599,9 +1813,21 @@ function HabitCard({ habit, entries, date, today, open, busy, nested, group, act
               <StreakChip habit={habit} streak={streak} />
               {group && <span className="hb-of">{group.done}/{group.total}</span>}
               {!group && habit.cadence !== 'daily' && <QuotaDots habit={habit} count={periodCount} compact />}
+              {friends.map((f) => (
+                <span
+                  key={f.id}
+                  className={`hb-friend${f.done ? ' on' : ''}`}
+                  title={`${f.name}: ${f.done ? 'done' : 'not done yet'}${f.streak > 1 ? `, ${f.streak}-day streak` : ''}${f.note ? `\n${f.note}` : ''}`}
+                >
+                  <Hi icon={UserGroupIcon} size={12} />{f.name}{f.done ? ' ✓' : ''}
+                </span>
+              ))}
               <span className={`hb-chev${open ? ' up' : ''}`}><Hi icon={ChevronDownIcon} size={14} /></span>
             </span>
             {sub ? <span className="hb-sub">{sub}</span> : null}
+            {friends.filter((f) => f.note).map((f) => (
+              <span key={f.id} className="hb-sub hb-friend-note" title={f.note}><b>{f.name}:</b> {f.note}</span>
+            ))}
           </span>
           <WeekStrip habit={habit} entries={entries} date={date} />
         </button>
@@ -1622,7 +1848,7 @@ function HabitCard({ habit, entries, date, today, open, busy, nested, group, act
         </span>
       </div>
       {group && <div className="hb-subs" role="group" aria-label={`${habit.name}: sub-habits`}>{group.children.map(group.renderChild)}</div>}
-      {open && <HabitHistory habit={habit} entries={entries} today={today} group={Boolean(group)} actions={actions} />}
+      {open && <HabitHistory habit={habit} entries={entries} today={today} group={Boolean(group)} actions={actions} friends={group ? [] : friendProgress(shares, habit, today)} />}
       <ChatAbout of={() => habitContext(habit, entries, today, { streak, periodCount: periodTotal(habit, entries, today) })} host=".hb-card" />
     </div>
   )
@@ -1709,6 +1935,8 @@ type Modal =
 
 export default function HabitsView({ onAuthError }: HabitsViewProps) {
   const [data, setData] = useState<HabitsPayload | null>(null)
+  // Who each habit is shared with; a failed read leaves the page as it was.
+  const [shares, setShares] = useState<SharesPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   useErrorToast(error)
@@ -1733,6 +1961,7 @@ export default function HabitsView({ onAuthError }: HabitsViewProps) {
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
+    getHabitShares().then(setShares, () => {})
     try { setData(await getHabits()) } catch (e: any) { if (!auth(e)) setError(e.message) } finally { setLoading(false) }
   }, [auth])
 
@@ -1917,6 +2146,8 @@ export default function HabitsView({ onAuthError }: HabitsViewProps) {
         actions={actions}
         drag={dragFor(h.id)}
         onToggle={toggleOpen}
+        friends={group ? [] : friendMarks(shares, shown, checkinDate, today)}
+        shares={shares}
       />
     )
   }
@@ -1924,124 +2155,128 @@ export default function HabitsView({ onAuthError }: HabitsViewProps) {
   // A group's own check is derived, so only a habit ticked by hand can hold sub-habits (the bridge's rule).
   const parentChoices = raw.filter((h) => !h.archived && !h.parentId && handLogged(h))
 
+  // The panel doesn't scroll; its view does, as every other tab's does.
   return (
-    <div className="pk-page habits-view hb-view">
-      {loading && !data ? (
-        <div className="spinner">Loading…</div>
-      ) : !rows.length ? (
-        <div className="pk-card pk-empty">
-          <Hi icon={FireIcon} size={28} />
-          <strong className="hb-empty-title">No habits yet</strong>
-          <span>
-            Add one here, or just tell Totem: “track a reading habit for me”.
-            {sleepHidden && ' Sleep syncs from WHOOP on its own and shows in Bushido.'}
-          </span>
-          <span className="pk-actions">
-            <button type="button" className="pk-btn pk-primary" onClick={() => setModal({ type: 'add' })}><Hi icon={PlusIcon} size={16} /> New habit</button>
-            <button type="button" className="pk-btn" onClick={() => window.dispatchEvent(new Event(OPEN_HABIT_CHECKIN))}><Hi icon={SunIcon} size={16} /> Check in</button>
-          </span>
-        </div>
-      ) : (
-        <>
-          <TodayCard
-            date={checkinDate}
-            daysBack={daysBack}
-            rows={rows.map((r) => ({ habit: r.habit, done: rowDone(raw, r, data?.entries || {}, checkinDate) }))}
-            onStep={(d) => setDaysBack((n) => Math.min(Math.max(n + d, 0), MAX_DAYS_BACK))}
-            onToday={() => setDaysBack(0)}
-            onRefresh={load}
-          />
-          <div className="hb-list">
-            {rows.map((r) => card(r.habit, false, r.children.length ? { children: r.children } : undefined))}
+    <div className="view hb-scroll">
+      <div className="pk-page habits-view hb-view">
+        {loading && !data ? (
+          <div className="spinner">Loading…</div>
+        ) : !rows.length ? (
+          <div className="pk-card pk-empty">
+            <Hi icon={FireIcon} size={28} />
+            <strong className="hb-empty-title">No habits yet</strong>
+            <span>
+              Add one here, or just tell Totem: “track a reading habit for me”.
+              {sleepHidden && ' Sleep syncs from WHOOP on its own and shows in Bushido.'}
+            </span>
+            <span className="pk-actions">
+              <button type="button" className="pk-btn pk-primary" onClick={() => setModal({ type: 'add' })}><Hi icon={PlusIcon} size={16} /> New habit</button>
+              <button type="button" className="pk-btn" onClick={() => window.dispatchEvent(new Event(OPEN_HABIT_CHECKIN))}><Hi icon={SunIcon} size={16} /> Check in</button>
+            </span>
           </div>
-        </>
-      )}
-
-      {sleepHidden && rows.length > 0 && (
-        <p className="hb-footnote">Sleep syncs from WHOOP on its own and shows in Bushido.</p>
-      )}
-
-      {archived.length > 0 && (
-        <div className="hb-archived">
-          <button type="button" className="hb-archived-head" aria-expanded={showArchived} onClick={() => setShowArchived((s) => !s)}>
-            <Hi icon={ArchiveBoxIcon} size={15} />
-            <span>Archived · {archived.length}</span>
-            <span className={`hb-chev${showArchived ? ' up' : ''}`}><Hi icon={ChevronDownIcon} size={14} /></span>
-          </button>
-          {showArchived && (
-            <div className="pk-card hb-archived-list">
-              {archived.map((h) => (
-                <div key={h.id} className="hb-archived-row">
-                  <button type="button" className="hb-archived-name" onClick={() => setModal({ type: 'edit', habit: h })} aria-label={`${h.name}, edit habit`}>
-                    <span className="hb-dot" style={{ background: h.color }} />
-                    <span>{h.name}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="pk-btn pk-compact"
-                    onClick={async () => { try { setData(await guard(updateHabit(h.id, { archived: false }))) } catch (e: any) { setError(e.message) } }}
-                  >
-                    <Hi icon={ArrowPathIcon} size={14} /> Restore
-                  </button>
-                </div>
-              ))}
+        ) : (
+          <>
+            <TodayCard
+              date={checkinDate}
+              daysBack={daysBack}
+              rows={rows.map((r) => ({ habit: r.habit, done: rowDone(raw, r, data?.entries || {}, checkinDate) }))}
+              onStep={(d) => setDaysBack((n) => Math.min(Math.max(n + d, 0), MAX_DAYS_BACK))}
+              onToday={() => setDaysBack(0)}
+              onRefresh={load}
+            />
+            <div className="hb-list">
+              {rows.map((r) => card(r.habit, false, r.children.length ? { children: r.children } : undefined))}
             </div>
-          )}
-        </div>
-      )}
+          </>
+        )}
 
-      {modal?.type === 'add' && data && (
-        <HabitFormModal
-          palette={data.palette}
-          usedColors={data.habits.map((h) => h.color)}
-          parents={parentChoices}
-          defaultParent={modal.parentId || null}
-          onClose={() => setModal(null)}
-          onSubmit={async (fields) => { setData(await guard(createHabit(fields))); setModal(null) }}
-        />
-      )}
+        {sleepHidden && rows.length > 0 && (
+          <p className="hb-footnote">Sleep syncs from WHOOP on its own and shows in Bushido.</p>
+        )}
 
-      {modal?.type === 'edit' && data && (
-        <HabitFormModal
-          initial={modal.habit}
-          palette={data.palette}
-          usedColors={data.habits.map((h) => h.color)}
-          parents={parentChoices.filter((h) => h.id !== modal.habit.id)}
-          hasChildren={raw.some((h) => h.parentId === modal.habit.id && !h.archived)}
-          onAddSub={() => setModal({ type: 'add', parentId: modal.habit.id })}
-          onClose={() => setModal(null)}
-          onSubmit={async (fields) => { setData(await guard(updateHabit(modal.habit.id, fields))); setModal(null) }}
-          onDelete={async () => { setData(await guard(deleteHabit(modal.habit.id))); setModal(null) }}
-        />
-      )}
+        {archived.length > 0 && (
+          <div className="hb-archived">
+            <button type="button" className="hb-archived-head" aria-expanded={showArchived} onClick={() => setShowArchived((s) => !s)}>
+              <Hi icon={ArchiveBoxIcon} size={15} />
+              <span>Archived · {archived.length}</span>
+              <span className={`hb-chev${showArchived ? ' up' : ''}`}><Hi icon={ChevronDownIcon} size={14} /></span>
+            </button>
+            {showArchived && (
+              <div className="pk-card hb-archived-list">
+                {archived.map((h) => (
+                  <div key={h.id} className="hb-archived-row">
+                    <button type="button" className="hb-archived-name" onClick={() => setModal({ type: 'edit', habit: h })} aria-label={`${h.name}, edit habit`}>
+                      <span className="hb-dot" style={{ background: h.color }} />
+                      <span>{h.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="pk-btn pk-compact"
+                      onClick={async () => { try { setData(await guard(updateHabit(h.id, { archived: false }))) } catch (e: any) { setError(e.message) } }}
+                    >
+                      <Hi icon={ArrowPathIcon} size={14} /> Restore
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
-      {modal?.type === 'day' && data && (
-        <DayModal
-          habit={modal.habit}
-          date={modal.date}
-          entry={data.entries[modal.date]?.[modal.habit.id]}
-          onClose={() => setModal(null)}
-          onSave={async ({ count, note, value, parts }) => {
-            setData(await guard(logHabit({ id: modal.habit.id, date: modal.date, count, note, value, parts })))
-            setModal(null)
-          }}
-        />
-      )}
+        {modal?.type === 'add' && data && (
+          <HabitFormModal
+            palette={data.palette}
+            usedColors={data.habits.map((h) => h.color)}
+            parents={parentChoices}
+            defaultParent={modal.parentId || null}
+            onClose={() => setModal(null)}
+            onSubmit={async (fields) => { setData(await guard(createHabit(fields))); setModal(null) }}
+          />
+        )}
 
-      {/* Stays open across edits: each day logs immediately and swaps in the
-          refreshed payload, so the running period total updates underneath. */}
-      {modal?.type === 'period' && data && (
-        <PeriodModal
-          habit={modal.habit}
-          start={modal.start}
-          end={modal.end}
-          today={today}
-          entries={data.entries}
-          title={modal.title}
-          onClose={() => setModal(null)}
-          onLog={async (fields) => { setData(await guard(logHabit({ id: modal.habit.id, ...fields }))) }}
-        />
-      )}
+        {modal?.type === 'edit' && data && (
+          <HabitFormModal
+            initial={modal.habit}
+            palette={data.palette}
+            usedColors={data.habits.map((h) => h.color)}
+            parents={parentChoices.filter((h) => h.id !== modal.habit.id)}
+            hasChildren={raw.some((h) => h.parentId === modal.habit.id && !h.archived)}
+            onAddSub={() => setModal({ type: 'add', parentId: modal.habit.id })}
+            shareSection={modal.habit.archived ? null : <ShareSection habit={modal.habit} shares={shares} onShares={setShares} />}
+            onClose={() => setModal(null)}
+            onSubmit={async (fields) => { setData(await guard(updateHabit(modal.habit.id, fields))); setModal(null) }}
+            onDelete={async () => { setData(await guard(deleteHabit(modal.habit.id))); setModal(null) }}
+          />
+        )}
+
+        {modal?.type === 'day' && data && (
+          <DayModal
+            habit={modal.habit}
+            date={modal.date}
+            entry={data.entries[modal.date]?.[modal.habit.id]}
+            onClose={() => setModal(null)}
+            onSave={async ({ count, note, value, parts }) => {
+              setData(await guard(logHabit({ id: modal.habit.id, date: modal.date, count, note, value, parts })))
+              setModal(null)
+            }}
+          />
+        )}
+
+        {/* Stays open across edits: each day logs immediately and swaps in the
+            refreshed payload, so the running period total updates underneath. */}
+        {modal?.type === 'period' && data && (
+          <PeriodModal
+            habit={modal.habit}
+            start={modal.start}
+            end={modal.end}
+            today={today}
+            entries={data.entries}
+            title={modal.title}
+            onClose={() => setModal(null)}
+            onLog={async (fields) => { setData(await guard(logHabit({ id: modal.habit.id, ...fields }))) }}
+          />
+        )}
+      </div>
     </div>
   )
 }

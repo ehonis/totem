@@ -17,7 +17,7 @@ export const hintFor = (effort: string) => HINTS[effort] || ''
 
 // Claude asks the owner in the chat (chat/approvals.ts); every other CLI runs in
 // print mode and cannot stop to ask, so there the action is refused
-// (providers/claude-tools.mjs › ACCESS_MODES). Connector tools are governed
+// (providers/claude-tools.ts › ACCESS_MODES). Connector tools are governed
 // separately, by Settings → Connections.
 export const ACCESS_MODES: { id: Access; label: string; hint: string; icon: any }[] = [
   { id: 'supervised', label: 'Supervised', hint: 'Read and use connectors. Commands and file changes ask you first (Claude) or are refused.', icon: IconLock },

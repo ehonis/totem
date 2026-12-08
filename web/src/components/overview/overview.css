@@ -42,6 +42,8 @@
 .ovx-refresh { margin-top: 2px; }
 .ovx-refresh.spin .ti { animation: ovx-spin .8s linear infinite; }
 @keyframes ovx-spin { to { transform: rotate(360deg); } }
+/* Held still in the background, as the glow behind them is (glow.css). */
+:root.glow-paused :is(.ovx-refresh.spin .ti, .ovx-skel span) { animation-play-state: paused; }
 
 .ovx-icon-btn {
   display: inline-grid; place-items: center; flex: none;

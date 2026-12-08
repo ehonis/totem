@@ -13,11 +13,13 @@ import type { PromptEditorHandle } from './editor/PromptEditor'
 import { ghostDestinations, rankDestinations, stripToken, type Destination } from './destinations'
 import { readNewTask, type NewTaskFields } from './newTask'
 import NewTaskBar from './NewTaskBar'
+import NewFolderConfirm from './NewFolderConfirm'
+import { cleanFolderName, destDesc, destGroup, destTitle, folderPick, menuRows, placeHeldBy, sameNamed, stays } from './destinationRows'
+import { chatSnoozePresets } from '../snooze/settings'
 import { folderNames } from '../todos/folders'
 import ProjectIcon from './ProjectIcon'
 import { ensureModels, useChat } from './store'
 import { getWork, subscribeWork } from '../work/state'
-import { dueLabel } from '../work/groups'
 import { micUnavailableReason, openMic, closeMic, recordUntilStopped } from './recorder'
 import type { Attachment, DraftAttachment, ModelRow, Project, ProviderRow } from './types'
 import type { Answering } from './QuestionsPanel'
@@ -117,7 +119,8 @@ export interface ComposerProps {
   destinations?: {
     projectId: string | null
     taskId: string | null
-    onPick: (d: Destination, text: string, caret: number) => void
+    /** A new folder's pick resolves once it is made (true) or refused (false: the question stays). */
+    onPick: (d: Destination, text: string, caret: number, token?: string) => Promise<boolean> | void
     onNewTask?: (fields: NewTaskFields) => Promise<boolean>
     /** `$opus`: start on this model (the composer's model chip shows it). */
     onModel?: (d: Extract<Destination, { kind: 'model' }>) => void
@@ -163,27 +166,7 @@ type MenuItem = { kind: 'dest'; d: Destination } | { kind: 'cmd'; c: ChatCommand
 const itemKey = (it: MenuItem) => (it.kind === 'dest' ? it.d.key : it.c.cmd)
 const NO_PROVIDERS: ProviderRow[] = []
 const NO_CATALOGS: Record<string, ModelRow[]> = {}
-const QUICK = new Set(['new-task', 'ghost', 'leave-ghost', 'pin'])
-/** Picks that leave the draft where it is, so a file still uploading doesn't hold them. */
-const STAYS = new Set(['new-task', 'model', 'pin', 'snooze'])
-const stays = (d: Destination) => STAYS.has(d.kind) || (d.kind === 'leave-ghost' && d.started)
-const itemGroup = (it: MenuItem) => (it.kind === 'dest' ? (QUICK.has(it.d.kind) ? 'Quick actions' : it.d.kind === 'snooze' ? 'Send it, back later' : it.d.kind === 'model' ? 'Start on a model' : it.d.kind === 'new-folder' ? 'Make a folder' : it.d.kind === 'task' ? 'Start it for a task' : 'Start it in')
-  : it.c.kind === 'agent' ? 'Your agent skills' : 'Totem skills')
-
-function destDesc(d: Destination, sheetName: string, here?: Project, forTask = false) {
-  if (d.kind === 'new-task') return here ? `Type it here, filed in ${here.name}, then chat about it` : 'Type it here, then start a chat for it'
-  if (d.kind === 'ghost') return here || forTask ? 'Not kept: moves to Home, gone at midnight' : 'Not kept: gone at midnight, or as soon as you settle it'
-  if (d.kind === 'leave-ghost') return d.started ? 'Kept after midnight, like any other chat' : 'Kept: an ordinary chat at Home'
-  if (d.kind === 'new-folder') return d.parent ? `New folder in ${d.parent.name}, then start the chat in it` : 'New project, then start the chat in it'
-  if (d.kind === 'model') return d.note ? `${d.provider.name} · ${d.note}` : d.provider.name
-  if (d.kind === 'pin') return 'Pinned to the top of your chats once it starts'
-  if (d.kind === 'snooze') return `Sends now; stays in Snoozed until ${d.when}, even once answered`
-  if (d.kind === 'home') return 'Chats in no project'
-  if (d.kind === 'project') return d.parent ? `Folder in ${d.parent.name}` : 'Project'
-  const due = d.task.dueDate ? dueLabel(d.task.dueDate, new Date()) : null
-  const where = d.task.kind === 'sheet' ? sheetName || 'Shared sheet' : 'Task'
-  return due ? `${where} · ${due.text}` : where
-}
+const itemGroup = (it: MenuItem) => (it.kind === 'dest' ? destGroup(it.d) : it.c.kind === 'agent' ? 'Your agent skills' : 'Totem skills')
 
 function DestIcon({ d }: { d: Destination }) {
   if (d.kind === 'home') return <TI icon={IconHome} size={16} />
@@ -301,11 +284,17 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const [taskMode, setTaskMode] = useState(false)
   const [taskIgnore, setTaskIgnore] = useState<string[]>([])
   const [taskBusy, setTaskBusy] = useState(false)
+  // A "New folder …" row picked from `$`: it asks first, with the token's place, the words it was picked over and the draft they are.
+  const [confirming, setConfirming] = useState<null | { d: Extract<Destination, { kind: 'new-folder' }>; name: string; start: number; end: number; value: string; draftKey?: string }>(null)
+  const [creating, setCreating] = useState(false)
   const projects = useChat((s) => s.projects)
   const canMakeTask = !!destinations?.onNewTask && allowCommands
   const inTask = taskMode && canMakeTask && !answering && !queueEdit
   // Another draft on screen, or the chat started: the box is a message again.
   useEffect(() => { setTaskMode(false); setTaskIgnore([]) }, [destinations?.draftKey, canMakeTask])
+  // Words changed under it (typed on, sent) or another draft on screen, even with the same words: what it asked about is gone.
+  const asking = confirming && confirming.value === value && destinations && confirming.draftKey === destinations.draftKey ? confirming : null
+  useEffect(() => { if (confirming && !asking) setConfirming(null) }, [confirming, asking])
   const [dictation, setDictation] = useState<null | { state: 'recording' | 'transcribing'; startedAt: number; level: number }>(null)
   const dictRef = useRef<{ stop: () => Promise<Blob>; cancel: () => void; stream: MediaStream } | null>(null)
   const [, tick] = useState(0)
@@ -492,7 +481,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   }, [trayState]) // eslint-disable-line react-hooks/exhaustive-deps
   const hasContent = value.trim().length > 0 || tray.length > 0
   // Only finished files can move with a chat to its new place, so a pick waits for the rest.
-  const placeHeld = uploading ? 'Waiting for uploads' : failed ? 'Retry or remove failed uploads first' : ''
+  const placeHeld = placeHeldBy(uploading, failed)
   const sendable = !uploading && !failed && (value.trim().length > 0 || ready.length > 0)
   const canSend = !busy && sendable
   // While a reply runs, a message waits its turn or steers it (T3 Code). Enter
@@ -579,16 +568,17 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   // Every account's models, so `$opus` finds a model on any of them (the picker loads them the same way).
   useEffect(() => { if (wantModels) for (const p of providers) ensureModels(p.id) }, [wantModels, providers])
   const accounts = useMemo(() => providers.map((provider) => ({ provider, models: catalogs[provider.id] || [] })), [providers, catalogs])
+  const snoozePresets = dollar ? chatSnoozePresets() : undefined
   const places = ghostOnly && query?.prefix === '$'
     ? ghostDestinations(query.term, ghost!.started)
     : dollar && destinations
     ? rankDestinations({
       projects, tasks: work.tasks, projectId: destinations.projectId, taskId: destinations.taskId,
-      models: destinations.onModel ? accounts : [], startOptions: !!destinations.onStartOption, pinned: destinations.pinned,
+      models: destinations.onModel ? accounts : [], startOptions: !!destinations.onStartOption, pinned: destinations.pinned, snoozePresets,
     }, query!.term, value.slice(query!.start + 1, query!.end))
       .filter((d) => d.kind !== 'new-task' || canMakeTask)
     : []
-  const items: MenuItem[] = [...places.map((d): MenuItem => ({ kind: 'dest', d })), ...matches.map((c): MenuItem => ({ kind: 'cmd', c }))]
+  const items: MenuItem[] = menuRows(places, matches, query?.term ?? '')
   useEffect(() => { setSel(0) }, [value])
   useEffect(() => { if (!token) setDismissed(null) }, [token?.start])
   useEffect(() => {
@@ -630,8 +620,59 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     // These change how the chat starts, not where: the words stay in this draft.
     if (it.d.kind === 'model') { placeCaret(next, pos); destinations.onModel?.(it.d); return }
     if (it.d.kind === 'pin' || it.d.kind === 'snooze') { placeCaret(next, pos); destinations.onStartOption?.(it.d); return }
+    // A new folder asks first, so a typo makes nothing: the row becomes the question.
+    if (it.d.kind === 'new-folder') { setConfirming({ d: it.d, name: it.d.name, start: query.start, end: query.end, value, draftKey: destinations.draftKey }); return }
     destinations.onPick(it.d, next, pos)
   }
+
+  const existing = asking ? sameNamed(projects, asking.d, asking.name) : undefined
+
+  /** Create: only now is the folder made (or, named like one that is there, that one picked) and the chat moved. */
+  async function createFolder() {
+    if (!asking || !destinations || placeHeld || creating) return
+    const picked = folderPick(projects, asking.d, asking.name)
+    if (!picked) return
+    const { value: next, caret: pos } = stripToken(value, asking.start, asking.end)
+    const made = destinations.onPick(picked, next, pos, value.slice(asking.start, asking.end))
+    if (made) {
+      // The folder is being made: the question waits, saying so; refused, it stays to try again or Cancel.
+      setCreating(true)
+      let ok = false
+      try { ok = await made } finally { setCreating(false) }
+      if (!ok) return
+    }
+    setConfirming(null)
+    setDismissed(null)
+  }
+
+
+  /** Cancel: nothing made, the `$…` left as typed and the caret back on it, so the menu offers it again. */
+  const cancelFolder = useCallback(() => {
+    // Once Create is under way the folder is being made; the question goes when it lands.
+    if (creating) return
+    setConfirming(null)
+    focusBox()
+  }, [focusBox, creating])
+  // A press outside lets it go (the box keeps whatever focus the press gave); Escape is Cancel.
+  // Not useDismiss: the press that picked the row is still on its way up when the row is
+  // replaced by the question, and would read as outside it.
+  const askingOpen = !!asking
+  useEffect(() => {
+    if (!askingOpen) return
+    const onDown = (e: Event) => {
+      const t = e.target as Node
+      if (!creating && t.isConnected && !cmdMenuRef.current?.contains(t)) setConfirming(null)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); cancelFolder() } }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown, { passive: true })
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('touchstart', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [askingOpen, cancelFolder, creating])
 
   // --- `$task`: a new task typed in the box ---------------------------------
   // Whatever is in the box already is the start of its title. Enter makes the task
@@ -687,13 +728,19 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
 
   /** The editor's keys first; true when the composer used the key. */
   function onKeyDown(e: KeyboardEvent) {
+    // Back in the box while a new folder asks: Enter is its Create, Escape its Cancel, and
+    // no key reaches the menu it hides (an arrow or Tab there would pick a row he cannot see).
+    if (asking) {
+      if (e.key === 'Enter' && !e.shiftKey) { void createFolder(); return true }
+      if (e.key === 'Escape') { cancelFolder(); return true }
+    }
     if (inTask) {
       // One line: Return adds it, on a phone too. Escape, or Backspace in an empty box, makes it a message again.
       if (e.key === 'Enter' && !e.shiftKey) { void submitTask(); return true }
       if (e.key === 'Escape') { leaveTask(); return true }
       if (e.key === 'Backspace' && !value && !taskBusy) { leaveTask(); return true }
     }
-    if (items.length) {
+    if (items.length && !asking) {
       if (e.key === 'ArrowDown') { setSel((s) => (s + 1) % items.length); return true }
       if (e.key === 'ArrowUp') { setSel((s) => (s - 1 + items.length) % items.length); return true }
       if (e.key === 'Enter' || e.key === 'Tab') { chooseItem(items[Math.min(sel, items.length - 1)]); return true }
@@ -764,7 +811,12 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   return (
     <div className={`vc-composer ${compact ? 'compact' : ''}`}>
       {above}
-      {items.length > 0 && (
+      {asking ? (
+        <div className="vc-cmd-menu" ref={cmdMenuRef}>
+          <NewFolderConfirm d={asking.d} name={asking.name} onName={(name) => setConfirming((c) => (c ? { ...c, name } : c))}
+            existing={existing} busy={creating} held={creating ? `Creating “${cleanFolderName(asking.name)}”…` : placeHeld} onCreate={() => { void createFolder() }} onCancel={cancelFolder} />
+        </div>
+      ) : items.length > 0 && (
         <div className="vc-cmd-menu" role="listbox" ref={cmdMenuRef}>
           {items.map((it, i) => {
             const group = itemGroup(it)
@@ -772,14 +824,14 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
             return (
               <React.Fragment key={itemKey(it)}>
                 {group !== prev && <div className="vc-menu-label">{group}</div>}
-                <button type="button" role="option" aria-selected={i === sel} aria-disabled={it.kind === 'dest' && !STAYS.has(it.d.kind) && !!placeHeld} className={`vc-cmd ${i === sel ? 'active' : ''}`}
+                <button type="button" role="option" aria-selected={i === sel} aria-disabled={it.kind === 'dest' && !stays(it.d) && !!placeHeld} className={`vc-cmd ${i === sel ? 'active' : ''}`}
                   onMouseDown={(e) => { e.preventDefault(); chooseItem(it) }} onMouseEnter={() => setSel(i)}>
                   {it.kind === 'dest' ? (
                     <>
                       <span className="vc-cmd-icon"><DestIcon d={it.d} /></span>
                       <span className="vc-cmd-text">
-                        <span className="vc-cmd-place">{it.d.kind === 'new-folder' ? `New ${it.d.parent ? 'folder' : 'project'} “${it.d.name}”` : it.d.kind === 'snooze' ? `Snooze · ${it.d.name}` : it.d.name}</span>
-                        <span className="vc-cmd-desc">{(!stays(it.d) && placeHeld) || destDesc(it.d, work.sheetName, here, !!destinations?.taskId)}</span>
+                        <span className="vc-cmd-place">{destTitle(it.d)}</span>
+                        <span className="vc-cmd-desc">{(!stays(it.d) && placeHeld) || destDesc(it.d, { sheetName: work.sheetName, here, forTask: !!destinations?.taskId })}</span>
                       </span>
                     </>
                   ) : (

@@ -1,6 +1,6 @@
 // Tells the bridge which chat this device is actually looking at, so a finished
 // reply pushes to the phone only when nobody is (chat/runs ▸ someoneViewing in
-// bridge.mjs). "Looking" means the page is visible, the window focused, the Chat
+// bridge.ts). "Looking" means the page is visible, the window focused, the Chat
 // tab showing and that thread open. Reported on every change, re-sent every 20 s
 // while true (the bridge forgets a silent device after 45 s — a locked phone), and
 // sent with keepalive as the page hides so it survives the app going away.

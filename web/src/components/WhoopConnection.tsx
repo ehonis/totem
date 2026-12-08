@@ -16,7 +16,7 @@ import { getWhoopStatus, AuthError } from '../api'
 // existence.
 //
 // The grant is Bushido's (since 2026-10-14): Totem reads the owner's WHOOP from
-// there (whoop/remote.mjs), so connecting happens in Bushido and these surfaces
+// there (whoop/remote.ts), so connecting happens in Bushido and these surfaces
 // link to it rather than offering it.
 
 export interface WhoopStatus {

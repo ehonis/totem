@@ -1,5 +1,5 @@
 // The task page below its fields: notes (append-only), related tasks, the linked
-// GitHub issue, and the task's history.
+// GitHub issue, the T3 Code threads working on it, and the task's history.
 import React, { useState } from 'react'
 import { StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
@@ -8,10 +8,12 @@ import { T } from '../../../ui/Text'
 import IconBrandGithub from '@tabler/icons-react-native/dist/esm/icons/IconBrandGithub.mjs'
 import { Btn, IconBtn, Press } from '../../../ui/kit'
 import { tap } from '../../../ui/haptics'
+import * as Clipboard from 'expo-clipboard'
 import {
-  Hi, ArrowTopRightOnSquareIcon, ArrowUpSolidIcon, LinkIcon, PlusIcon, XMarkIcon,
+  Hi, ArrowTopRightOnSquareIcon, ArrowUpSolidIcon, CommandLineIcon, EllipsisHorizontalIcon, LinkIcon, PlusIcon, XMarkIcon,
 } from '../../../lib/icons'
-import type { IssueState, Todo, TodoIssueLink } from '../../../lib/todos/types'
+import type { IssueState, Todo, TodoIssueLink, TodoT3Thread } from '../../../lib/todos/types'
+import { openT3Thread, openT3Web, t3CopyText } from '../../../lib/t3code'
 import { openUrl } from '../../../lib/siblingApps'
 import { historyRows } from './model'
 import { SectionTitle, whenLabel } from './bits'
@@ -198,6 +200,106 @@ export function IssueLinkSection({ link, state, onSave, busy, feedback, disabled
   )
 }
 
+export const t3Label = (thread: Pick<TodoT3Thread, 'title' | 'threadId'>) =>
+  thread.title || `T3 Code thread ${thread.threadId.slice(0, 8)}`
+
+/**
+ * The T3 Code threads working on the task: a tap opens one in T3 Code's app (or on the
+ * web without it), "…" copies or unlinks it. Linked by pasting what T3 Code's thread menu
+ * copies: Copy → Thread ID (the bridge finds its machine and title) or Copy → Thread.
+ */
+export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, disabled }: {
+  threads: TodoT3Thread[]
+  /** Resolves true once the bridge took it; the page shows the refusal in `feedback`. */
+  onLink: (link: string) => Promise<boolean>
+  onUnlink: (thread: TodoT3Thread) => void
+  busy: boolean
+  feedback: React.ReactNode
+  disabled?: boolean
+}) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  async function save(value = text) {
+    if (!value.trim()) return
+    if (await onLink(value.trim())) { setEditing(false); setText('') }
+  }
+  async function pasteAndLink() {
+    tap()
+    const pasted = (await Clipboard.getStringAsync().catch(() => '')).trim()
+    if (!pasted) { setEditing(true); return }
+    setText(pasted)
+    if (!(await onLink(pasted))) setEditing(true)
+    else setText('')
+  }
+  return (
+    <View style={st.section}>
+      <SectionTitle title="T3 Code" aside={threads.length || undefined} />
+      {threads.map((thread) => (
+        <View key={thread.id} style={st.relation}>
+          <Press onPress={() => { tap(); void openT3Thread(thread) }} style={st.relationBody} accessibilityRole="link" accessibilityLabel={`Open ${t3Label(thread)} in T3 Code`}>
+            <Hi icon={CommandLineIcon} size={18} color={colors.text} />
+            <T size={15} numberOfLines={2} style={{ flex: 1 }}>{t3Label(thread)}</T>
+            <Hi icon={ArrowTopRightOnSquareIcon} size={14} color={colors.accent} />
+          </Press>
+          <MenuView
+            title={t3Label(thread)}
+            themeVariant="dark"
+            actions={[
+              { id: 'web', title: 'Open on the web' },
+              { id: 'copy', title: 'Copy link' },
+              ...(disabled ? [] : [{ id: 'unlink', title: 'Unlink', attributes: { destructive: true } }]),
+            ]}
+            onPressAction={({ nativeEvent }) => {
+              tap()
+              if (nativeEvent.event === 'web') void openT3Web(thread)
+              else if (nativeEvent.event === 'copy') void Clipboard.setStringAsync(t3CopyText(thread))
+              else if (nativeEvent.event === 'unlink') onUnlink(thread)
+            }}
+          >
+            <View style={st.menuBtn} accessibilityRole="button" accessibilityLabel={`More for ${t3Label(thread)}`}>
+              <Hi icon={EllipsisHorizontalIcon} size={18} color={colors.muted} />
+            </View>
+          </MenuView>
+        </View>
+      ))}
+      {editing ? (
+        <View style={{ gap: 8 }}>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder="Thread ID or link"
+            placeholderTextColor={colors.muted}
+            selectionColor={colors.accent}
+            keyboardAppearance="dark"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            autoFocus
+            onSubmitEditing={() => void save()}
+            accessibilityLabel="T3 Code thread ID or link"
+            style={st.linkInput}
+          />
+          <View style={st.btnRow}>
+            <Btn title="Cancel" onPress={() => { setEditing(false); setText('') }} disabled={busy} style={[st.btn, { flex: 1 }]} />
+            <Btn kind="primary" title="Link thread" loading={busy} disabled={!text.trim()} onPress={() => void save()} style={[st.btn, { flex: 1 }]} />
+          </View>
+        </View>
+      ) : disabled ? null : (
+        <View style={st.btnRow}>
+          <Press onPress={() => void pasteAndLink()} disabled={busy} style={[st.addRow, { flex: 1 }]} accessibilityRole="button" accessibilityLabel="Link the T3 Code thread whose ID or link you copied">
+            <Hi icon={PlusIcon} size={16} color={colors.accent} />
+            <T size={15} color={colors.accent}>{busy ? 'Finding the thread…' : 'Paste a T3 Code thread ID'}</T>
+          </Press>
+          <Press onPress={() => { tap(); setEditing(true) }} style={st.addRow} accessibilityRole="button" accessibilityLabel="Type a T3 Code thread ID or link">
+            <T size={15} color={colors.muted}>Type</T>
+          </Press>
+        </View>
+      )}
+      {feedback}
+    </View>
+  )
+}
+
 export function HistorySection({ todo }: { todo: Todo }) {
   const rows = historyRows(todo)
   return (
@@ -243,5 +345,6 @@ const st = StyleSheet.create({
     backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md,
   },
   btnRow: { flexDirection: 'row', gap: 8 },
+  menuBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   history: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
 })

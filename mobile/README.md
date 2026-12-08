@@ -7,7 +7,7 @@ sidebar you can swipe open, page-sheet detail views, system menus, swipe actions
 ## Run
 
 Copy `app.local.example.json` to `app.local.json` and fill in your own bundle id and EAS project id
-(`npx eas-cli init` creates a project). It is gitignored; `app.config.js` reads it.
+(`npx eas-cli init` creates a project). It is gitignored; `app.config.ts` reads it.
 
 ```bash
 cd mobile

@@ -15,7 +15,7 @@
  * bundle and out of Vite's cold-start pre-bundling. Those files are default exports —
  * only the package root re-exports the icons by name.
  *
- * The values are the sport *families* from `strava/shape.mjs`, not `sport_type` values:
+ * The values are the sport *families* from `strava/shape.ts`, not `sport_type` values:
  * a goal counting rides should count the gravel ride and the trainer session too, and
  * that grouping already exists on the connector side.
  */

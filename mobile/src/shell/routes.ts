@@ -1,5 +1,5 @@
 // Where each dashboard tab and Productivity tool lives in the app, decided
-// without touching the router so it can be tested on its own (routes.test.mjs).
+// without touching the router so it can be tested on its own (routes.test.ts).
 // nav.ts turns the answer into a navigation.
 import { settingsLanding } from '../features/settings/paneRoutes.ts'
 
@@ -12,6 +12,7 @@ export const TAB_ROUTES = {
   productivity: '/productivity',
   inbox: '/inbox',
   fleet: '/fleet',
+  home: '/home',
   cliproxy: '/cliproxy',
   settings: '/settings',
 } as const

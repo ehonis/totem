@@ -2,17 +2,36 @@
 // task is snoozed, rescheduled or reprioritised the same way from every door.
 import React, { useState } from 'react'
 import { Hi, ArrowUturnLeftIcon, CalendarDaysIcon, FlagIcon, SunIcon } from '../icons'
-import Menu, { type MenuEntry } from './Menu'
-import { dueDateChoices, localDateTimeKey, snoozeTimes } from './format'
+import Menu, { type Flyout, type MenuEntry } from './Menu'
+import { DUE_WHEN_DETAIL, DUE_WHEN_LABEL, DUE_WHEN_ORDER, dueChange, dueDateChoices, localDateTimeKey } from './format'
+import { pickSnoozePreset, resolveSnoozePresets, snoozePassedMessage } from '../snooze/presets'
+import { pushError } from '../toast'
+import { useTaskSnoozePresets } from '../snooze/settings'
 import { wakeLabel } from './board'
-import { priorityLabel, type Todo } from './types'
+import { priorityLabel, type DueWhen, type Todo } from './types'
+import { DUE_WHEN_ICON } from './taskIcons'
 import { repeatWords } from './TaskRow'
 
-interface Common { anchor: HTMLElement | null; onClose: () => void; now: Date }
+interface Common {
+  anchor: HTMLElement | null
+  point?: { x: number; y: number } | null
+  /** Set when it flies out of another menu (a task's right-click menu). */
+  flyout?: Flyout
+  onClose: () => void
+  now: Date
+}
 
-export function SnoozeMenu({ todo, anchor, onClose, now, onSnooze, onWake }: Common & {
+const realClock = () => new Date()
+
+export function SnoozeMenu({ todo, anchor, point, flyout, onClose, now, clock = realClock, onSnooze, onWake }: Common & {
   /** A task, or anything snoozed like one (a sheet row, work/groups.ts snoozeSubject). */
   todo: Pick<Todo, 'id' | 'title' | 'dueDate' | 'snoozedUntil'>
+  /**
+   * The time now, read as the menu opens and again on the pick. `now` is the page's minute tick,
+   * which can be a minute old: a menu built from it offered 1:00 PM at 1:00:40 and snoozed into
+   * the past, and "In 1 hour" counted from the tick. The Tasks page passes its own clock (tests fix it).
+   */
+  clock?: () => Date
   onSnooze: (until: Date) => void
   onWake: () => void
 }) {
@@ -20,16 +39,24 @@ export function SnoozeMenu({ todo, anchor, onClose, now, onSnooze, onWake }: Com
   const at = custom ? new Date(custom) : null
   const valid = at && !Number.isNaN(at.getTime()) && at > now
   const snoozed = Boolean(todo.snoozedUntil && new Date(todo.snoozedUntil) > now)
+  // Settings → Tasks › Snooze options, worked out as the menu opens.
+  const presets = useTaskSnoozePresets()
+  const [opened] = useState(clock)
+  const shown = resolveSnoozePresets(opened, presets)
   const items: MenuEntry[] = [
     { heading: snoozed ? `Snoozed until ${wakeLabel(new Date(todo.snoozedUntil!), now)}` : 'Snooze' },
-    ...snoozeTimes(now).map((option) => ({
-      key: option.label, label: option.label, detail: option.detail, onSelect: () => onSnooze(option.value),
+    ...shown.map((option) => ({
+      key: option.id, label: option.label, detail: option.when, onSelect: () => {
+        const chosen = pickSnoozePreset({ shown, id: option.id, now: clock(), presets })
+        if (chosen) onSnooze(new Date(chosen.until))
+        else pushError(snoozePassedMessage(option.until))
+      },
     })),
     ...(snoozed ? ['separator' as const, { key: 'wake', label: 'Wake now', icon: SunIcon, onSelect: onWake }] : []),
   ]
   return (
     <Menu
-      anchor={anchor} label={`Snooze ${todo.title}`} onClose={onClose} items={items}
+      anchor={anchor} point={point} flyout={flyout} label={`Snooze ${todo.title}`} onClose={onClose} items={items}
       footer={(
         <form className="tk-menu-custom" onSubmit={(event) => { event.preventDefault(); if (valid) { onSnooze(at!); onClose() } }}>
           <label htmlFor={`tk-snooze-${todo.id}`}>Pick a time</label>
@@ -41,25 +68,36 @@ export function SnoozeMenu({ todo, anchor, onClose, now, onSnooze, onWake }: Com
   )
 }
 
-export function DueMenu({ dueDate, title, idKey, anchor, onClose, now, onDue }: Common & {
+/** A task's due date and its part of the day: every pick hands back both, through format.ts dueChange. */
+export function DueMenu({ dueDate, dueWhen = null, status, title, idKey, anchor, point, flyout, onClose, now, onDue }: Common & {
   dueDate: string | null
+  dueWhen?: DueWhen | null
+  status?: Todo['status']
   title: string
   idKey: string
-  onDue: (dueDate: string | null) => void
+  onDue: (due: { dueDate: string | null; dueWhen: DueWhen | null }) => void
 }) {
   const [custom, setCustom] = useState(dueDate ?? '')
+  const current = { dueDate, dueWhen, status }
+  const pick = (change: { dueDate?: string | null; dueWhen?: DueWhen | null }) => onDue(dueChange(current, change, now))
   const items: MenuEntry[] = [
     { heading: 'Due date' },
     ...dueDateChoices(now).map((option) => ({
-      key: option.label, label: option.label, detail: option.detail, checked: dueDate === option.key, onSelect: () => onDue(option.key),
+      key: option.label, label: option.label, detail: option.detail, checked: dueDate === option.key, onSelect: () => pick({ dueDate: option.key }),
     })),
-    ...(dueDate ? ['separator' as const, { key: 'clear', label: 'Remove due date', icon: ArrowUturnLeftIcon, onSelect: () => onDue(null) }] : []),
+    { heading: 'Time of day' },
+    ...DUE_WHEN_ORDER.map((when) => ({
+      key: `when-${when}`, label: DUE_WHEN_LABEL[when], detail: DUE_WHEN_DETAIL[when], icon: DUE_WHEN_ICON[when],
+      checked: dueWhen === when, onSelect: () => pick({ dueWhen: when }),
+    })),
+    ...(dueWhen ? [{ key: 'when-any', label: 'Any time', detail: 'That day', checked: false, onSelect: () => pick({ dueWhen: null }) }] : []),
+    ...(dueDate ? ['separator' as const, { key: 'clear', label: 'Remove due date', icon: ArrowUturnLeftIcon, onSelect: () => pick({ dueDate: null }) }] : []),
   ]
   return (
     <Menu
-      anchor={anchor} label={`Due date for ${title}`} onClose={onClose} items={items}
+      anchor={anchor} point={point} flyout={flyout} label={`Due date for ${title}`} onClose={onClose} items={items}
       footer={(
-        <form className="tk-menu-custom" onSubmit={(event) => { event.preventDefault(); if (custom) { onDue(custom); onClose() } }}>
+        <form className="tk-menu-custom" onSubmit={(event) => { event.preventDefault(); if (custom) { pick({ dueDate: custom }); onClose() } }}>
           <label htmlFor={`tk-due-${idKey}`}><Hi icon={CalendarDaysIcon} size={13} /> Pick a date</label>
           <input id={`tk-due-${idKey}`} type="date" value={custom} onChange={(event) => setCustom(event.target.value)} />
           <button type="submit" className="btn compact" disabled={!custom || custom === dueDate}>Set</button>
@@ -73,14 +111,14 @@ export function DueMenu({ dueDate, title, idKey, anchor, onClose, now, onDue }: 
 export const PRIORITIES: readonly Todo['priority'][] = [4, 3, 2, 1]
 export const priorityName = (priority: Todo['priority']) => (priority === 1 ? 'No priority' : priorityLabel(priority))
 
-export function PriorityMenu({ priority, title, anchor, onClose, onPriority }: Omit<Common, 'now'> & {
+export function PriorityMenu({ priority, title, anchor, point, flyout, onClose, onPriority }: Omit<Common, 'now'> & {
   priority: Todo['priority']
   title: string
   onPriority: (priority: Todo['priority']) => void
 }) {
   return (
     <Menu
-      anchor={anchor} label={`Priority for ${title}`} onClose={onClose} width={220}
+      anchor={anchor} point={point} flyout={flyout} label={`Priority for ${title}`} onClose={onClose} width={220}
       items={[
         { heading: 'Priority' },
         ...PRIORITIES.map((value) => ({
@@ -95,7 +133,7 @@ export function PriorityMenu({ priority, title, anchor, onClose, onPriority }: O
 export const REPEATS = ['', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'] as const
 
 /** How often a task repeats, or not at all; a rule the menu does not list is kept as a choice. */
-export function RepeatMenu({ recurrence, title, anchor, onClose, onRepeat }: Omit<Common, 'now'> & {
+export function RepeatMenu({ recurrence, title, anchor, point, flyout, onClose, onRepeat }: Omit<Common, 'now'> & {
   recurrence: string | null
   title: string
   onRepeat: (recurrence: string | null) => void
@@ -104,7 +142,7 @@ export function RepeatMenu({ recurrence, title, anchor, onClose, onRepeat }: Omi
   const values: string[] = [...REPEATS, ...(current && !(REPEATS as readonly string[]).includes(current) ? [current] : [])]
   return (
     <Menu
-      anchor={anchor} label={`Repeat ${title}`} onClose={onClose} width={220}
+      anchor={anchor} point={point} flyout={flyout} label={`Repeat ${title}`} onClose={onClose} width={220}
       items={[{ heading: 'Repeat' }, ...values.map((value) => ({
         key: value || 'none', label: value ? `Every ${repeatWords(value).replace(/^every /, '')}` : 'Does not repeat',
         checked: current === value, onSelect: () => { if (current !== value) onRepeat(value || null) },

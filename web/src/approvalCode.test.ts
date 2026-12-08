@@ -11,14 +11,17 @@ describe('approval code on this device', () => {
     expect(approvalHeaders('/api/inbox/resolve')).toEqual({})
     setApprovalCode(' ABCDE-FGHJK-MNPQR-STVWX ')
     expect(getApprovalCode()).toBe('ABCDE-FGHJK-MNPQR-STVWX')
-    for (const path of ['/api/inbox/resolve', '/api/approvals/approve', '/api/apple/send', '/api/totems/proposal', '/api/inbox/release', '/api/chat/approvals', '/api/recs/r1/decision', '/api/recs/r1/outcome', '/api/away', '/api/away/a1', '/api/inbox/resolve?x=1', '/api/cliproxy/accounts/delete', '/api/cliproxy/login', '/api/cliproxy/login/callback', '/api/cliproxy/grants/claim', '/api/cliproxy/credits/consume']) {
+    for (const path of ['/api/inbox/resolve', '/api/approvals/approve', '/api/apple/send', '/api/totems/proposal', '/api/inbox/release', '/api/chat/approvals', '/api/recs/r1/decision', '/api/recs/r1/outcome', '/api/away', '/api/away/a1', '/api/inbox/resolve?x=1', '/api/cliproxy/accounts/delete', '/api/cliproxy/login', '/api/cliproxy/login/callback', '/api/cliproxy/grants/claim', '/api/cliproxy/credits/consume', '/api/home/admin/zigbee/permit', '/api/home/admin/flows/01ABC', '/api/home/admin/areas/bedroom/delete', '/api/home/admin/backup']) {
       expect(approvalHeaders(path)).toEqual({ [APPROVAL_CODE_HEADER]: 'ABCDE-FGHJK-MNPQR-STVWX' })
     }
-    for (const path of ['/api/inbox', '/api/todos', '/api/approvals', '/api/approvals/deny', '/api/auth/approval-code', '/api/recs', '/api/recs/ledger', '/api/away/a1/x', '/api/cliproxy', '/api/cliproxy/status']) {
+    for (const path of ['/api/inbox', '/api/todos', '/api/approvals', '/api/approvals/deny', '/api/auth/approval-code', '/api/recs', '/api/recs/ledger', '/api/away/a1/x', '/api/cliproxy', '/api/cliproxy/status', '/api/home/admin', '/api/home/call']) {
       expect(approvalHeaders(path)).toEqual({})
     }
     // A read never carries it, even on an approval route's path.
     expect(approvalHeaders('/api/away', 'GET')).toEqual({})
+    expect(approvalHeaders('/api/home/admin/registry', 'GET')).toEqual({})
+    // HA's GET of a config flow runs its step again, so it is gated and carries the code.
+    expect(approvalHeaders('/api/home/admin/flows/01ABC', 'GET')).toEqual({ [APPROVAL_CODE_HEADER]: 'ABCDE-FGHJK-MNPQR-STVWX' })
     expect(approvalHeaders('/api/away/a1', 'DELETE')).toEqual({ [APPROVAL_CODE_HEADER]: 'ABCDE-FGHJK-MNPQR-STVWX' })
   })
 

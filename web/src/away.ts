@@ -1,5 +1,5 @@
 // Away spans (trips, days off) as the dashboard sees them: inclusive "YYYY-MM-DD" day
-// keys from /api/away (away/http.mjs). Pure; mirrored at mobile/src/lib/away.ts.
+// keys from /api/away (away/http.ts). Pure; mirrored at mobile/src/lib/away.ts.
 //
 // Calendar grids here are built from local Date objects, so a day is matched by its
 // local key, never by slicing an ISO string: `toISOString()` is UTC and names the

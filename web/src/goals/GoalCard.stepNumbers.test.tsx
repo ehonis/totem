@@ -88,7 +88,7 @@ describe('a step that tracks numbers', () => {
     expect(row.getByLabelText('62 percent of miles')).toBeVisible()
   })
 
-  // A step with numbers is worth what those numbers say — goals/progress.mjs — so the
+  // A step with numbers is worth what those numbers say — goals/progress.ts — so the
   // step states its own figure rather than reading as untouched until it is ticked.
   it('states how far through it is', () => {
     card({ subGoals: [step({ metrics: [metric()], progress: { fraction: 0.5, percent: 50 } })] })

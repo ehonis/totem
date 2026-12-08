@@ -58,9 +58,22 @@ export type DesktopUpdate =
   | { state: 'ready'; version: string }
   | { state: 'failed'; message: string }
 
+/** "Run AI on this computer" (`desktop/src-tauri/src/runner.rs`), as the app last told the page. */
+export interface DesktopRunner {
+  /** off · starting · connecting · online · offline · pairing · unpaired · removed · replaced · no-node · error */
+  state: string
+  detail: string
+  enabled: boolean
+  paired: boolean
+  /** The id Totem gave this computer, once paired. */
+  hostId: string
+  /** The Node version it runs on, once found. */
+  node: string
+}
+
 declare global {
   interface Window {
-    __TOTEM_DESKTOP__?: { chrome?: string; version?: string; update?: DesktopUpdate; downloads?: boolean }
+    __TOTEM_DESKTOP__?: { chrome?: string; version?: string; update?: DesktopUpdate; downloads?: boolean; runAgents?: boolean; runner?: DesktopRunner }
     __TAURI_INTERNALS__?: { invoke: Invoke }
   }
 }
@@ -84,7 +97,7 @@ export function windowCommand(cmd: WindowCmd, args?: Record<string, unknown>): P
  * above everything on macOS. Anything you can click inside them (buttons,
  * links, fields) still clicks.
  */
-const DRAG_REGIONS = '.sh-rail, .sh-panel-head, .sh-mbar, .vc-top, .vc-art-head, .app.shell > .main, .app.shell, .auth-shell'
+const DRAG_REGIONS = '.sh-rail, .sh-panel-head, .sh-mbar, .vc-top, .vc-art-head, .vt-top, .app.shell > .main, .app.shell, .auth-shell'
 const INTERACTIVE = 'button, a, input, select, textarea, label, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="menuitem"], [role="tab"], [tabindex]:not([tabindex="-1"])'
 
 /** The element a press lands on moves the window when it is a drag region itself or plain content inside one. */
@@ -129,15 +142,32 @@ export function installWindowChrome(): void {
     })
   }
 
-  const syncMaximized = () => {
+  const askMaximized = () => {
     void windowCommand('is_maximized').then((max) => root.classList.toggle('wc-maximized', max === true))
-    // A full-screen Mac window has no traffic lights, so it needs no title strip.
-    // The window then covers the whole screen, menu bar included, which a zoomed one never does.
+  }
+  // A full-screen Mac window has no traffic lights, so it needs no title strip.
+  // The window then covers the whole screen, menu bar included, which a zoomed one
+  // never does. Read from the page, no IPC, so it follows every resize.
+  const syncFullscreen = () => {
     if (chrome === 'macos') root.classList.toggle('wc-fullscreen', window.outerHeight >= screen.height && window.outerWidth >= screen.width)
   }
-  syncMaximized()
-  window.addEventListener('resize', syncMaximized)
+  askMaximized()
+  syncFullscreen()
+  // The app is asked on the first resize of a burst and once more when it has been
+  // still for a moment (the same 200 ms as App's window-resizing), not on every
+  // event: each ask is an IPC round trip, and a drag-resize fires dozens a second.
+  // Maximizing is one resize, so the button's glyph follows it at once.
+  let settle = 0
+  window.addEventListener('resize', () => {
+    syncFullscreen()
+    if (!settle) askMaximized()
+    window.clearTimeout(settle)
+    settle = window.setTimeout(() => { settle = 0; askMaximized() }, RESIZE_SETTLE_MS)
+  })
 }
+
+/** How long the window must stay one size before its maximized state is asked for again. */
+export const RESIZE_SETTLE_MS = 200
 
 /** The desktop app's own version, or null in a browser. */
 export function desktopVersion(): string | null {
@@ -172,3 +202,30 @@ export function revealDesktopDownload(download: string): void {
 
 /** "Show in Finder" on a Mac, as the file manager is called there. */
 export const desktopRevealLabel = () => /Mac/i.test(navigator.platform || navigator.userAgent) ? 'Show in Finder' : 'Show in folder'
+
+/** Whether this desktop app can run Totem's AI on its computer (an older one cannot). */
+export function desktopRunsAgents(): boolean {
+  return typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__ && !!window.__TOTEM_DESKTOP__?.runAgents
+}
+
+/** The runner's state now; null in a browser, an older app, or before the app has said. */
+export function desktopRunner(): DesktopRunner | null {
+  return (typeof window !== 'undefined' && window.__TOTEM_DESKTOP__?.runner) || null
+}
+
+/** Calls `fn` whenever the app reports the runner's state; returns the unsubscribe. */
+export function onDesktopRunner(fn: () => void): () => void {
+  window.addEventListener('totem-desktop-runner', fn)
+  return () => window.removeEventListener('totem-desktop-runner', fn)
+}
+
+/**
+ * Ask the app to pair, start, stop or forget its runner, or set the most access
+ * it allows. A navigation the app cancels and acts on (`runner::action`), as the
+ * updater's is; the answer comes back as a new runner state.
+ */
+export function requestDesktopRunner(what: 'pair' | 'on' | 'off' | 'forget' | 'access', params: Record<string, string> = {}): void {
+  if (!desktopRunsAgents()) return
+  const q = new URLSearchParams(params).toString()
+  window.location.href = `totem-desktop://runner/${what}${q ? `?${q}` : ''}`
+}

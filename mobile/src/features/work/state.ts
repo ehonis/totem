@@ -17,7 +17,7 @@ import { rollsOnCompletion, wakeLabel } from '../../lib/todos/board.ts'
 import type { Todo } from '../../lib/todos/types'
 import { fromSheet, fromTodo, isOpenTodo, resolveRef, type WorkTask } from '../../lib/work/groups'
 import { boardActions } from '../todos/boardActions'
-import { getBoard, loadBoard, loadSheet, markSheet, setTodos, useBoard, type BoardState } from '../todos/store'
+import { getBoard, loadBoard, loadSheet, markSheet, setTodos, subscribeBoard, useBoard, type BoardState } from '../todos/store'
 import { quote, undoText } from '../todos/undo'
 import type { UndoState } from '../todos/detail/bits'
 
@@ -66,6 +66,27 @@ export function useWorkTasks(): WorkTask[] {
   const board = useBoard()
   const version = useSyncExternalStore(subscribeExtras, () => extrasVersion)
   return useMemo(() => workTasks(board), [board.todos, board.snoozed, board.archive, board.sheet, version]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+const NO_TASKS: WorkTask[] = []
+const noSubscribe = () => () => {}
+
+/**
+ * useWorkTasks and the sheet's title, read only while `on` (the composer's `$` menu,
+ * in a chat not started yet): off, a change to the board re-renders nothing. The
+ * board and sheet are read once when it turns on, if no screen has yet.
+ */
+export function useWorkTasksWhile(on: boolean): { tasks: WorkTask[]; sheetName: string } {
+  const board = useSyncExternalStore(on ? subscribeBoard : noSubscribe, () => (on ? getBoard() : null))
+  const version = useSyncExternalStore(on ? subscribeExtras : noSubscribe, () => (on ? extrasVersion : 0))
+  useEffect(() => {
+    if (!on) return
+    const b = getBoard()
+    if (!b.loaded && !b.loading) void loadBoard()
+    if (!b.sheet && !b.sheetError) void loadSheet()
+  }, [on])
+  const tasks = useMemo(() => (board ? workTasks(board) : NO_TASKS), [board?.todos, board?.snoozed, board?.archive, board?.sheet, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  return { tasks, sheetName: board ? sheetTitle(board) : '' }
 }
 
 export const sheetTitle = (board: Pick<BoardState, 'sheet'>) => (board.sheet?.configured ? board.sheet.title || 'Shared sheet' : '')

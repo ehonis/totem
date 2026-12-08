@@ -10,12 +10,14 @@
 import cursorLogo from './assets/provider-logos/cursor.svg'
 import codexLogo from './assets/provider-logos/codex.svg'
 import claudeLogo from './assets/provider-logos/claude.svg'
+import antigravityLogo from './assets/provider-logos/antigravity.svg'
 import opencodeLogo from './assets/provider-logos/opencode.svg'
 
 export const DRIVER_LOGOS: Record<string, string> = {
   cursor: cursorLogo,
   codex: codexLogo,
   claude: claudeLogo,
+  antigravity: antigravityLogo,
   opencode: opencodeLogo,
 }
 
@@ -23,6 +25,7 @@ export const DRIVER_LOGOS: Record<string, string> = {
 export const DRIVER_ACCENTS: Record<string, string> = {
   codex: '#f3f4f6',
   claude: '#d97757',
+  antigravity: '#22d3ee',
   cursor: '#5b8cff',
   opencode: '#f0506e',
 }

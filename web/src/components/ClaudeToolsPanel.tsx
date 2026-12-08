@@ -5,7 +5,7 @@ import { Hi, ArrowPathIcon, ChevronDownIcon } from '../icons'
 // Claude's own connectors (claude.ai connectors, its MCP servers, plugins) and a
 // switch for each server and tool. Pulled from Claude Code itself; whatever is
 // on may run in chats without a permission prompt, whatever is off is denied
-// (providers/claude-tools.mjs).
+// (providers/claude-tools.ts).
 
 interface ToolRow { name: string; enabled: boolean }
 interface ServerRow {

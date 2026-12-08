@@ -42,13 +42,14 @@ export const EVENT_KINDS: Record<PoolWindow, readonly PoolLimitEventKind[]> = {
 export const ACCENTS: Record<PoolProvider | 'all', { dark: string; light: string }> = {
   claude: { dark: '#ef7f63', light: '#d4593b' },
   codex: { dark: '#9b95ff', light: '#5b54e0' },
+  antigravity: { dark: '#22d3ee', light: '#0891b2' },
   all: { dark: '#5cc8b2', light: '#1d8572' },
 };
 /** The Fable line: blue, which no other line or marker on the chart uses. */
 export const FABLE_ACCENT = { dark: '#6cb4ff', light: '#1f6fd1' };
 
 export const providerLabel = (type: string) =>
-  type === 'claude' ? 'Claude' : type === 'codex' ? 'Codex' : type;
+  type === 'claude' ? 'Claude' : type === 'codex' ? 'Codex' : type === 'antigravity' ? 'Antigravity' : type;
 
 export function withoutRecordedHistory(model: PoolModel): PoolModel {
   return {

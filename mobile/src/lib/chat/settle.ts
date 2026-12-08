@@ -17,19 +17,23 @@
 // Settled shelf: settled, it is off every list (`ghostGone`), and Settle by hand
 // deletes it once its Undo has passed (settleThread in store.ts).
 //
-// The bridge stores the fields (chat/store.mjs) and clears them whenever he
+// The bridge stores the fields (chat/store.ts) and clears them whenever he
 // writes in the chat (wakeOnOwnerMessage there, ownerMessageChange here);
 // everything else about them lives in this file.
 import type { ChatThread } from './types'
 
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 24 * HOUR_MS
-const EVENING_HOUR = 18
-const MORNING_HOUR = 9
 
 export type Shelf = 'active' | 'snoozed' | 'settled'
 
 export const isSnoozed = (t: ChatThread, now: number) => !!t.snoozedUntil && t.snoozedUntil > now
+
+/**
+ * Its agent waits for something and Totem wakes it when it happens (`waits`, chat/waits.ts on the
+ * bridge). As in T3 Code, a waiting chat counts as working: under Working, never settled on its own.
+ */
+export const isWaiting = (t: Pick<ChatThread, 'waits'>) => !!t.waits?.length
 
 /** When a snooze ran out (or a reply woke it), while the chat hasn't been opened since; 0 otherwise. */
 export const wokeAt = (t: ChatThread, now: number) => (t.snoozedUntil && t.snoozedUntil <= now ? t.snoozedUntil : 0)
@@ -55,6 +59,14 @@ export function ownerAt(t: ChatThread): number {
  * A task finished before his latest message doesn't count: he came back to the chat for
  * something else.
  */
+/**
+ * Where a chat stands in the lists: when he last wrote in it (or started it, took it off the
+ * shelf, or it woke from a snooze). Never the agent's activity: `updatedAt` moves with every
+ * streamed reply, so sorting by it made chats running side by side swap places on each update.
+ * A chat keeps its place until he does something with it.
+ */
+export const placedAt = (t: ChatThread, now: number) => Math.max(ownerAt(t), wokeAt(t, now))
+
 export const taskDoneSince = (t: ChatThread) => (t.taskDoneAt && t.taskDoneAt >= ownerAt(t) ? t.taskDoneAt : 0)
 
 /** The chat's work is done: its agent said so (mark_chat_done) or its task was finished since he last wrote. */
@@ -62,7 +74,7 @@ const finishedAt = (t: ChatThread) => Math.max(t.doneAt || 0, taskDoneSince(t))
 
 /**
  * When the chat settled (by hand, or the activity it auto-settled after); 0 if it isn't settled.
- * A chat its agent marked done (`doneAt`, chat/done.mjs on the bridge), or whose linked task was
+ * A chat its agent marked done (`doneAt`, chat/done.ts on the bridge), or whose linked task was
  * finished (taskDoneSince), settles as soon as the owner has read the reply and moved off it
  * (`open`: it is the chat on screen, which stays put under him); turning auto-settle off
  * ("Never") turns that off too. Reopening the task brings it back, since nothing is written.
@@ -71,7 +83,7 @@ const finishedAt = (t: ChatThread) => Math.max(t.doneAt || 0, taskDoneSince(t))
  */
 export function settledAt(t: ChatThread, now: number, autoDays: number, live = false, open = false, waiting = false): number {
   if (t.settledOverride === 'settled') return t.settledAt || t.updatedAt || 1
-  if (waiting || t.settledOverride === 'active' || t.pinned || live || !autoDays || isSnoozed(t, now)) return 0
+  if (waiting || t.settledOverride === 'active' || t.pinned || live || isWaiting(t) || !autoDays || isSnoozed(t, now)) return 0
   const at = activeAt(t, now)
   const finished = finishedAt(t)
   if (finished && !t.needsReply) return open ? 0 : Math.max(at, finished)
@@ -101,7 +113,7 @@ export function shelfOf(t: ChatThread, now: number, autoDays: number, live = fal
   return settledAt(t, now, autoDays, live, open, waiting) ? 'settled' : 'active'
 }
 
-/** A list split into its three shelves: active newest first, snoozed soonest first, settled most recent first. `openId`: the chat on screen. */
+/** A list split into its three shelves: active by where each stands (placedAt), snoozed soonest first, settled most recent first. `openId`: the chat on screen. */
 export function shelve(threads: ChatThread[], now: number, autoDays: number, live: (id: string) => boolean = () => false, openId: string | null = null, waiting: (t: ChatThread) => boolean = () => false) {
   const active: ChatThread[] = []
   const snoozed: ChatThread[] = []
@@ -113,7 +125,7 @@ export function shelve(threads: ChatThread[], now: number, autoDays: number, liv
     if (at) settled.push({ t, at })
     else active.push(t)
   }
-  active.sort((a, b) => activeAt(b, now) - activeAt(a, now))
+  active.sort((a, b) => placedAt(b, now) - placedAt(a, now) || a.id.localeCompare(b.id))
   snoozed.sort((a, b) => (a.snoozedUntil || 0) - (b.snoozedUntil || 0))
   settled.sort((a, b) => b.at - a.at || a.t.id.localeCompare(b.t.id))
   return { active, snoozed, settled: settled.map((s) => s.t) }
@@ -146,7 +158,7 @@ export const snoozeChange = (until: number, now: number): SettleFields => ({ sno
 /**
  * He wrote in it, by any way in: a settled chat comes back, a snoozed one wakes with its timer gone,
  * either at the top; auto-settle can have it again later, and the agent's "done" no longer stands.
- * The bridge's copy is wakeOnOwnerMessage in chat/store.mjs, which lists the ways in.
+ * The bridge's copy is wakeOnOwnerMessage in chat/store.ts, which lists the ways in.
  */
 export const ownerMessageChange = (t: ChatThread, now: number): SettleFields & Pick<ChatThread, 'doneAt'> => ({
   settledOverride: undefined, settledAt: undefined, snoozedUntil: undefined, snoozedAt: undefined, doneAt: undefined,
@@ -157,36 +169,12 @@ export const ownerMessageChange = (t: ChatThread, now: number): SettleFields & P
 export const wakeChange = (t: ChatThread, now: number): SettleFields => ({ snoozedUntil: undefined, snoozedAt: undefined, ...(isSnoozed(t, now) ? { unsettledAt: now } : {}) })
 
 // --- snooze presets -----------------------------------------------------------------
+// The menus' presets are Settings → Chat › Snooze options, resolved by snooze/presets.ts
+// (resolveSnoozePresets); what is left here is the custom form and the labels.
 
-export interface SnoozePreset { id: string; label: string; when: string; until: number }
-
-const atHour = (base: Date, hour: number) => { const d = new Date(base); d.setHours(hour, 0, 0, 0); return d }
 // Calendar days, not 24-hour steps, so a DST change doesn't land at 8:00 or 10:00.
 const addDays = (base: Date, days: number) => { const d = new Date(base); d.setDate(d.getDate() + days); return d }
 export const timeLabel = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-
-/**
- * T3's presets: in an hour, in three, this evening at 18:00 (only while that is
- * over an hour away), tomorrow at 9:00, and next Monday at 9:00 (left out on a
- * Sunday, when it would be the same as tomorrow).
- */
-export function snoozePresets(now: Date): SnoozePreset[] {
-  const hour = new Date(now.getTime() + HOUR_MS)
-  const three = new Date(now.getTime() + 3 * HOUR_MS)
-  const out: SnoozePreset[] = [
-    { id: 'hour', label: 'In 1 hour', when: timeLabel(hour), until: hour.getTime() },
-    { id: 'three-hours', label: 'In 3 hours', when: timeLabel(three), until: three.getTime() },
-  ]
-  const evening = atHour(now, EVENING_HOUR)
-  if (evening.getTime() - now.getTime() > HOUR_MS) out.push({ id: 'evening', label: 'This evening', when: timeLabel(evening), until: evening.getTime() })
-  const tomorrow = atHour(addDays(now, 1), MORNING_HOUR)
-  out.push({ id: 'tomorrow', label: 'Tomorrow', when: timeLabel(tomorrow), until: tomorrow.getTime() })
-  const nextWeek = atHour(addDays(now, (1 - now.getDay() + 7) % 7 || 7), MORNING_HOUR)
-  if (nextWeek.getTime() !== tomorrow.getTime()) {
-    out.push({ id: 'next-week', label: 'Next week', when: `${nextWeek.toLocaleDateString(undefined, { weekday: 'short' })} ${timeLabel(nextWeek)}`, until: nextWeek.getTime() })
-  }
-  return out
-}
 
 /**
  * The custom snooze form: a date and time ("2026-10-07", "14:30"), or a duration.

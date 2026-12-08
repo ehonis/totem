@@ -40,7 +40,7 @@ export default function NewTaskBar({ hints, folderId, typedFolder, projects, now
       {hints.filter((h) => h.kind !== 'folder').map((h) => (
         <span key={`${h.kind}-${h.start}`} className={`vc-newtask-chip ${h.kind}`}>
           <TI icon={h.kind === 'due' ? IconCalendar : IconFlag} size={12} />
-          {h.kind === 'due' && h.dueDate ? dueText(h.dueDate, now) : h.priority ? PRIORITY[h.priority] : h.text}
+          {h.kind === 'due' && h.dueDate ? dueText(h.dueDate, now, 'todo', h.dueWhen) : h.priority ? PRIORITY[h.priority] : h.text}
           <button type="button" aria-label={`Keep “${h.text}” as text`} onMouseDown={keep} onClick={() => onIgnore(hintKey(h))}>
             <TI icon={IconX} size={11} />
           </button>

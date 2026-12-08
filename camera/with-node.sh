@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run a repo script under whichever node this box has. `with-node.sh camera/ack.mjs`
+# Run a repo script under whichever node this box has. `with-node.sh camera/ack.ts`
 #
 # A non-interactive ssh session — which is how the MacBook reaches this box —
 # runs a non-login shell, so ~/.zshrc never runs, so nvm never initialises, so

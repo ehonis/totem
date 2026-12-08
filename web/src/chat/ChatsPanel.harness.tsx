@@ -4,12 +4,14 @@ import { NAV_ICONS } from '../navIcons'
 import { MobileDrawer, SidePanel } from '../components/Shell'
 import { syncThreads } from './store'
 import { drafts } from './draftsWeb'
+import ThreadSearchHost from './ThreadSearch'
 
-// Not part of the app: scripts/web-layout.test.mjs bundles this page and draws
+// Not part of the app: scripts/web-layout.test.ts bundles this page and draws
 // the real chats panel (desktop) or phone drawer around ChatsNav, with the real
 // CSS, against a stub bridge that lists long fictional chats (some linked to
 // fictional tasks). `?phone=1` draws the drawer, `?desktop=macos|windows` the desktop app's chrome, `?drafts=1` adds
-// unsent drafts (two new chats and one on "Fictional chat 1").
+// unsent drafts (two new chats and one on "Fictional chat 1"). The panel's Search row
+// opens the real search dialog over it.
 const q = new URLSearchParams(location.search)
 if (q.get('desktop')) document.documentElement.dataset.desktop = q.get('desktop')!
 if (q.get('drafts')) {
@@ -36,6 +38,7 @@ function Harness() {
       <nav className="sh-rail" />
       <SidePanel onOpenChat={noop} chatShowing onNotifications={noop} unread={0} onCollapse={noop} />
       <main className="main" />
+      <ThreadSearchHost onOpenChat={noop} />
     </div>
   )
 }

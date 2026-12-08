@@ -8,11 +8,14 @@
 // `$snooze` sends it now and keeps it out of the way until a time. In a ghost chat
 // `$` offers one thing, the way out: `$regular` (or `$back`, `$keep`) makes it a
 // chat that is kept, as the header's switch or Keep does. Pure, so the
-// composer's menu and its tests read the same rules.
+// composer's menu and its tests read the same rules, and copied byte for byte to
+// the iPhone app (mobile/src/lib/chat/destinations.ts, checked by
+// mobile/src/lib/chat/destinations.shared.test.mjs): it reads no store, and its
+// value imports carry `.ts` so node loads the app's copy.
 import type { ModelRow, Project, ProviderRow } from './types'
 import type { WorkTask } from '../work/groups'
-import { snoozePresets } from './settle'
-import { visibleModels } from './models'
+import { resolveSnoozePresets, snoozePresetsOrDefault, type SnoozePresetSetting } from '../snooze/presets.ts'
+import { visibleModels } from './models.ts'
 
 export type Destination =
   | { kind: 'home'; key: string; name: string }
@@ -61,10 +64,10 @@ const PIN: Destination = { kind: 'pin', key: 'pin', name: 'Pin it' }
 /** `$snooze` from `$sn`, `$later`, `$remind` from three letters; `$snooze-tom` narrows to a time. */
 const SNOOZE_WORDS: Array<[string, number]> = [['snooze', 2], ['later', 3], ['remind', 3]]
 export const wantsSnooze = (term: string) => SNOOZE_WORDS.some(([w, min]) => term.length >= min && w.startsWith(term))
-function snoozeRows(term: string, now: Date): Destination[] {
+function snoozeRows(term: string, now: Date, presets: readonly SnoozePresetSetting[]): Destination[] {
   const narrow = /^(?:snooze|later|remind)-(.+)$/.exec(term)?.[1]
   if (!narrow && !wantsSnooze(term)) return []
-  return snoozePresets(now)
+  return resolveSnoozePresets(now, presets)
     .filter((p) => !narrow || matchScore(p.label, narrow) >= 0 && matchScore(p.label, narrow) <= 1)
     .map((p) => ({ kind: 'snooze', key: `snooze:${p.id}`, name: p.label, until: p.until, when: p.when }))
 }
@@ -116,6 +119,8 @@ export interface DestinationContext {
   startOptions?: boolean
   /** It is pinned already: no `$pin`. */
   pinned?: boolean
+  /** Settings → Chat › Snooze options, for `$snooze` (left out: the defaults). */
+  snoozePresets?: readonly SnoozePresetSetting[]
   now?: Date
 }
 
@@ -170,7 +175,7 @@ export function rankDestinations(ctx: DestinationContext, term: string, raw = te
   const lead = [
     ...(wantsNewTask(t) ? [NEW_TASK] : []), ...(wantsGhost(t) ? [GHOST] : []),
     ...(ctx.startOptions && !ctx.pinned && wantsPin(t) ? [PIN] : []),
-    ...(ctx.startOptions ? snoozeRows(t, ctx.now ?? new Date()) : []),
+    ...(ctx.startOptions ? snoozeRows(t, ctx.now ?? new Date(), ctx.snoozePresets ?? snoozePresetsOrDefault(null, 'chat')) : []),
   ]
   if (!t) return [...shown, NEW_TASK, GHOST, ...found]
   const models = rankModels(ctx.models || [], t)
@@ -231,6 +236,20 @@ export function stripToken(value: string, start: number, end: number) {
   else if (!before.trim()) after = after.replace(/^[ \t]+/, '')
   if (!after.trim()) before = before.replace(/[ \t]+$/, '')
   return { value: before + after, caret: before.length }
+}
+
+/**
+ * The words with a typed `$…` (`$taxx`) taken out wherever it stands now, for a pick that
+ * lands later (a folder being made while he types on): null when it is no longer there.
+ */
+export function stripTyped(value: string, token: string) {
+  if (!token) return null
+  for (let at = value.indexOf(token); at >= 0; at = value.indexOf(token, at + 1)) {
+    const before = value.slice(0, at)
+    if ((before && !/[\s([{"']$/.test(before)) || /^[a-z0-9-]/i.test(value.slice(at + token.length))) continue
+    return stripToken(value, at, at + token.length).value
+  }
+  return null
 }
 
 /**

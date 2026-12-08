@@ -25,7 +25,7 @@ subscription's tokens in every agent's reach. The CLIProxyAPI fork Totem is deve
 against adds `management.scoped-keys`: a key that reaches only the routes Totem uses, whose
 `api-call` is limited to the vendors' usage, profile and reset endpoints, and which cannot
 download a credential. Totem also refuses, on its own side, to send a login's token to any URL
-but those (`UPSTREAM_ALLOWED` in `cliproxy/client.mjs`).
+but those (`UPSTREAM_ALLOWED` in `cliproxy/client.ts`).
 
 What Totem needs, in the proxy's `config.yaml` under `management:`. Generate the key with
 `openssl rand -hex 32`, hash it with `printf %s "$KEY" | sha256sum`, put the hash here and the
@@ -57,6 +57,9 @@ scoped-keys:
       - "https://chatgpt.com/backend-api/wham/usage"
       - "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
       - "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume"
+      - "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+      - "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary"
+      - "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 ```
 
 Leave out the `DELETE`, `PATCH .../fields` or `oauth` lines to give Totem less. A route the key

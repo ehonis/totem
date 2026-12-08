@@ -14,6 +14,19 @@ interface BrainViewProps {
   openPath?: string
 }
 
+/**
+ * The graph is still once, for CALM_FRAMES frames in a row, no node has more than STILL px of
+ * motion left and no node is still being pushed. A node's motion left is its speed times
+ * r/(1-r), r being how its speed shrinks from one frame to the next, so a slow drift (a node
+ * held only by weak gravity) counts in full, not just its speed. Speed alone is not enough:
+ * at a spring's turning point a node is slow for a frame while the spring pulls it back, so
+ * the net force on each node (the velocity it gained this frame) must be small too. PUSHED is
+ * the force that the weakest pull back, gravity's (0.003 per px), exerts STILL px out.
+ */
+const STILL = 0.25
+const PUSHED = 0.003 * STILL
+const CALM_FRAMES = 45
+
 export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -90,7 +103,7 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
     const wrap = wrapRef.current
     if (!canvas || !wrap) return
     const ctx = canvas.getContext('2d')
-    let raf: number
+    let raf = 0
     let dpr = window.devicePixelRatio || 1
 
     function resize() {
@@ -101,11 +114,15 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
       canvas.style.height = wrap.clientHeight + 'px'
     }
     resize()
-    const ro = new ResizeObserver(resize)
+    // A new size clears the canvas, so it is drawn again.
+    const ro = new ResizeObserver(() => { resize(); wake() })
     ro.observe(wrap)
 
+    let calm = 0 // frames in a row the graph has been still
+    /** One tick of the simulation; true until the graph has been still for CALM_FRAMES frames. */
     function step() {
       const { nodes, links } = sim.current
+      for (const n of nodes) { n.px = n.vx; n.py = n.vy }
       // repulsion
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i]
@@ -131,13 +148,22 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
       }
       // gravity to center + integrate
       const cx = wrap.clientWidth / 2, cy = wrap.clientHeight / 2
+      let left = 0
+      let push = 0
       for (const n of nodes) {
-        if (n.fixed) { n.vx = 0; n.vy = 0; continue }
+        if (n.fixed) { n.vx = 0; n.vy = 0; n.speed = 0; continue }
         n.vx += (cx - n.x) * 0.003
         n.vy += (cy - n.y) * 0.003
+        push = Math.max(push, Math.hypot(n.vx - n.px, n.vy - n.py))
         n.vx *= 0.86; n.vy *= 0.86
         n.x += n.vx; n.y += n.vy
+        const speed = Math.hypot(n.vx, n.vy)
+        const shrink = n.speed > 0 ? speed / n.speed : 1
+        n.speed = speed
+        if (speed > 1e-6) left = Math.max(left, shrink < 1 ? (speed * shrink) / (1 - shrink) : Infinity)
       }
+      calm = left <= STILL && push <= PUSHED ? calm + 1 : 0
+      return calm < CALM_FRAMES
     }
 
     function draw() {
@@ -191,8 +217,19 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
       ctx.restore()
     }
 
-    function loop() { step(); draw(); raf = requestAnimationFrame(loop) }
-    loop()
+    // The graph settles (the speeds decay by 0.86 a frame), and then nothing on it moves
+    // until he drags, hovers, zooms or resizes it. The loop sleeps meanwhile, and while
+    // the window is in the background, instead of redrawing a still picture every frame.
+    function loop() {
+      raf = 0
+      const moving = step()
+      draw()
+      if ((moving || drag) && document.hasFocus()) raf = requestAnimationFrame(loop)
+    }
+    function wake() { if (!raf) raf = requestAnimationFrame(loop) }
+    const onBlur = () => { cancelAnimationFrame(raf); raf = 0 }
+    window.addEventListener('focus', wake)
+    window.addEventListener('blur', onBlur)
 
     // ---- interaction ----
     const view = sim.current.view
@@ -218,10 +255,18 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
       const node = pick(mx, my)
       drag = { node, lastX: mx, lastY: my, moved: 0 }
       if (node) node.fixed = true
+      wake()
     }
     function onMove(e: MouseEvent) {
       const { mx, my } = rel(e)
-      if (!drag) { sim.current.hover = pick(mx, my); canvas.style.cursor = sim.current.hover ? 'pointer' : 'grab'; return }
+      if (!drag) {
+        const hover = pick(mx, my)
+        if (hover !== sim.current.hover) wake()
+        sim.current.hover = hover
+        canvas.style.cursor = hover ? 'pointer' : 'grab'
+        return
+      }
+      wake()
       const dx = mx - drag.lastX, dy = my - drag.lastY
       drag.moved += Math.abs(dx) + Math.abs(dy)
       drag.lastX = mx; drag.lastY = my
@@ -234,6 +279,7 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
           drag.node.fixed = false
           if (drag.moved < 5 && drag.node.type === 'note') openNote(drag.node.path)
         }
+        wake()
       }
       drag = null
     }
@@ -245,16 +291,20 @@ export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
       view.x = mx - (mx - view.x) * (ns / view.scale)
       view.y = my - (my - view.y) * (ns / view.scale)
       view.scale = ns
+      wake()
     }
 
     canvas.addEventListener('mousedown', onDown)
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
     canvas.addEventListener('wheel', onWheel, { passive: false })
+    loop()
 
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      window.removeEventListener('focus', wake)
+      window.removeEventListener('blur', onBlur)
       canvas.removeEventListener('mousedown', onDown)
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)

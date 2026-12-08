@@ -5,8 +5,8 @@ Agents can find, read, create, copy, rename, move and trash files, edit Google S
 by cell, and edit Google Docs text. They **cannot share** a file or change who can see it,
 and they **cannot delete** a file for good: trash is the only delete.
 
-Code: `drive/index.mjs` (client), `google/accounts.mjs` (sign-in and tokens, shared with
-Gmail), the "Google Drive" blocks in `bridge.mjs` (tools, routes, the prompt rule),
+Code: `drive/index.ts` (client), `google/accounts.ts` (sign-in and tokens, shared with
+Gmail), the "Google Drive" blocks in `bridge.ts` (tools, routes, the prompt rule),
 `web/src/components/McpSettingsView.tsx` (Settings → Connections › Accounts).
 
 ## Setup

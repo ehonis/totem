@@ -1,6 +1,6 @@
 // A memory file as entries: each top-level bullet (with its indented lines) or
 // paragraph, under the heading it sits beneath. The twin of memoryEntries in
-// chat/projects.mjs; the bridge matches entries by their text, so keep the two
+// chat/projects.ts; the bridge matches entries by their text, so keep the two
 // in step.
 
 export interface MemoryEntry {

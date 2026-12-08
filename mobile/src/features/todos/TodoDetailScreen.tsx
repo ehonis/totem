@@ -27,7 +27,7 @@ import {
   Hi, CalendarDaysIcon, ClockIcon, EllipsisHorizontalIcon, FlagIcon, FolderIcon, UserIcon, XMarkIcon,
 } from '../../lib/icons'
 import {
-  addTodoNote, getTodo, linkRelatedTodo, moveBoardTodo, setIssueLink, unlinkRelatedTodo, updateBoardTodo,
+  addTodoNote, getTodo, linkRelatedTodo, linkT3Thread, moveBoardTodo, setIssueLink, unlinkRelatedTodo, unlinkT3Thread, updateBoardTodo,
 } from '../../lib/api'
 import {
   priorityLabel, priorityMarks, type IssueState, type Todo, type TodoOutcome, type TodoPatch, type TodoStatus,
@@ -38,13 +38,15 @@ import { useFolders } from './useFolders'
 import { ProjectIcon } from '../chat/ThreadIcon'
 import { afterDone, rollsOnCompletion } from './board'
 import { undoText } from './undo'
-import { dateKey, dueDateChoices, dueText, dueTone, snoozeTimes } from './format'
+import { dueWhenActions, dueWhenPicked } from './dueWhenMenu'
+import { dateKey, dueChange, dueDateChoices, dueText, dueTone } from './format'
+import { isSnoozeAction, snoozeActions as presetActions, snoozeWake, taskSnoozePresets, useTaskSnoozePresets } from '../snooze/options'
 import { InlineError, InlineNotice, PickWhenSheet, tone } from './ui'
 import { openTodo } from './nav'
 import { CompleteCircle } from './detail/CompleteCircle'
 import { PropertyGroup, PropertyRow } from './detail/PropertyRow'
 import { SavedMark, UndoLine, whenLabel, type UndoState } from './detail/bits'
-import { HistorySection, IssueLinkSection, NotesSection, RelatedSection } from './detail/sections'
+import { HistorySection, IssueLinkSection, NotesSection, RelatedSection, T3ThreadsSection, t3Label } from './detail/sections'
 import { serialQueue, textPatch, undoMove } from './detail/model'
 import { PRIORITY_COLOR, PRIORITY_WORD } from './compose/labels'
 import { issueKey, issueLinkOf, sheetName } from './list'
@@ -166,6 +168,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
   const noteInput = useRef<TextInput>(null)
   const focusedNotes = useRef(initialFocus !== 'notes')
   const now = new Date()
+  const snoozeOptions = useTaskSnoozePresets()
 
   const issue = issueLinkOf(todo)
   const issueState = issue ? issueStates[issueKey(issue)] : undefined
@@ -327,6 +330,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     ...dueDateChoices(now).map((option): MenuAction => ({
       id: `due:${option.key}`, title: option.label, subtitle: option.detail, state: todo.dueDate === option.key ? 'on' : 'off',
     })),
+    dueWhenActions(todo.dueWhen),
     {
       id: 'due-more', title: '', displayInline: true, subactions: [
         { id: 'due:pick', title: 'Pick a date', image: 'calendar' },
@@ -340,10 +344,10 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     subtitle: option.value && !todo.dueDate ? 'Starts today' : undefined,
   }))
   const snoozedUntil = todo.snoozedUntil && new Date(todo.snoozedUntil) > now ? todo.snoozedUntil : null
-  // Rows are named, not timed: the time is worked out when one is picked, so a page left
-  // open overnight does not snooze "tomorrow" to a day already here.
+  // Settings → Tasks › Snooze options, as every native menu has them: a press is worked out
+  // again then (snoozeWake), so a duration counts from it and a passed time is refused aloud.
   const snoozeActions: MenuAction[] = [
-    ...snoozeTimes(now).map((option): MenuAction => ({ id: `snooze:at:${option.label}`, title: option.label, subtitle: option.detail })),
+    ...presetActions(snoozeOptions, now),
     {
       id: 'snooze-more', title: '', displayInline: true, subactions: [
         { id: 'snooze:pick', title: 'Pick a date and time', image: 'calendar' },
@@ -377,7 +381,9 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     // The calendar sheet waits for the menu to finish closing: iOS refuses to present
     // a modal while another presentation is still animating.
     if (id === 'due:pick') return void setTimeout(() => setPick('due'), 400)
-    if (id === 'due:none') return void patch(todo.recurrence ? { dueDate: null, recurrence: null } : { dueDate: null })
+    if (id === 'due:none') return void patch(todo.recurrence ? { dueDate: null, dueWhen: null, recurrence: null } : { dueDate: null, dueWhen: null })
+    const when = dueWhenPicked(id)
+    if (when !== undefined) return void patch(dueChange(todo, { dueWhen: when }, new Date()))
     if (id.startsWith('due:')) return void patch({ dueDate: id.slice(4) })
     if (id.startsWith('repeat:')) {
       const recurrence = id === 'repeat:none' ? null : id.slice(7)
@@ -386,9 +392,9 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     }
     if (id === 'snooze:pick') return void setTimeout(() => setPick('snooze'), 400)
     if (id === 'snooze:none') return void snooze(null)
-    if (id.startsWith('snooze:at:')) {
-      const option = snoozeTimes(new Date()).find((item) => item.label === id.slice(10))
-      if (option) void snooze(option.value.toISOString())
+    if (isSnoozeAction(id)) {
+      const until = snoozeWake(id, taskSnoozePresets())
+      if (until) void snooze(until.toISOString())
       return
     }
     const folder = folderPicked(id)
@@ -410,7 +416,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
   const label = priorityLabel(todo.priority)
   const due = dueTone(todo.dueDate, now, todo.status)
   const dueColor = due === 'overdue' ? tone.red.color : due === 'today' ? tone.amber.color : todo.dueDate ? colors.text : undefined
-  const dueValue = !todo.dueDate ? 'None' : dueText(todo.dueDate, now, todo.status)
+  const dueValue = !todo.dueDate ? 'None' : dueText(todo.dueDate, now, todo.status, todo.dueWhen)
   const statusValue = done ? (notDoing ? 'Not doing' : 'Done') : 'Open'
   const relatable = allTodos.filter((item) => item.id !== todo.id && !todo.relations.some((relation) => relation.id === item.id))
 
@@ -544,6 +550,26 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
             return ok
           }}
           feedback={feedback('issue')}
+        />
+
+        <T3ThreadsSection
+          threads={todo.t3Threads ?? []}
+          busy={busy === 't3'}
+          disabled={binned}
+          onLink={async (link) => {
+            let ok = false
+            await run('t3', async () => { accept((await linkT3Thread(todoRef.current.id, link)).todo); ok = true; success() })
+            return ok
+          }}
+          onUnlink={(thread) => void run('t3', async () => {
+            accept((await unlinkT3Thread(todoRef.current.id, thread.id)).todo)
+            setUndo({
+              id: Date.now(),
+              text: `Unlinked ${t3Label(thread)}`,
+              action: { label: 'Undo', run: () => void run('t3', async () => accept((await linkT3Thread(todoRef.current.id, thread.webUrl, thread.title || undefined)).todo)) },
+            })
+          })}
+          feedback={feedback('t3')}
         />
 
         <HistorySection todo={todo} />

@@ -3,7 +3,7 @@
  *
  * The bridge owns the hard part — discovering every Claude/Codex/Cursor profile
  * on the box, polling vendors, and pushing `GET /api/ai-usage/stream` whenever
- * the snapshot changes (see bridge.mjs ▸ ai-usage). This panel is just that
+ * the snapshot changes (see bridge.ts ▸ ai-usage). This panel is just that
  * stream, drawn in Totem's skin. Re-poll remains as a force credential refresh,
  * not as the way you find out a bar moved.
  *

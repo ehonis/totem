@@ -26,6 +26,7 @@ import type { TaskBoard } from './useTaskBoard'
 import type { IssueState, SheetFeed, SheetHiddenItem, SheetItem, Todo } from './types'
 import { FolderField } from '../work/FolderField'
 import { TaskChats } from '../work/TaskCard'
+import { T3Threads } from '../work/T3Threads'
 import { folderLabel } from './folders'
 import { useChat } from '../chat/store'
 import { IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon } from './taskIcons'
@@ -86,6 +87,8 @@ export interface TaskDetailProps {
   todo: Todo
   board: TaskBoard
   now: Date
+  /** The page's clock for the snooze menu (TaskMenus' SnoozeMenu). */
+  clock?: () => Date
   issue?: IssueState
   /** Bumped to put the cursor in the note composer (m); each new value focuses it again. */
   focusNotes?: number
@@ -93,7 +96,7 @@ export interface TaskDetailProps {
   onOpenTask: (id: string) => void
 }
 
-export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpenTask }: TaskDetailProps) {
+export function TaskDetail({ todo, board, now, clock, issue, focusNotes, onClose, onOpenTask }: TaskDetailProps) {
   const projects = useChat((state) => state.projects)
   const [menu, setMenu] = useState<null | { kind: 'due' | 'snooze' | 'more' | 'repeat' | 'relate'; anchor: HTMLElement }>(null)
   const [savedAt, setSavedAt] = useState(0)
@@ -165,8 +168,8 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
 
       <div className="tk-props">
         <Row label="Due">
-          <button type="button" className={`tk-prop-btn${todo.dueDate ? '' : ' is-empty'}`} aria-label={`Due date: ${todo.dueDate ? dueText(todo.dueDate, now, todo.status) : 'none'}`} aria-haspopup="menu" onClick={(event) => setMenu({ kind: 'due', anchor: event.currentTarget })}>
-            <Hi icon={CalendarDaysIcon} size={14} />{todo.dueDate ? dueText(todo.dueDate, now, todo.status) : 'No date'}
+          <button type="button" className={`tk-prop-btn${todo.dueDate ? '' : ' is-empty'}`} aria-label={`Due date: ${todo.dueDate ? dueText(todo.dueDate, now, todo.status, todo.dueWhen) : 'none'}`} aria-haspopup="menu" onClick={(event) => setMenu({ kind: 'due', anchor: event.currentTarget })}>
+            <Hi icon={CalendarDaysIcon} size={14} />{todo.dueDate ? dueText(todo.dueDate, now, todo.status, todo.dueWhen) : 'No date'}
           </button>
         </Row>
         <Row label="Priority">
@@ -212,14 +215,15 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
       </section>
 
       <TaskChats taskRef={todo.id} />
+      <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => board.linkT3(todo, link, title)} onUnlink={(thread) => board.unlinkT3(todo, thread.id)} />
 
       <Related todo={todo} all={board.todos} onOpen={onOpenTask} onPick={(anchor) => setMenu({ kind: 'relate', anchor })} onRelate={(id, on) => board.relate(todo, id, on)} />
 
       <p className="tk-pane-meta">Added {when(todo.createdAt)}{todo.updatedAt !== todo.createdAt ? ` · changed ${when(todo.updatedAt)}` : ''}</p>
       <ChatAbout of={() => todoContext({ ...todo, folder: folderLabel(todo.folderId, projects) })} host=".tk-pane-body" />
 
-      {menu?.kind === 'due' && <DueMenu anchor={menu.anchor} now={now} dueDate={todo.dueDate} title={todo.title} idKey={`pane-${todo.id}`} onClose={() => setMenu(null)} onDue={(dueDate) => void save({ dueDate })} />}
-      {menu?.kind === 'snooze' && <SnoozeMenu anchor={menu.anchor} now={now} todo={todo} onClose={() => setMenu(null)} onSnooze={(until) => void board.snooze(todo, until)} onWake={() => void board.wake(todo)} />}
+      {menu?.kind === 'due' && <DueMenu anchor={menu.anchor} now={now} dueDate={todo.dueDate} dueWhen={todo.dueWhen} status={todo.status} title={todo.title} idKey={`pane-${todo.id}`} onClose={() => setMenu(null)} onDue={(due) => void save(due)} />}
+      {menu?.kind === 'snooze' && <SnoozeMenu anchor={menu.anchor} now={now} clock={clock} todo={todo} onClose={() => setMenu(null)} onSnooze={(until) => void board.snooze(todo, until)} onWake={() => void board.wake(todo)} />}
       {menu?.kind === 'repeat' && <RepeatMenu anchor={menu.anchor} recurrence={todo.recurrence} title={todo.title} onClose={() => setMenu(null)} onRepeat={(recurrence) => void save({ recurrence })} />}
       {menu?.kind === 'relate' && (
         <Menu
@@ -352,8 +356,8 @@ function Related({ todo, all, onOpen, onPick, onRelate }: { todo: Todo; all: Tod
   )
 }
 
-export function SheetDetail({ item, feed, now, onClose, onFile, onMark }: {
-  item: SheetItem | SheetHiddenItem; feed: SheetFeed | null; now: Date; onClose: () => void; onFile: (folderId: string | null) => void
+export function SheetDetail({ item, feed, now, clock, onClose, onFile, onMark }: {
+  item: SheetItem | SheetHiddenItem; feed: SheetFeed | null; now: Date; clock?: () => Date; onClose: () => void; onFile: (folderId: string | null) => void
   /** Done or snoozed for the owner only (the sheet unchanged), or put back with null. */
   onMark?: (next: 'done' | 'snoozed' | null, until?: Date | null) => void
 }) {
@@ -404,7 +408,7 @@ export function SheetDetail({ item, feed, now, onClose, onFile, onMark }: {
       <p className="tk-pane-meta">Totem only reads this sheet. Change the row there; it shows here within two minutes. Done and snooze here are yours alone: the sheet is unchanged.</p>
       {snoozeAt && onMark && (
         <SnoozeMenu
-          anchor={snoozeAt} now={now} onClose={() => setSnoozeAt(null)}
+          anchor={snoozeAt} now={now} clock={clock} onClose={() => setSnoozeAt(null)}
           todo={{ id: item.id, title: item.title, dueDate: item.dueDate, snoozedUntil }}
           onSnooze={(until) => onMark('snoozed', until)} onWake={() => onMark(null)}
         />
@@ -436,8 +440,8 @@ export function SummaryPane({ summary, now, feed, sheetError, onSetUpSheet }: { 
       <p className="tk-summary-day">{day}</p>
       <h2 className="tk-summary-head">{clear ? (summary.doneToday ? 'All clear for today.' : 'Nothing due today.') : `${summary.overdue + summary.today} to do today`}</h2>
       <div className="tk-stats">
-        <div className={summary.overdue ? 'tk-stat overdue' : 'tk-stat'}><strong>{summary.overdue}</strong><span>Overdue</span></div>
         <div className="tk-stat"><strong>{summary.today}</strong><span>Today</span></div>
+        <div className={summary.overdue ? 'tk-stat overdue' : 'tk-stat'}><strong>{summary.overdue}</strong><span>Overdue</span></div>
         <div className="tk-stat done"><strong>{summary.doneToday}</strong><span>Done today</span></div>
       </div>
       <ul className="tk-summary-lines">

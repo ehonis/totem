@@ -1,0 +1,284 @@
+/* The Home tab (home/HomeView.tsx), over the Productivity kit (productivity/kit.css).
+   Colours come only from the palette variables, so every Background recolours it.
+   Phone first: one column; from 980px the room sits beside alarm, music and health. */
+
+.view.hm-scroll { padding: 0; }
+.hm-view { max-width: 1080px; }
+
+.hm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+/* Two columns from 980px: the room (lights and scenes, one wrapper) on the left,
+   alarm, music and health on the right. The cards stay in phone order in the DOM
+   (alarm, playing, lights, scenes, health); the areas only place them. The room spans
+   every row, ending in a flexible one, so the columns' heights never pull on each other. */
+.hm-room-cards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (max-width: 720px) { .hm-room-cards { gap: 12px; } }
+@media (min-width: 980px) {
+  .hm-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-areas: 'room alarm' 'room playing' 'room health' 'room .';
+    grid-template-rows: auto auto auto 1fr;
+  }
+  .hm-alarm { grid-area: alarm; }
+  .hm-playing { grid-area: playing; }
+  .hm-room-cards { grid-area: room; }
+  .hm-health-card { grid-area: health; }
+}
+@media (max-width: 720px) { .hm-grid { gap: 12px; } }
+
+.hm-card { display: flex; flex-direction: column; gap: 12px; }
+.hm-card-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.hm-h { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.hm-count { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-card-head .hm-h + .pk-btn, .hm-card-head .hm-h:last-child { margin-right: auto; }
+.hm-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hm-meta { font-size: 13px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hm-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.hm-quiet { color: var(--muted); }
+.hm-grow { flex: 1; }
+.hm-empty-line { margin: 0; font-size: 14px; color: var(--muted); }
+
+/* ---- the room's head ---- */
+.hm-head { display: flex; flex-direction: column; gap: 12px; }
+.hm-head-line { display: flex; align-items: flex-start; gap: 10px; }
+.hm-head-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hm-head-title .pk-title { font-size: 24px; }
+.hm-conn {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 4px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg-3);
+}
+.hm-conn .pk-dot { --dot: var(--green); width: 7px; height: 7px; }
+.hm-conn.bad .pk-dot { --dot: var(--red); }
+.hm-conn.wait .pk-dot { --dot: var(--amber); }
+.hm-rooms { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
+
+/* ---- lights ---- */
+.hm-lights, .hm-auto-list, .hm-health, .hm-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hm-light { border-top: 1px solid var(--line); }
+.hm-light:first-child { border-top: 0; }
+.hm-light-row { display: flex; align-items: center; gap: 10px; min-height: 56px; }
+.hm-light-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 0; margin: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px;
+}
+.hm-light-main:disabled { cursor: default; }
+.hm-light-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hm-light-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hm-bulb {
+  width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center;
+  background: var(--bg-3); color: var(--muted); transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.hm-light.on .hm-bulb {
+  color: var(--glow, var(--amber));
+  background: color-mix(in srgb, var(--glow, var(--amber)) 18%, var(--bg-3));
+  box-shadow: 0 0 18px -6px var(--glow, var(--amber));
+}
+.hm-light.off .hm-name { color: var(--muted); }
+.hm-light-more { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 14px 52px; }
+@media (max-width: 720px) { .hm-light-more { padding-left: 0; } }
+
+.hm-level { display: grid; grid-template-columns: 82px minmax(0, 1fr) 64px; align-items: center; gap: 10px; }
+.hm-level-l { font-size: 13px; color: var(--muted); }
+.hm-level-v { font-size: 13px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.hm-level input[type='range'] { width: 100%; min-width: 0; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.hm-level input[type='range']:disabled { cursor: default; opacity: 0.5; }
+.hm-level-temp input[type='range'] { accent-color: var(--amber); }
+
+.hm-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.hm-swatch {
+  width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); padding: 0; cursor: pointer;
+  transition: transform 0.12s;
+}
+.hm-swatch:hover { transform: scale(1.08); }
+.hm-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hm-swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+
+/* ---- scenes ---- */
+.hm-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.hm-scene {
+  position: relative; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg-3); color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.hm-scene > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-scene .hi { color: var(--accent-2); }
+.hm-scene:hover:not(:disabled) { border-color: var(--line-strong); background: var(--bg-hover); }
+.hm-scene:disabled { opacity: 0.55; cursor: default; }
+.hm-scene:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hm-scene.done { border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.hm-scene-done { font-size: 12px; color: var(--green); font-weight: 600; }
+
+/* ---- next alarm ---- */
+.hm-alarm { flex-direction: row; align-items: center; gap: 12px; }
+.hm-alarm-icon {
+  width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg-3));
+}
+.hm-alarm-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hm-alarm-when { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.hm-alarm-when.hm-quiet { font-size: 17px; color: var(--muted); font-weight: 600; }
+
+/* ---- now playing ---- */
+.hm-speakers { display: flex; flex-direction: column; gap: 14px; }
+.hm-speaker { display: flex; flex-direction: column; gap: 10px; }
+.hm-speaker + .hm-speaker { border-top: 1px solid var(--line); padding-top: 14px; }
+.hm-speaker-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hm-speaker-head .hm-name { flex: 1; font-size: 14px; color: var(--muted); font-weight: 600; }
+.hm-badge {
+  flex: none; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  color: var(--text); background: var(--bg-3); border: 1px solid var(--line);
+}
+.hm-badge.spotify { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+.hm-track { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hm-art {
+  width: 52px; height: 52px; border-radius: 12px; flex: none; display: grid; place-items: center;
+  background: var(--bg-3); color: var(--muted);
+}
+.hm-speaker.playing .hm-art { color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 16%, var(--bg-3)); }
+.hm-track-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hm-track-text strong { font-size: 16px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-play { width: 48px; height: 48px; border-radius: 50%; }
+.hm-speaker-foot { display: flex; align-items: center; gap: 8px; }
+.hm-volume { flex: 1; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
+.hm-volume .hm-level-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hm-brown { align-self: flex-start; }
+
+/* ---- device health ---- */
+.hm-health-row { display: grid; grid-template-columns: 9px minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: 10px; min-height: 40px; }
+.hm-health-row + .hm-health-row { border-top: 1px solid var(--line); }
+.hm-health-row .hm-meta { text-align: right; white-space: nowrap; }
+.hm-health-row.ok .pk-dot { --dot: var(--green); }
+.hm-health-row.bad .pk-dot { --dot: var(--red); }
+.hm-health-row.unknown .pk-dot { --dot: var(--muted); }
+
+/* ---- automations ---- */
+.hm-auto { display: flex; align-items: center; gap: 8px; min-height: 56px; border-top: 1px solid var(--line); }
+.hm-auto:first-child { border-top: 0; }
+.hm-auto-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 0; margin: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px;
+}
+.hm-auto-main:disabled { cursor: default; }
+.hm-auto-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hm-auto-main .hm-chev { color: var(--muted); opacity: 0.7; }
+.hm-auto-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg-3)); }
+.hm-auto.disabled .hm-name { color: var(--muted); }
+.hm-auto-state { font-size: 13px; color: var(--muted); padding: 0 6px; }
+
+/* Controls that wait for Home Assistant read as waiting. */
+.hm-view .switch:disabled { opacity: 0.45; }
+
+/* ---- notices ---- */
+.hm-notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hm-notice.warn { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.hm-notice-icon { color: var(--muted); display: grid; }
+.hm-notice.warn .hm-notice-icon { color: var(--amber); }
+.hm-notice-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hm-notice-text strong { font-size: 15px; color: var(--text); }
+.hm-notice-text .hm-meta { white-space: normal; }
+.hm-stream-note { margin: 0; font-size: 13px; color: var(--muted); text-align: center; }
+.hm-room-empty p { margin: 0; line-height: 1.5; }
+.hm-room-empty strong { color: var(--text); }
+
+/* ---- the automations editor ---- */
+.hm-editor { display: flex; flex-direction: column; gap: 14px; max-width: 760px; width: 100%; margin: 0 auto; }
+.hm-ed-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; }
+.hm-ed-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hm-ed-title .pk-title { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .hm-ed-title .pk-title { font-size: 19px; } }
+.hm-seg { display: flex; gap: 6px; }
+.hm-ed-section { display: flex; flex-direction: column; gap: 12px; }
+.hm-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.hm-field-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hm-input, .hm-select {
+  min-height: 40px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg-3);
+  color: var(--text); font: inherit; font-size: 15px; box-sizing: border-box; min-width: 0;
+}
+.hm-input { width: 100%; }
+.hm-input:focus, .hm-select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.hm-select { padding-right: 8px; max-width: 100%; }
+.hm-time { width: 150px; color-scheme: dark; }
+.hm-num { width: 76px; }
+.hm-num.hm-wide { width: 92px; }
+.hm-state { max-width: 180px; }
+
+.hm-step { display: flex; gap: 8px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+.hm-step:first-child { border-top: 0; padding-top: 0; }
+.hm-step-body { flex: 1; min-width: 0; }
+.hm-step-tools { display: flex; gap: 2px; flex: none; }
+.hm-step-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--muted); min-width: 0; }
+.hm-step-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px 12px; font-size: 14px; }
+.hm-step-kind { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.hm-step-kind-select { font-weight: 600; }
+@media (max-width: 520px) {
+  .hm-step-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .hm-step { flex-direction: column; }
+  /* On the left: the shell's floating buttons sit over the phone's bottom right. */
+  .hm-step-tools { align-self: flex-start; order: -1; margin: 0 0 -2px -8px; }
+}
+.hm-wrap { flex-wrap: wrap; }
+.hm-days { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hm-days .pk-chip { min-width: 40px; justify-content: center; padding: 0 8px; }
+.hm-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.hm-other { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hm-other pre {
+  margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--bg-3); color: var(--muted);
+  font-size: 12px; line-height: 1.45; overflow-x: auto; max-height: 180px;
+}
+.hm-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.hm-pick-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 32px; padding: 0 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-3)); color: var(--text); font-size: 13px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hm-pick-chip button { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 0 0 4px; }
+.hm-pick-chip button:hover { color: var(--text); }
+.hm-pick-add { min-height: 32px; font-size: 13px; }
+
+.hm-raw { display: flex; flex-direction: column; gap: 10px; }
+.hm-raw .hm-meta { white-space: normal; }
+.hm-raw-text { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.hm-raw-text {
+  width: 100%; min-height: 360px; box-sizing: border-box; resize: vertical; padding: 12px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--bg-3); color: var(--text);
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2;
+}
+.hm-raw-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.hm-error { margin: 0; font-size: 13px; color: var(--red); }
+.hm-ed-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hm-confirm { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); flex-wrap: wrap; }
+
+/* ---- 44px to tap ----
+   Small controls keep their look and get a 44px hit area around them, so a thumb
+   finds the switch, Run, Mute, a room chip, Save or a step's arrows without aiming.
+   Gaps between neighbours are wide enough that no two hit areas overlap. */
+.hm-view .switch,
+.hm-view .pk-btn,
+.hm-view .pk-icon-btn,
+.hm-view .pk-chip,
+.hm-view .hm-swatch { position: relative; }
+.hm-view .switch::after,
+.hm-view .pk-btn::after,
+.hm-view .pk-icon-btn::after,
+.hm-view .pk-chip::after,
+.hm-view .hm-swatch::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+.hm-view .hm-step-tools { gap: 12px; }
+.hm-view .hm-rooms, .hm-view .hm-add, .hm-view .hm-days, .hm-view .hm-seg { padding-block: 6px; margin-block: -6px; }
+.hm-view .hm-add { gap: 12px 10px; }
+.hm-view .hm-days { gap: 6px; }
+.hm-view .hm-swatches { gap: 12px; }
+.hm-view .hm-speaker { gap: 12px; }
+.hm-view .hm-auto { gap: 10px; }
+
+/* The admin wrench in the room's head (home/admin/): 44px as drawn on a phone. */
+@media (max-width: 720px) { .hm-head-line .pk-icon-btn { width: 44px; height: 44px; margin: -6px -6px 0 0; } }
+
+/* The desktop's Voice test opener, at the right of the Devices card's head. */
+.hm-card-head .hm-h + .pk-btn.hm-voice-test { margin-left: auto; margin-right: 0; }

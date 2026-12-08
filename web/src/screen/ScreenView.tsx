@@ -14,10 +14,10 @@ import { NAV_ICONS } from '../navIcons'
 import './screen.css'
 
 // The desktop of the machine Totem runs on, through noVNC. The bridge only
-// relays bytes to Screen Sharing (screen/relay.mjs); the Mac's own login is
+// relays bytes to Screen Sharing (screen/relay.ts); the Mac's own login is
 // asked for here and kept in memory for reconnects until the page reloads, or,
 // if the owner picks "remember for", sealed by the bridge for that long (the
-// browser stores only the sealed token; screen/credentials.mjs).
+// browser stores only the sealed token; screen/credentials.ts).
 //
 // Desktop only: a phone has no use for driving a 5K screen with a thumb.
 

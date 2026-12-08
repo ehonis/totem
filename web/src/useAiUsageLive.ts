@@ -5,7 +5,12 @@
  * limits surface (Settings › Usage, the Home Providers tile, the G U drawer).
  * Opening it is what tells the bridge poller someone is watching, so vendors
  * get polled every 15s while a subscriber exists and drop back to the idle
- * cadence when the last one unmounts.
+ * cadence when the last one unmounts. Only while the page is showing: a hidden
+ * window (minimised, another tab) closes the stream, so the poller goes idle and
+ * the CLIProxy reads with it; the pills keep the last snapshot, and showing the
+ * page again reopens the stream: its first event is the poller's latest snapshot,
+ * and when that is older than the 15 s cadence the poller reads again at once
+ * (`addWatcher` in ai-usage/poller.ts), so fresh numbers follow within seconds.
  *
  * EventSource cannot send Authorization, so this is the same fetch+SSE pattern
  * as web chat: Bearer header, read the body, reconnect with backoff.
@@ -24,7 +29,7 @@ export type AiUsageSnapshot = {
   providers?: Record<string, string>
   polling?: boolean
   type?: string
-  /** Per provider, from ai-usage/pools.mjs. */
+  /** Per provider, from ai-usage/pools.ts. */
   pools?: any[]
   /** CLIProxy, when set up: whether it answered the last poll. */
   proxy?: { configured: boolean; reachable?: boolean | null; error?: string | null; code?: string | null; checkedAt?: number | null }
@@ -50,6 +55,17 @@ function setState(next: LiveState) {
   emit()
 }
 
+/**
+ * A snapshot from any source (the first read, the stream, a refresh). One older than the one
+ * shown is dropped: a slow first read that lands after the stream's first event would
+ * otherwise put the older numbers back.
+ */
+function takeSnapshot(snap: AiUsageSnapshot) {
+  const shown = current.data?.updatedAt
+  if (typeof shown === 'number' && typeof snap?.updatedAt === 'number' && snap.updatedAt < shown) return
+  setState({ data: snap, err: null })
+}
+
 /** Parse one SSE chunk that may contain a `data:` JSON line. Heartbeats (`: ping`) are ignored. */
 function applyChunk(chunk: string) {
   const line = chunk.split('\n').find((entry) => entry.startsWith('data:'))
@@ -60,76 +76,107 @@ function applyChunk(chunk: string) {
   } catch {
     return
   }
-  if (evt?.type === 'snapshot' || Array.isArray(evt?.accounts)) {
-    setState({ data: evt, err: null })
-  }
+  if (evt?.type === 'snapshot' || Array.isArray(evt?.accounts)) { streamed += 1; takeSnapshot(evt) }
 }
 
-async function connect() {
-  abort = new AbortController()
-  try {
-    const response = await fetch('/api/ai-usage/stream', {
-      headers: authHeaders({ accept: 'text/event-stream' }),
-      signal: abort.signal,
-    })
-    if (response.status === 401) {
-      setState({ data: current.data, err: 'unauthorized' })
-      return
+// Snapshots the stream has delivered, and which subscription run is current: the first read
+// publishes only for the run that asked and only if the stream has said nothing since it was
+// asked (the stream is the newer word, even at the same poll time: a settings reload republishes
+// without polling), and a run that ended (its last subscriber gone) publishes nothing.
+let streamed = 0
+let runId = 0
+
+const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+
+// The stream has one owner: ensureStream opens it when it should be open and is not (open,
+// opening, or waiting to reconnect all count as there), and closeStream closes it. Nothing
+// else opens, aborts or reschedules it.
+function ensureStream() {
+  if (!running || hidden() || abort || reconnectTimer) return
+  const mine = new AbortController()
+  abort = mine
+  void (async () => {
+    try {
+      const response = await fetch('/api/ai-usage/stream', {
+        headers: authHeaders({ accept: 'text/event-stream' }),
+        signal: mine.signal,
+      })
+      if (response.status === 401) {
+        setState({ data: current.data, err: 'unauthorized' })
+        return
+      }
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
+      attempts = 0
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buf += decoder.decode(value, { stream: true })
+        const chunks = buf.split('\n\n')
+        buf = chunks.pop() || ''
+        for (const chunk of chunks) applyChunk(chunk)
+      }
+      if (abort === mine) { abort = null; scheduleReconnect() }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || abort !== mine) return
+      abort = null
+      scheduleReconnect()
     }
-    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
-    attempts = 0
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buf = ''
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buf += decoder.decode(value, { stream: true })
-      const chunks = buf.split('\n\n')
-      buf = chunks.pop() || ''
-      for (const chunk of chunks) applyChunk(chunk)
-    }
-    scheduleReconnect()
-  } catch (err: any) {
-    if (err?.name === 'AbortError') return
-    scheduleReconnect()
-  }
+  })()
+}
+
+function closeStream() {
+  abort?.abort()
+  abort = null
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
 }
 
 function scheduleReconnect() {
-  if (!running) return
+  if (!running || hidden() || reconnectTimer) return
   attempts += 1
   const ms = Math.min(15_000, 500 * 2 ** Math.min(attempts - 1, 5))
-  reconnectTimer = setTimeout(() => { void connect() }, ms)
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; ensureStream() }, ms)
+}
+
+/** Hidden: close the stream (the bridge stops counting this page). Shown: open it again. */
+function onVisibility() {
+  if (!running) return
+  if (hidden()) closeStream()
+  else { attempts = 0; ensureStream() }
 }
 
 function start() {
   if (running) return
   running = true
   attempts = 0
+  const run = ++runId
+  const asked = streamed
+  document.addEventListener('visibilitychange', onVisibility)
   void (async () => {
     // Snapshot first so a panel has numbers before the stream's first event.
     try {
-      setState({ data: await getAiUsage(), err: null })
+      const snap = await getAiUsage()
+      if (run !== runId) return
+      if (streamed === asked) takeSnapshot(snap)
     } catch (err: any) {
+      if (run !== runId) return
       if (err instanceof AuthError) {
         setState({ data: null, err: 'unauthorized' })
         return
       }
       setState({ data: current.data, err: err?.message || String(err) })
     }
-    void connect()
+    ensureStream()
   })()
 }
 
 function stop() {
   running = false
-  abort?.abort()
-  abort = null
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer)
-    reconnectTimer = null
-  }
+  runId += 1
+  document.removeEventListener('visibilitychange', onVisibility)
+  closeStream()
 }
 
 function subscribe(listener: Listener) {
@@ -178,14 +225,13 @@ export function useAiUsageLive({
 
   useEffect(() => {
     if (!enabled || !reloadKey) return
-    void getAiUsage().then((snap) => setState({ data: snap, err: null })).catch(() => {})
+    void getAiUsage().then(takeSnapshot).catch(() => {})
   }, [enabled, reloadKey])
 
   const forceRefresh = useCallback(async () => {
     setBusy(true)
     try {
-      const snap = await getAiUsage(true)
-      setState({ data: snap, err: null })
+      takeSnapshot(await getAiUsage(true))
     } catch (e: any) {
       if (e instanceof AuthError) {
         onAuthError?.()

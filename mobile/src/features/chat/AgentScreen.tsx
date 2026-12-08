@@ -196,7 +196,7 @@ function Foot({ agent: a, log, error }: { agent: AgentInfo; log: AgentInfo | nul
         </View>
       ) : null}
       {log && noLog && !running && !steps.length ? (
-        <T size={12.5} color={vc.faint}>{a.log === 'off' ? `${name} was started without a session log, so only what it printed is shown.` : a.via === 'cli' && (a.provider === 'codex' || a.provider === 'claude') ? `${name}'s own log wasn't found, so only what it printed is shown.` : `${name} keeps no log Totem can read, so only what it printed is shown.`}</T>
+        <T size={12.5} color={vc.faint}>{a.log === 'off' ? `${name} was started without a session log, so only what it printed is shown.` : a.via === 'cli' && (a.provider === 'codex' || a.provider === 'claude' || a.provider === 'antigravity') ? `${name}'s own log wasn't found, so only what it printed is shown.` : `${name} keeps no log Totem can read, so only what it printed is shown.`}</T>
       ) : null}
     </View>
   )

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { byDue, chatsByTask, dueLabel, folderOrder, fromSheet, fromTodo, isOpenTodo, resolveRef, type WorkTask } from './groups'
 import { filterItems } from './ComboPicker'
 import type { ChatThread, Project } from '../chat/types'
@@ -40,6 +40,12 @@ describe('work groups', () => {
     expect([...tasks].sort(byDue).map((t) => t.ref)).toEqual(['d', 'c', 'b', 'a'])
   })
 
+  it('orders one day by its part of the day before priority, as the Tasks page does', () => {
+    const on = (ref: string, dueWhen: Todo['dueWhen'], priority = 1) => ({ ...task(ref, ref, { dueDate: '2026-11-14', priority: priority as WorkTask['priority'] }), todo: { dueWhen } as Todo })
+    const tasks = [on('any', null, 4), on('night', 'night'), on('morning', 'morning')]
+    expect([...tasks].sort(byDue).map((t) => t.ref)).toEqual(['morning', 'night', 'any'])
+  })
+
   it('labels due days for a sidebar', () => {
     const now = new Date(2026, 10, 13, 12)
     expect(dueLabel('2026-11-12', now)).toEqual({ text: 'Overdue', tone: 'overdue' })
@@ -75,5 +81,38 @@ describe('combo picker filter', () => {
     expect(filterItems(items, 'totem work').map((i) => i.key)).toEqual(['b'])
     expect(filterItems(items, 'CAFE').map((i) => i.key)).toEqual(['c'])
     expect(filterItems(items, 'nothing')).toEqual([])
+  })
+})
+
+describe('dueLabel words', () => {
+  it('says what toLocaleDateString says, without building a formatter per call', () => {
+    const now = new Date(2026, 10, 13, 15, 0)
+    const local = Date.prototype.toLocaleDateString
+    const expected = (d: Date, days: number) => days < 7 ? local.call(d, undefined, { weekday: 'short' }) : local.call(d, undefined, { month: 'short', day: 'numeric' })
+    const spy = vi.spyOn(Date.prototype, 'toLocaleDateString')
+    try {
+      for (let days = 2; days < 400; days++) {
+        const d = new Date(2026, 10, 13 + days)
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        expect(dueLabel(key, now)?.text, key).toBe(expected(d, days))
+      }
+      expect(spy).not.toHaveBeenCalled()
+    } finally { spy.mockRestore() }
+  })
+
+  it('still names the right day after the time zone changes under an open window', () => {
+    const tz = process.env.TZ
+    const local = Date.prototype.toLocaleDateString
+    try {
+      // Built in Los Angeles, read in Auckland: its midnight is the day before there.
+      process.env.TZ = 'America/Los_Angeles'
+      const now = new Date(2026, 10, 13, 15, 0)
+      dueLabel('2026-11-16', now)
+      dueLabel('2026-12-25', now)
+      process.env.TZ = 'Pacific/Auckland'
+      const later = new Date(2026, 10, 13, 15, 0)
+      expect(dueLabel('2026-11-16', later)?.text).toBe(local.call(new Date(2026, 10, 16), undefined, { weekday: 'short' }))
+      expect(dueLabel('2026-12-25', later)?.text).toBe(local.call(new Date(2026, 11, 25), undefined, { month: 'short', day: 'numeric' }))
+    } finally { process.env.TZ = tz }
   })
 })

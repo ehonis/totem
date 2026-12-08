@@ -1,0 +1,16 @@
+{
+  // The friend's page's service worker (sw.ts, served as /share/sw.js with its
+  // types stripped): a worker's globals instead of the DOM's.
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2020",
+    "lib": ["es2020", "webworker"],
+    "moduleDetection": "force",
+    "erasableSyntaxOnly": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": ["sw.ts"]
+}

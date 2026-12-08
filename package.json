@@ -10,12 +10,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node scripts/start.mjs",
-    "approval-code": "node auth/approval-code-cli.mjs",
-    "build": "node scripts/pnpm.mjs --dir web run build",
-    "postinstall": "node scripts/pnpm.mjs --dir web install",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test mcp-gateway.test.mjs auth/*.test.mjs ai/*.test.mjs providers/*.test.mjs ai-usage/*.test.mjs jobs/*.test.mjs notify/*.test.mjs skills/*.test.mjs terminal/*.test.mjs logs/*.test.mjs whoop/*.test.mjs strava/*.test.mjs camera/*.test.mjs habits/*.test.mjs todos/*.test.mjs todos/connectors/*.test.mjs goals/*.test.mjs lists/*.test.mjs recs/*.test.mjs away/*.test.mjs journal/*.test.mjs chat/*.test.mjs connections/*.test.mjs totems/*.test.mjs browser/*.test.mjs search/*.test.mjs scripts/*.test.mjs apple/*.test.mjs screen/*.test.mjs gmail/*.test.mjs dev/*.test.mjs fleet/*.test.mjs cliproxy/*.test.mjs sources/*.test.mjs http/*.test.mjs drive/*.test.mjs linkedin/*.test.mjs mobile/src/lib/*.test.mjs mobile/src/lib/*/*.test.mjs mobile/src/shell/*.test.mjs mobile/src/features/*/*.test.mjs mobile/src/features/*/*/*.test.mjs",
-    "test:watch": "node --test --watch jobs/*.test.mjs skills/*.test.mjs terminal/*.test.mjs",
+    "start": "node scripts/start.ts",
+    "approval-code": "node auth/approval-code-cli.ts",
+    "build": "node scripts/service-entry-check.ts && node scripts/pnpm.ts --dir web run build",
+    "postinstall": "node scripts/pnpm.ts --dir web install",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test mcp-gateway.test.ts auth/*.test.ts ai/*.test.ts providers/*.test.ts ai-usage/*.test.ts jobs/*.test.ts notify/*.test.ts skills/*.test.ts terminal/*.test.ts logs/*.test.ts whoop/*.test.ts strava/*.test.ts camera/*.test.ts habits/*.test.ts todos/*.test.ts todos/connectors/*.test.ts goals/*.test.ts lists/*.test.ts recs/*.test.ts away/*.test.ts journal/*.test.ts chat/*.test.ts connections/*.test.ts totems/*.test.ts browser/*.test.ts search/*.test.ts scripts/*.test.ts apple/*.test.ts screen/*.test.ts gmail/*.test.ts dev/*.test.ts fleet/*.test.ts hosts/*.test.ts runner/*.test.ts cliproxy/*.test.ts sources/*.test.ts http/*.test.ts drive/*.test.ts linkedin/*.test.ts home/*.test.ts home/*/*.test.ts mobile/src/lib/*.test.ts mobile/src/lib/*/*.test.ts mobile/src/shell/*.test.ts mobile/src/features/*/*.test.ts mobile/src/features/*/*/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p habits/share-page/tsconfig.json && tsc -p habits/share-page/tsconfig.sw.json",
+    "test:watch": "node --test --watch jobs/*.test.ts skills/*.test.ts terminal/*.test.ts",
     "service:start": "systemctl --user start assistant-bridge",
     "service:stop": "systemctl --user stop assistant-bridge",
     "service:restart": "systemctl --user restart assistant-bridge",
@@ -24,15 +25,21 @@
     "service:reload": "systemctl --user daemon-reload && systemctl --user restart assistant-bridge"
   },
   "dependencies": {
+    "@2colors/esphome-native-api": "1.3.7",
     "ffmpeg-static": "^5.3.0",
     "playwright-core": "^1.63.0",
+    "smol-toml": "1.9.1",
     "ws": "^8.21.3"
   },
   "engines": {
-    "node": ">=22.16"
+    "node": ">=22.18"
   },
   "optionalDependencies": {
     "node-pty": "^1.1.0"
   },
-  "packageManager": "pnpm@10.34.9"
+  "packageManager": "pnpm@10.34.9",
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^6.0.3"
+  }
 }

@@ -14,14 +14,14 @@ import { relativeTime } from './schedule'
 
 export interface Rec { provider: string; model: string; effort: string; label: string; account: string; driver: string; cost: number; why: string }
 export type WatchSource = { kind: 'git'; repo: string; ref: string } | { kind: 'url'; url: string; contains?: string }
-/** What a totem watches (jobs/triggers.mjs). One check covers every source. */
+/** What a totem watches (jobs/triggers.ts). One check covers every source. */
 export interface Watch { type: 'watch'; everyMinutes: number; sources: WatchSource[] }
 /** A watch in the current shape; drafts saved before a watch could list several hold a single `source`. */
 export function asWatch(w: any): Watch | null {
   if (!w) return null
   return { type: 'watch', everyMinutes: w.everyMinutes, sources: Array.isArray(w.sources) ? w.sources : w.source ? [w.source] : [] }
 }
-/** The key the bridge keeps a source's baseline under (`sourceKey` in jobs/triggers.mjs). */
+/** The key the bridge keeps a source's baseline under (`sourceKey` in jobs/triggers.ts). */
 export const sourceKey = (s: WatchSource) => (s.kind === 'git' ? `git ${s.repo} ${s.ref}` : `url ${s.url}${s.contains ? ` ${s.contains}` : ''}`)
 export interface Draft {
   name: string; summary?: string; icon: string; taskType: string; instructions: string; schedule: any; trigger: Watch | null; browser: boolean
@@ -31,7 +31,7 @@ export interface Draft {
 }
 /** Which model runs it. `provider: 'default'` is the default account's default model. */
 export interface Choice { provider: string; model: string; effort: string }
-/** One turn of the builder conversation; the bridge writes these (totems/drafts.mjs). */
+/** One turn of the builder conversation; the bridge writes these (totems/drafts.ts). */
 export interface Msg { role: 'owner' | 'builder'; text: string; questions?: string[]; error?: boolean; at: number }
 /** A totem he started building and has not created yet. */
 export interface DraftRecord {
@@ -49,7 +49,7 @@ export function TotemIcon({ name, size = 20 }: { name?: string; size?: number })
   return <Hi icon={iconFor(name || '', 'sparkles')} size={size} />
 }
 
-/** Shipped with Totem: a runner, a skill, or a seeded job (jobs/store.mjs `kind`). */
+/** Shipped with Totem: a runner, a skill, or a seeded job (jobs/store.ts `kind`). */
 export const isBuiltIn = (job: any) => !!(job.runner || job.skillId || job.kind === 'seeded')
 
 export const kindOf = (job: any) => (job.runner || (job.kind === 'seeded' && !job.skillId) ? 'Built-in' : job.skillId ? 'Skill' : TYPE_LABEL[job.taskType] || 'Agent')

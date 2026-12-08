@@ -4,7 +4,7 @@
  * Discovery is right until real life changes — a second profile starts pointing
  * at the same account, a login dies, a plan moves. Rather than editing the
  * bridge for that, this panel writes `data/ai-usage.json` (see
- * bridge.mjs ▸ AI usage settings): display names, what to hide, subscription
+ * bridge.ts ▸ AI usage settings): display names, what to hide, subscription
  * price/renewal overrides, and how often to poll.
  *
  * Text fields commit on blur/Enter; toggles commit immediately. Every save

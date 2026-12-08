@@ -60,7 +60,8 @@ export function mergeEarlier(existing: ChatThread, page: ThreadPage): ChatThread
  * `streaming` matches and is not stale, or the chat would be read on every sync.
  */
 export function mergeSummary(existing: ChatThread | undefined, summary: ChatThread): { thread: ChatThread; stale: boolean } {
-  if (!isLoaded(existing)) return { thread: summary, stale: false }
+  // Unchanged, it is the same object: a list sync then redraws nothing it does not change.
+  if (!isLoaded(existing)) return { thread: existing && sameValue(existing, summary) ? existing : summary, stale: false }
   const { messages: _preview, summary: _flag, ...meta } = summary
   // An unsent message is this device's own, never the bridge's.
   const lastLocal = existing.messages.filter((m) => !m.unsent).pop()
@@ -70,13 +71,39 @@ export function mergeSummary(existing: ChatThread | undefined, summary: ChatThre
     || (summary.messageCount ?? -1) !== (existing.messageCount ?? -2)
     || (lastRemote?.id ?? null) !== (lastLocal?.id ?? null)
     || summary.messages.some((m) => streaming.has(m.id) && !!m.status && m.status !== 'streaming')
-  // What the bridge works out on each read (when the chat's task was finished) is the summary's,
-  // there or not: a task reopened since takes it away without the chat itself changing.
-  const { taskDoneAt: _read, ...kept } = existing
+  // What the bridge works out on each read (when the chat's task was finished, what it waits for) is
+  // the summary's, there or not: a task reopened or a wait ended since takes it away without the chat changing.
+  const { taskDoneAt: _read, waits: _waits, ...kept } = existing
   // Stale, it keeps its own clock and count until a window replaces its messages, so a
   // read that fails or never lands leaves it stale for the next sync to read again.
   const held = stale ? { updatedAt: existing.updatedAt, messageCount: existing.messageCount } : {}
-  return { thread: { ...kept, ...meta, ...held, messages: existing.messages, history: existing.history }, stale }
+  const thread: ChatThread = { ...kept, ...meta, ...held, messages: existing.messages, history: existing.history }
+  return { thread: sameValue(thread, existing) ? existing : thread, stale }
+}
+
+/**
+ * Two of the bridge's JSON values say the same thing: deep, with a key whose value
+ * is undefined counted as absent (as JSON.stringify drops it). Stops at the first
+ * difference and copies nothing, so checking the whole list is cheap.
+ */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false
+    return true
+  }
+  const x = a as Record<string, unknown>
+  const y = b as Record<string, unknown>
+  let keys = 0
+  for (const k in x) {
+    if (x[k] === undefined) continue
+    keys++
+    if (!sameValue(x[k], y[k])) return false
+  }
+  for (const k in y) if (y[k] !== undefined) keys--
+  return keys === 0
 }
 
 /** How much of a message's text a summary keeps: the bridge's SUMMARY_TEXT. */
@@ -86,7 +113,7 @@ const pendingParts = (m: ChatMessage) => (m.parts || []).filter((p) => WAITING.h
 const cut = (text: string) => (text.length > SUMMARY_TEXT ? `${text.slice(0, SUMMARY_TEXT)}…` : text)
 
 /**
- * A loaded chat as the bridge would summarise it (chat/store.mjs threadSummary),
+ * A loaded chat as the bridge would summarise it (chat/store.ts threadSummary),
  * for a client's paint cache: the last turn cut, with the parts still waiting on
  * the owner, and earlier messages that hold such a part as stubs with no text.
  */

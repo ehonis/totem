@@ -1,4 +1,4 @@
-// Pages the agent renders inline with `html_render` (chat/visuals.mjs on the bridge).
+// Pages the agent renders inline with `html_render` (chat/visuals.ts on the bridge).
 // The reply's visual part stands for the call, so its tool card is not shown.
 
 /** The tool's name; through the gateway it is `browser__html_render`. */
@@ -10,7 +10,7 @@ export const isRenderTool = (tool?: string) => tool === RENDER_TOOL || !!tool?.e
 // it runs its own script but cannot read Totem's storage or call its API. No
 // popups either: a link asks the host to open it (totem-visual:open). The bridge
 // serves the page under a sandbox of its own too (VISUAL_CSP), for when it is
-// opened on its own; chat/visuals.test.mjs keeps this one inside that one.
+// opened on its own; chat/visuals.test.ts keeps this one inside that one.
 export const VISUAL_SANDBOX = 'allow-scripts'
 
 export const VISUAL_MIN_HEIGHT = 80

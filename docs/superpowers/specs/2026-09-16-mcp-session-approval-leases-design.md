@@ -61,7 +61,7 @@ requested; inactivity for one hour always ends it.
 
 ## Persistence and compatibility
 
-`logs/approvals.mjs` remains the single serialized JSON store and locking boundary.
+`logs/approvals.ts` remains the single serialized JSON store and locking boundary.
 Existing rows in `data/approvals.json` are read as legacy per-item grants. They stay
 visible as audit history, but they cannot authorize a session action after the new
 server starts. No destructive data migration is required.

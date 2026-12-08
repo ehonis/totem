@@ -2,7 +2,7 @@ import type { ChatMessage } from './types'
 
 // A chat can move between accounts mid-way (start on Codex, carry on with
 // Claude). The bridge hands the new account what it missed (planHistory in
-// chat/turn.mjs); this marks where in the transcript each move happened, so the
+// chat/turn.ts); this marks where in the transcript each move happened, so the
 // log shows a divider above the turn that moved.
 
 // What the picker says when a started chat is about to change account.

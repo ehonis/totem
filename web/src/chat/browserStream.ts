@@ -3,7 +3,7 @@ import { getSecret } from '../api'
 import { getApprovalCode } from '../approvalCode'
 import { decodeFrame, socketProtocols, type FrameHeader, type RawInput } from './browserInput'
 
-// The chat's browser, live (browser/socket.mjs on the bridge): one socket while
+// The chat's browser, live (browser/socket.ts on the bridge): one socket while
 // the panel is open and the page is visible, frames drawn to a canvas as they
 // arrive, the owner's input sent back on the same socket. A frame that arrives
 // while the last is still decoding replaces the one waiting, so a slow device

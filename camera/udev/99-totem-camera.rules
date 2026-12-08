@@ -12,7 +12,7 @@
 #
 # The cost of matching broadly is that plugging in a memory stick starts a unit
 # that finds no DCIM folder and exits. That is a few milliseconds and no output.
-# sync.mjs enforces the real check, and logs every device's vendor id so
+# sync.ts enforces the real check, and logs every device's vendor id so
 # CAMERA_ALLOW_VENDORS in /etc/default/totem-camera can be narrowed to exactly
 # one camera later.
 #

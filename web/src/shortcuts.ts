@@ -25,6 +25,7 @@
 import type { Route } from './router'
 import { getSettings, setSetting } from './settings'
 import { QUICK_PANEL_COMMANDS, QUICK_PANEL_SHORTCUTS } from './quickPanels'
+import { onPageLoadSettled } from './pageLoads'
 
 export interface ShortcutAction {
   id: string
@@ -51,6 +52,7 @@ export const COMMANDS = {
   habitNew: 'habit.new',
   chatNew: 'chat.new',
   chatNewHome: 'chat.newHome',
+  chatSearch: 'chat.search',
   chatSettle: 'chat.settle',
   journalRecord: 'journal.record',
   terminalToggle: 'terminal.toggle',
@@ -84,6 +86,7 @@ export const ACTIONS: ShortcutAction[] = [
   { id: 'cmd.habitNew', label: 'New habit', group: 'Create', command: COMMANDS.habitNew },
   { id: 'cmd.chatNew', label: 'New chat', group: 'Create', command: COMMANDS.chatNew },
   { id: 'cmd.chatNewHome', label: 'New chat in Home', group: 'Create', nav: { tab: 'chat' }, command: COMMANDS.chatNewHome },
+  { id: 'cmd.chatSearch', label: 'Search chats', group: 'Utilities', command: COMMANDS.chatSearch },
   { id: 'cmd.chatSettle', label: 'Settle or un-settle this chat', group: 'Utilities', command: COMMANDS.chatSettle },
   { id: 'cmd.journalRecord', label: 'Record a journal entry', group: 'Create', command: COMMANDS.journalRecord },
   ...QUICK_PANEL_SHORTCUTS.map(({ actionId, label, command, chainable }) => ({
@@ -143,10 +146,11 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
 
 /**
  * Default hotkeys, keyed by action. T3 Code's new-thread chord starts a blank
- * chat at Home from any page.
+ * chat at Home from any page, and its ⌘K searches every chat.
  */
 export const DEFAULT_HOTKEYS: Record<string, string> = {
   'cmd.chatNewHome': 'mod+shift+o',
+  'cmd.chatSearch': 'mod+k',
 }
 
 export interface ShortcutConfig {
@@ -380,8 +384,23 @@ const handlers = new Map<string, Set<Handler>>()
  * sheet, can still land the command first. Parking it lets the view claim it on
  * mount instead of dropping it on the floor.
  */
-let parked: { command: string; at: number } | null = null
+let parked: { command: string; at: number; until: number } | null = null
 const PARK_MS = 1500
+/**
+ * A page loaded on demand (pages.ts) may still be on its way, on a slow link for
+ * seconds. A command keeps its claim for PARK_MS after the code of a page that
+ * started loading with it arrives (in flight when it was pressed, or started within
+ * PAGE_LOAD_GRACE_MS: a desktop hotkey navigates and runs in the same tick, before
+ * React has asked for the page), never past PARK_CEILING_MS after the press. A
+ * later, unrelated load does not wake a stale one.
+ */
+const PAGE_LOAD_GRACE_MS = 1000
+const PARK_CEILING_MS = 10_000
+onPageLoadSettled((startedAt) => {
+  const entry = parked
+  if (!entry || startedAt > entry.at + PAGE_LOAD_GRACE_MS) return
+  entry.until = Math.max(entry.until, Math.min(Date.now() + PARK_MS, entry.at + PARK_CEILING_MS))
+})
 
 /** Fire a command at whichever view owns it, or park it briefly if none does. */
 export function runCommand(command: string) {
@@ -390,7 +409,8 @@ export function runCommand(command: string) {
     set.forEach((fn) => fn())
     return
   }
-  parked = { command, at: Date.now() }
+  const at = Date.now()
+  parked = { command, at, until: at + PARK_MS }
 }
 
 /** Register a handler; returns the unsubscribe. Claims a freshly parked command. */
@@ -398,7 +418,7 @@ export function onCommand(command: string, fn: Handler): () => void {
   const set = handlers.get(command) || new Set<Handler>()
   set.add(fn)
   handlers.set(command, set)
-  if (parked && parked.command === command && Date.now() - parked.at < PARK_MS) {
+  if (parked && parked.command === command && Date.now() < parked.until) {
     parked = null
     fn()
   }

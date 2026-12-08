@@ -1,0 +1,17 @@
+{
+  // The friend's page script (app.ts): a classic browser script, served with its
+  // types stripped (habits/share-http.ts), so the DOM's globals and no modules.
+  // Checked by the root `pnpm run typecheck`; the root tsconfig leaves this folder out.
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2020",
+    "lib": ["es2020", "dom", "dom.iterable"],
+    "moduleDetection": "force",
+    "erasableSyntaxOnly": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": ["app.ts"]
+}

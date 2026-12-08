@@ -28,10 +28,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
-#[cfg(target_os = "macos")]
 use tauri::RunEvent;
 
 mod access;
+mod runner;
 mod update;
 
 const MAIN: &str = "main";
@@ -48,6 +48,8 @@ struct Config {
     /// Keep the system's title bar instead of letting the page run to the
     /// window's top edge (see `window_chrome`).
     native_title_bar: bool,
+    /// "Run AI on this computer" is on (`runner.rs`).
+    run_agents: bool,
 }
 
 /// Global hotkeys, in Tauri's accelerator syntax. An empty string turns one off.
@@ -216,7 +218,7 @@ fn desktop_script(server: &Url, chrome: Option<&str>, version: &str) -> String {
         return format!(
             r#"(() => {{
   if (location.origin !== {origin} || window !== window.top) return;
-  window.__TOTEM_DESKTOP__ = {{ version: {version}, downloads: true }};
+  window.__TOTEM_DESKTOP__ = {{ version: {version}, downloads: true, runAgents: true }};
 }})();"#
         );
     };
@@ -224,7 +226,7 @@ fn desktop_script(server: &Url, chrome: Option<&str>, version: &str) -> String {
     format!(
         r#"(() => {{
   if (location.origin !== {origin} || window !== window.top) return;
-  window.__TOTEM_DESKTOP__ = {{ version: {version}, chrome: {chrome}, downloads: true }};
+  window.__TOTEM_DESKTOP__ = {{ version: {version}, chrome: {chrome}, downloads: true, runAgents: true }};
   window.addEventListener('load', () => setTimeout(() => {{
     if (document.documentElement.dataset.desktop) return;
     const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
@@ -304,6 +306,18 @@ fn build_main(app: &AppHandle, server: Option<&Url>, visible: bool, native_title
                     }
                     // The buttons on the bundled sign-in page (src/access/mod.rs).
                     Some("signin") => access::action(&opener, url.path()),
+                    // "Run AI on this computer" (web/src/hosts/HostsSection.tsx, src/runner.rs).
+                    // Only from the server's own page: never a sign-in page or anything
+                    // else the window shows, which could pair it with another server.
+                    Some("runner") if on_server_page(&opener, access_server.as_ref()) => {
+                        let saver = opener.clone();
+                        runner::action(&opener, url, access_server.as_ref(), move |on| {
+                            let state = saver.state::<AppState>();
+                            let mut config = state.config.lock().unwrap();
+                            config.run_agents = on;
+                            let _ = save_config(&state.path, &config);
+                        });
+                    }
                     _ => {}
                 }
                 return false;
@@ -371,6 +385,7 @@ fn build_main(app: &AppHandle, server: Option<&Url>, visible: bool, native_title
                 }
                 PageLoadEvent::Finished if ours => {
                     let _ = window.eval(&update::status_script(window.app_handle()));
+                    let _ = window.eval(&runner::status_script(window.app_handle()));
                 }
                 PageLoadEvent::Finished if access::is_signin_page(payload.url()) => {
                     let _ = window.eval(&access::status_script(window.app_handle()));
@@ -393,6 +408,12 @@ fn build_main(app: &AppHandle, server: Option<&Url>, visible: bool, native_title
         }
     }
     builder.build()
+}
+
+/// Whether the main window is showing a page of the configured server right now.
+fn on_server_page(app: &AppHandle, server: Option<&Url>) -> bool {
+    let (Some(server), Some(window)) = (server, app.get_webview_window(MAIN)) else { return false };
+    window.url().map(|url| url.origin() == server.origin()).unwrap_or(false)
 }
 
 fn show_main(app: &AppHandle) -> Option<WebviewWindow> {
@@ -601,17 +622,20 @@ pub fn run() {
             let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG) && server.is_some();
 
             let native_title_bar = config.native_title_bar;
+            let run_agents = config.run_agents && server.is_some();
             let bindings = register_shortcuts(&handle, &config.shortcuts);
             app.manage(AppState { config: Mutex::new(config), path, bindings: Mutex::new(bindings) });
             app.manage(update::Updates::default());
             app.manage(access::Access::default());
             app.manage(Downloads::default());
+            app.manage(runner::Runner::default());
 
             if let (Some(server), false) = (server.as_ref(), native_title_bar) {
                 grant_window_controls(&handle, server)?;
             }
             build_main(&handle, server.as_ref(), !hidden, native_title_bar)?;
             build_tray(&handle)?;
+            runner::init(&handle, run_agents);
             // A dev build (`tauri dev`) is always "older" than the latest release; don't offer it.
             if !cfg!(debug_assertions) {
                 update::spawn_checks(&handle);
@@ -626,6 +650,11 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { .. } = _event {
             show_main(_app);
+        }
+        // Quitting stops the runner and the agents it started (it also stops on its own
+        // when this process dies: its stdin is this app).
+        if let RunEvent::Exit = _event {
+            runner::shutdown(_app);
         }
     });
 }

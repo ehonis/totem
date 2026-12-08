@@ -39,11 +39,11 @@ a bug the UI shows you rather than hides.
 
 | Thing | Location |
 |---|---|
-| Schedule maths (pure, tested) | `jobs/schedule.mjs` |
+| Schedule maths (pure, tested) | `jobs/schedule.ts` |
 | The prompts jobs run | `data/skills/` — see `docs/skills.md` |
-| Job store, run history, notifications | `jobs/store.mjs` |
-| Tests | `jobs/*.test.mjs` — `npm test` |
-| Engine, runners, API routes | `bridge.mjs`, "The job engine" section |
+| Job store, run history, notifications | `jobs/store.ts` |
+| Tests | `jobs/*.test.ts` — `npm test` |
+| Engine, runners, API routes | `bridge.ts`, "The job engine" section |
 | Jobs UI | the Totems page, `web/src/components/TotemsView.tsx` (schedule editor and run history in `web/src/totems/schedule.tsx`) |
 | Home-board tile | `web/src/components/OverviewView.tsx`, the `jobs` tile |
 | Job state | `data/jobs.json` (gitignored) |
@@ -158,7 +158,7 @@ and resets on success.
 ## Watch triggers
 
 A job can wake when something changes instead of on its schedule:
-`trigger: { type: 'watch', sources, everyMinutes }` (`jobs/triggers.mjs`, pure and
+`trigger: { type: 'watch', sources, everyMinutes }` (`jobs/triggers.ts`, pure and
 tested). `sources` lists up to 20 things to watch, all checked at the same interval;
 the older single `source` field is still read as a list of one. Each source is one of:
 
@@ -168,7 +168,7 @@ the older single `source` field is still read as a list of one. Each source is o
 | `{ kind: 'url', url, contains? }` | One GET, scripts/styles/tags stripped. Min 5 minutes, which then applies to the whole watch. | with `contains`: whether the text is there; without: a hash of the visible text |
 
 Every tick, each enabled watch job that is due and not running gets a background
-check (`startDueWatches` in `bridge.mjs`, one at a time per job) that reads all its
+check (`startDueWatches` in `bridge.ts`, one at a time per job) that reads all its
 sources side by side. The job's `watch` field keeps a baseline per source in `seen`,
 keyed by `sourceKey`. A source's first check only records its baseline. When one or
 more sources changed, the job runs **once** with `trigger: 'watch'` and an `event`
@@ -296,7 +296,7 @@ Set it with `PATCH /api/jobs`:
 
 A host without `ssh` runs on this machine, in `dir` or the watched repo. A remote host
 needs `dir` and key-based ssh that works from the service (`BatchMode=yes`).
-`jobs/git-sync.mjs` drops any host, path or script it can't use safely.
+`jobs/git-sync.ts` drops any host, path or script it can't use safely.
 
 A job pointing at a runner the bridge no longer defines is flagged `runnerMissing`
 and fails with a message saying so, rather than silently falling through.
@@ -309,8 +309,8 @@ and fails with a message saying so, rather than silently falling through.
 | `journal-ingest` | 07:00 | `journal-ingest` + the `journal-ingest` skill. Needs Plaud |
 | `plaud-meetings-ingest` | 08:00 | `plaud-meetings-ingest` + the `plaud-action-items-ingest` skill. Needs Plaud |
 | `whoop-sleep-ingest` | 11:00 | `whoop-sleep`. See `docs/whoop-sleep-ingest.md` |
-| `linkedin-networking` | Monday and Wednesday, 09:00 | An agent totem (its `prompt`, `linkedin/totem.mjs`): reads LinkedIn and stages at most five cards for the owner to do himself. Off unless `LINKEDIN_NETWORKING_ENABLED`. See `docs/linkedin.md` |
-| `self-update` ("Deploy Totem") | watch: this checkout's `main`, every 2 min | `self-update`: refuse a dirty tree or another branch, or a service PATH with neither pnpm nor corepack, then `pull --ff-only`, `pnpm install --frozen-lockfile` if a `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml` changed, `pnpm run build`, then restart the service once no chat or job is running (systemd's `TOTEM_SERVICE_NAME`, or on macOS the launchd label it runs under, via `launchctl kickstart -k`). Off unless `TOTEM_SELF_UPDATE_ENABLED` |
+| `linkedin-networking` | Monday and Wednesday, 09:00 | An agent totem (its `prompt`, `linkedin/totem.ts`): reads LinkedIn and stages at most five cards for the owner to do himself. Off unless `LINKEDIN_NETWORKING_ENABLED`. See `docs/linkedin.md` |
+| `self-update` ("Deploy Totem") | watch: this checkout's `main`, every 2 min | `self-update`: refuse a dirty tree or another branch, or a service PATH with neither pnpm nor corepack, then fetch the ref; if the service still runs `bridge.mjs` from a systemd unit whose main process is this bridge, move the unit to `bridge.ts` (`scripts/service-definition.ts`, original kept in `~/.local/state/totem/service-backups/`) and `daemon-reload`; refuse to pull a ref that lacks the file the service runs (a launchd plist on `bridge.mjs`, which #420 removed: the deploy workflow moves plists); then fast-forward, `pnpm install --frozen-lockfile` if a `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml` changed, `pnpm run build`, then restart the service once no chat or job is running (systemd's `TOTEM_SERVICE_NAME`, or on macOS the launchd label it runs under, via `launchctl kickstart -k`). Off unless `TOTEM_SELF_UPDATE_ENABLED` |
 
 These are **seeds, not built-ins**. A seed may carry a `runner`, a `skillId` or an
 inline `prompt` (an agent totem), like any job. `SEED_JOB_DEFS` is read on first boot and when

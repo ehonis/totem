@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Project } from '../chat/types'
 import { groupByFolder, inScope, itemFolder, projectChips, subfolderChips } from './byFolder'
-import type { ListItem, ListSection } from './board'
+import { buildList, type ListItem, type ListSection } from './board'
 import type { SheetItem, Todo } from './types'
 
 const project = (id: string, name: string, parentId?: string) => ({ id, name, ...(parentId ? { parentId } : {}) } as Project)
@@ -44,5 +44,15 @@ describe('tasks by folder', () => {
       ['north', ['now']], ['mn', ['late', 'also']], ['wp', ['row']], ['', ['loose']],
     ])
     expect(groups[1].parent?.id).toBe('north')
+  })
+
+  it('inside a folder, what is due today comes before what is overdue (buildList’s order, #356)', () => {
+    const todo = (id: string, dueDate: string | null, folderId: string | null) => ({ id, title: id, folderId, dueDate, status: 'todo', priority: 1, position: 0 } as Todo)
+    const list = buildList([
+      todo('late', '2026-11-02', 'north'), todo('soon', '2026-11-09', 'north'), todo('now', '2026-11-04', 'north'), todo('none', null, 'north'),
+    ], [], { now: new Date(2026, 10, 4, 12) })
+    expect(groupByFolder(list.sections, PROJECTS).map((g) => [g.key, g.items.map((i) => (i.kind === 'task' ? i.todo.id : i.item.id))])).toEqual([
+      ['north', ['now', 'late', 'soon', 'none']],
+    ])
   })
 })

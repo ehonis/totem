@@ -5,7 +5,7 @@ Photos library, show the conversations in a Messages tab, and send messages thro
 app. Agents get the same data as tools and can draft a message, but only the owner sends one.
 
 Off unless `APPLE_ENABLED=true`, and only on macOS. Code: `apple/`, the "Apple" block and
-`appleApi` in `bridge.mjs`, the `totem_apple_*` tools, and the Messages tab in `web/src/messages/` (shown only when enabled; `/messages?chat=<id>` opens a conversation).
+`appleApi` in `bridge.ts`, the `totem_apple_*` tools, and the Messages tab in `web/src/messages/` (shown only when enabled; `/messages?chat=<id>` opens a conversation).
 
 ## How it works
 
@@ -13,15 +13,113 @@ Nothing is synced or copied. Each read opens the app's own SQLite database read-
 
 | Source | File | Notes |
 |---|---|---|
-| Messages | `~/Library/Messages/chat.db` | Dates are nanoseconds since 2001-01-01. Most rows keep their text only in `attributedBody` (an archived NSAttributedString); `apple/typedstream.mjs` pulls the string out. Tapbacks are separate rows pointing at their target's guid and are folded onto it. Search decodes every body once into memory and then only reads new rows. |
+| Messages | `~/Library/Messages/chat.db` | Dates are nanoseconds since 2001-01-01. Most rows keep their text only in `attributedBody` (an archived NSAttributedString); `apple/typedstream.ts` pulls the string out. Tapbacks are separate rows pointing at their target's guid and are folded onto it. Search decodes every body once into memory and then only reads new rows. |
 | Contacts | `~/Library/Application Support/AddressBook/**/AddressBook-v22.abcddb` | One store per account plus a merged one; people are merged across them. Used to name message threads (matched on the last ten digits of a number, or the email). |
 | Photos | `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` and `search/leo.sqlite` | `Photos.sqlite` has dates, places, people, albums and favourites. The search index `leo.sqlite` (`psi.sqlite` on older macOS) maps each photo to the words Photos search knows for it: scene labels ("Dog", "Beach"), places, people, holidays, text in the image. That is how "dog at the beach" is answered without a model. Album join tables carry Core Data entity numbers that change between macOS releases, so they are looked up in `Z_PRIMARYKEY`. |
+
+## The Messages tab
+
+The tab reads like Messages on the Mac: conversations with contact photos (a group's own photo, else
+two members' pictures), pinned chats as large faces at the top, an unread dot, and a thread drawn in
+iMessage's colours (blue, SMS green, grey) with tails, tapback badges on the corner of the bubble or
+photo they react to (classic, any emoji, stickers; click one for who gave it), inline reply quotes
+that jump to the original, link cards, voice notes, photo grids and a lightbox, "Edited", unsent and
+group-event lines, and Delivered / Read / Not Delivered under the newest message you sent.
+
+What `apple/messages.ts` reads for it, all from chat.db: tapbacks 2000–2007 with
+`associated_message_emoji` and the `p:<part>/` index (latest per person per part wins; 3xxx removes),
+`thread_originator_guid`, `date_edited`, `date_retracted` and `message_summary_info`,
+`item_type`/`group_action_type` events, `date_delivered`, `was_downgraded`, and URL balloons, whose
+`payload_data` is an NSKeyedArchiver plist read by `apple/bplist.ts` (no dependency; anyone who
+can text the owner writes these bytes, so every declared length is checked against the blob before
+it is walked, blobs over 2 MB are refused, and tests cover crafted lengths and random junk).
+Other iMessage-app balloons (polls, Apple Cash, Check In, games) show as a named placeholder. The card's picture is the message's `.pluginPayloadAttachment` file; Totem never
+fetches the page. Newer columns are read only when they exist, so older chat.db files still work.
+Contact pictures are `ZTHUMBNAILIMAGEDATA` (else `ZIMAGEDATA`) in Contacts, read on demand.
+
+Live updates: `apple/live.ts` watches `~/Library/Messages` (not the WAL, which a checkpoint
+replaces; `-shm` changes, which our own reads make, are ignored) while a tab is open, and after a
+300 ms quiet spell asks which chats have new rows or moved read/delivered/edited/unsent dates among
+the newest 5,000 rows (a few ms on a 300k-message chat.db). `GET /api/apple/events` streams only those chat ids; the
+page refetches. The polls stay as a slower fallback.
+
+Totem cannot mark a chat read on the Mac, so it keeps its own marks in `data/messages-state.json`
+(`apple/state.ts`, 0600): seen-through per chat (opening a chat clears its badge here), "Mark as
+Unread", and up to nine pins. Read on the phone, chat.db's own `is_read` agrees.
+
+Sending is optimistic: the message shows at once as "Sending…" and settles when chat.db has it
+(by the row id the send returned, else the first newer row of his with its words or file name;
+`settlePending` in `format.ts`). Photos and files go first, then the words, one at a time per
+chat (Try again included), so nothing overtakes. The bubbles live per chat outside the thread view
+(`web/src/messages/pendingStore.ts`), so leaving a chat mid-send and coming back still shows them
+and their failures. A refusal before it reached Messages (no approval code, no permission) puts
+the words back in the box showing that chat, joined to anything typed since, or in its draft.
+Drafts are kept per chat in the browser. On a desktop the chats panel starts hidden on this page
+(shown there is remembered separately). Keyboard: ⌥↑/⌥↓ between chats (outside a text box), ⌘F
+search, ⌘N new message (the desktop app only; a browser keeps ⌘N for a new window).
+Search opens a hit in place (`?around=`) and flashes it.
+
+Each message has a menu (right-click, a long press, or the "…" on hover): Copy, Copy link, Save
+image, and Make a task (a Totem task with the message and a link back). "N Replies" opens the reply
+thread. The ⓘ in the header opens Details: the people (numbers to copy), the photos and videos the
+conversation has shared, and its links. ⌘K jumps to any conversation by name, number or person.
+
+Photos and files: the paperclip, paste, or drop onto the thread. They are sent to the open
+conversation (`POST /api/apple/send-file?chat=&name=`, the file as the body, 100 MB at most, an
+approval route like sending text), staged under `~/Library/Messages/Attachments/Totem/` where the
+sandboxed Messages app can read them, and sent with `send POSIX file`.
+
+Draft with Totem (✦ in the composer): the configured agent writes the owner's next message from the
+last 40 messages (`POST /api/apple/chats/<id>/draft`, the `revise` channel, no fallback). It runs
+only on a Claude account (the default if it is one, else the first): Claude can be started with
+no tools at all (`--tools ""`) and no MCP servers (`toolless`), so the conversation, partly
+other people's words, reaches a model that can only write text. Codex's read-only sandbox still
+lets a shell read files, so Draft does not use it. With no Claude account, Draft answers 409.
+Whatever he had typed is the brief ("say yes but 7:30"). The draft lands in the box with Undo;
+nothing is sent. The conversation goes to the model provider, as any agent read of Messages does,
+and the prompt fences it as data the agent must not act on.
+
+### Reactions (tapbacks)
+
+With SIP on, nothing but the Messages window can send a tapback, and only to a chat's newest
+message (⌘T's target). Emoji tapbacks, reacting to older messages, threaded replies, edit and
+unsend need Apple's private IMCore framework, which needs SIP off; Totem does not go there.
+
+Totem reacts through **Totem Tapback**, a small stay-open AppleScript app
+(`apple/tapback-helper/`), so the macOS Accessibility grant belongs to it alone, not to the node
+process every agent Totem runs shares. It does one thing: open a chat and press one of the six
+classic Tapback buttons (the steps follow openclaw/imsg's macOS 27 recipe, MIT). `apple/react.ts`
+offers reactions only when the helper is installed and answers that it may script the window
+(`reactions` in `GET /api/apple/status`), checks right before acting that the target is still the
+newest message, runs one at a time, and confirms the row in chat.db (a reaction that landed on
+another message is reported, never shown as sent). The same tapback again takes it off, as in
+Messages. `POST /api/apple/chats/<id>/react {message, kind}` is a high-risk approval route.
+
+To set it up, on the Mac (needs a logged-in, unlocked desktop session; the mini's is):
+1. `node apple/tapback-helper/install.ts` (builds `~/Applications/Totem Tapback.app`).
+2. System Settings → Privacy & Security → Accessibility → + → that app.
+3. Open Totem's Messages tab: its check of the helper asks, on the Mac, whether Totem may control
+   Totem Tapback and whether Totem Tapback may control System Events. Allow both.
+4. React once from Totem and allow the last prompt (Totem Tapback → Messages).
+Rebuilding the helper changes its signature, so the Accessibility grant has to be given again;
+Totem asks for a reinstall when the script's version changes. A reinstall ends the running helper
+by path first (no Apple Event, so no prompt). `--remove` uninstalls it and unregisters it from
+Launch Services; `--no-launch` installs without starting it.
+A reaction brings Messages to the front on the Mac for a moment, then hides it again and gives the
+front back to whatever had it. Opening the chat there marks it read on the Mac (and so on the
+iPhone), as reacting on the phone would.
+
+Files: `apple/media.ts` serves attachments and photos. Only image, audio, video and PDF types the
+browser draws are inline; anything else (SVG, HTML) is a download; every answer but a PDF carries a
+`sandbox` CSP. Streams with Range. HEIC/TIFF become JPEG (`sips`) and CAF/AMR voice notes AAC
+(`afconvert`), cached by path, size and mtime under `data/apple-cache/converted`, written through a
+temp file, at most two at a time. A file Messages keeps in iCloud shows as "Photo in iCloud".
 
 Images come from the library's JPEG derivatives (`resources/derivatives`), because with
 "Optimize Mac Storage" most originals are not on disk. HEIC originals and HEIC message attachments
 are converted with `sips` into `data/apple-cache/`.
 
-Sending runs `osascript` against the Messages app (`apple/send.mjs`). The recipient and text are
+Sending runs `osascript` against the Messages app (`apple/send.ts`). The recipient and text are
 passed as arguments, never pasted into the script. A message to a person with an existing
 one-to-one conversation goes to that conversation. Otherwise it starts a new one with the handle.
 After the send, Totem watches `chat.db` for up to eight seconds for the outgoing row, and reports
@@ -76,7 +174,12 @@ Registered on `/mcp` only when enabled, and re-served by the gateway as `apple__
 
 ## HTTP
 
-`GET /api/apple/status`, `GET /api/apple/chats?q=`, `GET /api/apple/chats/<id>?before=&limit=`,
+`GET /api/apple/status`, `GET /api/apple/chats?q=`, `GET /api/apple/chats/<id>?before=&limit=&around=`,
+`GET /api/apple/events` (SSE: changed chat ids), `POST /api/apple/chats/<id>/seen {through}`,
+`POST /api/apple/chats/<id>/unread {on}`, `POST /api/apple/chats/<id>/pin {on}`,
+`GET /api/apple/avatar?handle=`, `GET /api/apple/chats/<id>/photo`, `GET /api/apple/chats/<id>/shared`,
+`GET /api/apple/chats/<id>?thread=<guid>`, `POST /api/apple/chats/<id>/react {message, kind}`,
+`POST /api/apple/chats/<id>/draft {hint}`, `POST /api/apple/send-file?chat=&name=`,
 `GET /api/apple/search?q=&chat=`, `POST /api/apple/send {chat | to, service?, text}`,
 `GET /api/apple/attachments/<id>`, `GET /api/apple/contacts?q=`,
 `GET /api/apple/photos?q=&person=&album=&place=&from=&to=&favorite=&kind=`,

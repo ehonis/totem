@@ -6,6 +6,8 @@ import { folderOrder } from '../work/groups'
 import { IntegrationSection } from './IntegrationsSettings'
 import { sheetFeedLine } from './sheetFeedLine'
 import { SettingsPage, SettingsRow, SettingsSection } from './settings/ui'
+import { SnoozePresetsRow } from './settings/SnoozePresetsRow'
+import { setTaskSnoozePresets, taskSnoozeSaveStarted } from '../snooze/settings'
 
 /*
  * Settings -> Tasks: the shared task sheet, read-only through the Drive sign-in
@@ -148,6 +150,40 @@ function RetentionSection({ onAuthError }: { onAuthError: () => void }) {
   )
 }
 
+/** Settings -> Tasks › Snooze options: every task's and sheet row's snooze menu. */
+function SnoozeSection({ onAuthError }: { onAuthError: () => void }) {
+  const [saved, setSaved] = useState<unknown>(undefined)
+  const [error, setError] = useState('')
+  const authError = useRef(onAuthError)
+  authError.current = onAuthError
+  const fail = useCallback((e: unknown) => {
+    if (e instanceof AuthError) authError.current()
+    else setError(e instanceof Error ? e.message : String(e))
+  }, [])
+  useEffect(() => { getTodoPreferences().then((r) => setSaved(r.preferences.snoozePresets ?? null)).catch(fail) }, [fail])
+  return (
+    <SettingsSection title="Snooze" description={error ? <span className="s-error">{error}</span> : undefined}>
+      {saved === undefined ? <p className="muted">{error ? '' : 'Loading…'}</p> : (
+        <SnoozePresetsRow
+          id="task-snooze-options"
+          list="task"
+          saved={saved}
+          onSave={async (snoozePresets) => {
+            setError('')
+            taskSnoozeSaveStarted()
+            try {
+              const next = (await updateTodoPreferences({ snoozePresets })).preferences.snoozePresets ?? null
+              setSaved(next)
+              setTaskSnoozePresets(next)
+            } catch (e) { fail(e); throw e }
+          }}
+          description="Choices in every task’s and sheet row’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
+        />
+      )}
+    </SettingsSection>
+  )
+}
+
 export default function TaskSettings({ onAuthError }: { onAuthError: () => void }) {
   return (
     <SettingsPage>
@@ -164,6 +200,8 @@ export default function TaskSettings({ onAuthError }: { onAuthError: () => void 
           <SheetFeedStatus fields={info.fields} onAuthError={onAuthError} />
         </>}
       </IntegrationSection>
+
+      <SnoozeSection onAuthError={onAuthError} />
 
       <RetentionSection onAuthError={onAuthError} />
     </SettingsPage>

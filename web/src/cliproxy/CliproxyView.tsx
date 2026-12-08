@@ -331,14 +331,27 @@ function ModelsDialog({ account, onClose }: { account: ProxyAccount; onClose: ()
 
 type LoginStep = { state: string; url: string; provider: string; expiresAt: number; callback: string }
 
+type ProxyProvider = 'claude' | 'codex' | 'antigravity'
+
+const PROXY_PROVIDER_LABEL: Record<ProxyProvider, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+}
+const PROXY_PROVIDER_PORT: Record<ProxyProvider, string> = {
+  claude: 'localhost:54545',
+  codex: 'localhost:1455',
+  antigravity: 'localhost:51121',
+}
+
 function LoginDialog({ initialProvider, forAccount, resume, onClose, onDone }: {
-  initialProvider: 'claude' | 'codex' | null
+  initialProvider: ProxyProvider | null
   forAccount: string | null
   resume: { state: string; provider: string; startedAt: number; url?: string; expiresAt?: number; submitted?: boolean } | null
   onClose: () => void
   onDone: (text: string, bad?: boolean) => void
 }) {
-  const [provider, setProvider] = useState<'claude' | 'codex' | null>(initialProvider)
+  const [provider, setProvider] = useState<ProxyProvider | null>(initialProvider)
   const [step, setStep] = useState<LoginStep | null>(null)
   const [pasted, setPasted] = useState('')
   const [phase, setPhase] = useState<'pick' | 'starting' | 'open' | 'waiting' | 'done'>(resume ? (resume.submitted ? 'waiting' : 'open') : initialProvider ? 'starting' : 'pick')
@@ -350,7 +363,7 @@ function LoginDialog({ initialProvider, forAccount, resume, onClose, onDone }: {
   onDoneRef.current = onDone
   const signInUrl = step?.url || resume?.url || null
 
-  const begin = useCallback(async (p: 'claude' | 'codex') => {
+  const begin = useCallback(async (p: ProxyProvider) => {
     setProvider(p)
     setPhase('starting')
     setError('')
@@ -421,8 +434,9 @@ function LoginDialog({ initialProvider, forAccount, resume, onClose, onDone }: {
   }
   const expires = deadline || step?.expiresAt || resume?.expiresAt || (resume ? resume.startedAt + 600_000 : 0)
   const left = Math.max(0, Math.round((expires - Date.now()) / 1000))
-  const name = (provider || resume?.provider) === 'codex' ? 'Codex' : 'Claude'
-  const port = (provider || resume?.provider) === 'codex' ? 'localhost:1455' : 'localhost:54545'
+  const activeProvider = (provider || resume?.provider || 'claude') as ProxyProvider
+  const name = PROXY_PROVIDER_LABEL[activeProvider] || 'Claude'
+  const port = PROXY_PROVIDER_PORT[activeProvider] || 'localhost:54545'
 
   return (
     <div className="modal-backdrop" onMouseDown={close}>
@@ -433,9 +447,9 @@ function LoginDialog({ initialProvider, forAccount, resume, onClose, onDone }: {
         </div>
         {phase === 'pick' && (
           <div className="cp-pick">
-            {(['claude', 'codex'] as const).map((p) => (
+            {(['claude', 'codex', 'antigravity'] as const).map((p) => (
               <button key={p} type="button" className="cp-pick-btn" onClick={() => begin(p)}>
-                <ProviderLogo driver={p} name={p} size={22} /> {p === 'claude' ? 'Claude' : 'Codex (ChatGPT)'}
+                <ProviderLogo driver={p} name={p} size={22} /> {p === 'claude' ? 'Claude' : p === 'codex' ? 'Codex (ChatGPT)' : 'Antigravity'}
               </button>
             ))}
           </div>
@@ -471,7 +485,7 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
   const [busy, setBusy] = useState<string | null>(null)
   const [editing, setEditing] = useState<ProxyAccount | null>(null)
   const [modelsOf, setModelsOf] = useState<ProxyAccount | null>(null)
-  const [login, setLogin] = useState<{ provider: 'claude' | 'codex' | null; forAccount: string | null; resume: any } | null>(null)
+  const [login, setLogin] = useState<{ provider: ProxyProvider | null; forAccount: string | null; resume: any } | null>(null)
   const { message, say } = useMessage()
   // Watching here is what puts the poller on its fast cadence.
   const live = useAiUsageLive({ onAuthError })
@@ -545,8 +559,8 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
               })
             },
           }]} />
-          <Menu buttonClass="btn primary" trigger={<><Hi icon={PlusIcon} size={15} /> Add login</>} items={(['claude', 'codex'] as const).map((provider) => ({
-            label: provider === 'claude' ? 'Claude' : 'Codex',
+          <Menu buttonClass="btn primary" trigger={<><Hi icon={PlusIcon} size={15} /> Add login</>} items={(['claude', 'codex', 'antigravity'] as const).map((provider) => ({
+            label: PROXY_PROVIDER_LABEL[provider],
             glyph: <ProviderLogo driver={provider} size={15} />,
             onClick: () => setLogin({ provider, forAccount: null, resume: null }),
           }))} />
@@ -584,8 +598,8 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
       {pendingLogin && !login && (
         <div className="cp-banner">
           {pendingLogin.submitted
-            ? `A ${pendingLogin.provider === 'codex' ? 'Codex' : 'Claude'} sign-in is finishing.`
-            : `A ${pendingLogin.provider === 'codex' ? 'Codex' : 'Claude'} sign-in is waiting for its address.`}
+            ? `A ${PROXY_PROVIDER_LABEL[pendingLogin.provider as ProxyProvider] || pendingLogin.provider} sign-in is finishing.`
+            : `A ${PROXY_PROVIDER_LABEL[pendingLogin.provider as ProxyProvider] || pendingLogin.provider} sign-in is waiting for its address.`}
           <button type="button" className="btn compact" onClick={() => setLogin({ provider: null, forAccount: null, resume: pendingLogin })}>Continue</button>
         </div>
       )}
@@ -611,7 +625,7 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
               return (
                 <AccountCard key={account.id} account={account} act={act} busy={Boolean(busy)} say={say} reload={load}
                   onEdit={() => setEditing(account)} onModels={() => setModelsOf(account)}
-                  onSignIn={() => setLogin({ provider: account.backend as 'claude' | 'codex', forAccount: account.email || account.name, resume: null })} />
+                  onSignIn={() => setLogin({ provider: account.backend as ProxyProvider, forAccount: account.email || account.name, resume: null })} />
               )
             })}
           </div>

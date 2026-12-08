@@ -110,7 +110,7 @@ describe('task card', () => {
 
     await user.click(within(card).getByRole('button', { name: /Today/ }))
     await user.click(await screen.findByRole('menuitemradio', { name: /^Tomorrow/ }))
-    await waitFor(() => expect(sent('PATCH', /\/api\/todos\/today$/)[0]?.body).toEqual({ dueDate: '2026-11-10' }))
+    await waitFor(() => expect(sent('PATCH', /\/api\/todos\/today$/)[0]?.body).toEqual({ dueDate: '2026-11-10', dueWhen: null }))
     // The page read the board again and moved the row to Upcoming.
     await waitFor(() => expect(within(row('Call the bank')).getByText('Tomorrow')).toBeVisible())
 
@@ -254,7 +254,7 @@ describe('the chat’s pinned task', () => {
 
     await user.click(within(pin).getByRole('button', { name: /Today/ }))
     await user.click(await screen.findByRole('menuitemradio', { name: /^Tomorrow/ }))
-    await waitFor(() => expect(sent('PATCH', /\/api\/todos\/today$/)[0]?.body).toEqual({ dueDate: '2026-11-10' }))
+    await waitFor(() => expect(sent('PATCH', /\/api\/todos\/today$/)[0]?.body).toEqual({ dueDate: '2026-11-10', dueWhen: null }))
 
     await user.click(within(pin).getByRole('button', { name: 'Fold the task' }))
     expect(within(pin).queryByRole('textbox', { name: 'Description' })).toBeNull()

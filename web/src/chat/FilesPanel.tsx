@@ -7,7 +7,7 @@ import { artifactIcon } from './ArtifactPanel'
 import { downloadFile } from '../links'
 
 // T3 Code's files viewer, for a chat: the folder its agent saves into on the box
-// (data/chat-outputs/<thread>/, listed by chat/files.mjs), beside the chat in the
+// (data/chat-outputs/<thread>/, listed by chat/files.ts), beside the chat in the
 // canvas slot. A file opens in the canvas; every row downloads, so whatever the
 // agent made reaches the owner on whichever device he is reading from.
 

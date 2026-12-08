@@ -93,7 +93,7 @@ describe('goal composer', () => {
     expect(screen.getByRole('option', { name: 'miles' })).toBeVisible()
     expect(screen.getByRole('option', { name: 'chapters' })).toBeVisible()
 
-    // The suggestions are not an enum — goals/units.mjs takes anything — so the form
+    // The suggestions are not an enum — goals/units.ts takes anything — so the form
     // must not turn them into one.
     await user.selectOptions(unit, '__other')
     await user.type(screen.getByLabelText('Custom unit'), 'podcasts')

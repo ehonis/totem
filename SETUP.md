@@ -63,7 +63,7 @@ Install the **Tailscale** app on your iPhone and sign into the same account.
 ## 3. Run the bridge
 
 ```bash
-node --env-file=.env bridge.mjs          # foreground, for testing
+node --env-file=.env bridge.ts          # foreground, for testing
 # health check from another shell:
 curl localhost:8787/health
 # end-to-end:
@@ -133,7 +133,7 @@ Connections tab's callback helper; the bridge will replay it locally on the Linu
 Verify provider MCP state:
 
 ```bash
-node mcp-gateway.mjs --status
+node mcp-gateway.ts --status
 codex mcp list
 claude mcp list
 opencode mcp list

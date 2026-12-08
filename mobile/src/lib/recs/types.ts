@@ -1,4 +1,4 @@
-// The recommendations ledger (recs/service.mjs on the bridge).
+// The recommendations ledger (recs/service.ts on the bridge).
 
 export type RecDecision = 'pending' | 'accepted' | 'declined' | 'deferred'
 export type RecOutcome = 'worked' | 'partly' | 'failed'

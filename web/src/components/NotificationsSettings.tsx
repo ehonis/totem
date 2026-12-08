@@ -116,7 +116,7 @@ export default function NotificationsSettings() {
         <SettingsNote tone="error">
           <WarnIcon />
           <span>
-            The server has no VAPID keys. Run <code>node notify/cli.mjs keys</code> on the server,
+            The server has no VAPID keys. Run <code>node notify/cli.ts keys</code> on the server,
             paste the three lines into <code>.env</code>, and restart Totem.
           </span>
         </SettingsNote>
@@ -204,7 +204,7 @@ function describeFailure(test: TestResult): string {
 }
 
 // One push per usage state and one per story: the gate every notification passes
-// (notify/dedupe.mjs). A repeat is folded into the notification it repeats, which
+// (notify/dedupe.ts). A repeat is folded into the notification it repeats, which
 // the bell marks "N similar held back"; this lists them with the reason.
 function DuplicatesSection() {
   const [state, setState] = useState<DedupeState | null>(null)

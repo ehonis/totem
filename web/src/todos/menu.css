@@ -11,13 +11,18 @@
   border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 13px;
   text-align: left; cursor: pointer;
 }
-.tk-menu-item:hover, .tk-menu-item:focus { outline: none; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.tk-menu-item:hover, .tk-menu-item:focus, .tk-menu-item.open { outline: none; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.tk-menu-item.indent { padding-left: 25px; }
+.tk-menu-more { flex: none; margin-right: -3px; color: var(--muted); }
 .tk-menu-item:disabled { opacity: .45; cursor: default; background: none; }
 .tk-menu-item.danger { color: var(--red); }
 .tk-menu-icon { flex: none; display: grid; place-items: center; width: 16px; color: var(--muted); }
 .tk-menu-item.danger .tk-menu-icon { color: inherit; }
 .tk-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-menu-detail { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tk-menu-detail {
+  flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
 .tk-menu-check { flex: none; color: var(--accent); }
 .tk-menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
 .tk-menu-footer { margin-top: 4px; padding: 8px 6px 4px; border-top: 1px solid var(--line); }

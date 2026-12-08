@@ -26,7 +26,8 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
   with folders in use gets a second row: "All in <project>" and one chip per folder
   (`web/src/todos/byFolder.ts`).
 - **Quick add**: the line at the top. `parseQuickAdd` turns "Renew passport fri p1 #home"
-  into a title plus due date, priority and folder, shown as chips under the line; a chip's
+  into a title plus due date (and a time of day: "fri morning", "tonight"; see Time of
+  day), priority and folder, shown as chips under the line; a chip's
   × keeps the word as text. `#folder` takes a project's or folder's name, the name run
   together (`#worknorthwind`), its path (`#Work - Northwind / r+d`) or a whole word of a
   project's name (`#northwind`); a word that fits several folders stays text. Looking at a
@@ -36,11 +37,13 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
   way is left as it is), keeps focus on the
   line, and scrolls to and flashes the new row, widening the scope or clearing the search
   only if the task falls outside them.
-- **Groups** come from `buildList(todos, sheetItems, { now })`: Overdue, Today, Upcoming,
-  No date, with sticky headings and counts; then Snoozed (with when the next one is back)
+- **Groups** come from `buildList(todos, sheetItems, { now })`: Today first, then everything
+  not due today: Overdue (its own red heading), Upcoming, No date (`SECTION_ORDER`), with sticky
+  headings and counts; the keyboard walks them in that order, and the summary pane's tiles
+  read Today, Overdue, Done today. Then Snoozed (with when the next one is back)
   and Completed (today) folded at the foot. "Group by folder" (the "…" menu) draws one
   group per folder instead, projects in the chats panel's order with each folder after its
-  project, then Personal, keeping the day order inside each (`groupByFolder`). Which folds
+  project, then Personal, keeping the day order (Today, Overdue, Upcoming, No date) inside each (`groupByFolder`). Which folds
   are open, the scope and the grouping are kept per browser (`totem.tasks.view`).
 - **Rows** are about 40 px: a check circle, the title, and right-aligned marks drawn only
   when they say something: the due word unless the group already says it (`dueText`), a
@@ -78,14 +81,15 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
 - **Select tasks** (the "…" menu) acts on many at once. Done's Undo reopens only the
   tasks it finished that did not roll (never one already done before); the toast says how
   many repeating tasks rolled to their next date.
-- **Snooze** (`s`, or the hover button) offers `snoozeTimes` (Tomorrow, For 3 days, For a
-  week, each to 9:00 local, stepped by calendar day) plus a picked time; Undo wakes it. **Not doing** and **delete** (Delete/Backspace) offer Undo too.
+- **Snooze** (`s`, or the hover button) offers the task snooze options (below) plus a
+  picked time; Undo wakes it. **Not doing** and **delete** (Delete/Backspace) offer Undo too.
 - **The pane** opens the selected row on the right (Enter or a click) and follows the
   keyboard cursor. Everything saves as it changes, with no Save button: title (Enter or
   leaving the field), description, Due, Priority, Folder (the chats panel's folder picker,
   with Personal first), Repeat, Snooze, the issue link (`PUT /api/todos/:id/issue-link`),
   notes (composer on top, newest first; an unsent note is kept per task until sent), the
-  chats linked to the task with New chat, related tasks, and Chat about this. Esc in the title
+  chats linked to the task with New chat, the T3 Code threads working on it
+  (`docs/task-t3-threads.md`), related tasks, and Chat about this. Esc in the title
   or description puts the saved text back and saves nothing. A refused change puts back
   only the fields it touched, names them in the toast, and never draws over a later edit. A sheet row opens
   read-only with Open in sheet, except its Folder, which files it (`PUT /api/chat/task-folders/<row id>`), and its
@@ -96,13 +100,53 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
   the page counts them from the board's `counts`, never by downloading them. Retention
   (archive hour, archive age, recycle-bin purge) is in Settings → Tasks.
 
+## Time of day
+
+A due date may carry a part of the day: Morning, Midday (lunch) or Night (`dueWhen`, the
+`due_when` column, migration 014). It is not a clock time on purpose: it orders a day's
+tasks (morning, midday, night, then any time that day: `compareListItems` in `board.ts`,
+`byDue` in `work/groups.ts` for the chats panel's By task, and `sort=due` on the bridge) and
+reads after the day ("Today · Morning", "Tomorrow · Night"; under Today's heading only
+"Morning"), and nothing turns late at a set hour. An overdue task shows only its day. Web and
+iPhone rows draw the mark from one rule (`dueMark` in `format.ts`).
+
+It belongs to its date (`todos/service.ts`): a new date keeps it, clearing the date clears
+it, and one sent with no date is refused (`DUE_WHEN_REQUIRES_DUE_DATE`, 400). A repeating
+task rolls to the same part of its next day. The clients pick it under "Time of day" in
+every due menu (web: the row's `d`, the pane, a task's card; iPhone: the task page's Due row
+and the composer's due chip), where one picked on an undated or overdue task lands on today
+(`dueChange` in `format.ts`). Quick add reads it after a date ("tomorrow morning", "fri
+night", "nov 5 in the evening", "today at lunch"), before one ("at noon tomorrow", "at lunch
+on fri"), and on its own as today's ("tonight", "this morning", "this evening", "at lunch",
+"at noon"); a bare "lunch" stays in the title, and a dismissed chip keeps all its words as
+text.
+Agents set it with `dueWhen` on `totem_create_task`/`totem_update_task` (`tasks__*`).
+
+## Snooze options
+
+Every task's and sheet row's snooze menu (the Tasks page's row, pane and bulk menus, the
+chats panel's task rows, a task's card, and the iPhone app's cards, task page, sheet row page
+and drawer) offers Settings → Tasks › Snooze options, then a picked time. The defaults are
+This afternoon (13:00), This evening (17:30), Tomorrow (9:00), In 3 days (9:00) and In a week
+(9:00). A time today that has passed, or is under a minute away, is left out, so at 14:00 the
+menu starts at 5:30 PM and at 18:00 at tomorrow. A menu is worked out when it opens, on the
+clock rather than the page's minute tick, and a time that passed while it was open is refused
+with a toast. The editor (web and app) is the chat one's (`docs/chat.md` → Settled and
+snoozed): *in* a while, *at* a time today, tomorrow or on a weekday, or *Days ahead* (in N
+days at a time, 2 to 30), each with its wake time as it would be now; up
+to eight; Reset puts the defaults back. The list is stored with the task preferences
+(`snoozePresets` in `todo_preferences`, `GET`/`PATCH /api/todos/preferences`): null, on every
+install that never edited it, is the defaults; a bad list is refused whole
+(`INVALID_PREFERENCE`, 400) with nothing else in the patch saved, and one broken by hand in
+the database reads as the defaults. Days are stepped on the calendar, never by 24 hours.
+
 ## From areas to folders
 
 Tasks used to be Personal or Ventures with a venture tag. Migration 013 adds `folder_id`
 (NULL = Personal); the bridge's `adoptTaskFolders` runs once per install (marker
 `foldersAdopted` in `todo_preferences`): a task the chats panel had filed in
 `data/task-folders.json` takes that folder, and a Ventures task takes the top-level project
-named like its venture tag (`folderAdoption` in `todos/folders.mjs`); everything else is
+named like its venture tag (`folderAdoption` in `todos/folders.ts`); everything else is
 Personal. `area` and `venture_tag` stay in the database and the API for older clients and
 exports, and nothing draws them. The bridge refuses a `folderId` that is not an existing
 chat project in use (`UNKNOWN_FOLDER`; an archived one counts as gone). A task filed in a

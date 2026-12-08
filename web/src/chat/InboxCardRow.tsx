@@ -1,5 +1,5 @@
 // An inbox proposal this chat's agent staged, in the reply that staged it
-// (chat/inbox-outcome.mjs on the bridge). Pending, it is the Inbox card in the
+// (chat/inbox-outcome.ts on the bridge). Pending, it is the Inbox card in the
 // chat's own approval style: what accepting does, its details, and Deny, Accept
 // (Send, Open in T3 Code) and Save as draft, through the Inbox's own resolve
 // route with this device's approval code. The note goes to the agent with the

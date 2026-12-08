@@ -8,7 +8,7 @@
 #
 # This is the same engine the Linux box runs, invoked the other way round:
 # macOS has already mounted the card by the time we're called, so there is
-# nothing to mount and nothing to unmount — just a path to hand to sync.mjs.
+# nothing to mount and nothing to unmount — just a path to hand to sync.ts.
 set -uo pipefail
 
 CONF="${HOME}/.config/totem-photo-import.conf"
@@ -30,7 +30,7 @@ log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
 [ -x "$LIB/with-node.sh" ] || { log "not installed: $LIB/with-node.sh missing"; exit 0; }
 
 # Which volumes look like a camera. Prints nothing at all in the common case.
-volumes=$("$LIB/with-node.sh" "$LIB/volumes.mjs" 2>/dev/null)
+volumes=$("$LIB/with-node.sh" "$LIB/volumes.ts" 2>/dev/null)
 if [ -z "$volumes" ]; then
   exit 0
 fi
@@ -39,7 +39,7 @@ pulled=0
 while IFS= read -r volume; do
   [ -z "$volume" ] && continue
   log "camera card at $volume"
-  if "$LIB/with-node.sh" "$LIB/sync.mjs" --path "$volume"; then
+  if "$LIB/with-node.sh" "$LIB/sync.ts" --path "$volume"; then
     pulled=$((pulled + 1))
   else
     log "pull from $volume failed"

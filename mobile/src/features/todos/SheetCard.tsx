@@ -23,7 +23,8 @@ import { openUrl } from '../../lib/siblingApps'
 import type { SheetHiddenItem, SheetItem } from '../../lib/todos/types'
 import type { Project } from '../../lib/chat/types'
 import { ProjectIcon } from '../chat/ThreadIcon'
-import { dateLabel, dueText, dueTone, snoozeTimes } from './format'
+import { dateLabel, dueText, dueTone } from './format'
+import { isSnoozeAction, snoozeActions as presetActions, snoozeWake, taskSnoozePresets } from '../snooze/options'
 import { morningSnooze, sheetMarkOf, wakeLabel } from './board'
 import { SHEET_PRIORITY_WORD } from './list'
 import { openTodo } from './nav'
@@ -45,7 +46,7 @@ export function sheetActions(item: SheetItem | SheetHiddenItem, source: string, 
     ...(canMark && mark?.state !== 'done' ? [{
       id: 'snooze', title: 'Snooze…', subtitle: 'For you only', image: 'moon.zzz',
       subactions: [
-        ...snoozeTimes(now).map((option): MenuAction => ({ id: `snooze:${option.value.toISOString()}`, title: option.label, subtitle: option.detail })),
+        ...presetActions(taskSnoozePresets(), now),
         { id: 'snooze:pick', title: 'Pick a date and time', image: 'calendar' },
       ],
     } satisfies MenuAction] : []),
@@ -135,6 +136,7 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
     if (id === 'putback') return void onMark?.(item, null)
     // The picker waits for the menu to finish closing: iOS refuses a second presentation mid-animation.
     if (id === 'snooze:pick') return void setTimeout(() => setPick(true), 400)
+    if (isSnoozeAction(id)) { const until = snoozeWake(id, taskSnoozePresets(), new Date()); return void (until && onMark?.(item, 'snoozed', until)) }
     if (id.startsWith('snooze:')) return void onMark?.(item, 'snoozed', new Date(id.slice(7)))
     if (id === 'sheet') return openSheet()
     if (id === 'details') return open()
@@ -233,7 +235,7 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
           <MenuView
             title="Snooze (for you only)"
             actions={[
-              ...snoozeTimes(now).map((option): MenuAction => ({ id: `snooze:${option.value.toISOString()}`, title: option.label, subtitle: option.detail })),
+              ...presetActions(taskSnoozePresets(), now),
               { id: 'snooze-more', title: '', displayInline: true, subactions: [{ id: 'snooze:pick', title: 'Pick a date and time', image: 'calendar' }] },
             ]}
             themeVariant="dark"

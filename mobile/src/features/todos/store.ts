@@ -52,14 +52,20 @@ function set(patch: Partial<BoardState> | ((current: BoardState) => Partial<Boar
   for (const listener of listeners) listener()
 }
 
+export const subscribeBoard = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+
 export function useBoard(): BoardState {
-  return useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
-    () => state,
-  )
+  return useSyncExternalStore(subscribeBoard, () => state)
 }
 
 export const getBoard = () => state
+
+/** Settings → Tasks saved its snooze options: every task menu offers them at once. */
+export function setTaskPreferences(preferences: TodoPreferences) {
+  // A board read already out answers with the preferences from before this save: read again instead.
+  wrote()
+  set({ preferences })
+}
 
 /** The board as the GET cache last saw it (loadBoard's five reads), if it holds all of it. */
 function cachedBoard(): Partial<BoardState> | null {

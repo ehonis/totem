@@ -10,20 +10,21 @@ import {
 import ChatAbout from '../chat/about/ChatAbout'
 import { todoContext } from '../chat/about/context'
 import { SHEET_PRIORITY_WORD, sheetAsTaskPriority, sheetMarkOf, wakeLabel, type SectionKey } from './board'
-import { dateLabel, dueText } from './format'
+import { dueMark as sharedDueMark, type DueMark } from './format'
 import { priorityLabel, type IssueState, type SheetHiddenItem, type SheetItem, type Todo } from './types'
 import { FolderChip } from '../work/FolderField'
-import { FlagSolidIcon, IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon } from './taskIcons'
+import { DUE_WHEN_ICON, FlagSolidIcon, IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon } from './taskIcons'
 
 /** Where a row is drawn: a due group, the snoozed fold, or Completed. */
 export type RowPlace = SectionKey | 'snoozed' | 'completed'
 
-/** The due words a row needs, given the group it is in: none where the heading already says it. */
-export function dueMark(dueDate: string | null, place: RowPlace, now: Date): { text: string; tone: 'overdue' | 'upcoming' } | null {
-  if (!dueDate || place === 'today' || place === 'nodate' || place === 'completed') return null
-  if (place === 'overdue') return { text: dateLabel(dueDate), tone: 'overdue' }
-  const text = dueText(dueDate, now)
-  return { text, tone: text.startsWith('Overdue') ? 'overdue' : 'upcoming' }
+/** The due words a row needs, given the group it is in (format.ts dueMark); none under No date or Completed. */
+export function dueMark(dueDate: string | null, place: RowPlace, now: Date, dueWhen?: Todo['dueWhen']): DueMark | null {
+  return place === 'nodate' || place === 'completed' ? null : sharedDueMark(dueDate, dueWhen, place, now)
+}
+
+export function DueMarkView({ due }: { due: DueMark }) {
+  return <span className={`tk-mark tk-due ${due.tone}`}>{due.when && <Hi icon={DUE_WHEN_ICON[due.when]} size={13} />}{due.text}</span>
 }
 
 const REPEAT_WORD: Record<string, string> = { daily: 'every day', weekdays: 'every weekday', weekly: 'every week', monthly: 'every month', yearly: 'every year' }
@@ -86,7 +87,7 @@ export function TaskRow({
   const done = todo.status === 'done'
   const checked = done || ticking
   const notDoing = done && todo.outcome === 'not_doing'
-  const due = dueMark(todo.dueDate, place, now)
+  const due = dueMark(todo.dueDate, place, now, todo.dueWhen)
   const prio = todo.priority > 1 ? priorityLabel(todo.priority) : null
   const link = todo.issueLink
   const back = place === 'snoozed' && todo.snoozedUntil ? wakeLabel(new Date(todo.snoozedUntil), now) : null
@@ -115,7 +116,7 @@ export function TaskRow({
       </span>
       <span role="gridcell" className="tk-marks">
         {back && <span className="tk-mark"><Hi icon={SnoozeIcon} size={13} />{back}</span>}
-        {due && <span className={`tk-mark tk-due ${due.tone}`}>{due.text}</span>}
+        {due && <DueMarkView due={due} />}
         {prio && <span className={`tk-mark tk-prio tk-prio-${prio.slice(1)}`} title={`${prio} priority`}><Hi icon={FlagSolidIcon} size={12} />{prio}</span>}
         {folderLabel !== null && <FolderChip folderId={todo.folderId} className="tk-mark tk-folder-mark" />}
         {todo.recurrence && <span className="tk-mark" title={`Repeats ${repeatWords(todo.recurrence)}`}><Hi icon={RepeatIcon} size={13} /><span className="sr-only">Repeats</span></span>}

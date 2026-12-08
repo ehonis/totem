@@ -10,11 +10,13 @@
 import React from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
+import { router } from 'expo-router'
 import { colors, alpha } from '../../theme'
 import { T } from '../../ui/Text'
 import { Input, Press } from '../../ui/kit'
 import { confirm, prompt, showMenu } from '../../ui/menu'
 import { tap } from '../../ui/haptics'
+import { productivityPath } from '../../shell/routes'
 import IconTable from '@tabler/icons-react-native/dist/esm/icons/IconTable.mjs'
 import { Hi, AdjustmentsHorizontalIcon, EllipsisHorizontalIcon, MagnifyingGlassIcon, UserIcon, XMarkIcon } from '../../lib/icons'
 import type { Project } from '../../lib/chat/types'
@@ -100,11 +102,14 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
         { id: 'retention', title: 'Retention', subtitle: 'When finished tasks are archived and the bin emptied', image: 'clock.arrow.circlepath' },
       ],
     },
+    // The drawer's Productivity heading opens Tasks, so the hub is reached from here.
+    { id: 'hub', title: 'All tools', subtitle: 'What is waiting in each tool', image: 'square.grid.2x2' },
   ]
 
   function pressMore(id: string) {
     tap()
     if (id === 'select') return onBulkMode(!bulkMode)
+    if (id === 'hub') return router.navigate(productivityPath() as any)
     if (id === 'snoozed' || id === 'archive' || id === 'deleted' || id === 'retention') onLifecycle(id)
   }
 
@@ -140,7 +145,7 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
           </View>
         </MenuView>
         <MenuView title="Tasks" actions={moreActions} themeVariant="dark" onPressAction={({ nativeEvent }) => pressMore(nativeEvent.event)}>
-          <View style={[st.tool, bulkMode && st.toolOn]} accessibilityRole="button" accessibilityLabel="More: select, snoozed, archive, recycle bin, retention" accessibilityState={{ selected: bulkMode }}>
+          <View style={[st.tool, bulkMode && st.toolOn]} accessibilityRole="button" accessibilityLabel="More: select, snoozed, archive, recycle bin, retention, all tools" accessibilityState={{ selected: bulkMode }}>
             <Hi icon={EllipsisHorizontalIcon} size={19} color={bulkMode ? colors.text : colors.muted} />
           </View>
         </MenuView>

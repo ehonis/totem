@@ -257,7 +257,7 @@ function SubGoalRow({ subGoal, onToggle, onAbandon, onRename, onLog, onEditNumbe
         <span className="goal-step-title">
           {subGoal.title || <em className="muted">unnamed step</em>}
           {/* A step with numbers on it is worth what those numbers say, not nothing
-              until it is ticked — see goals/progress.mjs. So it states its own
+              until it is ticked — see goals/progress.ts. So it states its own
               percentage, the way the goal above it does. */}
           {subGoal.metrics.length > 0 && subGoal.progress.percent !== null && !subGoal.complete && (
             <span className="goal-step-pct muted">{subGoal.progress.percent}%</span>

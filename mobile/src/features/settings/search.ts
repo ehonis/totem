@@ -1,6 +1,6 @@
 // Settings search on the phone: the web's index (lib/components/settings/searchIndex.ts,
 // a byte-for-byte copy), less what the app does not draw. A hit opens the pane at
-// that row, as /settings/<pane>#<row> does on the web. paneRoutes.test.mjs checks
+// that row, as /settings/<pane>#<row> does on the web. paneRoutes.test.ts checks
 // every id left here is drawn by the app's own pane.
 import { SEARCH_ITEMS, searchSettings, type SettingsSearchItem } from '../../lib/components/settings/searchIndex'
 import { appPane } from './paneRoutes'

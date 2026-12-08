@@ -1,0 +1,240 @@
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+
+// Sending from a thread, end to end through the component: a send that comes back
+// after its view was replaced (he left the chat and returned) still shows, and Try
+// again cannot be pressed twice.
+
+const calls: string[] = []
+let rows: unknown[] = []
+let loadGate: Promise<void> = Promise.resolve()
+let next: { resolve: (v: unknown) => void; reject: (e: unknown) => void } | null = null
+const chat = { id: 7, title: 'Maya', guid: 'iMessage;-;+15550100', service: 'iMessage', participants: [], isGroup: false }
+const row = { id: 100, at: '2026-11-28T10:00:00Z', fromMe: false, sender: '+15550100', senderName: 'Maya', text: 'hi', service: 'iMessage', attachments: [], reactions: [] }
+
+vi.mock('./api', async (orig) => ({
+  ...(await orig<typeof import('./api')>()),
+  getThread: vi.fn(async (_id: number, opts: { around?: number } = {}) => {
+    await loadGate
+    // Opened at a search hit far back: newer messages are not in this window.
+    return opts.around ? { chat, chatId: 7, messages: [row], hasMore: false, hasNewer: true, around: opts.around } : { chat, chatId: 7, messages: rows, hasMore: false }
+  }),
+  markSeen: vi.fn(async () => ({})),
+  sendMessage: vi.fn(({ text }: { text: string }) => {
+    calls.push(text)
+    return new Promise((resolve, reject) => { next = { resolve, reject } })
+  }),
+}))
+vi.mock('./live', () => ({ onMessagesChanged: () => () => {}, onLiveState: () => () => {} }))
+const pushError = vi.fn()
+vi.mock('../toast', () => ({ pushError, pushSuccess: vi.fn() }))
+
+const { default: Thread } = await import('./Thread')
+const { AppleError } = await import('./api')
+const { AuthError } = await import('../api')
+const { updatePending, pendingFor, resetPendingForTests } = await import('./pendingStore')
+const { getDraft } = await import('./drafts')
+
+const view = () => <Thread chatId={7} summary={null} narrow={false} onBack={() => {}} onAuthError={() => {}} onChanged={() => {}} onTogglePin={() => {}} />
+const box = () => screen.getByPlaceholderText('iMessage') as HTMLTextAreaElement
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+const type = (text: string) => {
+  fireEvent.change(box(), { target: { value: text } })
+  fireEvent.keyDown(box(), { key: 'Enter' })
+}
+
+beforeEach(() => { calls.length = 0; next = null; rows = [row]; loadGate = Promise.resolve(); pushError.mockClear(); resetPendingForTests(); localStorage.clear() })
+afterEach(cleanup)
+
+describe('sending from a thread', () => {
+  it('a refusal that comes back after he left and returned puts the words in the box now showing the chat', async () => {
+    const first = render(view())
+    await flush()
+    type('see you at 7')
+    await flush()
+    expect(calls).toEqual(['see you at 7'])
+    first.unmount()
+    render(view())
+    await flush()
+    await act(async () => { next!.reject(new AppleError('Enter the approval code to send.', 403, 'approval_required')) })
+    await flush()
+    expect(box().value).toBe('see you at 7')
+    expect(screen.queryByText('Not Delivered', { exact: false })).toBeNull()
+  })
+
+  it('a failure after he left and returned shows its bubble there, and the words are not also put in the box', async () => {
+    const first = render(view())
+    await flush()
+    type('running late')
+    await flush()
+    first.unmount()
+    render(view())
+    await flush()
+    await act(async () => { next!.reject(new AppleError('Messages is not running.', 502, null)) })
+    await flush()
+    expect(screen.getByText('running late')).toBeInTheDocument()
+    expect(screen.getByText('Not Delivered', { exact: false })).toBeInTheDocument()
+    expect(box().value).toBe('')
+    expect(pushError).not.toHaveBeenCalled()
+  })
+
+  it('a failure while no view shows the chat only says so: the bubble waits there, the words are not copied to its draft', async () => {
+    const first = render(view())
+    await flush()
+    type('call me')
+    await flush()
+    first.unmount()
+    await act(async () => { next!.reject(new AppleError('Messages is not running.', 502, null)) })
+    await flush()
+    expect(pushError).toHaveBeenCalledWith(expect.stringContaining('waiting in that chat with Try again'))
+    expect(getDraft(7)).toBe('')
+    expect(pendingFor(7).map((p) => [p.text, p.state])).toEqual([['call me', 'failed']])
+  })
+
+  it('signed out mid-send: the sign-in screen replaces the page, and the message waits as a failed bubble for when he is back', async () => {
+    // As App does: onAuthError swaps the page for the sign-in gate, unmounting the thread.
+    let first: ReturnType<typeof render> | null = null
+    first = render(<Thread chatId={7} summary={null} narrow={false} onBack={() => {}} onAuthError={() => first!.unmount()} onChanged={() => {}} onTogglePin={() => {}} />)
+    await flush()
+    type('dinner at 8?')
+    await flush()
+    await act(async () => { next!.reject(new AuthError()) })
+    await flush()
+    expect(pendingFor(7).map((p) => [p.text, p.state])).toEqual([['dinner at 8?', 'failed']])
+    // Signed in again: the bubble is there with Try again, and nothing was sent twice.
+    render(view())
+    await flush()
+    expect(screen.getByText('dinner at 8?')).toBeInTheDocument()
+    expect(screen.getByText('Signed out. Sign in, then Try again.', { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(calls).toEqual(['dinner at 8?'])
+  })
+
+  it('Try again on a Not Delivered row stays hidden while its retry is on its way, so a double click sends once', async () => {
+    rows = [row, { ...row, id: 101, fromMe: true, sender: null, senderName: null, text: 'on my way', failed: true }]
+    render(view())
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    // A browser's second click lands after the first one's work has started.
+    await flush()
+    expect(calls).toEqual(['on my way'])
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    await act(async () => { next!.resolve({ sent: true, recorded: true, failed: false, messageId: 102 }) })
+    await flush()
+    expect(calls).toEqual(['on my way'])
+  })
+
+  it('a row retry that fails leaves one Try again (its bubble\'s) and one Remove', async () => {
+    rows = [row, { ...row, id: 101, fromMe: true, sender: null, senderName: null, text: 'on my way', failed: true }]
+    render(view())
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await flush()
+    await act(async () => { next!.reject(new AppleError('Messages is not running.', 502, null)) })
+    await flush()
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1)
+    // Remove gives the row its own Try again back.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+  })
+
+  it('only the newest Not Delivered row with the same words offers Try again', async () => {
+    rows = [row, { ...row, id: 101, fromMe: true, text: 'on my way', failed: true }, { ...row, id: 102, fromMe: true, text: 'on my way', failed: true }]
+    render(view())
+    await flush()
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+  })
+
+  it('at an old search hit, a line says a send is not delivered and goes to it', async () => {
+    Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => {})
+    act(() => updatePending(7, () => [{ tempId: 'x', text: 'see you there', at: Date.now(), state: 'failed', after: 100, error: 'x' }]))
+    render(<Thread chatId={7} summary={null} narrow={false} landOn={100} onBack={() => {}} onAuthError={() => {}} onChanged={() => {}} onTogglePin={() => {}} />)
+    await flush()
+    expect(screen.queryByText('see you there')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '1 not delivered · Show' }))
+    await flush()
+    expect(screen.getByText('see you there')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '1 not delivered · Show' })).toBeNull()
+  })
+
+  it('while words are on their way, no Not Delivered row with them offers Try again', async () => {
+    rows = [row, { ...row, id: 101, fromMe: true, text: 'on my way', failed: true }]
+    render(view())
+    await flush()
+    type('on my way')
+    await flush()
+    expect(calls).toEqual(['on my way'])
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('a fresh send of a Not Delivered row\'s words that fails leaves one Try again, on its bubble', async () => {
+    rows = [row, { ...row, id: 101, fromMe: true, text: 'on my way', failed: true }]
+    render(view())
+    await flush()
+    type('on my way')
+    await flush()
+    await act(async () => { next!.reject(new AppleError('Messages is not running.', 502, null)) })
+    await flush()
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+  })
+
+  it('a Not Delivered row retried an hour later offers no Try again once the retry is delivered', async () => {
+    rows = [row, { ...row, id: 101, at: '2026-11-28T10:00:00Z', fromMe: true, text: 'on my way', failed: true }, { ...row, id: 102, at: '2026-11-28T11:00:00Z', fromMe: true, text: 'on my way' }]
+    render(view())
+    await flush()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('a Not Delivered row whose words were delivered since offers no Try again', async () => {
+    rows = [row, { ...row, id: 101, fromMe: true, text: 'on my way', failed: true }, { ...row, id: 102, fromMe: true, text: 'on my way' }]
+    render(view())
+    await flush()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('a retry whose bubble is gone by its turn is not sent', async () => {
+    render(view())
+    await flush()
+    type('first')
+    await flush()
+    // "first" is still going; meanwhile a failed bubble is retried, then removed before its turn.
+    act(() => updatePending(7, (list) => [...list, { tempId: 'old', text: 'old words', at: Date.now(), state: 'failed', after: 100, error: 'x' }]))
+    const again = screen.getAllByRole('button', { name: 'Try again' })[0]
+    fireEvent.click(again)
+    act(() => updatePending(7, (list) => list.filter((p) => p.tempId !== 'old')))
+    await act(async () => { next!.resolve({ sent: true, recorded: true, failed: false, messageId: 200 }) })
+    await flush()
+    expect(calls).toEqual(['first'])
+  })
+
+  it('two quick sends before the thread has loaded go out in the order he sent them', async () => {
+    let release: (() => void) | null = null
+    loadGate = new Promise<void>((r) => { release = r })
+    render(view())
+    type('one')
+    type('two')
+    await act(async () => { release!() })
+    await flush()
+    expect(calls).toEqual(['one'])
+    await act(async () => { next!.resolve({ sent: true, recorded: true, failed: false, messageId: 201 }) })
+    await flush()
+    expect(calls).toEqual(['one', 'two'])
+  })
+
+  it('Try again turns the bubble to Sending at once, so a second press cannot send it twice', async () => {
+    render(view())
+    await flush()
+    type('ok')
+    await flush()
+    await act(async () => { next!.reject(new AppleError('Messages is not running.', 502, null)) })
+    await flush()
+    const again = screen.getByRole('button', { name: 'Try again' })
+    fireEvent.click(again)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+    await flush()
+    expect(calls).toEqual(['ok', 'ok'])
+  })
+})

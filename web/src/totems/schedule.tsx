@@ -58,7 +58,7 @@ export function relativeTime(ts: number | null | undefined): string {
 export const TimezoneContext = React.createContext<string | null>(null)
 
 // Local calendar day in `tz`, as YYYY-MM-DD. 'en-CA' is the shortest way to get
-// that ordering out of Intl, and it's what jobs/schedule.mjs uses server-side.
+// that ordering out of Intl, and it's what jobs/schedule.ts uses server-side.
 function civilDay(ts: number, tz?: string): string {
   return new Date(ts).toLocaleDateString('en-CA', {
     year: 'numeric', month: '2-digit', day: '2-digit', timeZone: tz,
@@ -134,7 +134,7 @@ const WINDOW_STEPS = [
   { minutes: 120, label: '2 hours' },
 ]
 
-// Mirrors windowSlotCount() in jobs/schedule.mjs. Duplicated rather than fetched
+// Mirrors windowSlotCount() in jobs/schedule.ts. Duplicated rather than fetched
 // because the count has to update as you drag the time inputs, before anything is
 // saved — and it is four lines of arithmetic. The server's value is what shows on
 // the saved job.

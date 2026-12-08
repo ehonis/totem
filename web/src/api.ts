@@ -45,6 +45,18 @@ class AuthError extends ApiError {
 export { AuthError }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // A write makes every shared GET already on its way stale: a read the caller
+  // makes after it must ask the bridge again, not join a request answered before it.
+  const write = (init.method || 'GET').toUpperCase() !== 'GET'
+  if (write) inFlight.clear()
+  try {
+    return await request<T>(path, init)
+  } finally {
+    if (write) inFlight.clear()
+  }
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
   const extra = init.headers ? Object.fromEntries(new Headers(init.headers).entries()) : {}
   // The server refuses a cookie-authenticated body that is not JSON (CSRF guard).
   if (typeof init.body === 'string' && !Object.keys(extra).some((k) => k.toLowerCase() === 'content-type')) {
@@ -53,6 +65,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   // The approval routes also carry this device's approval code (approvalCode.ts).
   const response = await fetch(path, { ...init, headers: authHeaders({ ...extra, ...approvalHeaders(path, init.method || 'GET') }) })
   const body = await response.json().catch(() => ({}))
+  return answer<T>(response, body)
+}
+
+function answer<T>(response: { status: number; ok: boolean; statusText: string }, body: any): T {
   if (response.status === 401) throw new AuthError()
   if (!response.ok) {
     const error = body?.error
@@ -66,7 +82,42 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T
 }
 
-async function getJSON<T = any>(url: string): Promise<T> { return api<T>(url) }
+// Shared GETs already on their way, by URL and the headers that change the answer.
+// Only reads that opt in (`share`) join one: the boot's duplicates, where two parts
+// of the page ask for the same thing at once (the Overview and the totem directory
+// both read /api/jobs). Each caller still gets its own copy of the body, parsed
+// from the text. Only while in flight: nothing is kept once it settles, and any
+// write through `api` drops them all, so a read after a write asks the bridge again.
+type Fetched = { status: number; ok: boolean; statusText: string; text: string }
+const inFlight = new Map<string, Promise<Fetched>>()
+
+/** A GET of `url` as `api` makes it; with `share`, joined with an identical shared GET in flight. */
+export async function getJSON<T = any>(url: string, { signal, share = false }: { signal?: AbortSignal; share?: boolean } = {}): Promise<T> {
+  if (!share) return api<T>(url, signal ? { signal } : {})
+  const headers = authHeaders({ ...approvalHeaders(url, 'GET') })
+  const key = `${url}\n${JSON.stringify(Object.entries(headers).sort(([a], [b]) => a.localeCompare(b)))}`
+  let shared = inFlight.get(key)
+  if (!shared) {
+    // No caller's signal on the shared request: one caller giving up must not cancel the rest.
+    shared = fetch(url, { headers })
+      .then(async (r) => ({ status: r.status, ok: r.ok, statusText: r.statusText, text: await r.text() }))
+      .finally(() => { if (inFlight.get(key) === shared) inFlight.delete(key) })
+    inFlight.set(key, shared)
+  }
+  const fetched = await (signal ? raceAbort(shared, signal) : shared)
+  let body: any
+  try { body = JSON.parse(fetched.text) } catch { body = {} }
+  return answer<T>(fetched, body)
+}
+
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
 
 export const getTodos = () => getJSON('/api/todos')
 // Whether the bridge has the terminal panel switched on (TERMINAL_ENABLED). The
@@ -172,7 +223,8 @@ export const previewSkill = (id: string, body?: string) =>
 // Every mutation returns the refreshed payload, so the UI never renders a toggle
 // state the scheduler doesn't actually hold — the bug that made a job look
 // enabled while it silently never ran.
-export const getJobs = ({ recheck = false } = {}) => getJSON(recheck ? '/api/jobs?recheck=1' : '/api/jobs')
+// Shared while in flight: the Overview and the totem directory both read it at boot.
+export const getJobs = ({ recheck = false } = {}) => getJSON(recheck ? '/api/jobs?recheck=1' : '/api/jobs', { share: !recheck })
 export const createJob = (job: any) => sendJSON('/api/jobs', 'POST', job)
 export const updateJob = (id: string, patch: any) => sendJSON('/api/jobs', 'PATCH', { id, ...patch })
 export const deleteJob = (id: string) => sendJSON('/api/jobs', 'DELETE', { id })
@@ -204,10 +256,11 @@ export const getInbox = () => getJSON('/api/inbox') // { items: [...] }
 // Open count only, for the sidebar badge. Separate from getInbox because that one
 // builds a preview per item (reads staged files, checks provider health) and this
 // runs on a poll. -> { open: number, byKind: Record<string, number> }
-export const getInboxCount = () => getJSON('/api/inbox/count')
+// Shared while in flight: the rail's badge and the Overview both read it at boot.
+export const getInboxCount = () => getJSON('/api/inbox/count', { share: true })
 // action is 'accept' (creates the task/event) or 'deny' (skips it).
 // `digest` is the one the inbox listed: the bridge refuses a proposal that changed since.
-// `note`: the owner's word to the chat that staged it, sent with the outcome (chat/inbox-outcome.mjs).
+// `note`: the owner's word to the chat that staged it, sent with the outcome (chat/inbox-outcome.ts).
 export const resolveInboxItem = (id: string, action: string, digest?: string, note?: string) => sendJSON('/api/inbox/resolve', 'POST', { id, action, digest, ...(note ? { note } : {}) })
 // The approval card's Reply: words to that chat; the proposal stays open.
 export const replyInboxItem = (id: string, text: string) => sendJSON('/api/inbox/reply', 'POST', { id, text })
@@ -331,7 +384,8 @@ async function sendJSON(url: string, method: string, body: any) {
 // In-house habit tracker (data/habits.json on the bridge). Every mutation
 // returns the same full payload as getHabits — { habits, entries, today,
 // palette } — so callers just replace their state with the response.
-export const getHabits = (days = 371) => getJSON(`/api/habits?days=${days}`)
+// Shared while in flight: the Overview and the morning check-in both read 40 days at boot.
+export const getHabits = (days = 371) => getJSON(`/api/habits?days=${days}`, { share: true })
 export const createHabit = (fields: any) => sendJSON('/api/habits', 'POST', fields)
 // Persist the desktop check-in order. ids must contain every active habit once.
 export const reorderHabits = (ids: string[]) => sendJSON('/api/habits/reorder', 'POST', { ids })
@@ -347,6 +401,12 @@ export const deleteHabit = (id: string) => sendJSON('/api/habits', 'DELETE', { i
 export const logHabit = (fields: any) => sendJSON('/api/habits/log', 'POST', fields)
 /** The morning check-in opened today (on any device), so it does not pop up again. */
 export const markHabitCheckin = (date: string) => sendJSON('/api/habits/checkin', 'POST', { date })
+// Shared habits: who each habit is shared with, their links and their marks
+// (habits/share-http.ts). Each call resolves to the whole list again.
+export const getHabitShares = () => getJSON('/api/habits/shares')
+export const shareHabit = (habitId: string, name: string) => sendJSON('/api/habits/shares', 'POST', { habitId, name })
+export const unshareHabit = (habitId: string, personId: string) => sendJSON('/api/habits/shares', 'DELETE', { habitId, personId })
+export const updateSharePerson = (personId: string, action: 'rotate' | 'remove') => sendJSON('/api/habits/shares/person', 'POST', { personId, action })
 // Run the WHOOP sleep + recovery sync now instead of waiting for its scheduled slot.
 // `days` may be 1–90; scheduled runs keep their small default window.
 // Resolves to { updated, enriched, skipped, errors, checked, habits } — `enriched`
@@ -362,7 +422,7 @@ export const getWhoopStatus = () => getJSON('/api/habits/whoop/status')
 // Bushido holds the grant and the bridge reads it from there; the dashboard only
 // ever sees status and totals. Connecting happens in Bushido (`bushidoUrl` in the
 // status says where). Everything else Strava offers is reached by the agents
-// (strava/cli.mjs, the gateway's strava__* tools) and by external MCP clients
+// (strava/cli.ts, the gateway's strava__* tools) and by external MCP clients
 // (totem_strava_*).
 export const getStravaStatus = () => getJSON('/api/strava/status')
 // Incremental by default; full walks history backwards in bounded pages and is
@@ -526,13 +586,19 @@ export const fileSheetRow = (id: string, folderId: string | null) =>
   sendJSON(`/api/chat/task-folders/${encodeURIComponent(id)}`, 'PUT', { projectId: folderId }) as Promise<{ folders: Record<string, string> }>
 /**
  * Mark a sheet row done or snoozed for the owner only, or put it back with null. Kept
- * in Totem, never written to the sheet (todos/sheet-marks.mjs). Answers the feed, as GET does.
+ * in Totem, never written to the sheet (todos/sheet-marks.ts). Answers the feed, as GET does.
  */
 export const markSheetRow = (id: string, state: 'done' | 'snoozed' | null, until: Date | null = null) =>
   sendJSON('/api/todos/sheet/mark', 'POST', { id, state, ...(state === 'snoozed' && until ? { until: until.toISOString() } : {}) }) as Promise<SheetFeed>
 /** Set a task's GitHub issue link (https://github.com/<owner>/<repo>/issues/<n>), or clear it with null. */
 export const setIssueLink = (id: string, url: string | null) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/issue-link`, 'PUT', { url }) as Promise<{ todo: Todo }>
+/** Link a T3 Code thread to a task: what T3 Code's Copy → Thread ID or Copy → Thread gives (an id, a link, or Markdown). */
+export const linkT3Thread = (id: string, link: string, title?: string) =>
+  sendJSON(`/api/todos/${encodeURIComponent(id)}/t3-threads`, 'POST', { link, ...(title ? { title } : {}) }) as Promise<{ todo: Todo }>
+/** Unlink one of a task's T3 Code threads, by its `t3Threads` entry's id. */
+export const unlinkT3Thread = (id: string, linkId: string) =>
+  sendJSON(`/api/todos/${encodeURIComponent(id)}/t3-threads/${encodeURIComponent(linkId)}`, 'DELETE', {}) as Promise<{ todo: Todo }>
 /** Live open/closed state of the issues tasks link to, keyed "owner/repo#n". */
 export const getIssueStates = () => getJSON<IssueStatesResponse>('/api/todos/issue-states')
 /**
@@ -611,7 +677,7 @@ export function chatStream({ text, history = [], model = null, provider = null }
   return controller
 }
 
-// Goals (goals/http.mjs). Every mutation answers with the whole goal, so the view
+// Goals (goals/http.ts). Every mutation answers with the whole goal, so the view
 // re-renders from the server's shape rather than patching its own copy — the same
 // contract the todo routes use, and the reason a rolled-up total can never drift from
 // what the metrics underneath it actually say.
@@ -636,7 +702,7 @@ export const updateGoal = (id: string, patch: { title?: string; notes?: string; 
   sendJSON(`/api/goals/${encodeURIComponent(id)}`, 'PATCH', patch) as Promise<{ goal: Goal }>
 export const deleteGoal = (id: string) =>
   sendJSON(`/api/goals/${encodeURIComponent(id)}`, 'DELETE', {}) as Promise<{ deleted: boolean }>
-/** Explicit, never inferred from a full bar — see goals/progress.mjs. */
+/** Explicit, never inferred from a full bar — see goals/progress.ts. */
 export const setGoalComplete = (id: string, complete: boolean) =>
   sendJSON(`/api/goals/${encodeURIComponent(id)}/complete`, 'POST', { complete }) as Promise<{ goal: Goal }>
 export const postponeGoal = (id: string) =>
@@ -663,7 +729,7 @@ export const linkGoal = (goalId: string, link: { kind: 'todo' | 'url'; todoId?: 
 export const unlinkGoal = (id: string) =>
   sendJSON('/api/goals/links', 'DELETE', { id }) as Promise<{ goal: Goal }>
 
-// ---- Lists (lists/http.mjs) ------------------------------------------------
+// ---- Lists (lists/http.ts) ------------------------------------------------
 export const getLists = () => getJSON<{ lists: TotemList[] }>('/api/lists')
 export const getList = (id: string) => getJSON<{ list: TotemList }>(`/api/lists/${encodeURIComponent(id)}`)
 export const createList = (input: { title: string; items?: Array<string | { text: string; checked?: boolean }>; todoIds?: string[] }) =>
@@ -683,7 +749,7 @@ export const linkListTodo = (listId: string, todoId: string) =>
 export const unlinkListTodo = (listId: string, todoId: string) =>
   api<{ list: TotemList }>(`/api/lists/${encodeURIComponent(listId)}/todos/${encodeURIComponent(todoId)}`, { method: 'DELETE' })
 
-// ---- Recommendations (recs/http.mjs) ----------------------------------------
+// ---- Recommendations (recs/http.ts) ----------------------------------------
 // Deciding is the owner's alone and only happens here: no agent tool can.
 // Open recs always come whole; decided history pages with `before`.
 export const getRecLedger = (before?: string | null) =>
@@ -693,7 +759,7 @@ export const decideRec = (id: string, input: { decision: RecDecision; note?: str
   sendJSON(`/api/recs/${encodeURIComponent(id)}/decision`, 'POST', input) as Promise<{ rec: Rec }>
 export const setRecOutcome = (id: string, input: { outcome: RecOutcome; note?: string }) =>
   sendJSON(`/api/recs/${encodeURIComponent(id)}/outcome`, 'POST', input) as Promise<{ rec: Rec }>
-// ---- Away spans (away/http.mjs) ---------------------------------------------
+// ---- Away spans (away/http.ts) ---------------------------------------------
 // Trips and days off. Without `from`, spans that already ended are left out.
 export const getAway = (opts: { from?: string; all?: boolean } = {}) =>
   getJSON<{ today: string; spans: AwaySpan[] }>(`/api/away${opts.all ? '?all=1' : opts.from ? `?from=${encodeURIComponent(opts.from)}` : ''}`)
@@ -752,7 +818,7 @@ export async function journalAudioUrl(id: string): Promise<string> {
 /** Every agent this box can run, with its live model catalog. */
 export const getAgentModels = () => getJSON<{ providers: AgentProvider[]; defaultProvider: string }>('/api/agent-models')
 
-// ---- Sign-in (auth/owner.mjs) ------------------------------------------------
+// ---- Sign-in (auth/owner.ts) ------------------------------------------------
 // These work before anyone is signed in. The session lives in an httpOnly cookie
 // the browser sends by itself; a saved BRIDGE_SECRET still rides along as a bearer
 // header for installs that were set up that way.
@@ -774,7 +840,7 @@ export const login = (password: string) =>
 export const logout = () => api<{ ok: true }>('/api/auth/logout', { method: 'POST' })
 export const changePassword = (current: string, next: string) =>
   api<{ ok: true }>('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) })
-// The approval code (auth/approval-code.mjs): its state, and a new one for the
+// The approval code (auth/approval-code.ts): its state, and a new one for the
 // password. The new code is in that one response; the bridge keeps only a hash.
 export const getApprovalCodeStatus = () => api<ApprovalCodeStatus>('/api/auth/approval-code')
 export const createApprovalCode = (password: string) =>
@@ -842,7 +908,7 @@ export interface IntegrationField {
   masked: string | null
 }
 export interface IntegrationInfo {
-  id: 'sheet' | 'cliproxy'
+  id: 'sheet' | 'cliproxy' | 'home'
   label: string
   configured: boolean
   /** One line about the integration. */
@@ -854,6 +920,8 @@ export interface IntegrationInfo {
 export interface IntegrationsPayload {
   publicUrl: IntegrationField
   integrations: IntegrationInfo[]
+  /** One sentence about what a save also did (a Home Assistant token removed with its URL). */
+  notice?: string
 }
 export const getIntegrations = () => api<IntegrationsPayload>('/api/integrations')
 export const saveIntegrations = (values: Record<string, string | null>) =>

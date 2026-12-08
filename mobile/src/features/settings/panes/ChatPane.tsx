@@ -9,6 +9,7 @@ import { pushError } from '../../../lib/toast'
 import { T } from '../../../ui/Text'
 import { openPane } from '../open'
 import { Field, Link, Picker, Row, Section, Switch } from '../ui'
+import { SnoozePresetsRow } from '../SnoozePresetsRow'
 
 function Lane({ lane, title, hint }: { lane: 'titles'; title: string; hint: string }) {
   const prefs = useChat((s) => s.prefs)
@@ -172,6 +173,13 @@ export default function ChatPane() {
               ]}
             />
           }
+        />
+        <SnoozePresetsRow
+          id="chat-snooze-options"
+          list="chat"
+          saved={prefs.snoozePresets}
+          onSave={(snoozePresets) => savePrefs({ snoozePresets }).catch((e) => { pushError(e.message); throw e })}
+          description="Choices in every chat’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
         />
       </Section>
 

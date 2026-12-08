@@ -1,4 +1,4 @@
-// The Fleet tab's view of /api/fleet (fleet/http.mjs). Ported to the iPhone app
+// The Fleet tab's view of /api/fleet (fleet/http.ts). Ported to the iPhone app
 // at mobile/src/lib/fleet/api.ts; keep the two in step.
 import { api } from '../api'
 

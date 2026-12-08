@@ -64,7 +64,7 @@ export async function readPushState(): Promise<PushState> {
 }
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
-  // Served from the origin root so it can claim the whole scope; see web/public/sw.js.
+  // Served from the origin root so it can claim the whole scope; see web/src/sw.ts.
   return navigator.serviceWorker.register('/sw.js', { scope: '/' })
 }
 
@@ -97,7 +97,7 @@ export async function subscribeToPush(label?: string): Promise<{ ok: true } | { 
     const keyResponse = await fetch('/api/push/key', { headers: authHeaders() })
     const { publicKey, configured } = await keyResponse.json()
     if (!configured || !publicKey) {
-      return { ok: false, error: 'The server has no VAPID keys yet. Run `node notify/cli.mjs keys` and add them to .env.' }
+      return { ok: false, error: 'The server has no VAPID keys yet. Run `node notify/cli.ts keys` and add them to .env.' }
     }
 
     const permission = await Notification.requestPermission()
@@ -253,6 +253,9 @@ const post = async (url: string, body: unknown = {}) => {
 export const getNotificationHistory = (): Promise<{ items: HistoryItem[]; unread: number; upcoming: Upcoming[] }> =>
   json('/api/push/history')
 
+/** The bell's unread count alone (GET /api/push/unread): no items, no queue. */
+export const getUnreadNotificationCount = (): Promise<{ unread: number }> => json('/api/push/unread')
+
 export const markNotificationsRead = (ids?: string[]) => post('/api/push/read', ids ? { ids } : {})
 
 export const rateNotification = (
@@ -273,7 +276,7 @@ export const getWeights = (): Promise<{ weights: WeightRow[]; categories: Record
 export const resetWeights = (factKind?: string) => post('/api/push/weights/reset', factKind ? { factKind } : {})
 
 // ---------------------------------------------------------------------------
-// Duplicates: the dedupe gate every notification passes (notify/dedupe.mjs)
+// Duplicates: the dedupe gate every notification passes (notify/dedupe.ts)
 // ---------------------------------------------------------------------------
 
 export type DedupeSettings = {

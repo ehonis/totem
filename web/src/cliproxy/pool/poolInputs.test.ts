@@ -4,8 +4,8 @@ import { buildLinkedPoolModels } from './poolLinked'
 import { buildPoolModel } from './poolModel'
 import type { ProxyAccount, ProxyHistorySample } from '../api'
 import { HOUR_MS } from './poolModel'
-import { createCliproxySource } from '../../../../cliproxy/source.mjs'
-import { normalizeHistory } from '../../../../cliproxy/history.mjs'
+import { createCliproxySource } from '../../../../cliproxy/source.ts'
+import { normalizeHistory } from '../../../../cliproxy/history.ts'
 const now = Date.UTC(2026, 10, 6)
 const reset = now + 4 * HOUR_MS
 const account = (extra = {}) =>
@@ -135,5 +135,54 @@ describe('Totem quota graph inputs', () => {
     expect(model.current).toBe(150)
     const codex = account({ id: 'codex:proxy:c', backend: 'codex', plan: 'Team', planSize: 1, meters: [{ key: 'primary', remainingPct: 100, windowMinutes: 300 }] })
     expect(poolInputsFor('codex', [codex], [], 'five-hour')[0].size).toBe(1)
+  })
+  it('feeds Antigravity active history into the linked pool model with recorded curve and burn rate', () => {
+    const agy = account({
+      id: 'antigravity:proxy:agy.json',
+      backend: 'antigravity',
+      plan: null,
+      planSize: 1,
+      meters: [
+        { key: 'five_hour', remainingPct: 60, windowMinutes: 300, resetsAt: reset },
+        { key: 'seven_day', remainingPct: 88, windowMinutes: 10080, resetsAt: reset + 5 * 24 * HOUR_MS },
+      ],
+    })
+    const history: ProxyHistorySample[] = [
+      {
+        t: now - 2 * HOUR_MS,
+        accountId: agy.id,
+        provider: 'antigravity',
+        source: 'active',
+        windows: {
+          five_hour: { used: 10, resetAtMs: reset, windowMinutes: null },
+          seven_day: { used: 8, resetAtMs: reset + 5 * 24 * HOUR_MS, windowMinutes: null },
+        },
+      },
+      {
+        t: now - HOUR_MS,
+        accountId: agy.id,
+        provider: 'antigravity',
+        source: 'active',
+        windows: {
+          five_hour: { used: 25, resetAtMs: reset, windowMinutes: null },
+          seven_day: { used: 10, resetAtMs: reset + 5 * 24 * HOUR_MS, windowMinutes: null },
+        },
+      },
+    ]
+    const weekly = poolInputsFor('antigravity', [agy], history, 'weekly')
+    const five = poolInputsFor('antigravity', [agy], history, 'five-hour')
+    const linked = buildLinkedPoolModels(weekly, five, {
+      now,
+      burnWindowHours: 3,
+      futureFactor: 1,
+      recordedFromMs: now - 2 * HOUR_MS,
+      projectToMs: now + 6 * HOUR_MS,
+    })
+    expect(linked.fiveHour.current).toBe(60)
+    expect(linked.fiveHour.recorded.length).toBeGreaterThan(2)
+    expect(linked.fiveHour.recorded[0].v).toBe(90)
+    expect(linked.fiveHour.burnPerHour).toBeGreaterThan(0)
+    expect(linked.weekly.current).toBe(88)
+    expect(linked.weekly.recorded[0].v).toBe(92)
   })
 })

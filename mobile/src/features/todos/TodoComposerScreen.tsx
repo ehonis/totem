@@ -19,12 +19,13 @@ import { success, warn } from '../../ui/haptics'
 import { pushError } from '../../lib/toast'
 import { Hi, CalendarDaysIcon, CheckIcon, ExclamationCircleIcon, FlagIcon, FolderIcon, XMarkIcon } from '../../lib/icons'
 import { createBoardTodo } from '../../lib/api'
-import { priorityLabel, priorityMarks, type Todo } from '../../lib/todos/types'
+import { priorityLabel, priorityMarks, type DueWhen, type Todo } from '../../lib/todos/types'
 import type { MenuAction } from '@react-native-menu/menu'
 import { folderActions, folderFor, folderLabel, folderPicked } from './folders'
 import { useFolders } from './useFolders'
 import { prependTodo } from './store'
-import { dateKey, dueDateChoices, dueText } from './format'
+import { dateKey, dueDateChoices, dueText, isDueWhen } from './format'
+import { dueWhenActions, dueWhenPicked } from './dueWhenMenu'
 import { PickWhenSheet } from './ui'
 import { openTodo } from './nav'
 import { hintKey, parseQuickAdd, type Hint } from './compose/parse'
@@ -38,6 +39,8 @@ const DRAFT_KEY = 'totem.todo-draft.new'
 // "Personal" or "None" outranks a #folder or p1 in the title).
 type TodoDraft = Partial<{
   title: string; description: string; folderId: string | null; priority: Todo['priority']; dueDate: string
+  /** A part of the due day picked with its chip; null is "Any time" picked. */
+  dueWhen: DueWhen | null
   ignore: string[]; picked: { folder?: boolean; priority?: boolean }
 }>
 export const todoDraftStore = {
@@ -52,6 +55,8 @@ export const todoDraftStore = {
 interface Payload {
   title: string; description: string; folderId?: string | null; priority: Todo['priority']
   dueDate: string | null
+  /** Morning, midday or night of the due day; absent from a payload kept by an older app. */
+  dueWhen?: DueWhen | null
   // A payload kept by an older app version may still carry these: its area and venture
   // tag (sent as they were), sharing, and "start now".
   area?: 'Personal' | 'Ventures'; ventureTag?: string | null
@@ -81,6 +86,9 @@ export default function TodoComposerScreen() {
   const [folder, setFolder] = useState<string | null | undefined>(draft.picked?.folder ? draft.folderId ?? null : undefined)
   const [priority, setPriority] = useState<Todo['priority'] | null>(draft.picked?.priority ? draft.priority || 1 : draft.priority && draft.priority !== 1 ? draft.priority : null)
   const [dueDate, setDueDate] = useState(draft.dueDate || '')
+  // A part of the day picked with the due chip (null: "Any time" picked); undefined leaves
+  // it to the title's words ("tomorrow morning").
+  const [dueWhen, setDueWhen] = useState<DueWhen | null | undefined>(isDueWhen(draft.dueWhen) ? draft.dueWhen : draft.dueWhen === null ? null : undefined)
   const [ignore, setIgnore] = useState<string[]>(draft.ignore || [])
   const [added, setAdded] = useState<Added[]>([])
   const waiting = useSyncExternalStore(unsent.subscribe, unsent.list)
@@ -97,16 +105,18 @@ export default function TodoComposerScreen() {
   const parsed = parseQuickAdd(title, { now: new Date(), folders: folderNames, ignore, kinds })
   const scopedFolder = folderFor(scoped, projects)?.id ?? null
   // A chip you set beats a word in the title, which beats the page's scope.
+  const effectiveDue = dueDate || parsed.dueDate || ''
   const effective = {
-    dueDate: dueDate || parsed.dueDate || '',
+    dueDate: effectiveDue,
+    dueWhen: effectiveDue ? (dueWhen !== undefined ? dueWhen : parsed.dueWhen) : null,
     priority: priority ?? parsed.priority ?? 1,
     folderId: folder !== undefined ? folder : parsed.folderId ?? scopedFolder,
   }
 
   useEffect(() => {
     if (!title && !description && !dueDate && folder === undefined) todoDraftStore.clear()
-    else todoDraftStore.set({ title, description, folderId: folder ?? null, priority: priority ?? 1, dueDate, ignore, picked: { folder: folder !== undefined, priority: priority !== null } })
-  }, [title, description, folder, priority, dueDate, ignore])
+    else todoDraftStore.set({ title, description, folderId: folder ?? null, priority: priority ?? 1, dueDate, ...(dueWhen !== undefined ? { dueWhen } : {}), ignore, picked: { folder: folder !== undefined, priority: priority !== null } })
+  }, [title, description, folder, priority, dueDate, dueWhen, ignore])
 
   // Focus once the sheet has finished rising: autoFocus fires mid-presentation, and
   // the keyboard arriving then makes the form sheet jump and re-lay itself out.
@@ -146,13 +156,14 @@ export default function TodoComposerScreen() {
     if (!name) { setError('Enter a task title.'); return null }
     const payload: Payload = {
       title: name, description, priority: effective.priority, dueDate: effective.dueDate || null,
+      ...(effective.dueWhen ? { dueWhen: effective.dueWhen } : {}),
       ...(effective.folderId ? { folderId: effective.folderId } : {}),
     }
     const key = newId()
     setAdded((list) => [{ key, title: name, state: 'saving' }, ...list])
     success()
     // Ready for the next one. The folder stays: a batch usually shares one.
-    setTitle(''); setDescription(''); setDueDate(''); setPriority(null); setIgnore([])
+    setTitle(''); setDescription(''); setDueDate(''); setDueWhen(undefined); setPriority(null); setIgnore([])
     return send(key, payload)
   }
 
@@ -182,6 +193,7 @@ export default function TodoComposerScreen() {
     ...dueDateChoices(new Date()).map((option): MenuAction => ({
       id: `due:${option.key}`, title: option.label, subtitle: option.detail, state: effective.dueDate === option.key ? 'on' : 'off',
     })),
+    dueWhenActions(effective.dueWhen),
     {
       id: 'due-more', title: '', displayInline: true, subactions: [
         { id: 'due:pick', title: 'Pick a date', image: 'calendar' },
@@ -201,7 +213,13 @@ export default function TodoComposerScreen() {
 
   function onChip(id: string) {
     if (id === 'due:pick') return void setTimeout(() => setPickDue(true), 400)
-    if (id === 'due:none') { setDueDate(''); if (parsed.dueDate) dismiss(parsed.hints.find((hint) => hint.kind === 'due')); return }
+    if (id === 'due:none') { setDueDate(''); setDueWhen(undefined); if (parsed.dueDate) dismiss(parsed.hints.find((hint) => hint.kind === 'due')); return }
+    // Picked by hand, it beats a part of the day read from the title; on no date at all it is today's.
+    const when = dueWhenPicked(id)
+    if (when !== undefined) {
+      if (when && !effective.dueDate) setDueDate(dateKey(new Date()))
+      return setDueWhen(when)
+    }
     if (id.startsWith('due:')) return setDueDate(id.slice(4))
     if (id.startsWith('priority:')) return setPriority(Number(id.slice(9)) as Todo['priority'])
     const picked = folderPicked(id)
@@ -350,8 +368,8 @@ export default function TodoComposerScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={st.chips}>
           <MenuChip
             icon={CalendarDaysIcon} title="Due date" actions={dueActions} onAction={onChip}
-            text={effective.dueDate ? dueText(effective.dueDate, new Date()) : 'Due'} on={Boolean(effective.dueDate)} fromText={dueFromText}
-            a11y={effective.dueDate ? `Due ${dueText(effective.dueDate, new Date())}. Change` : 'Set a due date'}
+            text={effective.dueDate ? dueText(effective.dueDate, new Date(), 'todo', effective.dueWhen) : 'Due'} on={Boolean(effective.dueDate)} fromText={dueFromText}
+            a11y={effective.dueDate ? `Due ${dueText(effective.dueDate, new Date(), 'todo', effective.dueWhen)}. Change` : 'Set a due date'}
           />
           <MenuChip
             icon={FlagIcon} title="Priority" actions={priorityActions} onAction={onChip}
@@ -385,14 +403,14 @@ function payloadSummary(payload: Payload, projects: Parameters<typeof folderLabe
   const label = priorityLabel(payload.priority)
   // Where it goes first: that is what a stale retry would get wrong.
   return [
-    payload.dueDate ? `Due ${dueText(payload.dueDate, new Date())}` : '',
+    payload.dueDate ? `Due ${dueText(payload.dueDate, new Date(), 'todo', payload.dueWhen)}` : '',
     label !== 'P4' ? `${label} · ${PRIORITY_WORD[label]}` : '',
     payload.folderId ? `In ${folderLabel(payload.folderId, projects)}` : payload.area === 'Ventures' ? payload.ventureTag || 'Ventures' : '',
   ].filter(Boolean).join(' · ')
 }
 
 function hintMeaning(hint: Hint, projects: Parameters<typeof folderLabel>[1]) {
-  if (hint.kind === 'due') return `due ${dueText(hint.dueDate!, new Date())}`
+  if (hint.kind === 'due') return `due ${dueText(hint.dueDate!, new Date(), 'todo', hint.dueWhen)}`
   if (hint.kind === 'priority') { const p = priorityLabel(hint.priority!); return `${p} · ${PRIORITY_WORD[p]}` }
   return `in ${folderLabel(hint.folderId, projects)}`
 }

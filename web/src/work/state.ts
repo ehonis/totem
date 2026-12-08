@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from 'react'
 import * as todoApi from '../api'
 import { AuthError, getSheetFeed, getTodo, getTodoBoard } from '../api'
+import { WAKE_FRESH } from '../wake'
 import { pushError, pushToast } from '../toast'
 import { getState as chatState } from '../chat/store'
 import { announcing, onTasksChanged } from '../todos/bus'
@@ -23,6 +24,8 @@ const deleteBoardTodo = announcing('work', todoApi.deleteBoardTodo)
 const restoreBoardTodo = announcing('work', todoApi.restoreBoardTodo)
 const fileSheetRow = announcing('work', todoApi.fileSheetRow, { sheet: true })
 const markSheetRow = announcing('work', todoApi.markSheetRow, { sheet: true })
+const linkT3Thread = announcing('work', todoApi.linkT3Thread)
+const unlinkT3Thread = announcing('work', todoApi.unlinkT3Thread)
 
 export interface WorkState {
   /** Local tasks on the board (open, done and snoozed) plus sheet rows, by ref. */
@@ -31,11 +34,17 @@ export interface WorkState {
   sheetName: string
   /** Where the sheet's rows land until filed, or null. */
   sheetFolder: string | null
+  /**
+   * The last read settled which rows the sheet has: a fresh read of it, or the bridge saying
+   * none is set up. False after a read that failed or came back `stale` (the bridge could not
+   * read the sheet), when the rows held are the last ones known, not proof a row is gone.
+   */
+  sheetRead: boolean
   loaded: boolean
   error: string
 }
 
-let state: WorkState = { tasks: [], sheetName: '', sheetFolder: null, loaded: false, error: '' }
+let state: WorkState = { tasks: [], sheetName: '', sheetFolder: null, sheetRead: false, loaded: false, error: '' }
 const subs = new Set<() => void>()
 let onAuthError: () => void = () => {}
 
@@ -49,7 +58,10 @@ export const getWork = () => state
 let watchers = 0
 let timer = 0
 let stopListening: (() => void) | null = null
-const onFocus = () => { void loadWork() }
+// When a read last went through. Focus within WAKE_FRESH of it reads nothing (Alt-Tab
+// back and forth fired one each time); the minute's poll and every change still read.
+let loadedAt = 0
+const onFocus = () => { if (Date.now() - loadedAt >= WAKE_FRESH) void loadWork() }
 
 function subscribe(fn: () => void) {
   subs.add(fn)
@@ -110,15 +122,25 @@ export function loadWork(): Promise<void> {
       const now = new Date()
       const todos = board.todos.filter((t) => !t.deletedAt).map((t) => local(t, now))
       const keep = state.tasks.filter((t) => t.kind === 'local' && fetchedExtra.has(t.ref) && !todos.some((l) => l.ref === t.ref))
+      // Only a fresh read or "not set up" says which rows the sheet has. A read that failed, or a
+      // stale one with no last good list behind it (the bridge has not read the sheet since it
+      // started), keeps the rows already held; a stale one carrying the bridge's last good list
+      // is drawn, but proves no row gone either (`sheetRead`).
+      const sure = sheet !== null && (!sheet.configured || !sheet.stale)
+      const held = !sure && (sheet === null || (sheet.configured && sheet.fetchedAt === null))
       // Rows marked done or snoozed come too, so a chat can still name its row and the card can put it back.
-      const rows = sheet?.configured ? [...sheet.items, ...(sheet.hidden ?? [])].map(fromSheet) : []
-      set({
+      const rows = held
+        ? state.tasks.filter((t) => t.kind === 'sheet')
+        : sheet?.configured ? [...sheet.items, ...(sheet.hidden ?? [])].map(fromSheet) : []
+      set((s) => ({
         tasks: [...todos, ...keep, ...rows],
-        sheetName: sheet?.configured ? sheet.title || 'Shared sheet' : '',
-        sheetFolder: sheet?.configured ? sheet.defaultFolderId ?? null : null,
+        sheetName: held ? s.sheetName : sheet?.configured ? sheet.title || 'Shared sheet' : '',
+        sheetFolder: held ? s.sheetFolder : sheet?.configured ? sheet.defaultFolderId ?? null : null,
+        sheetRead: sure,
         loaded: true,
         error: '',
-      })
+      }))
+      loadedAt = Date.now()
     } catch (e) {
       if (e instanceof AuthError) { onAuthError(); return }
       set({ loaded: true, error: (e instanceof Error && e.message) || 'Tasks could not be read.' })
@@ -173,6 +195,33 @@ export async function updateTask(ref: string, patch: TodoPatch): Promise<Todo | 
     if (edits.get(ref) === seq) replaceTask(before)
     fail(e, 'The change was not saved.')
     return null
+  }
+}
+
+/**
+ * Link a T3 Code thread to a local task (a thread ID or link copied from T3 Code). Answers
+ * the refusal's words for the field to show, rather than a toast.
+ */
+export async function linkT3(ref: string, link: string, title?: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { todo } = await linkT3Thread(ref, link, title)
+    replaceTask(local(todo))
+    return { ok: true }
+  } catch (e) {
+    if (e instanceof AuthError) { onAuthError(); return { ok: false } }
+    return { ok: false, error: (e instanceof Error && e.message) || 'The thread could not be linked.' }
+  }
+}
+
+/** Unlink one of a task's T3 Code threads, by its link id. */
+export async function unlinkT3(ref: string, linkId: string): Promise<boolean> {
+  try {
+    const { todo } = await unlinkT3Thread(ref, linkId)
+    replaceTask(local(todo))
+    return true
+  } catch (e) {
+    fail(e, 'The thread could not be unlinked.')
+    return false
   }
 }
 
@@ -278,11 +327,11 @@ export async function deleteTask(ref: string) {
 }
 
 /** A new local task, filed under `projectId` when given. Returns it, or null on failure. */
-export async function createTask(fields: { title: string; dueDate?: string | null; priority?: Todo['priority'] | null }, projectId: string | null = null): Promise<WorkTask | null> {
+export async function createTask(fields: { title: string; dueDate?: string | null; dueWhen?: Todo['dueWhen']; priority?: Todo['priority'] | null }, projectId: string | null = null): Promise<WorkTask | null> {
   try {
     const { todo } = await createBoardTodo({
       title: fields.title,
-      ...(fields.dueDate ? { dueDate: fields.dueDate } : {}),
+      ...(fields.dueDate ? { dueDate: fields.dueDate, ...(fields.dueWhen ? { dueWhen: fields.dueWhen } : {}) } : {}),
       ...(fields.priority ? { priority: fields.priority } : {}),
       ...(projectId ? { folderId: projectId } : {}),
     })

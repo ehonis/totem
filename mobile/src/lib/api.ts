@@ -406,6 +406,12 @@ export const deleteHabit = (id: string) => sendJSON('/api/habits', 'DELETE', { i
 export const logHabit = (fields: any) => sendJSON('/api/habits/log', 'POST', fields)
 /** The morning check-in opened today (on any device), so it does not pop up again. */
 export const markHabitCheckin = (date: string) => sendJSON('/api/habits/checkin', 'POST', { date })
+// Shared habits: who each habit is shared with, their links and their marks
+// (habits/share-http.mjs). Each call resolves to the whole list again.
+export const getHabitShares = () => getJSON('/api/habits/shares')
+export const shareHabit = (habitId: string, name: string) => sendJSON('/api/habits/shares', 'POST', { habitId, name })
+export const unshareHabit = (habitId: string, personId: string) => sendJSON('/api/habits/shares', 'DELETE', { habitId, personId })
+export const updateSharePerson = (personId: string, action: 'rotate' | 'remove') => sendJSON('/api/habits/shares/person', 'POST', { personId, action })
 // Run the WHOOP sleep + recovery sync now instead of waiting for its scheduled slot.
 // `days` may be 1–90; scheduled runs keep their small default window.
 // Resolves to { updated, enriched, skipped, errors, checked, habits } — `enriched`
@@ -529,6 +535,12 @@ export const markSheetRow = (id: string, state: 'done' | 'snoozed' | null, until
 /** Set a task's GitHub issue link (https://github.com/<owner>/<repo>/issues/<n>), or clear it with null. */
 export const setIssueLink = (id: string, url: string | null) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/issue-link`, 'PUT', { url }) as Promise<{ todo: Todo }>
+/** Link a T3 Code thread to a task: what T3 Code's Copy → Thread ID or Copy → Thread gives (an id, a link, or Markdown). */
+export const linkT3Thread = (id: string, link: string, title?: string) =>
+  sendJSON(`/api/todos/${encodeURIComponent(id)}/t3-threads`, 'POST', { link, ...(title ? { title } : {}) }) as Promise<{ todo: Todo }>
+/** Unlink one of a task's T3 Code threads, by its `t3Threads` entry's id. */
+export const unlinkT3Thread = (id: string, linkId: string) =>
+  sendJSON(`/api/todos/${encodeURIComponent(id)}/t3-threads/${encodeURIComponent(linkId)}`, 'DELETE', {}) as Promise<{ todo: Todo }>
 /** Live open/closed state of the issues tasks link to, keyed "owner/repo#n". */
 export const getIssueStates = () => getJSON<IssueStatesResponse>('/api/todos/issue-states')
 

@@ -64,13 +64,31 @@ const KINDS: Record<string, TablerIcon> = {
   glob: IconSearch,
   view_image: IconPhoto,
   image_generation: IconPhoto,
-  // A call that starts another agent (Claude's Agent/Task tool, Codex collab).
+  // A call that starts another agent (Claude's Agent/Task tool, Codex collab, Antigravity invoke_subagent).
   agent: IconRobot,
   Agent: IconRobot,
   Task: IconRobot,
+  invoke_subagent: IconRobot,
+  define_subagent: IconRobot,
+  run_workflow: IconRobot,
+  // Antigravity's built-in tool names.
+  read_file: IconFileText,
+  view_file: IconFileText,
+  edit_file: IconPencil,
+  write_file: IconPencil,
+  write_to_file: IconPencil,
+  replace_file_content: IconPencil,
+  multi_replace_file_content: IconPencil,
+  notebook_edit: IconPencil,
+  grep_search: IconSearch,
+  find_by_name: IconSearch,
+  list_dir: IconSearch,
+  search_web: IconWorld,
+  read_url_content: IconWorld,
+  generate_image: IconPhoto,
 }
 
-const AGENT_NAMES: Record<string, string> = { codex: 'Codex', claude: 'Claude', cursor: 'Cursor', opencode: 'OpenCode', gemini: 'Gemini' }
+const AGENT_NAMES: Record<string, string> = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', cursor: 'Cursor', opencode: 'OpenCode', gemini: 'Gemini' }
 /** The name a sub-agent's CLI goes by. */
 export const agentName = (provider?: string) => AGENT_NAMES[provider || ''] || provider || 'Agent'
 

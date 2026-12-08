@@ -44,6 +44,8 @@ import { openAway } from './AwaySheet'
 import RecentChats from './RecentChats'
 import { isWakeNetworkError } from '../../lib/wake'
 import { useTotemReportWaiting } from '../chat/totemReport'
+import { homeStore, useHomeConfigured } from '../home/store'
+import { withHomeApp } from '../home/logic'
 import { useCliproxyConfigured } from '../cliproxy/useCliproxyConfigured'
 
 type NavTarget = Parameters<typeof navigateTo>[0]
@@ -85,6 +87,8 @@ const APPS: { id: string; label: string; icon: Tabler; to: NavTarget }[] = [
   { id: 'studio', label: 'Skills', icon: IconWand, to: { tab: 'settings', sub: 'skills' } },
   { id: 'settings', label: 'Settings', icon: NAV_ICONS.settings, to: 'settings' },
 ]
+// Home sits after Fleet, only while Home Assistant is set up (withHomeApp), as the web's rail has it.
+const HOME_APP = { id: 'home', label: 'Home', icon: NAV_ICONS.home, to: 'home' as NavTarget }
 
 // Stored priority is 1..4 with 4 meaning P1.
 const PRIORITY_TONE: Record<number, string> = { 4: colors.red, 3: colors.amber, 2: colors.accent }
@@ -172,6 +176,8 @@ export default function OverviewScreen() {
     setRefreshing(true)
     loadedAt.current = Date.now()
     const list = only ? SECTIONS.filter(([k]) => only.includes(k)) : SECTIONS
+    // Whether the app row offers Home: one cheap status call with every full load.
+    if (!only) void homeStore.loadStatus()
     await Promise.all(list.map(async ([key, fn]) => {
       try {
         const v = await withTimeout(fn(), SECTION_TIMEOUT_MS)
@@ -403,6 +409,8 @@ export default function OverviewScreen() {
   }))
   const inboxOpen: number = data.inbox?.open || 0
   const totemReports = useTotemReportWaiting()
+  const homeConfigured = useHomeConfigured()
+  const apps = useMemo(() => withHomeApp(APPS, homeConfigured, HOME_APP), [homeConfigured])
 
   const daily = useMemo(() => {
     const a: any[] = data.assistant?.daily || []
@@ -489,7 +497,7 @@ export default function OverviewScreen() {
         )}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.apps} contentContainerStyle={st.appsInner}>
-          {APPS.filter((app) => app.id !== 'cliproxy' || cliproxyOn).map((app) => (
+          {apps.filter((app) => app.id !== 'cliproxy' || cliproxyOn).map((app) => (
             <Press key={app.id} haptic onPress={() => navigateTo(app.to)} style={st.app} accessibilityRole="button" accessibilityLabel={app.id === 'totems' && totemReports ? 'Totems, a report is waiting' : app.label}>
               <View style={st.appIco}>
                 <TI icon={app.icon} size={21} color={ov.soft} />

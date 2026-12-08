@@ -1,4 +1,4 @@
-// Typed mirror of the bridge's journal entry (journal/service.mjs ▸ publicEntry).
+// Typed mirror of the bridge's journal entry (journal/service.ts ▸ publicEntry).
 
 export type JournalStatus = 'transcribing' | 'transcribed' | 'failed'
 export type IngestState = 'queued' | 'running' | 'done' | 'skipped' | 'failed'

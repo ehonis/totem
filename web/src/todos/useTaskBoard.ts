@@ -29,6 +29,8 @@ const linkRelatedTodo = announcing('board', todoApi.linkRelatedTodo)
 const moveBoardTodo = announcing('board', todoApi.moveBoardTodo)
 const restoreBoardTodo = announcing('board', todoApi.restoreBoardTodo)
 const setIssueLink = announcing('board', todoApi.setIssueLink)
+const linkT3Thread = announcing('board', todoApi.linkT3Thread)
+const unlinkT3Thread = announcing('board', todoApi.unlinkT3Thread)
 const unlinkRelatedTodo = announcing('board', todoApi.unlinkRelatedTodo)
 const updateBoardTodo = announcing('board', todoApi.updateBoardTodo)
 const bulkBoardTodos = announcing('board', todoApi.bulkBoardTodos)
@@ -36,11 +38,15 @@ const fileSheetRow = announcing('board', todoApi.fileSheetRow, { sheet: true })
 const markSheetRow = announcing('board', todoApi.markSheetRow, { sheet: true })
 
 const FIELD: Record<string, string> = {
-  title: 'title', description: 'description', dueDate: 'due date', priority: 'priority', area: 'area',
+  title: 'title', description: 'description', dueDate: 'due date', dueWhen: 'time of day', priority: 'priority', area: 'area',
   ventureTag: 'venture', folderId: 'folder', recurrence: 'repeat', snoozedUntil: 'snooze', position: 'order', tags: 'tags',
 }
 /** "due date", or "change" for several fields at once. */
-export const fieldName = (keys: readonly string[]) => (keys.length === 1 ? FIELD[keys[0]] ?? 'change' : keys.includes('area') ? 'area' : 'change')
+export const fieldName = (keys: readonly string[]) => {
+  // A due menu sends the date and its part of the day together.
+  const named = keys.filter((key) => key !== 'dueWhen' || !keys.includes('dueDate'))
+  return named.length === 1 ? FIELD[named[0]] ?? 'change' : named.includes('area') ? 'area' : 'change'
+}
 
 export const quote = (title: string) => `“${title.length > 48 ? `${title.slice(0, 47)}…` : title}”`
 
@@ -395,6 +401,26 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     }
   }, [loadIssues, replace])
 
+  const linkT3 = useCallback(async (todo: Todo, link: string, title?: string) => {
+    try {
+      replace((await linkT3Thread(todo.id, link, title)).todo)
+      return { ok: true as const }
+    } catch (cause) {
+      if (cause instanceof AuthError) { authError.current(); return { ok: false as const, error: '' } }
+      return { ok: false as const, error: message(cause, 'The thread could not be linked.') }
+    }
+  }, [replace])
+
+  const unlinkT3 = useCallback(async (todo: Todo, linkId: string) => {
+    try {
+      replace((await unlinkT3Thread(todo.id, linkId)).todo)
+      return true
+    } catch (cause) {
+      fail(cause, 'The thread could not be unlinked.')
+      return false
+    }
+  }, [fail, replace])
+
   const addNote = useCallback(async (todo: Todo, body: string) => {
     try {
       const { note } = await addTodoNote(todo.id, body)
@@ -461,7 +487,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     ...state, ticking, revealId, doneTodayCount,
     clearReveal: () => setRevealId(null),
     load, loadBoard, loadSheet,
-    complete, reopen, notDoing, snooze, wake, remove, restore, update, create, linkIssue, addNote, relate, bulk, fileSheet, markSheet,
+    complete, reopen, notDoing, snooze, wake, remove, restore, update, create, linkIssue, linkT3, unlinkT3, addNote, relate, bulk, fileSheet, markSheet,
     noteDraft, setNoteDraft,
   }
 }

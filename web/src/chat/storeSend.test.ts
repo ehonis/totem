@@ -84,3 +84,53 @@ describe('the cached chat list', () => {
     expect(store.getState().threads.map((t) => t.id)).toEqual(['c1'])
   })
 })
+
+// #380: a `$snooze` first message is out of sight once sent, so it may only be snoozed
+// once the bridge has it, and only then does the chat view say "Sent … Back …".
+describe('a `$snooze` first message', () => {
+  const start = (onEvent: (e: StreamEvent) => void) => onEvent({ type: 'start', threadId: 't', seq: 1, provider: 'p', userMessage: { id: 'u', role: 'user', content: 'x', createdAt: 1 }, assistantMessage: { id: 'a', role: 'assistant', content: '', createdAt: 1 } } as StreamEvent)
+
+  it('is snoozed at once, and says so only when the bridge starts it', async () => {
+    const store = await freshStore()
+    let begin: () => void = () => {}
+    scenario = (onEvent) => { begin = () => start(onEvent) }
+    const onStarted = vi.fn()
+    const until = Date.now() + 86_400_000
+    const id = store.send({ text: 'pay the invoice', snoozeUntil: until, onStarted })
+    await settle()
+    const t = store.getState().threads.find((x) => x.id === id)!
+    expect([t.snoozedUntil, t.snoozeHeld]).toEqual([until, true])
+    expect(onStarted).not.toHaveBeenCalled()
+    begin()
+    expect(onStarted).toHaveBeenCalledTimes(1)
+  })
+
+  it('that the bridge refuses (a 400, a 409, the approval gate) is not snoozed either, so its error shows', async () => {
+    for (const err of [Object.assign(new Error('Bad input'), { status: 400 }), Object.assign(new Error('Busy'), { status: 409 }), Object.assign(new Error('Needs the code'), { status: 403, code: 'APPROVAL_REQUIRED' })]) {
+      const store = await freshStore()
+      scenario = (_e, onError) => onError(err)
+      const onStarted = vi.fn()
+      const id = store.send({ text: 'pay the invoice', snoozeUntil: Date.now() + 86_400_000, onStarted })
+      await settle()
+      const t = store.getState().threads.find((x) => x.id === id)!
+      expect([t.snoozedUntil, t.snoozeHeld]).toEqual([undefined, undefined])
+      expect(t.messages.find((m) => m.role === 'assistant')?.status).toBe('error')
+      expect(onStarted).not.toHaveBeenCalled()
+    }
+  })
+
+  it('that never reaches the bridge is Not sent, not snoozed, and a retry sends a plain message', async () => {
+    const store = await freshStore()
+    scenario = (_e, onError) => onError(new Error('Failed to fetch'))
+    const onStarted = vi.fn()
+    const id = store.send({ text: 'pay the invoice', snoozeUntil: Date.now() + 86_400_000, onStarted })
+    await settle()
+    const t = store.getState().threads.find((x) => x.id === id)!
+    expect([t.snoozedUntil, t.snoozeHeld]).toEqual([undefined, undefined])
+    expect(t.messages.find((m) => m.role === 'user')?.unsent).toBe(true)
+    expect(onStarted).not.toHaveBeenCalled()
+    const box = JSON.parse(localStorage.getItem('chat_outbox_v1') || localStorage.getItem(Object.keys(localStorage).find((k) => /outbox/i.test(k)) || '') || '{}')[id]
+    expect(box.args.snoozeUntil).toBeUndefined()
+    expect(box.thread.snoozedUntil).toBeUndefined()
+  })
+})

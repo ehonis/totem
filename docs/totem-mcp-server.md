@@ -13,8 +13,8 @@ The repo already has an MCP component pointing the **other** way. Keep them stra
 
 | File | Direction | Role |
 |---|---|---|
-| `mcp-gateway.mjs` (exists) | Totem → apps | MCP **client** hub. Serves built-in local tasks beside configured Calendar / Plaud tools over **stdio** to the agent CLIs. |
-| `/mcp` in `bridge.mjs` (this spec) | Clients → Totem | MCP **server**. Exposes Totem itself over **Streamable HTTP** to ChatGPT / Claude. |
+| `mcp-gateway.ts` (exists) | Totem → apps | MCP **client** hub. Serves built-in local tasks beside configured Calendar / Plaud tools over **stdio** to the agent CLIs. |
+| `/mcp` in `bridge.ts` (this spec) | Clients → Totem | MCP **server**. Exposes Totem itself over **Streamable HTTP** to ChatGPT / Claude. |
 
 They share nothing but the protocol. This one is the *front door*; that one is the *back door*.
 
@@ -48,7 +48,7 @@ Cloudflare Access  ── managed OAuth, authorization server
 Cloudflare Tunnel  (cloudflared.service, already running)
    │  <your-host> → localhost:8787
    ▼
-bridge.mjs  POST /mcp        ← new; validates the Access JWT
+bridge.ts  POST /mcp        ← new; validates the Access JWT
    ├── read tools   → existing direct readers (fetchTodos, readHabits, …)
    ├── write tools  → existing writers (createTodo, logHabit, …)
    └── escalate     → runAgent(…, channel:'mcp') → staged into data/brain/inbox.md
@@ -70,7 +70,7 @@ Nothing new is deployed. The tunnel, the hostname, and the Access app all alread
   each call re-reads from disk/API. Simpler, and survives a bridge restart mid-conversation.
 - `DELETE /mcp` → `204`, no-op.
 
-Reuse the JSON-RPC framing already written in `mcp-gateway.mjs` (`serve()`, lines 392–439). It's
+Reuse the JSON-RPC framing already written in `mcp-gateway.ts` (`serve()`, lines 392–439). It's
 the same dispatch — `initialize` / `ping` / `tools/list` / `tools/call` — just over HTTP instead
 of stdin. Factor that dispatch into a shared helper rather than copy-pasting it.
 
@@ -119,7 +119,7 @@ RFC 8414 / RFC 9728 discovery endpoints. The client opens a browser, you log in 
 Access identity, and the client receives a real OAuth access token. Access enforces the same
 policies as the browser login — it's a new transport for auth, not a bypass.
 
-This means **zero OAuth code in `bridge.mjs`**. Cloudflare is the authorization server.
+This means **zero OAuth code in `bridge.ts`**. Cloudflare is the authorization server.
 
 It is opt-in per application, so it must be turned on deliberately.
 
@@ -158,7 +158,7 @@ of the application.
 
 ### 4.3 What the bridge must still do
 
-Access being in front is not sufficient. `bridge.mjs` listens on `localhost:8787` and is reachable
+Access being in front is not sufficient. `bridge.ts` listens on `localhost:8787` and is reachable
 over Tailscale, so `/mcp` is bypassable from inside the tailnet. The bridge validates independently:
 
 1. If `Cf-Access-Jwt-Assertion` is present → verify it properly:
@@ -219,7 +219,7 @@ prose: the cloud model is the one doing the reasoning, so give it data, not sent
 
 ### 6.1 Reads — direct, no agent, no confirmation
 
-Straight wrappers over functions that already exist in `bridge.mjs`.
+Straight wrappers over functions that already exist in `bridge.ts`.
 
 | Tool | Args | Backed by |
 |---|---|---|
@@ -246,6 +246,7 @@ Bounded operations with no interpretation left in them. Each maps to one existin
 |---|---|---|
 | `totem_create_task` | `content`, `dueString?`, `due?`, `priority?`, `labels?`, `projectId?`, `description?` | `createTodo` |
 | `totem_update_task` | `id`, `complete?`, fields | `updateTodo`, then `closeTodo` when `complete` |
+| `totem_link_t3_thread` | `id`, `link?` or `environmentId?`+`threadId?`, `title?`, `unlink?` | `linkT3Thread` / `unlinkT3Thread` (`docs/task-t3-threads.md`) |
 | `totem_create_event` | `title`, `when`, `description?`, `account?` | `createCalendarEvent` |
 | `totem_update_event` | `id`, `title`, `start`, `end`, `allDay?`, `location?`, `description?` | `updateCalendarEvent` |
 | `totem_log_habit` | `id`, `date?`, `count?`, `delta?`, `complete?`, `note?`, `value?` | `logHabitRecord` |
@@ -379,7 +380,7 @@ fallback.
 ### 6.5 The other wired connections — **BUILT**
 
 Totem is already an MCP *client* to Google Calendar, Plaud, GitHub and Vercel via
-`mcp-gateway.mjs`. The same `Gateway` class now runs in-process inside the bridge, so an external
+`mcp-gateway.ts`. The same `Gateway` class now runs in-process inside the bridge, so an external
 client reaches all of them through this one connection.
 
 | Tool | Does |
@@ -397,7 +398,7 @@ The pool is cached for 10 minutes and swapped-then-closed on refresh, so a concu
 lands on a gateway whose child processes have just been killed. A downstream that does not finish
 its handshake and tool listing in time (30 s for `initialize`, 15 s per `tools/list` page, 45 s per
 server, at most 50 pages) is closed and listed as `timedOut` with the `phase` it stuck at, so one
-hung server cannot hold the pool, or `node mcp-gateway.mjs --status`, open. Tool calls have no
+hung server cannot hold the pool, or `node mcp-gateway.ts --status`, open. Tool calls have no
 timeout: some (questions for the owner, totems) are meant to take a long time. Gated on `mcpMode === 'gateway'`;
 with MCP off, both tools say so instead of failing obscurely.
 
@@ -424,8 +425,8 @@ that goes only to the owner. After approval, the requesting client may reuse its
 `approvalSessionId` for any number of staged inbox actions. Every authorized use
 atomically increments `useCount` and moves the inactivity deadline one hour ahead;
 one quiet hour or manual revocation ends the lease permanently. `Mcp-Session-Id`
-is transport metadata, not this trust boundary. `logs/approvals.test.mjs` and
-`logs/approval-controller.test.mjs` specify the state machine and real resolution
+is transport metadata, not this trust boundary. `logs/approvals.test.ts` and
+`logs/approval-controller.test.ts` specify the state machine and real resolution
 path.
 
 Both `totem_queue_prompt` and `totem_propose_command` now **require** an
@@ -524,7 +525,7 @@ the tool table: `docs/apple.md`. `serverInfo.version` is **2.10.0**.
 
 ### 6.9 Strava — **BUILT** (2026-09-07)
 
-Thirteen `totem_strava_*` tools expose the Strava connector (`strava/remote.mjs`, which reads the owner's Strava from Bushido; full write-up
+Thirteen `totem_strava_*` tools expose the Strava connector (`strava/remote.ts`, which reads the owner's Strava from Bushido; full write-up
 in `docs/strava.md`). They exist here rather than behind `totem_call_connection` because Strava is
 not an MCP server of its own: the bridge holds the grant, so the bridge is the server.
 
@@ -613,11 +614,11 @@ and hours; per provider, how long every account was capped at once; coverage, ga
 no history, and a `method` list saying how each figure was counted). They read the poller's last
 snapshot and the same `/quota/history` the CLIProxy tab's graphs use: nothing refreshes a login or
 spends a vendor's rate limit, and no output carries a token, key or credential path. Cursor and
-logins outside CLIProxy are live-only. Code: `ai-usage/mcp.mjs`, `ai-usage/report.mjs`. Gateway:
+logins outside CLIProxy are live-only. Code: `ai-usage/mcp.ts`, `ai-usage/report.ts`. Gateway:
 `usage__get_current`, `usage__get_history`, `usage__limit_report` (gateway 1.16.0);
 `serverInfo.version` **2.14.0**.
 
-Two more for scheduling AI work (`ai-usage/forecast.mjs`, gateway 1.17.0, `serverInfo.version`
+Two more for scheduling AI work (`ai-usage/forecast.ts`, gateway 1.17.0, `serverInfo.version`
 **2.15.0**):
 
 - `totem_usage_forecast` (`usage__forecast`) projects every Claude and Codex login forward. Per
@@ -692,7 +693,7 @@ negotiating down to one that works.
 - Log every `tools/call` to `data/assistant-usage.jsonl`: tool name, client name from
   `initialize`'s `clientInfo`, duration, ok/error. Arguments are **not** logged verbatim — they
   contain personal content; log a length and a short redacted preview, reusing the existing
-  redaction helper (`bridge.mjs:391`).
+  redaction helper (`bridge.ts:391`).
 - Surface connector health in the dashboard's Connections view: last call, tool call counts,
   whether Managed OAuth is currently answering.
 

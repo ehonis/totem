@@ -3,11 +3,11 @@
 // iPhone app: web/src/todos/parse.ts is mirrored byte for byte to
 // mobile/src/lib/todos/ (mobile/src/features/todos/shared.test.mjs checks it). Pure,
 // with no React, React Native or DOM, so vitest and node's test runner both load it.
-// It only fills fields the composer already sends (dueDate, priority, folderId);
-// what the bridge receives does not change shape.
+// It only fills fields the composer already sends (dueDate, dueWhen, priority,
+// folderId); what the bridge receives does not change shape.
 //
 // Recognised, case-insensitive, as whole words:
-//   today, tonight · tomorrow, tmrw, tmr · next week (the coming Monday, as the
+//   today · tomorrow, tmrw, tmr · next week (the coming Monday, as the
 //   board's "Next week") · in 3 days, in 2 weeks, in a week · on fri, this friday,
 //   next monday, and a weekday as the last word · nov 5, 5 november
 //   p1-p4 · #folder, when it names one of the owner's chat projects or folders:
@@ -15,6 +15,14 @@
 //   path ("#Work - Northwind / r+d") or a word of a project's name ("#northwind").
 //   A word that fits several folders is left as text.
 // A date may carry "due", "by" or "on" in front, which leaves the title with it.
+// A part of the day may follow a date: "tomorrow morning", "fri night", "nov 5 in
+// the evening", "today at lunch" (morning; midday, noon, at lunch; evening, night),
+// or before it: "at noon tomorrow", "at lunch on fri".
+// Bare "lunch" is left alone ("tomorrow lunch with Sam" is lunch, not a time). On its
+// own, a part of the day is today's: tonight, this morning, this evening, at lunch,
+// at noon, at midday.
+
+import type { DueWhen } from './types'
 
 export type Priority = 1 | 2 | 3 | 4
 export type HintKind = 'due' | 'priority' | 'folder'
@@ -26,6 +34,7 @@ export interface Hint {
   start: number
   end: number
   dueDate?: string
+  dueWhen?: DueWhen
   priority?: Priority
   folderId?: string
 }
@@ -35,6 +44,7 @@ export interface QuickAdd {
   title: string
   hints: Hint[]
   dueDate: string | null
+  dueWhen: DueWhen | null
   priority: Priority | null
   folderId: string | null
 }
@@ -93,10 +103,24 @@ function monthDay(now: Date, month: number, day: number) {
   return null
 }
 
-interface Rule { pattern: RegExp; due: (m: RegExpExecArray, now: Date, lastWord: boolean) => Date | null }
+interface Rule { pattern: RegExp; due: (m: RegExpExecArray, now: Date, lastWord: boolean) => Date | null; when?: DueWhen }
+
+const WHEN_WORD: Record<string, DueWhen> = {
+  morning: 'morning', midday: 'midday', noon: 'midday', lunch: 'midday', lunchtime: 'midday', evening: 'night', night: 'night',
+}
+const whenWord = (word: string) => WHEN_WORD[word.toLowerCase()]
+
+// A part of the day right after a date: "tomorrow morning", "fri at lunch", "nov 5 in the evening".
+const WHEN_AFTER = new RegExp(`^\\s+(?:(?:in\\s+the|at|around|by)\\s+(morning|midday|noon|evening|night)|(?:at|around|over)\\s+(lunch(?:time)?)|(morning|midday|noon|evening|night))${E}`, 'iu')
+// Or right before one: "at noon tomorrow", "at lunch on fri", "in the morning next week".
+const WHEN_BEFORE = new RegExp(`${B}(?:(?:at|around|over)\\s+(lunch(?:time)?|noon|midday)|(?:in\\s+the|by)\\s+(morning|evening))\\s+$`, 'iu')
 
 const DATE_RULES: Rule[] = [
-  { pattern: new RegExp(`${B}${LEAD}(?:today|tonight)${E}`, 'giu'), due: (_m, now) => plusDays(now, 0) },
+  { pattern: new RegExp(`${B}${LEAD}today${E}`, 'giu'), due: (_m, now) => plusDays(now, 0) },
+  { pattern: new RegExp(`${B}${LEAD}tonight${E}`, 'giu'), due: (_m, now) => plusDays(now, 0), when: 'night' },
+  { pattern: new RegExp(`${B}${LEAD}this\\s+morning${E}`, 'giu'), due: (_m, now) => plusDays(now, 0), when: 'morning' },
+  { pattern: new RegExp(`${B}${LEAD}this\\s+evening${E}`, 'giu'), due: (_m, now) => plusDays(now, 0), when: 'night' },
+  { pattern: new RegExp(`${B}(?:at|around|over)\\s+(?:lunch(?:time)?|noon|midday)${E}`, 'giu'), due: (_m, now) => plusDays(now, 0), when: 'midday' },
   { pattern: new RegExp(`${B}${LEAD}(?:tomorrow|tmrw|tmr)${E}`, 'giu'), due: (_m, now) => plusDays(now, 1) },
   // The board's "Next week": the coming Monday, never today.
   { pattern: new RegExp(`${B}${LEAD}next\\s+week${E}`, 'giu'), due: (_m, now) => nextWeekday(now, 1, 1) },
@@ -130,7 +154,7 @@ const DATE_RULES: Rule[] = [
 
 const PRIORITY = new RegExp(`${B}p([1-4])${E}`, 'giu')
 
-/** Lower case, letters and digits only, as todos/folders.mjs compares names. */
+/** Lower case, letters and digits only, as todos/folders.ts compares names. */
 const squash = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '')
 
 interface Alias { text: string; id: string; rank: number }
@@ -201,14 +225,29 @@ function onlyTrailers(tail: string, folders: readonly FolderName[]) {
   return true
 }
 
+/** Hints that are a part of the day on its own ("tonight", "at lunch"), read as today's. */
+const todayOnly = new WeakSet<Hint>()
+
 function candidates(input: string, now: Date, folders: readonly FolderName[]): Hint[] {
   const found: Hint[] = []
   for (const rule of DATE_RULES) {
     rule.pattern.lastIndex = 0
     for (let m = rule.pattern.exec(input); m; m = rule.pattern.exec(input)) {
-      const end = m.index + m[0].length
-      const due = rule.due(m, now, onlyTrailers(input.slice(end), folders))
-      if (due) found.push({ kind: 'due', text: m[0], start: m.index, end, dueDate: key(due) })
+      const plainEnd = m.index + m[0].length
+      const after = rule.when ? null : WHEN_AFTER.exec(input.slice(plainEnd))
+      const before = rule.when || after ? null : WHEN_BEFORE.exec(input.slice(0, m.index))
+      // The plain date as well as the one with its part of the day, so dismissing the
+      // longer phrase still leaves the date to read on its own.
+      const spans: { start: number; end: number; when?: DueWhen }[] = [{ start: m.index, end: plainEnd, when: rule.when }]
+      if (after) spans.push({ start: m.index, end: plainEnd + after[0].length, when: whenWord(after[1] ?? after[2] ?? after[3]) })
+      else if (before) spans.push({ start: before.index, end: plainEnd, when: whenWord(before[1] ?? before[2]) })
+      for (const { start, end, when } of spans) {
+        const due = rule.due(m, now, onlyTrailers(input.slice(end), folders))
+        if (!due) continue
+        const hint: Hint = { kind: 'due', text: input.slice(start, end), start, end, dueDate: key(due), ...(when ? { dueWhen: when } : {}) }
+        if (rule.when) todayOnly.add(hint)
+        found.push(hint)
+      }
     }
   }
   PRIORITY.lastIndex = 0
@@ -219,11 +258,19 @@ function candidates(input: string, now: Date, folders: readonly FolderName[]): H
 }
 
 export function parseQuickAdd(input: string, { now, folders = [], ignore = [], kinds }: ParseOptions): QuickAdd {
-  const none: QuickAdd = { title: input.trim(), hints: [], dueDate: null, priority: null, folderId: null }
+  const none: QuickAdd = { title: input.trim(), hints: [], dueDate: null, dueWhen: null, priority: null, folderId: null }
   const ignored = new Set(ignore)
+  const found = candidates(input, now, folders)
+  // Words kept as text stay text: nothing inside a dismissed hint ("at lunch" in
+  // "tomorrow at lunch") comes back as a chip of its own.
+  const kept = found.filter((hint) => ignored.has(hintKey(hint)))
   // Earliest first; at one position the longest ("by tomorrow" over "tomorrow").
-  const sorted = candidates(input, now, folders)
-    .filter((hint) => !ignored.has(hintKey(hint)) && (!kinds || kinds.includes(hint.kind)))
+  const touches = (hint: Hint, text: Hint) => !input.slice(Math.min(hint.end, text.end), Math.max(hint.start, text.start)).trim()
+  const sorted = found
+    .filter((hint) => !kept.some((text) => hint.start < text.end && text.start < hint.end))
+    // Nor does a lone part of the day beside one ("at lunch" after a dismissed "tomorrow").
+    .filter((hint) => !(todayOnly.has(hint) && kept.some((text) => touches(hint, text))))
+    .filter((hint) => !kinds || kinds.includes(hint.kind))
     .sort((a, b) => a.start - b.start || b.end - a.end)
   const hints: Hint[] = []
   for (const hint of sorted) {
@@ -244,6 +291,7 @@ export function parseQuickAdd(input: string, { now, folders = [], ignore = [], k
     title,
     hints,
     dueDate: hints.find((hint) => hint.kind === 'due')?.dueDate ?? null,
+    dueWhen: hints.find((hint) => hint.kind === 'due')?.dueWhen ?? null,
     priority: hints.find((hint) => hint.kind === 'priority')?.priority ?? null,
     folderId: hints.find((hint) => hint.kind === 'folder')?.folderId ?? null,
   }

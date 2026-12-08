@@ -4,7 +4,7 @@
 // This file used to *be* the skill store — a hardcoded SYSTEM_SKILLS array the UI
 // could only toggle, plus a localStorage bag of user skills the bridge never read.
 // That meant the skills that shipped couldn't be edited and the ones you wrote
-// couldn't run. Both now live on the bridge as Markdown files (see skills/store.mjs
+// couldn't run. Both now live on the bridge as Markdown files (see skills/store.ts
 // and /api/skills), so what's left here is presentation plus a small cache so the
 // chat composer can offer commands without refetching on every keystroke.
 import {

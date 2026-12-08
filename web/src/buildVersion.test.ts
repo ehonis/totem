@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-// @ts-expect-error a plain .mjs build helper with no types
-import { formatVersion } from '../build-version.mjs'
+import { formatVersion } from '../build-version.ts'
 
 describe('the version in the rail', () => {
   it('counts merges to main as the last number', () => {

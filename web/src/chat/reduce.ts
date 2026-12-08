@@ -1,15 +1,15 @@
 // Fold one stream event into an assistant message. The TypeScript twin of
-// applyEvent in chat/turn.mjs — the bridge runs the same fold to persist the
+// applyEvent in chat/turn.ts — the bridge runs the same fold to persist the
 // reply, so what the browser shows mid-stream is what the file will hold. Keep
 // the two in step.
 import type { AgentInfo, AgentStep, ChatMessage, ToolPart } from './types'
 
 const MAX_AGENT_STEPS = 400
-/** Twin of MAX_TOOL_IMAGES in chat/store.mjs: the pictures one call's card keeps. */
+/** Twin of MAX_TOOL_IMAGES in chat/store.ts: the pictures one call's card keeps. */
 const MAX_TOOL_IMAGES = 20
 const AGENT_KEYS = ['provider', 'via', 'name', 'title', 'prompt', 'model', 'status', 'progress', 'summary', 'tokens', 'toolUses', 'log', 'startedAt', 'endedAt'] as const
 
-/** Twin of foldAgent in chat/subagents.mjs: one `agent` event into a card's agent. */
+/** Twin of foldAgent in chat/subagents.ts: one `agent` event into a card's agent. */
 export function foldAgent(current: AgentInfo | undefined, event: { agent?: Partial<AgentInfo>; step?: AgentStep }): AgentInfo {
   const next: AgentInfo = { status: 'running', steps: [], provider: '', ...(current || {}) } as AgentInfo
   const patch = event.agent || {}
@@ -127,13 +127,13 @@ export function applyEvent(msg: ChatMessage, event: any, now = Date.now()): Chat
       return next
     }
     case 'change': {
-      // The PR card from change_finish (dev/change.mjs), once per id.
+      // The PR card from change_finish (dev/change.ts), once per id.
       const c = event.change || {}
       if (c.type !== 'change-pr' || !c.id || parts.some((p) => p.type === 'change-pr' && p.id === c.id)) return msg
       parts.push({ ...c })
       return next
     }
-    // A page the agent rendered inline (chat/visuals.mjs), once per id.
+    // A page the agent rendered inline (chat/visuals.ts), once per id.
     case 'visual': {
       const v = event.visual || {}
       if (!v.id || !v.uploadId || parts.some((p) => p.type === 'visual' && p.id === v.id)) return msg
@@ -141,7 +141,7 @@ export function applyEvent(msg: ChatMessage, event: any, now = Date.now()): Chat
       return next
     }
     case 'context': {
-      // How full the context window is now (chat/context.mjs): the newest reading wins.
+      // How full the context window is now (chat/context.ts): the newest reading wins.
       if (!event.context || typeof event.context.used !== 'number') return msg
       next.context = { ...event.context }
       return next

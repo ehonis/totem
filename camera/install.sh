@@ -66,7 +66,15 @@ if ! resolved_node="$(env -i "$LIB_DIR/run-sync.sh" --print-node)"; then
   echo "could not find a node interpreter — see the message above" >&2
   exit 1
 fi
-say "node:    $resolved_node"
+# The sync is TypeScript that node runs as it is, which needs node 22.18 or later.
+node_version="$("$resolved_node" --version 2>/dev/null || true)"
+if ! [[ "$node_version" =~ ^v([0-9]+)\.([0-9]+)\. ]] \
+  || (( BASH_REMATCH[1] < 22 || (BASH_REMATCH[1] == 22 && BASH_REMATCH[2] < 18) )); then
+  echo "node at $resolved_node is ${node_version:-unknown}; the camera sync needs 22.18 or later." >&2
+  echo "  Install a newer one (nvm install 24), or pin one: NODE_BIN=/path/to/node in $CONF_DST" >&2
+  exit 1
+fi
+say "node:    $resolved_node ($node_version)"
 
 # ---- config ----------------------------------------------------------------
 if [[ -f "$CONF_DST" ]]; then

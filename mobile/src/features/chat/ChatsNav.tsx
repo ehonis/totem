@@ -15,7 +15,9 @@
 // Recent / By task at the very top orders what is in play (chatsOrder.ts, By task
 // by default): By task folds Working into the list, gathers chats on one open task
 // under its row, and lists the next tasks under the chats (TaskRows.tsx; the rules
-// are lib/tasksnav/lists.ts, the web's file byte for byte).
+// are lib/tasksnav/lists.ts, the web's file byte for byte). The T3 Code threads linked
+// to open tasks are listed among the chats, drawn as they are, and open in T3 Code
+// (work/T3ThreadItem.tsx).
 //
 // The scope button at the top narrows the list to Home or one project and its folders,
 // the way T3's project filter does (chatsScope.ts); ↗ opens that project's page, and a
@@ -31,9 +33,9 @@ import { useDrawerStatus } from 'expo-router/drawer'
 import { useChat, openProject, createProject, threadTitle } from '../../lib/chat/store'
 import { attentionOf, attentionBadge, attentionTitle, type Attention } from '../../lib/chat/attention'
 import {
-  wokeAt, countdown, ago, activeAt, settledAt, snoozePresets, offersSettle, keptOpenId, type Shelf,
+  wokeAt, countdown, ago, activeAt, settledAt, offersSettle, keptOpenId, isWaiting, type Shelf,
 } from '../../lib/chat/settle'
-import { sidebarLists, placeLabel, scopeLabel, inScope, type SidebarScope } from '../../lib/chat/sidebar'
+import { sidebarLists, placeLabel, scopeLabel, inScope, inPlay, drawnOrder, type SidebarScope } from '../../lib/chat/sidebar'
 import { folderOrder } from '../../lib/work/groups'
 import type { ChatThread, Project } from '../../lib/chat/types'
 import { pushError } from '../../lib/toast'
@@ -43,14 +45,16 @@ import { Press } from '../../ui/kit'
 import { GlassButton, GlassGroup } from '../../ui/glass'
 import { impact, tap } from '../../ui/haptics'
 import { prompt, showActionTree } from '../../ui/menu'
-import { useNow } from './threadOps'
+import { publishDrawn, useNow } from './threadOps'
+import { setDrawerOpen } from '../work/undoDockState'
 import { threadMenu } from './threadMenu'
+import { snoozeActions, useChatSnoozePresets } from '../snooze/options'
 import { ThreadIcon, ProjectIcon } from './ThreadIcon'
 import { TI } from './ui'
 import Spark from './Spark'
 import {
   IconDots, IconChevronDown, IconLayoutList, IconClock, IconCheck, IconArrowBackUp, IconAlarm, IconAlarmOff,
-  IconPencil, IconHome, IconPinned, IconCircleCheck, IconX, IconArrowUpRight,
+  IconPencil, IconHome, IconPinned, IconCircleCheck, IconX, IconArrowUpRight, IconHourglass,
 } from './icons'
 import { useHasDraft } from './appDrafts'
 import { router } from 'expo-router'
@@ -60,7 +64,8 @@ import { loadBoard, loadSheet } from '../todos/store'
 import { setSidebarScope, useSidebarScope } from './chatsScope'
 import { setChatsOrder, useChatsOrder } from './chatsOrder'
 import { useDrawerTasks, TaskGroupRows, NextTasks, OrderSwitch } from './TaskRows'
-import { dueNow, playByTask } from '../../lib/tasksnav/lists'
+import { dueNow, playByTask, t3InPlay, withT3, type T3Row } from '../../lib/tasksnav/lists'
+import T3ThreadItem from '../work/T3ThreadItem'
 
 const muted80 = 'rgba(138, 145, 163, 0.8)'
 // The web card's status colours (chat.css .sb-working, .sb-done, .sb-needs).
@@ -84,6 +89,8 @@ function CardStatus({ t, needs, live, woke, unread, settle, now }: { t: ChatThre
     return <T size={11.5} weight={600} color={color} numberOfLines={1} style={st.status} accessibilityLabel={attentionTitle(needs)}>{attentionBadge(needs)}</T>
   }
   if (live) return <View style={st.statusRow} accessibilityLabel="Working"><Spark size={11} /><T size={11.5} weight={500} color={WORKING}>Working</T></View>
+  // Its agent waits for something Totem wakes it for (chat/waits.mjs), as T3 Code shows a parked thread.
+  if (isWaiting(t)) return <View style={st.statusRow} accessibilityLabel={`Waiting on ${t.waits!.map((w) => w.label).join(', ')}`}><TI icon={IconHourglass} size={12} color={muted80} /><T size={11.5} weight={500} color={muted80}>Waiting</T></View>
   if (woke) return <View style={st.statusRow}><TI icon={IconAlarmOff} size={12} color={colors.accent} /><T size={11.5} weight={500} color={colors.accent}>Woke</T></View>
   if (unread && !settle) return <View style={st.statusRow} accessibilityLabel="Done, waiting for you to read it"><TI icon={IconCircleCheck} size={12} color={DONE} /><T size={11.5} weight={500} color={DONE}>Done</T></View>
   return <T size={11.5} color={muted80} style={st.status}>{ago(activeAt(t, now), now)}</T>
@@ -107,6 +114,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
 }) {
   const retitling = useChat((s) => !!s.retitling[t.id])
   const autoDays = useChat((s) => s.prefs.autoSettleDays ?? 3)
+  const snoozeOptions = useChatSnoozePresets()
   const title = threadTitle(t)
   const woke = shelf === 'active' && !!wokeAt(t, now) && !active
   const unread = !!t.needsReply && !live
@@ -206,6 +214,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
         {pen}
         {needs ? <View style={st.woke} accessibilityLabel={attentionTitle(needs)}><T size={11} weight={600} color={colors.accent}>{attentionBadge(needs)}</T></View>
           : live ? <LiveDot />
+          : isWaiting(t) ? <View style={st.woke} accessibilityLabel={`Waiting on ${t.waits!.map((w) => w.label).join(', ')}`}><T size={11} weight={600} color={muted80}>Waiting</T></View>
           : woke ? <View style={st.woke}><T size={11} weight={600} color={colors.accent}>Woke</T></View>
             : t.needsReply && !settle ? <View style={st.dot} accessibilityLabel="Waiting on you" /> : null}
         {shelf === 'snoozed' ? <T size={11.5} color={colors.accent} style={st.metaTime}>{countdown(t.snoozedUntil!, now)}</T> : null}
@@ -235,7 +244,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
             <MenuView
               title="Snooze until"
               actions={[
-                ...snoozePresets(new Date()).map((p) => ({ id: `snooze:${p.until}`, title: p.label, subtitle: p.when })),
+                ...snoozeActions(snoozeOptions, new Date()),
                 { id: 'snooze-custom', title: 'Custom…' },
               ]}
               themeVariant="dark"
@@ -461,7 +470,16 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
   const byTask = order === 'task'
   const d = useDrawerTasks(scope, now)
   const due = dueNow(d.sections)
-  const play = useMemo(() => (byTask ? playByTask([...inbox, ...working].sort((a, b) => activeAt(b, now) - activeAt(a, now)), d.tasks) : []), [byTask, inbox, working, now, d.tasks])
+  // T3 Code threads on the open tasks in the scope, listed with the chats while their task is open.
+  const t3 = useMemo(() => t3InPlay(d.tasks, scope, projects), [d.tasks, scope, projects])
+  const recent = useMemo(() => (byTask ? [] : withT3(inbox, t3, now)), [byTask, inbox, t3, now])
+  const play = useMemo(() => (byTask ? playByTask(inPlay(lists, now), d.tasks, t3, now) : []), [byTask, lists, now, d.tasks, t3])
+  // Settling the open chat opens the next one in this order (threadOps.ts settleThread).
+  const drawnKey = drawnOrder(lists, byTask ? play : null).join(',')
+  useEffect(() => { publishDrawn({ order: drawnKey ? drawnKey.split(',') : [], scope, showing: chatShowing }) }, [drawnKey, scope, chatShowing])
+  // The Undo line follows what he can see (features/work/undoDockState.ts).
+  useEffect(() => { setDrawerOpen(status === 'open') }, [status])
+  useEffect(() => () => publishDrawn(null), [])
   const grouped = useMemo(() => new Set(play.flatMap((i) => (i.kind === 'task' ? [i.group.task.ref] : []))), [play])
   const slim = (t: ChatThread) => <ThreadItem key={t.id} t={t} now={now} active={t.id === activeId} live={!!runs[t.id]} onOpen={onOpenChat} />
 
@@ -469,10 +487,14 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
     const project = t.projectId ? projects.find((p) => p.id === t.projectId) || null : null
     return <ThreadItem key={t.id} t={t} card now={now} active={t.id === activeId} live={!!runs[t.id]} onOpen={onOpenChat} place={{ project, label: placeLabel(t, projects) }} />
   }
+  const t3Card = (r: T3Row) => {
+    const project = r.task.folderId ? projects.find((p) => p.id === r.task.folderId) || null : null
+    return <T3ThreadItem key={r.key} row={r} card place={{ project, label: placeLabel({ projectId: r.task.folderId ?? undefined }, projects) }} />
+  }
   // The open chat on a shelf, under the shelf's name, so the drawer always shows where he is.
   const openSnoozed = snoozed.find((t) => t.id === activeId)
   const openParked = openSnoozed || settled.find((t) => t.id === activeId)
-  const nothing = !pinned.length && !inbox.length && !working.length
+  const nothing = !pinned.length && !inbox.length && !working.length && !t3.length
   const draftsProject = scope !== 'all' && scope !== 'home' ? scope : null
   return (
     <View style={{ paddingTop: 6 }}>
@@ -480,10 +502,10 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
       <ScopeBar value={scope} projects={projects} outside={outside} onOpenPage={() => onOpenChat(null)} />
       {drafts?.(draftsProject, scope === 'home')}
       {pinned.length ? <View accessibilityLabel="Pinned">{pinned.map(card)}</View> : null}
-      {pinned.length && (byTask ? play.length : inbox.length) ? <View style={st.divider} /> : null}
+      {pinned.length && (byTask ? play.length : recent.length) ? <View style={st.divider} /> : null}
       {byTask
         ? play.map((i) => (i.kind === 'task' ? <TaskGroupRows key={i.group.task.ref} group={i.group} d={d} chat={slim} /> : card(i.chat)))
-        : inbox.map(card)}
+        : recent.map((i) => (i.kind === 'chat' ? card(i.chat) : t3Card(i.row)))}
       {loaded && nothing ? (
         <T size={13.5} color={colors.muted} style={st.emptyNote}>
           {snoozed.length || settled.length ? 'All settled. Nothing is waiting on you.' : scope === 'all' ? 'Your chats will show up here.' : 'Chats here will show up in this list.'}
