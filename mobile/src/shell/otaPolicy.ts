@@ -1,5 +1,5 @@
 // When the app looks for, and applies, an over-the-air update (otaUpdates.ts). Pure, so
-// the rules are tested on their own (otaPolicy.test.mjs).
+// the rules are tested on their own (otaPolicy.test.ts).
 //
 // expo-updates on its own checks only at a cold start and applies what it fetched at the
 // next one. iOS keeps a suspended app for days, so a merge could take a week to show up

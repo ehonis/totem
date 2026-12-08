@@ -11,6 +11,7 @@ import { T } from '../../ui/Text'
 import { tap } from '../../ui/haptics'
 import { TI, vc } from './ui'
 import { IconLock, IconLockOpen, IconPencilCheck, IconSparkles } from './icons'
+import { VOICE_ACCESS_LABEL, VOICE_ACCESS_WHY, VOICE_CLAUDE_NOTE } from './voiceHandoff'
 
 const HINTS: Record<string, string> = {
   low: 'Quick, for simple questions',
@@ -68,7 +69,32 @@ export const ACCESS_MODES: { id: Access; label: string; hint: string; icon: any;
 ]
 
 /** What the agent may do in this chat without asking. A phone shows only its glyph, as the web does. */
-export function AccessControl({ value, onChange }: { value?: Access; onChange: (v: Access) => void }) {
+export function AccessControl({ value, onChange, voiceHandoff = false, notClaude = false }: {
+  value?: Access
+  onChange: (v: Access) => void
+  /** A chat a voice hand-off started: Supervised for good; the menu says why instead of offering modes. */
+  voiceHandoff?: boolean
+  /** That chat's picked account is not Claude: it still runs on Claude. */
+  notClaude?: boolean
+}) {
+  if (voiceHandoff) {
+    return (
+      <Menu
+        fixed
+        title={VOICE_ACCESS_LABEL}
+        label={`Access: ${VOICE_ACCESS_LABEL}`}
+        actions={[
+          { id: 'why', title: 'Why it is locked', subtitle: VOICE_ACCESS_WHY, image: 'lock', state: 'on' as const },
+          ...(notClaude ? [{ id: 'claude', title: 'Runs on Claude', subtitle: VOICE_CLAUDE_NOTE, image: 'info.circle' }] : []),
+        ]}
+        onPick={() => {}}
+      >
+        <View style={[st.chip, { paddingHorizontal: 5, flexShrink: 0 }]}>
+          <TI icon={IconLock} size={17} color={vc.soft} />
+        </View>
+      </Menu>
+    )
+  }
   const current = ACCESS_MODES.find((m) => m.id === value) || ACCESS_MODES[3]
   return (
     <Menu

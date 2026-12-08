@@ -1,12 +1,13 @@
 // The drawer's By task order (web tasksnav/parts.tsx): the owner's tasks in the
 // list's scope, read from the board store (features/work/state.ts), by the web's
 // rules (lib/tasksnav/lists.ts, the web's file byte for byte). A task with chats in
-// play heads them; under the chats come the next tasks by due day (Overdue, Today,
+// play heads them, with the T3 Code threads linked to it after its chats
+// (work/T3ThreadItem.tsx); under the chats come the next tasks by due day (Today, Overdue,
 // Next 7 days, then Later and No date folded) and a folded Snoozed.
 //
 // A task's row: its ring (Done; a sheet row is done for him alone), title, folder
 // and due day. A tap starts a chat for it in its folder; swiped right it is done,
-// swiped left it shows Snooze (Tomorrow, 3 days, a week) and Open; a long-press has
+// swiped left it shows Snooze (Settings → Tasks › Snooze options) and Open; a long-press has
 // all of those. What can be undone gets the drawer's Undo line (work/undoDock.tsx).
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -16,7 +17,7 @@ import { useChat } from '../../lib/chat/store'
 import { chatsByTask, folderOf, type WorkTask } from '../../lib/work/groups'
 import { scopedTasks, snoozedTasks, taskActivity, taskSections, wakeOf, type TaskGroup, type TaskSectionId } from '../../lib/tasksnav/lists'
 import { wakeLabel } from '../../lib/todos/board'
-import { snoozeTimes } from '../../lib/todos/format'
+import { isSnoozeAction, snoozeActions, snoozeWake, useTaskSnoozePresets } from '../snooze/options'
 import type { SidebarScope } from '../../lib/chat/sidebar'
 import type { ChatThread } from '../../lib/chat/types'
 import { colors, textAlpha } from '../../theme'
@@ -28,6 +29,7 @@ import { drawerPan } from '../../shell/drawerGesture'
 import { useBoard, loadBoard } from '../todos/store'
 import { PERSONAL } from '../todos/folders'
 import CheckCircle from '../todos/CheckCircle'
+import T3ThreadItem from '../work/T3ThreadItem'
 import { completeTask, snoozeTask, useWorkTasks } from '../work/state'
 import { newTaskChat, openTask } from '../work/nav'
 import { showUndo } from '../work/undoDock'
@@ -59,9 +61,6 @@ export function useDrawerTasks(scope: SidebarScope, now: number) {
 
 export type DrawerTasks = ReturnType<typeof useDrawerTasks>
 
-const snoozeActions = (now: Date): MenuAction[] =>
-  snoozeTimes(now).map((o) => ({ id: `snooze:${o.value.toISOString()}`, title: o.label, subtitle: o.detail }))
-
 async function finish(ref: string) {
   const undo = await completeTask(ref)
   if (undo) showUndo(undo)
@@ -78,6 +77,7 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
   const swipe = useRef<SwipeableMethods>(null)
   const [ticked, setTicked] = useState(false)
   const now = new Date(d.now)
+  const snoozeOptions = useTaskSnoozePresets()
   const sheet = task.kind === 'sheet'
   const chats = d.byTask.get(task.ref)
   const activity = taskActivity(chats, d.live)
@@ -96,12 +96,12 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
     if (id === 'chat') newTaskChat(task.ref)
     else if (id === 'open') openTask(task.ref)
     else if (id === 'done') done()
-    else if (id.startsWith('snooze:')) void snooze(task.ref, new Date(id.slice(7)))
+    else if (isSnoozeAction(id)) { const until = snoozeWake(id, snoozeOptions); if (until) void snooze(task.ref, until) }
   }
   const actions: MenuAction[] = [
     { id: 'chat', title: 'New chat for this task', image: 'plus.bubble' },
     { id: 'open', title: 'Open task', image: 'checklist' },
-    { id: 'snooze', title: 'Snooze…', image: 'moon.zzz', subactions: snoozeActions(now) },
+    { id: 'snooze', title: 'Snooze…', image: 'moon.zzz', subactions: snoozeActions(snoozeOptions, now) },
     { id: 'done', title: sheet ? 'Done for you' : 'Done', subtitle: sheet ? 'The sheet is unchanged' : undefined, image: 'checkmark.circle' },
   ]
   const row = (
@@ -151,7 +151,7 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
       )}
       renderRightActions={() => (
         <View style={st.swipe}>
-          <MenuView title="Snooze" actions={snoozeActions(new Date())} themeVariant="dark" onOpenMenu={tap} onPressAction={({ nativeEvent }) => run(nativeEvent.event)} style={st.menuTall}>
+          <MenuView title="Snooze" actions={snoozeActions(snoozeOptions, new Date())} themeVariant="dark" onOpenMenu={tap} onPressAction={({ nativeEvent }) => run(nativeEvent.event)} style={st.menuTall}>
             <View style={[st.swipeBtn, st.swipeFill, { backgroundColor: colors.amber }]} accessible accessibilityRole="button" accessibilityLabel={`Snooze ${task.title}`}>
               <TI icon={IconZzz} size={18} color="#1d1606" />
               <T size={11} weight={600} color="#1d1606">Snooze</T>
@@ -180,7 +180,10 @@ export function TaskGroupRows({ group, d, chat }: { group: TaskGroup; d: DrawerT
   return (
     <View style={st.group}>
       <TaskRow task={group.task} d={d} head />
-      <View style={st.groupChats}>{group.chats.map(chat)}</View>
+      <View style={st.groupChats}>
+        {group.chats.map(chat)}
+        {group.t3.map((r) => <T3ThreadItem key={r.key} row={r} />)}
+      </View>
     </View>
   )
 }

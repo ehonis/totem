@@ -7,9 +7,9 @@ the Totem inbox with the link and a draft; he opens the post, does it if he agre
 marks the card done, or denies it.
 
 Code: `linkedin/` (URLs, the in-page reader, the reader with its sign-in and page budget,
-the proposal rules, the tools, the totem's instructions), `browser/read-only.mjs` and
-`readPage` in `browser/manager.mjs` (the GET-only page load), the "LinkedIn" blocks in
-`bridge.mjs` (the `linkedin` inbox kind), `web/src/components/InboxView.tsx` and
+the proposal rules, the tools, the totem's instructions), `browser/read-only.ts` and
+`readPage` in `browser/manager.ts` (the GET-only page load), the "LinkedIn" blocks in
+`bridge.ts` (the `linkedin` inbox kind), `web/src/components/InboxView.tsx` and
 `mobile/src/features/inbox/InboxScreen.tsx` (`LinkedinCard`).
 
 ## Why it works this way
@@ -45,12 +45,12 @@ LinkedIn rotates cookies as it goes; the reader saves the newest after each read
 ## Reading, read-only
 
 Every read is one page in a fresh browser context made from the saved sign-in, through
-`readPage`. Its request policy (`readOnlyRequestDecision`, `browser/read-only.mjs`) lets
+`readPage`. Its request policy (`readOnlyRequestDecision`, `browser/read-only.ts`) lets
 out **only GET and HEAD requests over https to `linkedin.com` and `licdn.com`**, and no
 images, media or fonts. Everything else the page's own script tries is aborted before it is
 sent: a reaction, a comment, a "seen" or read receipt, a tracking beacon. WebSockets are
 closed, service workers blocked, popups closed, downloads refused. The connector's code
-never clicks, types or submits; `linkedin/linkedin.test.mjs` checks its source for any of
+never clicks, types or submits; `linkedin/linkedin.test.ts` checks its source for any of
 that, and that the browser is used through `readPage` alone.
 
 A read returns the page's visible text (capped near 12,000 characters), the links worth
@@ -118,7 +118,7 @@ unless `LINKEDIN_NETWORKING_ENABLED` or switched on in Totems. Monday and Wednes
 its memory, reads notifications, messages and the feed, and stages at most three to five
 cards, fewer when little is worth it. Drafts are in the owner's voice (a voice skill, where
 the agent has one). It ends `QUIET` when it staged nothing, and notifies once when the
-sign-in needs renewing. Its instructions (`linkedin/totem.mjs`) are editable in the
+sign-in needs renewing. Its instructions (`linkedin/totem.ts`) are editable in the
 totem's settings like any other's; edits are kept.
 
 ## Gotchas

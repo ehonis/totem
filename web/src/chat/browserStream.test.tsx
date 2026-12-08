@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { useBrowserStream } from './browserStream'
 
-// A stand-in for the bridge's socket (browser/socket.mjs).
+// A stand-in for the bridge's socket (browser/socket.ts).
 class FakeSocket {
   static all: FakeSocket[] = []
   static OPEN = 1

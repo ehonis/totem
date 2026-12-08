@@ -28,5 +28,6 @@
     "allowJs": false
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  // The service worker is not the app: it runs in a worker's scope (tsconfig.sw.json).
+  "exclude": ["src/**/*.test.ts", "src/sw.ts"]
 }

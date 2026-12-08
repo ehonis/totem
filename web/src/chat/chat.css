@@ -41,7 +41,7 @@
    here is one rule set per step. A control marked data-fold-into="<step>" goes into
    the "…" menu once that step is taken. The right side never shrinks and the
    title's side is clipped, so the two cannot overlap whatever the header holds;
-   scripts/web-layout.test.mjs renders the real header through ChatHeader.harness.tsx
+   scripts/web-layout.test.ts renders the real header through ChatHeader.harness.tsx
    down to a 180px column to check it. */
 .vc-top { container: vc-top / inline-size; } /* also keeps each measuring pass to the header's own layout */
 .vc-top-right { margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px; }
@@ -240,7 +240,7 @@
     -webkit-mask-image: var(--vc-veil-mask);
             mask-image: var(--vc-veil-mask);
   }
-  .vc:has(.vc-empty) .vc-veil { display: none; }
+  .vc.has-empty .vc-veil { display: none; }
 }
 .vc-log { max-width: var(--vc-col); margin: 0 auto; padding: 12px 24px 40px; display: flex; flex-direction: column; gap: 28px; }
 
@@ -300,12 +300,19 @@
   box-shadow: inset 0 1px 0 #ffffff14, 0 18px 48px -20px #00000099, 0 4px 14px -7px #00000066;
   --rest: inset(0 calc(100% - var(--chip-w)) calc(100% - var(--chip-h)) 0 round 7px);
   opacity: 0; clip-path: var(--rest); pointer-events: none;
-  transition: clip-path .34s var(--grow), opacity .12s;
+  /* At rest the card is invisible but still laid out, and under the last reply it
+     hung ~200px past the log's end, which the chat then scrolled to: the gap above
+     the composer (#354). So its rows rest at no height (the padding alone is the
+     chip's box), and take that size back only once its closing animation is over. */
+  max-height: 0; overflow: hidden;
+  transition: clip-path .34s var(--grow), opacity .12s, max-height 0s .34s;
 }
 /* The numbers trail the card's edge rather than racing it. */
 .vc-turn-row > * { opacity: 0; transition: opacity .12s; }
 .vc-turn:hover .vc-turn-panel, .vc-turn.open .vc-turn-panel, .vc-turn-chip:focus-visible + .vc-turn-panel {
   opacity: 1; clip-path: inset(0 0 0 0 round 12px); pointer-events: auto;
+  /* Only the delay: the transitions stay the base rule's, or reduced motion's below. */
+  max-height: 100vh; transition-delay: 0s;
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
 .vc-turn:hover .vc-turn-row > *, .vc-turn.open .vc-turn-row > *, .vc-turn-chip:focus-visible + .vc-turn-panel .vc-turn-row > * {
@@ -519,8 +526,10 @@ body.panel-resizing .vc-assistant-body > .md, :root.window-resizing .vc-assistan
 /* --- composer ------------------------------------------------------------------ */
 .vc-dock { flex: none; position: relative; z-index: 2; padding: 0 16px 10px; }
 /* The log fades out above the composer instead of being cut by it. A mask, not a
-   gradient to --bg painted over it, so the glow behind shows through. */
-.vc-scroll:not(:has(.vc-empty)) {
+   gradient to --bg painted over it, so the glow behind shows through. Not on the
+   greeting page (`has-empty`, set by ChatView where a `:has(.vc-empty)` used to
+   look through the whole log on every change). */
+.vc-scroll:not(.has-empty) {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
           mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
@@ -680,6 +689,19 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 .vc-cmd-place { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-cmd-source { font: 11px/1 system-ui, sans-serif; color: var(--vc-faint); }
 .vc-cmd-desc { font-size: 12.5px; color: var(--vc-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A picked "New folder …" row asks before anything is made (NewFolderConfirm.tsx). */
+.vc-newfolder { display: flex; align-items: flex-start; gap: 12px; padding: 8px 10px; }
+.vc-newfolder-body { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; padding-top: 6px; }
+.vc-newfolder-q { font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+.vc-newfolder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.vc-newfolder-name {
+  flex: 1 1 180px; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--vc-line); color: var(--text); font-size: 13.5px;
+}
+.vc-newfolder-name:focus { outline: none; border-color: var(--vc-soft); }
+/* 16px keeps iOS from zooming the page when the field takes focus. */
+@media (pointer: coarse) { .vc-newfolder-name { font-size: 16px; } }
+.vc-newfolder-actions { display: flex; gap: 6px; margin-left: auto; }
 
 .vc-jump {
   position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 3; transform: translateX(-50%);
@@ -731,6 +753,13 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 .vc-threads-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 6px 2px 12px; font-size: 12.5px; color: var(--muted); }
 .vc-threads-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 12px; display: flex; flex-direction: column; }
 .vc-threads-list > * { flex-shrink: 0; }
+/* While a panel is dragged, the chats list lays out only the rows near the screen:
+   every card's width changes each frame, and 400 cards relaid every frame were most of
+   a drag's cost. Never at rest (WebKit has no scroll anchoring; see the replies' rule
+   below `.vc-assistant-body`). Each row's real height is remembered at all times
+   (`auto`), so a skipped row holds exactly the room it had. */
+.vc-threads-list .vc-thread, .vc-threads-list .st-task { contain-intrinsic-size: auto 40px; }
+body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads-list .st-task { content-visibility: auto; }
 .vc-threads-empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
 .vc-thread-group { margin-top: 8px; }
 .vc-thread-group-label { padding: 6px 12px 4px; font-size: 12px; color: color-mix(in srgb, var(--muted) 80%, transparent); }
@@ -755,6 +784,17 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 }
 .vc-thread:hover .vc-thread-more, .vc-thread.active .vc-thread-more, .vc-thread.menu-open .vc-thread-more { opacity: 1; }
 .vc-thread-more:hover { color: var(--text); background: #ffffff10; }
+/* Reached with Tab, it shows itself. */
+.vc-thread-more:focus-visible { opacity: 1; }
+/* On a touch screen a card's "…" takes a finger: a 44 px target around the 26 px button,
+   grown left rather than right, so it stays inside the card (the list must not scroll
+   sideways). Not on a card with a Settle chip, whose top it would cover. */
+@media (hover: none) {
+  .sb-card:not(.has-settle) .vc-thread-more::after { content: ''; position: absolute; inset: -9px -2px -9px -16px; }
+  /* The status words and the title's end stop where that target begins, so a tap on them opens the row. */
+  .vc-thread.sb-card:not(.has-settle) .sb-place, .vc-thread.sb-card:not(.has-settle):hover .sb-place,
+  .vc-thread.sb-card:not(.has-settle) .sb-title-line { padding-right: 38px; }
+}
 @media (hover: none) { .vc-thread-more { opacity: 1; } }
 .vc-thread-menu { top: calc(100% + 2px); right: 0; min-width: 180px; }
 /* --- settled and snoozed (settle.ts) ----------------------------------------------- */
@@ -836,6 +876,39 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
   background: none; border: 0; border-radius: 9px; color: var(--muted); font-size: 13px; text-align: left;
 }
 .vc-shelf-more:hover { color: var(--text); background: var(--bg-3); }
+/* --- Search chats (ThreadSearch.tsx), T3 Code's command palette over every chat --- */
+.ts-scrim {
+  position: fixed; inset: 0; z-index: 85; display: flex; justify-content: center; align-items: flex-start;
+  padding: 12vh 16px 16px; background: rgba(0, 0, 0, .45);
+}
+.ts-dialog {
+  display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(520px, 76dvh); overflow: hidden;
+  color: var(--text); background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 14px;
+  box-shadow: 0 24px 80px -20px #000c, 0 2px 8px #0006; animation: vc-pop-down .12s ease-out;
+}
+.ts-dialog .ti { display: block; flex: none; }
+.ts-search { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-2); color: var(--muted); }
+.ts-search input { flex: 1; min-width: 0; height: 24px; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; }
+.ts-search input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.ts-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 6px; scroll-padding: 6px; }
+.ts-section { padding: 8px 8px 4px; font-size: 11.5px; color: color-mix(in srgb, var(--muted) 85%, transparent); }
+.ts-empty { padding: 28px 8px; text-align: center; font-size: 13px; color: var(--muted); }
+.ts-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.ts-row.on { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ts-row .vc-thread-icon, .ts-row > .ti { color: color-mix(in srgb, var(--text) 62%, transparent); }
+.ts-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ts-title, .ts-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-title { font-size: 13.5px; }
+.ts-detail { font-size: 11.5px; color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.ts-time { flex: none; min-width: 28px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted) 75%, transparent); }
+@media (max-width: 720px) {
+  .ts-scrim { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .ts-search input { font-size: 16px; }
+}
+
 /* --- the chats panel, T3 Code's sidebar (ChatsNav.tsx, sidebar.ts) ---------------- */
 /* The scope button over the list: every chat, Home, or one project. */
 .sb-scope { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 4px; }
@@ -1061,7 +1134,7 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 @media (max-width: 720px) {
   /* The utilities launcher sits exactly where the send button is. In the chat
      the composer is the page's one control, so the launcher steps aside. */
-  .app:has(.vc) .action-launcher { display: none; }
+  :root.has-chat .action-launcher { display: none; }
 }
 
 /* --- Model picker extras ------------------------------------------------- */
@@ -1212,6 +1285,26 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 .vc-picker-access-menu button > .ti { margin-top: 2px; }
 .vc-picker-access-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .vc-picker-access-text small { font-size: 12px; line-height: 16px; color: var(--vc-faint); }
+/* A voice hand-off's access: locked, with the reason in place of the menu. */
+.vc-voice-access { gap: 6px; padding: 12px 14px; max-width: 320px; }
+.vc-voice-access strong { font-size: 13.5px; font-weight: 600; color: var(--vc-text); }
+.vc-voice-access p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--vc-faint); }
+
+/* The Voice chat is read-only: a line where the composer would be. */
+.vc-voice-note {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0 auto; max-width: 760px; padding: 12px 14px;
+  border: 1px solid var(--vc-line); border-radius: 14px; background: var(--bg-3); color: var(--vc-faint); font-size: 13px; line-height: 1.45;
+}
+.vc-voice-note > .ti { flex: none; margin-top: 1px; color: var(--vc-text); }
+.vc-voice-note strong { display: block; color: var(--vc-text); font-weight: 600; }
+
+/* A Voice chat answer's link to the chat its hand-off started. */
+.vc-handoff-link {
+  align-self: flex-start; width: fit-content;
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 10px; border-radius: 999px;
+  border: 1px solid var(--vc-line); background: transparent; color: var(--vc-text); font-size: 13px; cursor: pointer;
+}
+.vc-handoff-link:hover { background: #ffffff0d; }
 
 /* A phone: the picker is full width; the reasoning levels become a row under the
    list and the footer stays at the bottom. */
@@ -1238,7 +1331,7 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 
 /* The empty chat's composer sits mid-page inside the scroller: popovers that open
    upward would be clipped by it, so there they open downward, unclipped. */
-.vc-scroll:has(.vc-empty) { overflow: visible; }
+.vc-scroll.has-empty { overflow: visible; }
 .vc-empty .vc-plus-menu, .vc-empty .vc-cmd-menu {
   bottom: auto; top: calc(100% + 10px);
 }
@@ -1361,29 +1454,44 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 @keyframes vc-orb-hear { 0%, 100% { transform: scale(.94); } 50% { transform: scale(1.04); } }
 
 /* --- the working spark (Spark.tsx) -------------------------------------------- */
-@property --vc-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+/* The gradient turns by rotating what it is painted on (`rotate`, which the
+   compositor runs), not by animating its start angle, which restyled and repainted
+   it on the main thread every frame. Turning a conic gradient's element by θ draws
+   what `from θ` drew. The glow is a circle, so it turns whole; the star's outline
+   must not turn with its colours, so its gradient is a child, oversized to cover
+   the star's box at any angle, turning under the star's clip-path. */
 .vc-spark { position: relative; display: inline-grid; place-items: center; width: var(--s); height: var(--s); flex: none; }
-.vc-spark-core, .vc-spark-glow {
-  grid-area: 1 / 1; width: 100%; height: 100%;
-  background: conic-gradient(from var(--vc-spin), #7aa2ff, #b388ff, #5eead4, #8fb0ff, #7aa2ff);
-  animation: vc-spark-spin 2.4s linear infinite, vc-spark-morph 2.4s cubic-bezier(.45, 0, .55, 1) infinite;
-}
+.vc-spark-core, .vc-spark-glow { grid-area: 1 / 1; width: 100%; height: 100%; }
+.vc-spark-glow, .vc-spark-core::before { background: conic-gradient(from 0deg, #7aa2ff, #b388ff, #5eead4, #8fb0ff, #7aa2ff); }
 /* Same 16-point outline in both shapes so the browser can tween between them:
    a four-point star with curved flanks (tips at N/E/S/W) and a round orb. */
-.vc-spark-core { clip-path: polygon(50.0% 0.0%, 58.0% 30.6%, 59.2% 40.8%, 69.4% 42.0%, 100.0% 50.0%, 69.4% 58.0%, 59.2% 59.2%, 58.0% 69.4%, 50.0% 100.0%, 42.0% 69.4%, 40.8% 59.2%, 30.6% 58.0%, 0.0% 50.0%, 30.6% 42.0%, 40.8% 40.8%, 42.0% 30.6%); }
+.vc-spark-core {
+  position: relative;
+  clip-path: polygon(50.0% 0.0%, 58.0% 30.6%, 59.2% 40.8%, 69.4% 42.0%, 100.0% 50.0%, 69.4% 58.0%, 59.2% 59.2%, 58.0% 69.4%, 50.0% 100.0%, 42.0% 69.4%, 40.8% 59.2%, 30.6% 58.0%, 0.0% 50.0%, 30.6% 42.0%, 40.8% 40.8%, 42.0% 30.6%);
+  animation: vc-spark-morph 2.4s cubic-bezier(.45, 0, .55, 1) infinite;
+}
+.vc-spark-core::before { content: ''; position: absolute; inset: -21%; animation: vc-spark-spin 2.4s linear infinite; }
 .vc-spark-glow {
   filter: blur(calc(var(--s) * .38)); opacity: .55;
   clip-path: none; border-radius: 50%; transform: scale(.9);
   animation: vc-spark-spin 2.4s linear infinite, vc-spark-breathe 1.2s ease-in-out infinite;
 }
-@keyframes vc-spark-spin { to { --vc-spin: 360deg; } }
+@keyframes vc-spark-spin { from { rotate: 0deg; } to { rotate: 360deg; } }
 @keyframes vc-spark-morph {
   0%, 100% { clip-path: polygon(50.0% 0.0%, 58.0% 30.6%, 59.2% 40.8%, 69.4% 42.0%, 100.0% 50.0%, 69.4% 58.0%, 59.2% 59.2%, 58.0% 69.4%, 50.0% 100.0%, 42.0% 69.4%, 40.8% 59.2%, 30.6% 58.0%, 0.0% 50.0%, 30.6% 42.0%, 40.8% 40.8%, 42.0% 30.6%); transform: rotate(0deg) scale(1); }
   50% { clip-path: polygon(50.0% 9.0%, 65.7% 12.1%, 79.0% 21.0%, 87.9% 34.3%, 91.0% 50.0%, 87.9% 65.7%, 79.0% 79.0%, 65.7% 87.9%, 50.0% 91.0%, 34.3% 87.9%, 21.0% 79.0%, 12.1% 65.7%, 9.0% 50.0%, 12.1% 34.3%, 21.0% 21.0%, 34.3% 12.1%); transform: rotate(135deg) scale(.82); }
 }
 @keyframes vc-spark-breathe { 0%, 100% { opacity: .35; transform: scale(.75); } 50% { opacity: .75; transform: scale(1.15); } }
-.reduce-motion .vc-spark-core, .reduce-motion .vc-spark-glow { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .vc-spark-core, .vc-spark-glow { animation-duration: 6s !important; } }
+.reduce-motion .vc-spark-core, .reduce-motion .vc-spark-core::before, .reduce-motion .vc-spark-glow { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .vc-spark-core, .vc-spark-core::before, .vc-spark-glow { animation-duration: 6s !important; } }
+
+/* In the background (App.tsx sets glow-paused when the window loses focus) the
+   chat's endless loops hold still, as the page glow does: nobody is watching, and
+   a shimmer's background-position or a pulsing dot still restyles or recomposites
+   every frame. Paused, each resumes from where it stood when he comes back. */
+:root.glow-paused :is(.vc-top-more-dot.waiting, .vc-dot, .vc-shimmer, .vc-spin, .vc-live-dot, .vc-orb-core, .vc-orb-ring, .vc-spark-core, .vc-spark-glow, .vc-retitle-spin, .vc-retitling, .vc-thread-icon.busy, .vc-browser-live i, .vc-agent-status.running i, .vc-compaction-label),
+:root.glow-paused .vc .md img[data-pending],
+:root.glow-paused .vc-spark-core::before { animation-play-state: paused; }
 
 .vc-working { display: flex; align-items: center; gap: 10px; min-height: 26px; color: var(--vc-soft); font-size: 15px; }
 
@@ -2204,3 +2312,66 @@ button.vc-file-row:hover, .vc-file-row:hover { background: var(--vc-raise); }
 .vc-compaction.active .vc-compaction-label svg { color: var(--vc-faint); }
 @keyframes vc-compaction-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) { .vc-compaction.active .vc-compaction-label { animation: none; color: var(--vc-soft); background: none; } }
+
+/* --- where the chat runs (hosts/HostChip.tsx, docs/agent-hosts.md) ----------------
+   Beside the model chip and as quiet as it: no fill, the text brightens. On Totem's
+   server it reads faint; on another computer a step brighter, so it is noticed. */
+.vc-model-group .vc-host-chip { height: 32px; gap: 6px; max-width: min(180px, 100%); padding: 0 8px; border-radius: 9px; color: var(--vc-faint); font-weight: 500; }
+.vc-model-group .vc-host-chip.away { color: var(--vc-soft); }
+.vc-model-group .vc-host-chip:hover, .vc-model-group .vc-host-chip.on { background: none; color: var(--text); }
+.vc-host-chip.warn > .ti { color: #f5a524; }
+.vc-host-menu { min-width: 280px; max-width: 340px; }
+.vc-host-head { padding: 6px 10px 4px; font-size: 12px; font-weight: 600; color: var(--vc-faint); }
+.vc-picker-access-menu button.vc-host-blocked { opacity: .5; cursor: default; }
+.vc-picker-access-menu button.vc-host-blocked:hover { background: none; }
+.vc-host-menu small.vc-host-warn { color: #f5a524; }
+.vc-host-note { margin: 4px 10px 2px; font-size: 12px; line-height: 1.45; color: var(--vc-faint); }
+.vc-host-manage {
+  display: flex; align-items: center; gap: 6px; margin: 4px -6px -6px; padding: 9px 16px; border-top: 1px solid var(--vc-line);
+  color: var(--vc-soft); font-size: 13px; text-decoration: none;
+}
+.vc-host-manage:hover { color: var(--text); background: var(--bg-3); }
+.vc-host-manage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A phone has room for the model's name only: the chip is its icon, the menu says where. */
+@media (max-width: 720px) {
+  .vc-model-group .vc-host-chip { flex: none; padding: 0 6px; }
+  .vc-model-group .vc-host-chip .vc-chip-label { display: none; }
+}
+
+/* What the chat's agent waits for (WaitsBar.tsx, chat/waits.ts), over the composer: the
+   browser handoff's row, in a quieter colour, since it waits on the world, not on him. */
+.vc-waiting-bar { border-color: color-mix(in srgb, var(--vc-soft) 30%, transparent); background: var(--vc-raise); }
+.vc-waiting-bar > svg { color: var(--vc-soft); }
+/* The label gives way; when it is next checked stays whole. */
+.vc-waiting-bar .vc-needs-text { display: flex; align-items: baseline; }
+.vc-waiting-bar .vc-needs-text b { flex: none; }
+.vc-waiting-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-waiting-next { flex: none; white-space: nowrap; color: var(--vc-soft); }
+.vc-waiting-actions { display: flex; flex: none; gap: 2px; }
+/* A phone: what it waits on gets the whole line, the buttons a line of their own, each a full-size target. */
+@media (max-width: 600px) {
+  .vc-waiting-bar { flex-wrap: wrap; row-gap: 2px; padding-top: 6px; }
+  .vc-waiting-bar .vc-needs-text { flex: 1 1 calc(100% - 32px); flex-direction: column; align-items: flex-start; }
+  .vc-waiting-label { white-space: normal; }
+  .vc-waiting-sep { display: none; }
+  .vc-waiting-actions { flex: 1 0 100%; justify-content: flex-end; }
+  .vc-waiting-actions .vc-btn { height: 44px; min-width: 44px; }
+}
+.sb-waiting { color: color-mix(in srgb, var(--muted) 95%, transparent); }
+.vc-waiting {
+  flex: none; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 600;
+  color: var(--vc-soft); background: color-mix(in srgb, var(--vc-soft) 12%, transparent);
+}
+/* A wake (WakeMark.tsx): a notice in the log where the wait's message woke the chat. */
+.vc-wake { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 10px 0; }
+.vc-wake-head {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--vc-line); background: transparent; color: var(--vc-soft); font-size: 12.5px; cursor: pointer;
+}
+.vc-wake-head:hover { background: #ffffff0d; color: var(--vc-text); }
+.vc-wake-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-wake.timeout .vc-wake-head, .vc-wake.failed .vc-wake-head, .vc-wake.lost .vc-wake-head { color: var(--amber); }
+.vc-wake-body {
+  align-self: stretch; max-width: 760px; margin: 0 auto; padding: 10px 12px; border-radius: 10px; background: var(--vc-raise);
+  color: var(--vc-soft); font: 12.5px/1.45 var(--mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto;
+}

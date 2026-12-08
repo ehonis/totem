@@ -1,5 +1,5 @@
 // Task folders on the web: a task is filed under one of the owner's chat projects
-// or the folders inside them (`folderId`, todos/folders.mjs on the bridge), and an
+// or the folders inside them (`folderId`, todos/folders.ts on the bridge), and an
 // unfiled task is "Personal". Read from the chat store's project list, which the
 // app loads at start, so the Tasks page and the chats panel name folders alike.
 import { useEffect, useMemo } from 'react'

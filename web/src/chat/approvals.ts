@@ -1,4 +1,4 @@
-// Tool calls waiting on the owner's approval (chat/approvals.mjs on the bridge).
+// Tool calls waiting on the owner's approval (chat/approvals.ts on the bridge).
 // T3 Code's pending approvals: the request shows in the reply where it was asked
 // (ApprovalRow.tsx) with Decline and Approve, and "Always allow in this chat" and
 // "Cancel turn" under More. While one waits, a message sent from the composer

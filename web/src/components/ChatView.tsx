@@ -6,17 +6,17 @@ import { setChatCommands } from '../studio'
 import {
   useChat, initChat, send, stop, steer, queueMessage, updateQueue, setActive, setThreadModel, keepThread, threadChoice, draftFor, type DraftPick,
   threadTitle, providerById, loadCapabilities, loadProviders, ensureModels, getState, takeVoiceRequest, regenerateTitle,
-  openProject, threadProject, projectById, setProjectContext, settleThread, unsettleThread, wakeThread, markRead, setMembers,
+  openProject, threadProject, projectById, setProjectContext, unsettleThread, wakeThread, markRead, setMembers,
   loadFiles, openArtifact, openFile, openResource, takePendingFile, respondToApproval, openThread, loadEarlier,
 } from '../chat/store'
 import { compactBeforeSendTokens, contextSnapshot, isCompactionTurn, latestContext } from '../chat/context'
 import ContextMeter from '../chat/ContextMeter'
+import { settleByOwner } from '../chat/settleOpen'
 import { startDraftSync } from '../chat/draftsWeb'
 import { useChatDrafts, fileNames } from '../chat/useChatDrafts'
 import { isLoaded } from '../chat/history'
-import { pickAnchor, readScroll, rowBoxes, rowTop, saveScroll, type ScrollEntry } from '../chat/scrollMemory'
 import { useTotemDirectory } from '../totems/shared'
-import { GroupPicker } from './TotemsView'
+import { GroupPicker } from '../totems/GroupPicker'
 import { isSnoozed, settledAt, wakeDescription } from '../chat/settle'
 import { attentionOf } from '../chat/attention'
 import ProjectHome from '../chat/ProjectHome'
@@ -26,12 +26,17 @@ import { PinnedTask } from '../work/TaskCard'
 import ProjectIcon from '../chat/ProjectIcon'
 import Composer, { type ComposerHandle, type FollowUpPayload } from '../chat/Composer'
 import QueuedMessages from '../chat/QueuedMessages'
-import { pushToast } from '../toast'
+import { pushError, pushToast } from '../toast'
+import { pickSnoozePreset, snoozeDroppedMessage } from '../snooze/presets'
+import { chatSnoozePresets } from '../snooze/settings'
 import MessageLog from '../chat/MessageLog'
+import { usePinMarks } from '../chat/pinMarks'
 import { useQuestionFlow } from '../chat/QuestionsPanel'
 import { pendingQuestions } from '../chat/questions'
 import { DECLINE_PLACEHOLDER, pendingApproval } from '../chat/approvals'
 import ModelPicker from '../chat/ModelPicker'
+import HostChip, { type HostPick } from '../hosts/HostChip'
+import { chatHostId, clearHostPick, getHostsState, hostStatus, pickHost, useHosts, useHostsPolling } from '../hosts/store'
 import HandoffMark from '../chat/HandoffMark'
 import VoiceMode from '../chat/VoiceMode'
 import ArtifactPanel from '../chat/ArtifactPanel'
@@ -44,17 +49,18 @@ import { useChatPresence } from '../chat/presence'
 import { useViewing } from '../chat/onScreen'
 import { contextVersion, subscribeContext, takeContext } from '../chat/pendingContext'
 import { TI } from '../chat/ui'
-import { IconArrowDown, IconPaperclip, IconPinned, IconX, IconZzz } from '../chat/icons'
+import { IconArrowDown, IconMicrophone, IconPaperclip, IconPinned, IconX, IconZzz } from '../chat/icons'
 import { settingsForPick } from '../chat/models'
 import type { Destination } from '../chat/destinations'
 import HandoffBar from '../chat/HandoffBar'
+import WaitsBar from '../chat/WaitsBar'
 import type { Attachment, ChatMessage, ModelSettings, QueuedMessage } from '../chat/types'
 import '../chat/chat.css'
 import { chatGlow } from '../chat/glow'
 import { useSettings } from '../settings'
 import { useOwnerName } from '../useOwnerName'
 import { findLanding, landKey, useLandOn } from '../landing'
-import { AT_BOTTOM_PX, createFollow } from '../chat/follow'
+import { createFollow } from '../chat/follow'
 import ResizeHandle, { SIDE_PANEL_VAR } from './ResizeHandle'
 import { installTaskPicker } from '../tasksnav/pick'
 
@@ -75,7 +81,7 @@ const STARTERS: { text: string; fill?: boolean }[] = [
 
 // One empty list for a chat with nothing to draw, so effects keyed on it stay put.
 /** `$pin` and `$snooze` picked for a new chat's draft (`key`), sent with its first message. */
-interface StartOptions { key: string; pinned?: boolean; snooze?: { until: number; when: string } }
+interface StartOptions { key: string; pinned?: boolean; snooze?: { id: string; until: number; when: string } }
 
 const NO_MESSAGES: ChatMessage[] = []
 
@@ -109,12 +115,19 @@ interface ChatViewProps {
   onShowPanel?: () => void
 }
 
+/** A message row's top in the scroller's content pixels, or null when it is not drawn. */
+function rowTop(el: HTMLElement, id: string) {
+  const row = el.querySelector<HTMLElement>(`[data-land="${CSS.escape(`msg:${id}`)}"]`)
+  return row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : null
+}
+
 export default function ChatView({ onAuthError, visible = true, onOpenMenu, panelOpen = true, onShowPanel, onManageUsage }: ChatViewProps) {
   const ownerName = useOwnerName()
   const narrow = useNarrow()
-  const threads = useChat((s) => s.threads)
-  const runs = useChat((s) => s.runs)
   const activeId = useChat((s) => s.activeId)
+  // Only the open chat and its run: another chat's streamed words leave this view alone.
+  const active = useChat((s) => (s.activeId ? s.threads.find((t) => t.id === s.activeId) || null : null))
+  const run = useChat((s) => (s.activeId ? s.runs[s.activeId] : undefined))
   const caps = useChat((s) => s.caps)
   const artifact = useChat((s) => s.artifact)
   const browserShown = useChat((s) => s.browserOpen && !!(s.activeId && s.browser[s.activeId]))
@@ -123,6 +136,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   const retitling = useChat((s) => !!(s.activeId && s.retitling[s.activeId]))
   const [artifactWide, setArtifactWide] = useState(false)
   const providers = useChat((s) => s.providers)
+  const defaultProvider = useChat((s) => s.defaultProvider)
+  const defaultModel = useChat((s) => s.defaultModel)
   const models = useChat((s) => s.models)
   const [draftKind, setDraftKind] = useState<'regular' | 'temporary'>('regular')
   // A model picked for a new chat, for the place (project, folder or Home) it was picked in.
@@ -147,6 +162,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   const panelItems = usePanelItems(activeId)
   const membersRef = useRef<HTMLButtonElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const vcRef = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle>(null)
   const dragDepth = useRef(0)
 
@@ -154,7 +170,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   // Finished replies push to the phone unless this chat is on screen.
   useChatPresence(activeId, visible)
   // and the running-chats panel leaves it out.
-  useViewing('main', visible ? activeId : null)
+  useViewing('main', visible ? activeId : null, visible)
 
   // The "/" skill menu is whatever skills the bridge has; refreshed on focus so a
   // skill renamed in Studio shows up here without a reload.
@@ -190,18 +206,17 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     wasVisible.current = visible
   }, [visible])
 
-  const active = threads.find((t) => t.id === activeId) || null
   const autoSettleDays = useChat((s) => s.prefs.autoSettleDays ?? 3)
   // Opened from the Settled shelf, it stays settled while open; otherwise it keeps its place (settle.ts keptOpenId).
   const openedSettled = useChat((s) => s.openedSettled)
   // A chat waiting on him is never settled on its own (settle.ts settledAt's `waiting`).
-  const handoffs = useChat((s) => s.handoffs)
+  const handoff = useChat((s) => (s.activeId ? s.handoffs[s.activeId] : undefined))
   // An id in the URL that isn't a thread (deleted, expired) is a new chat —
   // but only once the bridge's list has arrived, not against a cold cache.
   const loaded = useChat((s) => s.loaded)
   useEffect(() => {
-    if (loaded && activeId && !active && !runs[activeId]) setActive(null)
-  }, [loaded, activeId, active, runs])
+    if (loaded && activeId && !active && !run) setActive(null)
+  }, [loaded, activeId, active, run])
 
   // Looking at a finished chat reads it, including a reply that lands while it's
   // open, but only while the tab is in front of him. One he marked unread to
@@ -238,7 +253,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  const busy = activeId ? !!runs[activeId] : false
+  const busy = !!run
 
   // The chat's saved files, listed on opening it and again when a reply ends.
   useEffect(() => { if (activeId && !busy) loadFiles(activeId) }, [activeId, busy])
@@ -268,13 +283,16 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const t = window.setTimeout(() => setGlowSettling(false), 1200)
     return () => window.clearTimeout(t)
   }, [busy])
-  const run = activeId ? runs[activeId] : undefined
   // The chat's project (or, for a new chat, the one the panel is in).
   const project = active ? threadProject(active) : scopeProject
   const parentProject = project?.parentId ? projectById(project.parentId) : undefined
   const contextOff = active ? !!active.projectContextOff : draftContextOff
-  const kind = project ? 'regular' : active?.kind || draftKind
+  const kind: 'regular' | 'temporary' = project ? 'regular' : active ? (active.kind === 'temporary' ? 'temporary' : 'regular') : draftKind
   const temporary = kind === 'temporary'
+  // The Voice chat (spoken transcripts, written only by the bridge) has no composer,
+  // and a chat a voice hand-off started stays Supervised on Claude (docs/home.md → Voice).
+  const voiceChat = active?.kind === 'voice'
+  const voiceHandoff = active?.origin === 'voice'
   // A summary's messages are a preview of its last turn, never the chat: until its
   // window arrives (history.ts) the log says it is loading.
   const pending = !!active && !isLoaded(active)
@@ -292,6 +310,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     onAttachmentsChange, showEditFiles, missingFiles, removeMissing, keepEdit,
   } = useChatDrafts({
     activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, visible, editing, onEditFiles,
+    // `$pin` / `$snooze` picked, then `$harbor`: the options go with the draft to its new key.
+    onMoved: (from, to) => setStartOpts((o) => (o?.key === from ? { ...o, key: to } : o)),
     slot: !visible ? '' : empty && project ? 'project' : empty && !narrow ? 'empty' : 'dock',
   })
   // A task picked in the chats panel while this page shows: what is typed goes with it (tasksnav/pick.ts).
@@ -306,92 +326,47 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   // and an open chat keeps its own model.
   const draft = draftFor(draftPick, draftKey, { open: !!active, projectId: project?.id })
   const choice = threadChoice(active, draft)
+  // Where this chat's AI runs (docs/agent-hosts.md): a computer picked here goes with the next send.
+  useHostsPolling(visible)
+  const hostKey = active ? active.id : draftKey
+  const hostId = useHosts((s) => chatHostId(s, active, hostKey))
+  const hostRow = useHosts((s) => (hostId ? s.hosts.find((h) => h.id === hostId) || null : null))
+  // A pick stays until the bridge's thread runs there (a refused move keeps it, so the
+  // next send asks again); then the thread's own `host` says it.
+  const activeHost = active?.host || null
+  useEffect(() => {
+    if (active && hostKey in getHostsState().picks && (getHostsState().picks[hostKey] || null) === activeHost) clearHostPick(hostKey)
+  }, [activeHost, hostKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (activeId && pending && !threadLoad) openThread(activeId) }, [activeId, pending, threadLoad])
   const earlier: 'more' | 'loading' | 'error' | undefined = pending || !active?.history?.hasMore || !active.history.before ? undefined
     : threadLoad?.earlier === 'loading' ? 'loading' : threadLoad?.earlier === 'error' ? 'error' : 'more'
   useEffect(() => { ensureModels(choice.provider) }, [choice.provider])
 
   // --- scrolling ---------------------------------------------------------------
-  // Follow the reply while you're at the bottom; stop the moment you scroll up to
-  // read something, and offer a way back. A chat opens where he left it
-  // (chat/scrollMemory.ts): at the bottom if he left it there, else on the message
-  // that was at the top of the view, held there while the log settles.
+  // Every chat opens at its latest message. Follow the reply while you're at the
+  // bottom; stop the moment you scroll up to read something, and offer a way back.
   const follow = useRef(createFollow()).current
-  // The chat the scroller is showing, for saving its position.
+  // The chat the scroller is showing.
   const shownId = useRef<string | null>(null)
-  // A remembered position being restored: until his first input, or 2 s after it first lands.
-  const restore = useRef<{ id: string; entry: ScrollEntry; pages: number; landed: boolean } | null>(null)
-  const saveRaf = useRef(0)
   const fromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight
-  const savePosition = () => {
-    const el = scrollRef.current
-    const id = shownId.current
-    if (!el || !el.clientHeight || !id || restore.current) return
-    const rows = rowBoxes(el)
-    if (!rows.length) return
-    const anchor = fromBottom(el) < AT_BOTTOM_PX ? null : pickAnchor(rows, el.scrollTop)
-    saveScroll(id, anchor ? { atEnd: false, ...anchor } : { atEnd: true })
-  }
   const onScroll = () => {
     const el = scrollRef.current
     // Hidden behind another tab there is no layout to judge by.
     if (!el || !el.clientHeight) return
     const atEnd = follow.scrolled(fromBottom(el))
     if (atEnd !== null) setAtBottom(atEnd)
-    if (!saveRaf.current) saveRaf.current = requestAnimationFrame(() => { saveRaf.current = 0; savePosition() })
   }
   const scrollToBottom = (smooth = true) => {
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   }
-  const endRestore = () => {
-    if (!restore.current) return
-    restore.current = null
-    const el = scrollRef.current
-    setAtBottom(follow.endLanding(true, el ? fromBottom(el) : Infinity))
-  }
-  // Put the remembered message back at the top of the view. Its window may still
-  // be on its way, or the message may be on an earlier page (up to five are read).
-  const applyRestore = () => {
-    const r = restore.current
-    const el = scrollRef.current
-    if (!r || !el || r.id !== shownId.current) return
-    const t = getState().threads.find((x) => x.id === r.id)
-    if (!isLoaded(t)) return
-    const top = rowTop(el, r.entry.anchorId!)
-    if (top === null) {
-      if (t.history?.hasMore && r.pages < 5) {
-        if (getState().loads[r.id]?.earlier !== 'loading') { r.pages += 1; void loadEarlier(r.id) }
-        return
-      }
-      // Gone (edited away, or further back than we read): the top of what is here.
-      el.scrollTop = 0
-      endRestore()
-      return
-    }
-    el.scrollTop = top + (r.entry.offset || 0)
-    if (!r.landed) {
-      r.landed = true
-      window.setTimeout(() => { if (restore.current === r) endRestore() }, 2000)
-    }
-  }
   // His own wheel, touch, key or click: the view is his again.
-  const onUserInput = () => { follow.interrupt(); if (restore.current) endRestore() }
+  const onUserInput = () => { follow.interrupt() }
   // Send and the jump arrow glide down; the glide's own scroll events keep it following.
-  const glideToBottom = () => { endRestore(); follow.glide(); setAtBottom(true); scrollToBottom(true) }
+  const glideToBottom = () => { follow.glide(); setAtBottom(true); scrollToBottom(true) }
   // The view isn't rendered behind another tab, so showing it is opening the chat too.
   useLayoutEffect(() => {
     shownId.current = activeId
-    const entry = activeId ? readScroll(activeId) : null
-    if (activeId && entry && !entry.atEnd && entry.anchorId) {
-      restore.current = { id: activeId, entry, pages: 0, landed: false }
-      // Following stays off and scroll events are ignored until it has landed (follow.ts).
-      follow.startLanding()
-      setAtBottom(false)
-      applyRestore()
-      return
-    }
-    restore.current = null
     follow.open()
     // A project's page is read from the top; a chat from its latest message.
     if (empty) scrollRef.current?.scrollTo({ top: 0 })
@@ -417,19 +392,17 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const top = rowTop(el, p.firstId)
     if (top !== null) el.scrollTop = p.scrollTop + (top - p.top)
   }, [messages]) // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (restore.current) applyRestore() }, [messages]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastContent = messages[messages.length - 1]?.content.length || 0
   const lastParts = messages[messages.length - 1]?.parts?.length || 0
   useLayoutEffect(() => { if (follow.following && !empty) scrollToBottom(false) }, [messages.length, lastContent, lastParts, run?.activity]) // eslint-disable-line react-hooks/exhaustive-deps
   // A search hit lands on its message (landing.ts): no following the bottom until it
   // has landed (chat/follow.ts says why); if it never turns up, go back down. The
-  // flash goes on the bubble or the reply's text, not the whole row. It wins over
-  // a remembered position.
+  // flash goes on the bubble or the reply's text, not the whole row.
   // Earlier pages read while looking for a search hit older than the loaded window.
   const landingPages = useRef<{ id: string; pages: number } | null>(null)
   useLandOn('msg', {
     ready: visible && messages.length > 0,
-    prepare: () => { restore.current = null; follow.startLanding() },
+    prepare: () => { follow.startLanding() },
     find: ({ id }) => {
       const row = findLanding(landKey('msg', id), scrollRef.current ?? document)
       if (!row) {
@@ -453,14 +426,13 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     onMiss: () => { follow.endLanding(false); scrollToBottom(false); setAtBottom(true) },
   })
   // Code blocks, images and Markdown keep growing the log after its first layout:
-  // stay at the bottom through that while following, or on the remembered message while restoring.
+  // stay at the bottom through that while following.
   useEffect(() => {
     const el = scrollRef.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
     const ro = new ResizeObserver(() => {
-      if (restore.current) applyRestore()
       // A project's page (no chat open) is read from the top: nothing to follow.
-      else if (follow.following && !empty) el.scrollTop = el.scrollHeight
+      if (follow.following && !empty) el.scrollTop = el.scrollHeight
     })
     ro.observe(el)
     if (el.firstElementChild) ro.observe(el.firstElementChild)
@@ -502,25 +474,38 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const t = id ? getState().threads.find((x) => x.id === id) : null
     if (!t || !(t.messageCount || t.messages.length)) return
     if (t.settledOverride === 'settled') unsettleThread(t.id)
-    else settleThread(t.id)
+    else settleByOwner(t.id)
   })
 
   function onSend({ text, attachments }: { text: string; attachments: Attachment[] }) {
     const onRefused = takeForSend()
-    const opts = shownOpts
-    const id = send({
+    let opts = shownOpts
+    // `$snooze` is worked out again now: a duration counts from the send, and a set time that has
+    // passed since it was picked is dropped (the message still goes) and he is told so.
+    if (opts?.snooze) {
+      const { id: presetId, until, when } = opts.snooze
+      const chosen = pickSnoozePreset({ shown: [{ id: presetId, label: '', when, until }], id: presetId, now: new Date(), presets: chatSnoozePresets() })
+      if (!chosen) pushError(snoozeDroppedMessage(until))
+      opts = { ...opts, snooze: chosen ? { id: presetId, until: chosen.until, when: wakeDescription(chosen.until, Date.now()) } : undefined }
+    }
+    const snoozed = opts?.snooze
+    const id: string = send({
+      host: hostId,
       threadId: activeId, text, attachments, kind: !active && draftTaskId ? 'regular' : kind, provider: draft.provider, modelSettings: draft.modelSettings,
       projectId: active ? undefined : project?.id, projectContextOff: !active && !!project && draftContextOff, taskId: active ? undefined : draftTaskId || undefined,
       compactFirst: compactTokens != null && !keepHistory, pinned: opts?.pinned, snoozeUntil: opts?.snooze?.until, onRefused,
+      // Said once the bridge has it: one that never gets there is Not sent, and not snoozed (store.ts).
+      onStarted: snoozed ? () => {
+        const said = text.replace(/\s+/g, ' ').trim()
+        pushToast(`Sent${said ? ` “${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : ''}. Back ${snoozed.when}.`, 'info', { action: { label: 'Open now', onClick: () => { wakeThread(id); setActive(id) } } })
+      } : undefined,
     })
     setKeepHistory(false)
     if (id !== activeId) {
       setDraftPick(null)
       setStartOpts(null)
       // `$snooze`: it is answered out of sight, and he stays on a new chat.
-      if (opts?.snooze) {
-        const said = text.replace(/\s+/g, ' ').trim()
-        pushToast(`Sent${said ? ` “${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : ''}. Back ${opts.snooze.when}.`, 'info', { action: { label: 'Open now', onClick: () => { wakeThread(id); setActive(id) } } })
+      if (snoozed) {
         requestAnimationFrame(() => composer.current?.focus())
         return
       }
@@ -572,7 +557,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     if (ok && p.attachments.length) await steer(activeId, '', p.attachments.map((a) => a.id))
     return ok
   }
-  const onQueue = fromDraft((p) => (waitingApproval ? declineWith(p) : activeId ? queueMessage(activeId, p.text, p.attachments) : false))
+  const onQueue = fromDraft((p) => (waitingApproval ? declineWith(p) : activeId ? queueMessage(activeId, p.text, p.attachments, hostId) : false))
   // A `/compact` running cannot take words mid-way: they wait behind it (T3).
   const compactingNow = busy && isCompactionTurn(messages[messages.length - 2])
   const onSteerNow = fromDraft((p) => (waitingApproval ? declineWith(p) : !activeId ? false : compactingNow ? queueMessage(activeId, p.text, p.attachments) : steer(activeId, p.text, p.attachments.map((a) => a.id))))
@@ -594,6 +579,15 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       onMove={(id, beforeId) => { void updateQueue(activeId, { action: 'move', id, beforeId }) }}
     />
   ) : null
+
+  // Picking a computer whose CLIs or access differ moves the model or access with it (HostChip pickFor).
+  function changeHost(pick: HostPick) {
+    pickHost(hostKey, pick.host, { newChat: !active })
+    if (!pick.driver && !pick.access) return
+    const p = pick.driver ? providers.find((x) => x.driver === pick.driver) : null
+    const base = p ? settingsForPick(p, undefined, defaultProvider, defaultModel) : choice.settings
+    changeModel({ provider: p ? p.id : choice.provider, modelSettings: { ...base, ...(pick.access ? { access: pick.access } : { access: choice.settings.access }) } as ModelSettings })
+  }
 
   function changeModel(patch: { provider: string; modelSettings: ModelSettings }) {
     // Picking a model builds its settings afresh; the chat's access stays.
@@ -637,7 +631,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   const shownOpts = !active && startOpts?.key === draftKey ? startOpts : null
   const onStartOption = (d: Extract<Destination, { kind: 'pin' | 'snooze' }>) => setStartOpts((o) => ({
     ...(o?.key === draftKey ? o : {}), key: draftKey,
-    ...(d.kind === 'pin' ? { pinned: true } : { snooze: { until: d.until, when: wakeDescription(d.until, Date.now()) } }),
+    ...(d.kind === 'pin' ? { pinned: true } : { snooze: { id: d.key.replace(/^snooze:/, ''), until: d.until, when: wakeDescription(d.until, Date.now()) } }),
   }))
   const onModel = (d: Extract<Destination, { kind: 'model' }>) => {
     const s = getState()
@@ -676,7 +670,9 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
           {/* T3 Code's chip: the model and its effort as one control, whose picker also
               holds speed and the chat's access. Answering questions, it names the model
               only, to leave room for the answer buttons. */}
-          <ModelPicker provider={choice.provider} settings={choice.settings} onChange={changeModel} started={!empty} locked={temporary && !empty} align="end" traits compact={!!questionFlow?.answering} />
+          {/* A chat started by voice always runs on the server (startChatTurn refuses a move). */}
+          {!voiceHandoff && <HostChip hostId={hostId} driver={choice.row?.driver} access={choice.settings.access || 'full'} started={!empty} compact={!!questionFlow?.answering} onPick={changeHost} />}
+          <ModelPicker provider={choice.provider} settings={choice.settings} onChange={changeModel} started={!empty} locked={temporary && !empty} align="end" traits compact={!!questionFlow?.answering} voiceHandoff={voiceHandoff} host={hostRow} />
         </div>
       }
       ref={composer}
@@ -705,6 +701,18 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     />
   )
 
+  // Where the composer would be in the Voice chat: what it is, and that it is read-only.
+  const voiceNoteEl = (
+    <div className="vc-voice-note" role="note">
+      <TI icon={IconMicrophone} size={18} />
+      <span>
+        <strong>What you said to the speaker at home</strong>
+        Spoken transcripts and Totem&rsquo;s answers, kept for 30 days. Read-only: ask by voice, or start a chat to follow up.
+      </span>
+    </div>
+  )
+  const dockEl = voiceChat ? voiceNoteEl : composerEl
+
   // A settled or snoozed chat says so above the composer, as T3 does.
   const parkedEl = (() => {
     if (!active || empty || busy) return null
@@ -717,7 +725,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
         </div>
       )
     }
-    if (!settledAt(active, at, autoSettleDays, false, active.id !== openedSettled, !!attentionOf(active, handoffs[active.id]))) return null
+    if (!settledAt(active, at, autoSettleDays, false, active.id !== openedSettled, !!attentionOf(active, handoff))) return null
     return (
       <div className="vc-parked">
         <span>This chat is settled. Send a message to bring it back.</span>
@@ -725,6 +733,17 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       </div>
     )
   })()
+
+  // Hooks above this line only: a hidden chat view draws nothing.
+  usePinMarks(vcRef, visible)
+  // The page shows a chat (it was `.app:has(.vc)`, chat.css): only while the view is drawn,
+  // since a hidden view returns nothing.
+  useLayoutEffect(() => {
+    if (!visible) return
+    const root = document.documentElement
+    root.classList.add('has-chat')
+    return () => root.classList.remove('has-chat')
+  }, [visible])
 
   if (!visible) return null
 
@@ -740,6 +759,9 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   // A project's or folder's page pins its card above the task's (on a phone it sits in the page).
   const pinnedProject = empty && project && !narrow ? project.id : null
 
+  // The greeting page (a new chat, not a project's): no veil, no fade at the foot, popovers unclipped (chat.css).
+  const home = empty && !project
+
   // The one side panel showing, if any, and its own remembered width.
   const sidePanel = artifact ? { id: 'canvas', label: 'Resize the canvas' }
     : agentsShown ? { id: 'agents', label: 'Resize the agents panel' }
@@ -749,7 +771,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
 
   return (
     <div className={`vc-split${artifact || browserShown || agentsShown || filesShown ? ' has-artifact' : ''}${artifact && artifactWide ? ' artifact-wide' : ''}`}>
-    <div className={`vc${glowOn ? '' : ' no-glow'}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div ref={vcRef} className={`vc${glowOn ? '' : ' no-glow'}${home ? ' has-empty' : ''}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
       {/* This chat's own colours; they wobble while the agent is replying. Settings → Chat can turn them off on this device. */}
       {glowOn && <div className={`page-glow${busy ? ' live' : glowSettling ? ' settling' : ''}`} style={{ '--glow-a': glow.a, '--glow-b': glow.b } as React.CSSProperties} aria-hidden />}
       {glowOn && <div className="vc-veil" aria-hidden />}
@@ -769,9 +791,9 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
         thread={active && !empty ? active : undefined}
         title={!project || (active && !empty) ? (active && !empty ? threadTitle(active) : temporary ? 'Ghost chat' : 'New chat') : undefined}
         retitling={retitling}
-        onRetitle={active && !empty ? () => regenerateTitle(active.id) : undefined}
+        onRetitle={active && !empty && !voiceChat ? () => regenerateTitle(active.id) : undefined}
         totem={active?.totemId ? { id: active.totemId, job: totemDir.get(active.totemId) } : undefined}
-        members={active && !active.totemId ? { ids: active.members || [], dir: totemDir, onPick: () => setPicking((v) => !v), ref: membersRef } : undefined}
+        members={active && !active.totemId && !voiceChat ? { ids: active.members || [], dir: totemDir, onPick: () => setPicking((v) => !v), ref: membersRef } : undefined}
         panels={panelItems}
         onManageUsage={onManageUsage}
         onKeep={temporary && active ? () => keepThread(active.id) : undefined}
@@ -801,17 +823,19 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
         </MembersPop>
       )}
 
-      <div className="vc-scroll" ref={scrollRef} onScroll={onScroll} onWheel={onUserInput} onTouchStart={onUserInput} onPointerDown={onUserInput} onKeyDown={onUserInput}>
+      <div className={`vc-scroll${home ? ' has-empty' : ''}`} ref={scrollRef} onScroll={onScroll} onWheel={onUserInput} onTouchStart={onUserInput} onPointerDown={onUserInput} onKeyDown={onUserInput}>
         {empty && project ? (
           <ProjectHome projectId={project.id} composer={composerEl} maxUploadBytes={caps?.maxUploadBytes} cardInline={narrow} />
         ) : empty ? (
           <div className="vc-empty">
             <h1 className="vc-greet">{temporary ? 'Ghost chat' : greeting(ownerName)}</h1>
             {temporary && <p className="vc-empty-note">Not kept: gone at midnight, or as soon as you settle it.</p>}
-            {providerState && providerState !== 'ready' && providerState !== 'unknown' && (
+            {hostRow ? (hostStatus(hostRow).tone !== 'ok' && (
+              <p className="vc-empty-warn">{hostRow.name} can't run this chat right now: {hostStatus(hostRow).text.toLowerCase()}. Pick where it runs in the composer.</p>
+            )) : providerState && providerState !== 'ready' && providerState !== 'unknown' && (
               <p className="vc-empty-warn">{providerById(choice.provider)?.name} is {providerState === 'missing' ? 'not installed on this machine' : providerState === 'logged-out' ? 'signed out' : 'not responding'}. Pick another account above{caps?.providers?.[choice.provider]?.fix ? `, or run ${caps.providers[choice.provider].fix}` : ''}.</p>
             )}
-            {!narrow && <div className="vc-empty-composer">{composerEl}</div>}
+            {!narrow && <div className="vc-empty-composer">{dockEl}</div>}
             {!temporary && startInProjects.length > 0 && (
               <div className="vc-start-in">
                 <span className="vc-start-in-label">Start in</span>
@@ -859,6 +883,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
             onDiscarded={onDiscarded}
             earlier={earlier}
             onLoadEarlier={onLoadEarlier}
+            readOnly={voiceChat}
           />
         )}
       </div>
@@ -868,8 +893,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
           {!empty && !atBottom && (
             <button type="button" className="vc-jump" onClick={glideToBottom} aria-label="Scroll to the latest message"><TI icon={IconArrowDown} size={18} /></button>
           )}
-          {questionFlow ? questionFlow.panel : <><HandoffBar threadId={activeId} />{parkedEl}{pendingHandoff}</>}
-          {composerEl}
+          {!voiceChat && (questionFlow ? questionFlow.panel : <><HandoffBar threadId={activeId} /><WaitsBar threadId={activeId} />{parkedEl}{pendingHandoff}</>)}
+          {dockEl}
         </div>
       )}
 

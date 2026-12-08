@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Composer from './Composer'
 
-// Not part of the app: scripts/composer-load.test.mjs bundles this page with the
+// Not part of the app: scripts/composer-load.test.ts bundles this page with the
 // editor on its own chunk, holds that chunk back, and types across the moment the
 // editor replaces the plain box. `window.__value` is the composer's value; `#other`
 // is a field elsewhere on the page, and `__bump()` re-renders the composer.

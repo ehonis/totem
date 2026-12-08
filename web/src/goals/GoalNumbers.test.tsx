@@ -25,7 +25,7 @@ const OPTIONS: GoalOptions = {
   sources: ['manual', 'strava_distance', 'strava_gear_odometer'],
   measures: ['distanceMi', 'distanceKm'],
   sports: ['ride', 'run'],
-  // The real map from strava/shape.mjs, trimmed: what makes "Run" resolve to Running.
+  // The real map from strava/shape.ts, trimmed: what makes "Run" resolve to Running.
   sportFamilies: { ride: ['Ride', 'GravelRide'], run: ['Run', 'TrailRun', 'VirtualRun'] },
 }
 

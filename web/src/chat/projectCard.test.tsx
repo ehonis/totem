@@ -156,7 +156,7 @@ describe('a project’s page', () => {
 
 describe('a project’s page lists its latest chats, not all of them', () => {
   const chat = (n: number, extra: Record<string, unknown> = {}) => ({
-    id: `c${n}`, kind: 'regular', title: `Chat ${n}`, projectId: 'acme', createdAt: 1, updatedAt: Date.now() - n * 60_000,
+    id: `c${n}`, kind: 'regular', title: `Chat ${n}`, projectId: 'acme', createdAt: 1, updatedAt: Date.now() - n * 60_000, lastOwnerAt: Date.now() - n * 60_000,
     messages: [{ id: `m${n}`, role: 'user', content: 'hi', createdAt: 1 }], ...extra,
   }) as any
   afterEach(() => { for (const t of [...getState().threads]) if (t.projectId === 'acme') removeThread(t.id) })

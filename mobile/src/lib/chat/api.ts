@@ -2,6 +2,7 @@
 // fetch (EventSource cannot send the bearer header).
 import { authHeaders, AuthError, api, getJSON, peekJSON } from '../api'
 import { bridgeFetch, bridgeUrl } from '../connection'
+import { approvalHeaders } from '../approvalCode'
 import { PROJECTS_GET, PROJECTS_PATH } from './projectList'
 import type { AgentInfo, ApprovalDecision, ArchivedProject, Attachment, ChatCapabilities, ChatMode, ModelSettings, Project, QueuedMessage, StreamEvent } from './types'
 
@@ -28,6 +29,10 @@ export interface SendArgs {
   editMessageId?: string
   /** Compact the idle chat first; the message waits at the front of its queue (chat/context.mjs). */
   compactFirst?: boolean
+  /** A new chat pinned from the start (`$pin`). */
+  pinned?: boolean
+  /** A new chat snoozed until then from the start (`$snooze`); its reply doesn't wake it. */
+  snoozeUntil?: number
 }
 
 export interface StreamHandle {
@@ -76,7 +81,11 @@ function stream(url: string, init: RequestInit, onEvent: (e: StreamEvent) => voi
       if (r.status === 401) throw new AuthError()
       if (!r.ok || !r.body) {
         const body = await r.json().catch(() => ({}))
-        throw Object.assign(new Error(body?.error || `HTTP ${r.status}`), { status: r.status })
+        // The approval gate answers { error: { code, message } }; a chat refusal { error, code }.
+        const error = body?.error
+        const message = typeof error === 'object' && error ? error.message : error
+        const code = typeof error === 'object' && error ? error.code : body?.code
+        throw Object.assign(new Error(message || `HTTP ${r.status}`), { status: r.status, code: code || '' })
       }
       await readSse(r, onEvent, () => { heard = Date.now() })
     } catch (e: any) {
@@ -94,7 +103,8 @@ function stream(url: string, init: RequestInit, onEvent: (e: StreamEvent) => voi
 export function sendChat(args: SendArgs, onEvent: (e: StreamEvent) => void, onError: (e: Error) => void): StreamHandle {
   return stream('/api/chat', {
     method: 'POST',
-    headers: authHeaders({ 'content-type': 'application/json' }),
+    // A turn on another computer takes the approval code (approvalCode.ts).
+    headers: authHeaders({ 'content-type': 'application/json', ...approvalHeaders('/api/chat') }),
     body: JSON.stringify({ ...args, agents: 'brief' }),
   }, onEvent, onError)
 }

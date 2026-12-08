@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { applyEvent } from './reduce'
 import type { ChatMessage, ToolPart } from './types'
 
-// The client twin of chat/turn.mjs's fold (the app runs a byte copy of reduce.ts).
+// The client twin of chat/turn.ts's fold (the app runs a byte copy of reduce.ts).
 const reply = (): ChatMessage => ({ id: 'm1', role: 'assistant', content: '', createdAt: 0, parts: [] })
 
 describe('a picture a tool returned', () => {

@@ -1,5 +1,7 @@
-import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { useChat, getState, openProject, setActive, createProject } from './store'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
+import { useChat, openProject, setActive, createProject } from './store'
+import { useLiveIds } from './liveIds'
+import { setSidebarScope, useScope } from './chatsScope'
 import ProjectIcon from './ProjectIcon'
 import { TI } from './ui'
 import { IconChevronDown, IconFolderPlus, IconHome, IconLayoutList, IconArrowUpRight, IconX } from './icons'
@@ -9,12 +11,13 @@ import ChatsPanelDrafts from './ChatsPanelDrafts'
 import ComboPicker, { type ComboItem } from '../work/ComboPicker'
 import { folderOrder } from '../work/groups'
 import { attentionOf } from './attention'
-import { activeAt, keptOpenId } from './settle'
+import { keptOpenId } from './settle'
 import { useTaskData, TaskGroupRows, TaskSections, TasksEmpty, SnoozedShelf, NavSeg, type PickTask } from '../tasksnav/parts'
-import { dueNow, playByTask } from '../tasksnav/lists'
+import { dueNow, playByTask, t3InPlay, withT3, type T3Row } from '../tasksnav/lists'
+import T3ThreadItem from '../work/T3ThreadItem'
 import { setChatsOrder, useChatsOrder } from '../tasksnav/order'
 import { pickTask } from '../tasksnav/pick'
-import { sidebarLists, placeLabel, scopeLabel, validScope, inScope, type SidebarScope } from './sidebar'
+import { sidebarLists, placeLabel, scopeLabel, inScope, inPlay, type SidebarScope } from './sidebar'
 import type { ChatThread, Project } from './types'
 
 // The chats panel, T3 Code's way (sidebar.ts has the rules): one list of every
@@ -27,33 +30,16 @@ import type { ChatThread, Project } from './types'
 // Recent / By task at the top orders what is in play: latest first, or (the default)
 // chats on one task gathered under it, latest group first, with the owner's next
 // tasks under the chats (tasksnav/). A task's row starts a chat for it; its zzz
-// snoozes it.
+// snoozes it. The T3 Code threads linked to open tasks are listed among the chats,
+// drawn as they are, and open in T3 Code (work/T3ThreadItem.tsx).
 //
 // The scope button narrows the list to one project (with its folders) or Home,
 // the way T3's project filter does; it never moves him anywhere, and the open
 // project's page is one click from it. Totems' own chats are not here: they
 // live on the Totems page (the rail).
 
-// --- the scope, shared with "New chat" -------------------------------------------
-const SCOPE_KEY = 'totem.chats.scope'
-const readScope = () => { try { return localStorage.getItem(SCOPE_KEY) || 'all' } catch { return 'all' } }
-let scope: string = readScope()
-const scopeSubs = new Set<() => void>()
-export function setSidebarScope(next: SidebarScope) {
-  scope = next
-  try { localStorage.setItem(SCOPE_KEY, next) } catch { /* private window */ }
-  scopeSubs.forEach((fn) => fn())
-}
-function useScope(projects: Project[]): SidebarScope {
-  const raw = useSyncExternalStore((fn) => { scopeSubs.add(fn); return () => { scopeSubs.delete(fn) } }, () => scope)
-  return validScope(raw, projects)
-}
-
-/** Where "New chat" starts one: the project the list is scoped to, else Home. */
-export function newChatInScope() {
-  const s = validScope(scope, getState().projects)
-  openProject(s !== 'all' && s !== 'home' ? s : null)
-}
+// The scope lives in chatsScope.ts; these names are still imported from here.
+export { setSidebarScope, newChatInScope } from './chatsScope'
 
 const ALL = '__all__'
 const HOME = '__home__'
@@ -106,6 +92,27 @@ function ScopeBar({ value, projects, outside, onOpenPage }: { value: SidebarScop
   )
 }
 
+type Place = { project: Project | null; label: string }
+
+/**
+ * A chat's place for its row, one object per project for as long as the projects are
+ * the same, so a row's `place` prop stays the same object across renders.
+ */
+function usePlaces(projects: Project[]) {
+  return useMemo(() => {
+    const cache = new Map<string, Place>()
+    return (t: ChatThread): Place => {
+      const key = t.projectId || ''
+      let place = cache.get(key)
+      if (!place) {
+        place = { project: t.projectId ? projects.find((p) => p.id === t.projectId) || null : null, label: placeLabel(t, projects) }
+        cache.set(key, place)
+      }
+      return place
+    }
+  }, [projects])
+}
+
 /**
  * Everything under "New chat" in the panel and the phone drawer. `chatShowing`: the chat page is
  * on screen, so the open chat is in sight and keeps its place (settle.ts keptOpenId); on another
@@ -114,7 +121,8 @@ function ScopeBar({ value, projects, outside, onOpenPage }: { value: SidebarScop
 export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () => void; chatShowing?: boolean }) {
   const threads = useChat((s) => s.threads)
   const projects = useChat((s) => s.projects)
-  const runs = useChat((s) => s.runs)
+  // Which chats are running, as a string: the run objects change with every streamed word.
+  const running = useLiveIds()
   const handoffs = useChat((s) => s.handoffs)
   const activeId = useChat((s) => s.activeId)
   const openedSettled = useChat((s) => s.openedSettled)
@@ -122,34 +130,39 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
   const loaded = useChat((s) => s.loaded)
   const scoped = useScope(projects)
   const now = useNow(threads)
-  const open = useCallback((id: string) => { setActive(id); onOpenChat() }, [onOpenChat])
-  const live = useCallback((id: string) => !!runs[id], [runs])
+  // Stable for the rows' memo (ThreadItem), whatever the caller passes: the phone drawer's is made each render.
+  const onOpenRef = useRef(onOpenChat)
+  onOpenRef.current = onOpenChat
+  const open = useCallback((id: string) => { setActive(id); onOpenRef.current() }, [])
+  const placeOf = usePlaces(projects)
+  const live = useCallback((id: string) => running.has(id), [running])
   const needsYou = useCallback((t: ChatThread) => !!attentionOf(t, handoffs[t.id]), [handoffs])
   const lists = useMemo(
     () => sidebarLists(threads, { now, autoDays, live, needsYou, openId: chatShowing ? keptOpenId(activeId, openedSettled) : null, activeId, scope: scoped, projects }),
     [threads, now, autoDays, live, needsYou, activeId, openedSettled, chatShowing, scoped, projects],
   )
   // Waiting on him somewhere the scope hides (finished and unread, or asking).
-  const outside = useMemo(() => scoped !== 'all' && threads.some((t) => !t.totemId && !inScope(t, scoped, projects) && ((t.needsReply && !runs[t.id]) || !!attentionOf(t, handoffs[t.id]))), [threads, scoped, projects, runs, handoffs])
-  const card = (t: ChatThread) => {
-    const project = t.projectId ? projects.find((p) => p.id === t.projectId) || null : null
-    return <ThreadItem key={t.id} t={t} card now={now} active={t.id === activeId} live={!!runs[t.id]} onOpen={open} place={{ project, label: placeLabel(t, projects) }} />
-  }
-  const slim = (shelf: 'snoozed' | 'settled') => (t: ChatThread) => {
-    const project = t.projectId ? projects.find((p) => p.id === t.projectId) || null : null
-    return <ThreadItem key={t.id} t={t} shelf={shelf} now={now} active={t.id === activeId} live={!!runs[t.id]} onOpen={open} place={{ project, label: placeLabel(t, projects) }} />
-  }
+  const outside = useMemo(() => scoped !== 'all' && threads.some((t) => !t.totemId && !inScope(t, scoped, projects) && ((t.needsReply && !running.has(t.id)) || !!attentionOf(t, handoffs[t.id]))), [threads, scoped, projects, running, handoffs])
+  const card = (t: ChatThread) => <ThreadItem key={t.id} t={t} card now={now} active={t.id === activeId} live={running.has(t.id)} onOpen={open} place={placeOf(t)} />
+  const slim = (shelf: 'snoozed' | 'settled') => (t: ChatThread) => <ThreadItem key={t.id} t={t} shelf={shelf} now={now} active={t.id === activeId} live={running.has(t.id)} onOpen={open} place={placeOf(t)} />
   // By task: the tasks in the panel's scope, and the chats in play gathered under theirs.
   const order = useChatsOrder()
   const byTask = order === 'task'
   const d = useTaskData(scoped, now)
-  const pick = useCallback<PickTask>((ref) => { pickTask(ref); onOpenChat() }, [onOpenChat])
+  const pick = useCallback<PickTask>((ref) => { pickTask(ref); onOpenRef.current() }, [])
   const due = dueNow(d.sections)
   const { pinned, inbox, working, snoozed, settled } = lists
+  // T3 Code threads on the open tasks in the scope, listed with the chats while their task is open.
+  const t3 = useMemo(() => t3InPlay(d.tasks, scoped, projects), [d.tasks, scoped, projects])
+  const t3Card = (r: T3Row) => {
+    const project = r.task.folderId ? projects.find((p) => p.id === r.task.folderId) || null : null
+    return <T3ThreadItem key={r.key} row={r} card place={{ project, label: placeLabel({ projectId: r.task.folderId ?? undefined }, projects) }} />
+  }
+  const recent = useMemo(() => (byTask ? [] : withT3(inbox, t3, now)), [byTask, inbox, t3, now])
   // Everything in play (Working too), latest first, gathered under the task each chat works on.
-  const play = useMemo(() => (byTask ? playByTask([...inbox, ...working].sort((a, b) => activeAt(b, now) - activeAt(a, now)), d.tasks) : []), [byTask, inbox, working, now, d.tasks])
+  const play = useMemo(() => (byTask ? playByTask(inPlay(lists, now), d.tasks, t3, now) : []), [byTask, lists, now, d.tasks, t3])
   const grouped = useMemo(() => new Set(play.flatMap((i) => (i.kind === 'task' ? [i.group.task.ref] : []))), [play])
-  const nothing = !pinned.length && !inbox.length && !working.length
+  const nothing = !pinned.length && !inbox.length && !working.length && !t3.length
   const draftsProject = scoped !== 'all' && scoped !== 'home' ? scoped : null
   const tasksBadge = due > 0 ? <span className="tn-badge" title={`${due} task${due === 1 ? '' : 's'} due today or overdue`}>{due}</span> : null
   // By task folds Working into the list, so its shelf is left out there.
@@ -193,7 +206,7 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
         <div className="tn-next">
           <TaskSections d={d} pick={pick} skip={grouped} />
           <TasksEmpty d={d} />
-          <SnoozedShelf d={d} />
+          <SnoozedShelf d={d} pick={pick} />
         </div>
         {shelves}
       </div>
@@ -203,8 +216,8 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
       <div className="vc-threads-list sb-list">
         <ChatsPanelDrafts projectId={draftsProject} homeOnly={scoped === 'home'} onOpen={onOpenChat} />
         {pinned.length > 0 && <div className="sb-pinned" aria-label="Pinned">{pinned.map(card)}</div>}
-        {pinned.length > 0 && inbox.length > 0 && <div className="sb-divider" role="separator" />}
-        {inbox.map(card)}
+        {pinned.length > 0 && recent.length > 0 && <div className="sb-divider" role="separator" />}
+        {recent.map((i) => (i.kind === 'chat' ? card(i.chat) : t3Card(i.row)))}
         {empty}
         {shelves}
       </div>

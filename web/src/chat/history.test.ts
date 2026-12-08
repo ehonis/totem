@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeEarlier, mergeLatest, mergeSummary, isLoaded, type ThreadPage } from './history'
+import { mergeEarlier, mergeLatest, mergeSummary, isLoaded, sameValue, type ThreadPage } from './history'
 import type { ChatMessage, ChatThread } from './types'
 
 const m = (id: string, content = id, role: ChatMessage['role'] = id.startsWith('u') ? 'user' : 'assistant'): ChatMessage => ({ id, role, content, createdAt: 1 })
@@ -61,6 +61,15 @@ describe('history', () => {
     expect(done.thread.taskDoneAt).toBe(9)
   })
 
+  it('takes what the chat waits for from each summary, so a wait that ended is gone', () => {
+    const wait = { id: 'w_abcdefgh', threadId: 't', kind: 'time' as const, label: 'L', describe: 'x', createdAt: 1, checks: 0 }
+    const loaded = { ...mergeLatest(undefined, page(['u1', 'a1'])), waits: [wait] }
+    const ended = mergeSummary(loaded, { ...loaded, waits: undefined, summary: true, messages: [m('a1', 'cut')] })
+    expect(ended.thread.waits).toBeUndefined()
+    const started = mergeSummary({ ...loaded, waits: undefined }, { ...loaded, summary: true, messages: [m('a1', 'cut')] })
+    expect(started.thread.waits).toEqual([wait])
+  })
+
   it('a stale chat stays stale until a window replaces it, so a failed read is tried again', () => {
     const loaded = mergeLatest(undefined, page(['u1', 'a1']))
     const remote: ChatThread = { ...loaded, updatedAt: 3, messageCount: 12, summary: true, messages: [m('a2')] }
@@ -86,5 +95,41 @@ describe('history', () => {
     const loaded = mergeLatest(undefined, page(['u1', 'a1']))
     const withUnsent = { ...loaded, messages: [...loaded.messages, { ...m('local-x'), unsent: true }] }
     expect(mergeSummary(withUnsent, { ...loaded, summary: true, messages: [m('a1', 'cut')] }).stale).toBe(false)
+  })
+})
+
+// #383: the list is synced every 30 s; an unchanged chat must come back as the same object.
+describe('a summary that says nothing new', () => {
+  const sum = (extra: Partial<ChatThread> = {}): ChatThread => ({ id: 't', kind: 'regular', createdAt: 1, updatedAt: 2, summary: true, messageCount: 2, messages: [m('u1'), m('a1', 'cut…')], modelSettings: { model: 'x', effort: 'high' } as any, ...extra })
+  const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+
+  it('keeps the chat not opened yet as it was', () => {
+    const old = sum()
+    const same = mergeSummary(old, copy(old))
+    expect(same.thread).toBe(old)
+    expect(same.stale).toBe(false)
+    const changed = sum({ title: 'New' })
+    expect(mergeSummary(old, changed).thread).toBe(changed)
+  })
+
+  it('keeps an opened chat as it was, and a change to it is a new object', () => {
+    const opened = mergeLatest(undefined, page(['u1', 'a1'], undefined, { updatedAt: 2, messageCount: 2 }))
+    const remote = sum({ messages: [m('u1'), m('a1')] })
+    const once = mergeSummary(opened, remote)
+    expect(once.stale).toBe(false)
+    const again = mergeSummary(once.thread, copy(remote))
+    expect(again.thread).toBe(once.thread)
+    const renamed = mergeSummary(once.thread, { ...copy(remote), title: 'Renamed' })
+    expect(renamed.thread).not.toBe(once.thread)
+    expect(renamed.thread.title).toBe('Renamed')
+    expect(renamed.thread.messages).toBe(once.thread.messages)
+  })
+
+  it('compares JSON values deeply, an undefined key as absent', () => {
+    expect(sameValue({ a: 1, b: [1, { c: 'x' }] }, { b: [1, { c: 'x' }], a: 1 })).toBe(true)
+    expect(sameValue({ a: 1, b: undefined }, { a: 1 })).toBe(true)
+    expect(sameValue({ a: 1 }, { a: 1, b: null })).toBe(false)
+    expect(sameValue([1, 2], [1, 2, 3])).toBe(false)
+    expect(sameValue({ a: [1] }, { a: { 0: 1 } })).toBe(false)
   })
 })

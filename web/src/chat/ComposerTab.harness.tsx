@@ -7,7 +7,7 @@ import TaskBar from '../work/TaskBar'
 import { loadWork } from '../work/state'
 import type { ChatThread, QueuedMessage } from './types'
 
-// Not part of the app: scripts/web-layout.test.mjs bundles this page and draws the
+// Not part of the app: scripts/web-layout.test.ts bundles this page and draws the
 // real composer with the tab over its top edge (the linked task and the queued
 // messages), with the real CSS, in each combination: `?v=both|task|queue|many`.
 // The test feeds the task through a fictional /api/todos/board.

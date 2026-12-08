@@ -3,7 +3,7 @@
  * chat-header pills, the utilities launcher's limits panel).
  *
  * The bridge computes each account's `state` and `headroomPct` and each
- * provider's pool (ai-usage/pools.mjs); this file only groups and words them. A
+ * provider's pool (ai-usage/pools.ts); this file only groups and words them. A
  * pool's number is its best usable account's headroom, because that is what the
  * next request gets: with CLIProxy the proxy routes around a spent login.
  */
@@ -68,8 +68,8 @@ export interface ProviderGroup {
   accounts: UsageAccount[]
 }
 
-const ORDER: Record<string, number> = { claude: 0, codex: 1, cursor: 2 }
-const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' }
+const ORDER: Record<string, number> = { claude: 0, codex: 1, antigravity: 2, cursor: 3 }
+const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' }
 
 /** Model-scoped windows only badge an account; the main ones decide its headroom. */
 export const isScopedMeter = (m: UsageMeter) =>

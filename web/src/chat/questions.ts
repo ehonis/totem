@@ -1,4 +1,4 @@
-// Questions an agent asked the owner (chat/questions.mjs on the bridge): which
+// Questions an agent asked the owner (chat/questions.ts on the bridge): which
 // ones are waiting, and what the owner's picks and typed words add up to. The
 // panel above the composer (QuestionsPanel.tsx) asks them one at a time, the way
 // T3 Code does; there is no cap on how many.

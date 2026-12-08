@@ -3,7 +3,10 @@
 The **Screen** tab shows the desktop of the machine Totem runs on and lets you
 drive it with your mouse and keyboard, from any computer you can sign in to
 Totem on. Agents get a screenshot tool for the same screen. It is built for a
-Mac running macOS Screen Sharing, and works against any VNC server.
+Mac running macOS Screen Sharing, and works against any VNC server. It opens
+from the **Screen** button on the Fleet page, which only the machine Totem runs
+on carries (on its card and on its page); it is not on the rail, which lights Fleet while
+Screen is open. `/screen` still works as a link.
 
 Off by default. Set `SCREEN_ENABLED=true` in `.env` and restart.
 
@@ -15,11 +18,11 @@ desktop is the job of chat's computer use (docs/chat.md).
 
 | Thing | Location |
 |---|---|
-| Status and screenshots (`screencapture`, `sips`) | `screen/index.mjs` |
-| WebSocket → VNC relay, handshake auth | `screen/relay.mjs` |
-| Sealed "remember for" logins | `screen/credentials.mjs` |
-| Wiring, MCP tools, agent rule | `bridge.mjs` (search `SCREEN_ENABLED`) |
-| Gateway slice (`screen__*`) | `mcp-gateway.mjs` |
+| Status and screenshots (`screencapture`, `sips`) | `screen/index.ts` |
+| WebSocket → VNC relay, handshake auth | `screen/relay.ts` |
+| Sealed "remember for" logins | `screen/credentials.ts` |
+| Wiring, MCP tools, agent rule | `bridge.ts` (search `SCREEN_ENABLED`) |
+| Gateway slice (`screen__*`) | `mcp-gateway.ts` |
 | The view (noVNC, login card, toolbar) | `web/src/screen/` |
 
 ## How it works
@@ -27,7 +30,7 @@ desktop is the job of chat's computer use (docs/chat.md).
 ```
 browser (noVNC, speaks RFB)
    │  wss://<your-host>/api/screen/ws   (Totem sign-in or bridge secret)
-bridge.mjs ── screen/relay.mjs ── TCP 127.0.0.1:5900
+bridge.ts ── screen/relay.ts ── TCP 127.0.0.1:5900
                                      │
                               macOS Screen Sharing (asks for the Mac's own login)
 ```
@@ -113,7 +116,7 @@ deleted on the next capture.
 - **This is full control of the machine** for anyone past Totem's sign-in and the
   Mac's login. It is off by default for that reason.
 - The relay uses the terminal's handshake (`protocolsAuthorized` in
-  `terminal/ws.mjs`): the bridge secret in the subprotocol list, or a cookie
+  `terminal/ws.ts`): the bridge secret in the subprotocol list, or a cookie
   session whose upgrade comes from this host (`upgradeOriginAllowed`). A cookie
   socket re-checks its session every 30 seconds and closes with 4401 once it has
   been signed out.

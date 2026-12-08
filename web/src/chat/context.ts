@@ -1,7 +1,7 @@
 // How full a chat's context window is, and when a send compacts it first.
 // Ported from T3 Code (apps/web/src/lib/contextWindow.ts, packages/client-runtime/
 // src/state/contextWindow.ts and the timeline's compaction labels); the bridge's
-// half is chat/context.mjs. Copied byte for byte to mobile/src/lib/chat/context.ts.
+// half is chat/context.ts. Copied byte for byte to mobile/src/lib/chat/context.ts.
 import type { ChatMessage, ChatThread, CompactionPart, ContextUsage } from './types'
 
 /** T3's COMPACT_COMMAND_PATTERN: `/compact`, optionally with instructions. */

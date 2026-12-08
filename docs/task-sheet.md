@@ -6,7 +6,7 @@ sign-in and **never writes to it**. The people you share it with keep editing it
 as before. "Read-only" is about the task list: the Drive tools are a separate feature and can
 still edit the sheet when you ask (below). It is off until configured.
 
-Code: `todos/connectors/task-sheet-feed.mjs`. Route: `GET /api/todos/sheet` (in `todos/http.mjs`).
+Code: `todos/connectors/task-sheet-feed.ts`. Route: `GET /api/todos/sheet` (in `todos/http.ts`).
 
 ## Setting it up
 
@@ -74,9 +74,9 @@ an account that is not connected): `{ "configured": false, "items": [], "reason"
   inside that window it answers from the cache. Concurrent requests share one read.
 - **A failed read** (an expired Drive sign-in, the Sheets API refusing, a missing tab, a sheet whose
   header row cannot be found) answers the last good items with `stale: true` and the error, scrubbed
-  of anything secret-shaped (`sources/scrub.mjs`); `fetchedAt` stays the time of the last good read.
+  of anything secret-shaped (`sources/scrub.ts`); `fetchedAt` stays the time of the last good read.
   With no good read yet, `items` is empty.
-- **Not ETag-cached** (`http/etag.mjs`): the phone does not keep it on disk.
+- **Not ETag-cached** (`http/etag.ts`): the phone does not keep it on disk.
 - Each read is one run of the `task-sheet` source in the source-health log (`docs/source-health.md`);
   a feed that is not set up marks the source "not set up" instead.
 
@@ -97,7 +97,7 @@ ETag-cached, so offline the app keeps the rows it last read in memory.
 
 A row you have finished, or want out of sight for a while, can leave your list without the
 sheet changing: nobody else sees anything. The mark is kept in Totem
-(`data/sheet-marks.json`, `SHEET_MARKS_FILE`; `todos/sheet-marks.mjs`):
+(`data/sheet-marks.json`, `SHEET_MARKS_FILE`; `todos/sheet-marks.ts`):
 
 - **Done for you** hides the row until you put it back, or until the row leaves the feed
   (marked Done in the sheet, given to someone else, deleted), when the mark goes with it.
@@ -127,7 +127,7 @@ Snooze), and the iPhone app's Tasks list and row page.
 ## What "read-only" covers
 
 **The task feed never writes to the sheet.** It is handed only Drive's read calls (`sheetInfo`,
-`sheetRead`; see `taskSheetFeed` in `bridge.mjs`), and only a GET reaches it. Tests check that
+`sheetRead`; see `taskSheetFeed` in `bridge.ts`), and only a GET reaches it. Tests check that
 every request it makes to Google is a GET to the Sheets API. Nothing in the task list (completing,
 snoozing, editing, sharing) changes a sheet row: done and snooze on a row are kept in Totem (above).
 
@@ -148,8 +148,8 @@ column). That is gone:
   removed. `GOOGLE_SHEETS_CREDENTIALS_FILE` and `TASK_SHEET_GID` are no longer read; the
   service-account key and the hidden `Tag`/`Totem ID` columns can be deleted.
 - A saved `task-sheet-sync` job (or the same job under its older id) in `data/jobs.json` is dropped on
-  read (`retiredIds` in `jobs/store.mjs`).
-- Migration 012 (`todos/migrations/012-retire-sheet-sync.mjs`, after a backup) archives every task
+  read (`retiredIds` in `jobs/store.ts`).
+- Migration 012 (`todos/migrations/012-retire-sheet-sync.ts`, after a backup) archives every task
   the old sync linked to a sheet row (the feed shows those rows now; restore one from the archive if
   you want it as a task), and deletes the sync's outbox rows and connector state. A restored task is
   a local task: it completes, reopens and edits in Totem, and **Stop syncing** just removes the link.

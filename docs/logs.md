@@ -22,12 +22,12 @@ The model can ask. Only the owner can answer.
 
 | Thing | Where |
 |---|---|
-| Approval grants | `logs/approvals.mjs`, state in `data/approvals.json` |
-| Live runs | `logs/runs.mjs` — **in memory only** |
-| Action log | `logs/store.mjs`, appended to `data/action-log.jsonl` |
-| Command screening + runner | `bridge.mjs`, "Terminal command proposals" |
+| Approval grants | `logs/approvals.ts`, state in `data/approvals.json` |
+| Live runs | `logs/runs.ts` — **in memory only** |
+| Action log | `logs/store.ts`, appended to `data/action-log.jsonl` |
+| Command screening + runner | `bridge.ts`, "Terminal command proposals" |
 | Captured output | `data/outputs/<id>.json` |
-| Tests | `logs/approvals.test.mjs`, `logs/runs.test.mjs` — `npm test` |
+| Tests | `logs/approvals.test.ts`, `logs/runs.test.ts` — `npm test` |
 | UI | `web/src/components/LogsView.tsx`, the **Logs** tab |
 
 ---
@@ -54,8 +54,8 @@ Streamable HTTP transport session, not a ChatGPT or Claude conversation. A clien
 may reconnect during one thread or reuse a connection in ways Totem cannot see.
 The conversation keeps the explicit lease id and supplies it on every resolution.
 
-The properties below are executable specifications in `logs/approvals.test.mjs`
-and `logs/approval-controller.test.mjs`:
+The properties below are executable specifications in `logs/approvals.test.ts`
+and `logs/approval-controller.test.ts`:
 
 - **The requester never receives the code.** `request()` returns a public view
   with no `code` field; the code reaches the owner through the dashboard and the
@@ -137,7 +137,7 @@ The tool tells the model to say so rather than looking for a way around it.
 ### Execution
 
 `runProposedCommand` uses `spawn('/bin/bash', ['-lc', …])` rather than the PTY
-sessions in `terminal/sessions.mjs`. Those are interactive shells for the owner; this
+sessions in `terminal/sessions.ts`. Those are interactive shells for the owner; this
 needs a clean exit code and a transcript a model can read back. See **Live runs**
 below for why `spawn` and not `execFile`.
 
@@ -159,7 +159,7 @@ below for why `spawn` and not `execFile`.
 The action log is written **after** an action, with the outcome already known.
 That is the wrong shape for a command four minutes into a build, or an agent three
 tool calls into a job. For those you need the opposite: partial state, updated as
-it arrives. `logs/runs.mjs` is that, and it is deliberately **in memory only** —
+it arrives. `logs/runs.ts` is that, and it is deliberately **in memory only** —
 a live run cannot outlive the process that spawned it, so persisting one would
 just resurrect a ghost on restart.
 
@@ -315,13 +315,13 @@ file trims to the newest 8000 entries past ~8MB.
 | `GET /api/outputs` | Recent command outputs, newest first |
 | `GET /api/outputs/:id` | One output in full: stdout, stderr, exit code, cwd |
 | `GET /api/approvals` | Leases, with pending activation codes only on an install with no approval code set (see below) |
-| `POST /api/approvals/approve` | `{approvalSessionId}`, or `{code}` while one-time codes are on. Needs the owner's approval code once one is set; the bearer secret alone is refused (`auth/approval-routes.mjs`) |
+| `POST /api/approvals/approve` | `{approvalSessionId}`, or `{code}` while one-time codes are on. Needs the owner's approval code once one is set; the bearer secret alone is refused (`auth/approval-routes.ts`) |
 | `POST /api/approvals/deny` | `{approvalSessionId \| code, reason?}` for a pending lease |
 | `POST /api/approvals/revoke` | `{approvalSessionId, reason?}` for an active lease |
 
 **One-time codes and the approval code.** The 6-digit activation code reaches the owner in a
 notification, and the notification ledger is a file agents can read. So the store takes
-`oneTimeCodes()` (from `auth/approval-code.mjs`): only on an install that predates the
+`oneTimeCodes()` (from `auth/approval-code.ts`): only on an install that predates the
 approval code and has not set one (`legacy`) is the 6-digit code shown, sent and accepted. Everywhere
 else the owner activates a session from Settings → Activity, which needs the approval code. See
 [self-hosting.md](self-hosting.md#the-approval-code).
@@ -329,7 +329,7 @@ else the owner activates a session from Settings → Activity, which needs the a
 **Uncertain outcomes.** The action log has a fifth status, `uncertain`: an accepted inbox
 action (or the command run it started) that a bridge restart cut off, or a send that failed
 after the request may already have gone out. Nobody knows how far it got, so it is neither
-`error` nor left open (`logs/approval-inflight.mjs`). Leftovers are settled before the port
+`error` nor left open (`logs/approval-inflight.ts`). Leftovers are settled before the port
 opens, and logged with the `system` actor.
 
 ## MCP tools

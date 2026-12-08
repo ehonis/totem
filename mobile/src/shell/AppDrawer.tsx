@@ -13,8 +13,8 @@
 // screens open from the Overview's app row. The Productivity tools are the exception
 // (#177): each is its own page now, and switching between them is what the old tab
 // strip was for, so they sit here as a compact grid, every one a tap away. The heading
-// opens the hub; its chevron folds the grid away for a chats-first drawer, remembered
-// on this device. Settings' dot is the old bell's, since the notification history
+// opens Tasks, as the web's Productivity tab does (the hub is in Tasks' "…" menu);
+// its chevron folds the grid away for a chats-first drawer, remembered on this device. Settings' dot is the old bell's, since the notification history
 // now lives in Settings. Search opens the Search page; the chat list has no search
 // box of its own.
 import React, { useEffect, useState } from 'react'
@@ -98,8 +98,8 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
   const totemReports = useTotemReportWaiting()
   const onTool = productivityPage(path)
   const toolName = onToolName(path)
-  // Highlighted on the hub, or folded away while one of its tools is open.
-  const headOn = onTool === 'hub' || Boolean(folded && toolName)
+  // Highlighted while the grid is folded away and one of its tools is open.
+  const headOn = Boolean(folded && toolName)
   // The Inbox tab is gone from here, so its count rides on the Overview row, where
   // the waiting-proposals banner it leads to lives.
   const { open: inboxOpen } = useInboxCount(true)
@@ -146,11 +146,12 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
           <View style={st.toolsHead}>
             <Press
               style={[st.toolsOpen, headOn && st.itemOn]}
-              onPress={() => go(productivityPath())}
+              onPress={() => go(productivityPath('todos'))}
               accessibilityRole="button"
-              accessibilityLabel={folded && toolName ? `Productivity, all tools. ${toolName} is open` : 'Productivity, all tools'}
-              accessibilityState={{ selected: onTool === 'hub' }}
+              accessibilityLabel={folded && toolName ? `Productivity, opens Tasks. ${toolName} is open` : 'Productivity, opens Tasks'}
+              accessibilityState={{ selected: headOn }}
             >
+              <Hi icon={NAV_ICONS.productivity} size={16} color={headOn ? colors.text : textAlpha(62)} />
               <T size={13.5} weight={600} color={headOn ? colors.text : textAlpha(62)} numberOfLines={single ? 2 : 1} style={{ flexShrink: 1 }}>
                 {/* Folded away, the heading still says which tool is open. */}
                 {folded && toolName ? `Productivity · ${toolName}` : 'Productivity'}

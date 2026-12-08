@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react'
 import { Hi } from '../icons'
 import totemLogo from '../assets/totem-logo.png'
 import { ChatsNav, newChatInScope } from '../chat/ChatsNav'
+import { ThreadSearchButton } from '../chat/ThreadSearch'
 import { requestNewChat } from '../chat/draftsWeb'
 import { TI } from '../chat/ui'
 import UsageChips from '../chat/UsageChips'
+import { useUsageInTitleStrip } from './TitleStrip'
 import DesktopUpdate from './DesktopUpdate'
 import ResizeHandle, { CHATS_WIDTH } from './ResizeHandle'
 import { IconBell, IconEdit, IconWaveSine, IconMenu, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconX } from '../chat/icons'
@@ -96,10 +98,19 @@ export function useEdgeSwipe(enabled: boolean, open: boolean, setOpen: (v: boole
   }, [enabled, open, setOpen])
 }
 
-export function usePanelOpen(): [boolean, (v: boolean) => void] {
-  const [open, setOpen] = useState(() => localStorage.getItem(PANEL_KEY) !== 'false')
-  const set = (v: boolean) => { localStorage.setItem(PANEL_KEY, String(v)); setOpen(v) }
-  return [open, set]
+// Messages is list | thread like the Messages app, so the chats panel starts
+// hidden there; showing it on Messages is remembered apart from everywhere else.
+const FOCUS_PANEL_KEY = 'totem.panel.open.messages'
+const readKey = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
+const writeKey = (key: string, v: boolean) => { try { localStorage.setItem(key, String(v)) } catch {} }
+
+export function usePanelOpen(focused = false): [boolean, (v: boolean) => void] {
+  const [open, setOpen] = useState(() => readKey(PANEL_KEY) !== 'false')
+  const [focusOpen, setFocusOpen] = useState(() => readKey(FOCUS_PANEL_KEY) === 'true')
+  const set = (v: boolean) => {
+    if (focused) { writeKey(FOCUS_PANEL_KEY, v); setFocusOpen(v) } else { writeKey(PANEL_KEY, v); setOpen(v) }
+  }
+  return [focused ? focusOpen : open, set]
 }
 
 function Badge({ count, title }: { count?: number | null; title?: string }) {
@@ -107,35 +118,57 @@ function Badge({ count, title }: { count?: number | null; title?: string }) {
   return <span className="sh-badge" role="status" aria-label={title}>{count > 99 ? '99+' : count}</span>
 }
 
-export function Rail({ tabs, bottom, active, onSelect, panelOpen, onTogglePanel, badges, usage = false }: {
+function RailButton({ t, active, onSelect, badges }: {
+  t: TabDef
+  active: string
+  onSelect: (id: string) => void
+  badges: Record<string, { count: number; title?: string }>
+}) {
+  return (
+    <button type="button" className={`sh-rail-btn ${active === t.id ? 'on' : ''}`} onClick={() => onSelect(t.id)} title={t.label} aria-label={t.label} aria-current={active === t.id ? 'page' : undefined}>
+      <Hi icon={t.icon} size={21} />
+      <Badge count={badges[t.id]?.count} title={badges[t.id]?.title} />
+      <span className="sh-tip">{t.label}</span>
+    </button>
+  )
+}
+
+export function Rail({ tabs, foot = [], bottom, active, onSelect, panelOpen, onTogglePanel, badges, usage = false }: {
   tabs: TabDef[]
+  /** Pinned at the foot, just above Settings (Inbox). */
+  foot?: TabDef[]
   bottom: TabDef
   active: string
   onSelect: (id: string) => void
   panelOpen: boolean
   onTogglePanel: () => void
   badges: Record<string, { count: number; title?: string }>
-  /** The AI usage pills above Settings (off on the chat, whose header has them). */
+  /** The AI usage pills above Settings (off on the chat, whose header has them, and in the Mac app, whose title strip does). */
   usage?: boolean
 }) {
+  const inStrip = useUsageInTitleStrip()
   return (
     <nav className="sh-rail" aria-label="Totem">
-      <button type="button" className="sh-rail-brand" onClick={onTogglePanel} title={panelOpen ? 'Hide chats' : 'Show chats'} aria-label={panelOpen ? 'Hide chats' : 'Show chats'}>
+      {/* The logo is the Totems page; its badge counts totem reports waiting. */}
+      <button type="button" className={`sh-rail-brand ${active === 'totems' ? 'on' : ''}`} onClick={() => onSelect('totems')} title="Totems" aria-label="Totems" aria-current={active === 'totems' ? 'page' : undefined}>
         <img src={totemLogo} alt="" className="sh-rail-logo" />
-        {!panelOpen && <span className="sh-rail-brand-toggle"><TI icon={IconLayoutSidebar} size={18} /></span>}
+        <Badge count={badges.totems?.count} title={badges.totems?.title} />
+        <span className="sh-tip">Totems</span>
       </button>
+      {/* The panel hides from its own header; this brings it back from any page. */}
+      {!panelOpen && (
+        <button type="button" className="sh-rail-btn" onClick={onTogglePanel} title="Show chats" aria-label="Show chats">
+          <TI icon={IconLayoutSidebar} size={20} />
+          <span className="sh-tip">Show chats</span>
+        </button>
+      )}
       <div className="sh-rail-tabs">
-        {tabs.map((t) => (
-          <button key={t.id} type="button" className={`sh-rail-btn ${active === t.id ? 'on' : ''}`} onClick={() => onSelect(t.id)} title={t.label} aria-label={t.label} aria-current={active === t.id ? 'page' : undefined}>
-            <Hi icon={t.icon} size={21} />
-            <Badge count={badges[t.id]?.count} title={badges[t.id]?.title} />
-            <span className="sh-tip">{t.label}</span>
-          </button>
-        ))}
+        {tabs.map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
       </div>
       <div className="sh-rail-foot">
         <DesktopUpdate />
-        {usage && <UsageChips rail onManage={tabs.some((t) => t.id === 'cliproxy') ? () => onSelect('cliproxy') : undefined} />}
+        {usage && !inStrip && <UsageChips rail onManage={tabs.some((t) => t.id === 'cliproxy') ? () => onSelect('cliproxy') : undefined} />}
+        {foot.map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
         <button type="button" className={`sh-rail-btn ${active === bottom.id ? 'on' : ''}`} onClick={() => onSelect(bottom.id)} title={bottom.label} aria-label={bottom.label}>
           <Hi icon={bottom.icon} size={21} />
           <span className="sh-tip">{bottom.label}</span>
@@ -147,7 +180,7 @@ export function Rail({ tabs, bottom, active, onSelect, panelOpen, onTogglePanel,
 }
 
 // The running build: the count goes up by one with every merge to main, and the
-// date is that merge's (stamped at build time by build-version.mjs).
+// date is that merge's (stamped at build time by build-version.ts).
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 function shortDate(iso: string): string {
   const [, m, d] = iso.split('-').map(Number)
@@ -191,9 +224,13 @@ export function SidePanel({ onOpenChat, onNotifications, unread, onCollapse, cha
           </button>
         </div>
       </div>
-      <button type="button" className="sh-new" onClick={() => { newChatInScope(); requestNewChat(); onOpenChat() }}>
-        <TI icon={IconEdit} size={18} />New chat
-      </button>
+      {/* Search, with New chat beside it, as T3 Code's sidebar has them. */}
+      <div className="sh-search-bar">
+        <ThreadSearchButton />
+        <button type="button" className="sh-icon sh-new-chat" onClick={() => { newChatInScope(); requestNewChat(); onOpenChat() }} aria-label="New chat" title="New chat">
+          <TI icon={IconEdit} size={18} />
+        </button>
+      </div>
       <ChatsNav onOpenChat={onOpenChat} chatShowing={chatShowing} />
     </aside>
   )

@@ -60,7 +60,7 @@ Everything else (scheduled jobs, briefings) runs on the same code path.
 
 | Thing | What it is |
 |---|---|
-| `bridge.mjs` | The whole backend. Node ≥20, **zero npm dependencies**. HTTP endpoints, static file serving, schedulers, direct API clients. |
+| `bridge.ts` | The whole backend. Node ≥20, **zero npm dependencies**. HTTP endpoints, static file serving, schedulers, direct API clients. |
 | `web/` | Vite + React + TypeScript + Tailwind dashboard, built to static files the bridge serves. |
 | systemd **user** service | Keeps the bridge running, with lingering enabled so it boots without a login. |
 | `.env` | All secrets and config. Loaded with `node --env-file=.env`. Gitignored. |

@@ -70,6 +70,17 @@ const ROUTES: { name: string; options: object }[] = [
   { name: 'chat/task', options: sheet([0.75, 1]) },
   // Voice takes the whole screen and stays until ended: no swipe-down to leave it live.
   { name: 'chat/voice', options: { presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false, contentStyle: { backgroundColor: '#08090d' } } },
+  // Home (features/home): a light's controls, and the automations editor.
+  { name: 'home/light', options: sheet([0.6, 1]) },
+  { name: 'home/automation', options: sheet([1]) },
+  // Choosing an entity or scene for a step (features/home/PickSheet.tsx).
+  { name: 'home/pick', options: sheet([0.75, 1]) },
+  // Alarms (features/home/alarms): the list as a page, one alarm's editor as a sheet.
+  { name: 'home/alarms', options: pushedOptions('Alarms', 'Home') },
+  { name: 'home/alarm', options: sheet([1]) },
+  // Admin (features/home/admin): HA's own settings, and adding an integration.
+  { name: 'home/admin', options: sheet([1]) },
+  { name: 'home/integration', options: sheet([1]) },
   // Tasks
   { name: 'todo/new', options: sheet([0.92]) },
   { name: 'todo/[id]', options: sheet([0.92]) },

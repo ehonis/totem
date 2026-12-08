@@ -1,5 +1,5 @@
 import React, { useId } from 'react'
-// The small-size logo master (scripts/build-logo-assets.mjs renders the 32px favicon
+// The small-size logo master (scripts/build-logo-assets.ts renders the 32px favicon
 // from it), so this mark can never drift from the brand.
 import logoSvg from '../../assets-src/totem-logo-small.svg?raw'
 

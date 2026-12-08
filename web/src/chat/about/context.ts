@@ -120,6 +120,7 @@ export function contextFileName(ctx: ChatContext): string {
 interface TaskLike {
   title?: string; content?: string; status?: string; priority?: number | null
   due?: string | null; dueDate?: string | null
+  dueWhen?: string | null
 }
 const PRIORITY: Record<number, string> = { 4: 'P1', 3: 'P2', 2: 'P3' }
 
@@ -151,6 +152,7 @@ interface TodoLike extends TaskLike {
   recurrence?: string | null; snoozedUntil?: string | null; outcome?: string | null
   tags?: { name: string }[]; notes?: { body: string; createdAt: string }[]
   lists?: { title: string }[]; externalLinks?: { connector: string; externalUrl: string | null }[]
+  t3Threads?: { title: string; environmentId: string; threadId: string }[]
 }
 
 /** One task on the board. */
@@ -161,13 +163,14 @@ export function todoContext(t: TodoLike): ChatContext {
     title: `Task: ${t.title}`,
     lines: [
       `Task id ${t.id}. Status ${t.status || 'todo'}${t.outcome ? ` (${t.outcome})` : ''}${where ? `, ${where}` : ''}${PRIORITY[t.priority || 1] ? `, ${PRIORITY[t.priority || 1]}` : ''}.`,
-      ...(t.dueDate ? [`${dueText(t.dueDate).replace(/^due/, 'Due')}${t.recurrence ? `, repeats ${t.recurrence}` : ''}.`] : []),
+      ...(t.dueDate ? [`${dueText(t.dueDate).replace(/^due/, 'Due')}${t.dueWhen ? `, ${t.dueWhen}` : ''}${t.recurrence ? `, repeats ${t.recurrence}` : ''}.`] : []),
       ...(t.snoozedUntil ? [`Snoozed until ${t.snoozedUntil}.`] : []),
       ...(t.tags?.length ? [`Tags: ${t.tags.map((x) => x.name).join(', ')}.`] : []),
       ...(t.description ? [`Description: ${clip(t.description, 600)}`] : []),
       ...(t.notes || []).slice(-3).map((n) => `Note (${n.createdAt.slice(0, 10)}): ${clip(n.body, 240)}`),
       ...(t.lists?.length ? [`On lists: ${t.lists.map((l) => l.title).join(', ')}.`] : []),
       ...(t.externalLinks || []).map((l) => `Linked: ${l.connector}${l.externalUrl ? ` ${l.externalUrl}` : ''}`),
+      ...(t.t3Threads || []).slice(-5).map((x) => `T3 Code thread${x.title ? ` "${clip(x.title, 80)}"` : ''}: environment ${x.environmentId}, thread ${x.threadId}.`),
     ],
   }
 }

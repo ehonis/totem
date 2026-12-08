@@ -2,7 +2,7 @@ import type { ProxyAccount, ProxyHistorySample } from '../api'
 import { FIVE_HOUR_MS, WEEK_MS, type PoolAccountInput } from './poolModel'
 import { isFableMeter, isScopedMeter, type UsageMeter } from '../../usagePools'
 
-export const POOL_PROVIDERS = ['claude', 'codex'] as const
+export const POOL_PROVIDERS = ['claude', 'codex', 'antigravity'] as const
 export type PoolProvider = (typeof POOL_PROVIDERS)[number]
 /** `fable` is Claude's model-scoped weekly cap on Fable, drawn as a second line. */
 export type PooledLimit = 'weekly' | 'five-hour' | 'fable'
@@ -11,6 +11,8 @@ function liveWindow(provider: PoolProvider, meters: UsageMeter[], limit: PooledL
   if (limit === 'fable') return provider === 'claude' ? meters.find(isFableMeter) : undefined
   if (provider === 'claude')
     return meters.find((m) => m.key === (limit === 'weekly' ? 'weekly_all:' : 'session:'))
+  if (provider === 'antigravity')
+    return meters.find((m) => m.key === (limit === 'weekly' ? 'seven_day' : 'five_hour'))
   return meters
     .filter((m) => !isScopedMeter(m))
     .find((m) => {
@@ -22,7 +24,8 @@ function liveWindow(provider: PoolProvider, meters: UsageMeter[], limit: PooledL
 
 function recordedWindow(provider: PoolProvider, sample: ProxyHistorySample, limit: PooledLimit) {
   if (limit === 'fable') return provider === 'claude' ? sample.windows.seven_day_fable : undefined
-  if (provider === 'claude') return sample.windows[limit === 'weekly' ? 'seven_day' : 'five_hour']
+  if (provider === 'claude' || provider === 'antigravity')
+    return sample.windows[limit === 'weekly' ? 'seven_day' : 'five_hour']
   const candidates = limit === 'weekly' ? ['secondary', 'primary', 'weekly'] : ['primary', 'secondary']
   return candidates
     .map((key) => sample.windows[key])

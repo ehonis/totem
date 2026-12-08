@@ -7,7 +7,7 @@ import { TI } from './ui'
 import { IconSparkles, IconCheck } from './icons'
 
 /**
- * A change the agent proposed to one of the owner's totems (totems/core.mjs).
+ * A change the agent proposed to one of the owner's totems (totems/core.ts).
  * Nothing changes until he taps Accept: the confirm-only rule for anything inferred.
  */
 export default function TotemProposal({ part, messageId }: { part: TotemProposalPart; messageId: string }) {

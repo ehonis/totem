@@ -56,9 +56,9 @@ export interface AgentStep {
   endedAt?: number
 }
 export interface AgentInfo {
-  /** The CLI doing the work: claude, codex, cursor, opencode, gemini. */
+  /** The CLI doing the work: claude, codex, antigravity, cursor, opencode, gemini. */
   provider: string
-  /** `subagent`: the agent's own (Claude's Agent tool, Codex collab); `cli`: another CLI run from a shell. */
+  /** `subagent`: the agent's own (Claude's Agent tool, Codex collab, Antigravity invoke_subagent); `cli`: another CLI run from a shell. */
   via?: 'subagent' | 'cli'
   /** Claude's subagent_type (general-purpose, Explore…). */
   name?: string
@@ -256,6 +256,10 @@ export interface ChatMessage {
   durationMs?: number
   mode?: ChatMode
   voice?: boolean
+  /** A voice hand-off's first message: his words as Home Assistant heard them (home/voice/). */
+  handoff?: 'voice'
+  /** On a Voice chat answer: the chat its hand-off started. */
+  handoffThreadId?: string
   /** Older replies: the lane the retired Auto/Instant/Thinking presets chose. */
   route?: 'instant' | 'thinking'
   level?: number
@@ -273,6 +277,8 @@ export interface ChatMessage {
   run?: { trigger: string; status: string; notified: boolean }
   /** The owner's decision on, or reply about, an inbox proposal (the bridge wrote this message). */
   inbox?: { id: string; status: InboxCardStatus }
+  /** The message a finished wait posted to wake the chat (chat/waits.mjs): drawn as a notice, not as his words. */
+  wake?: { id: string; label: string; outcome: 'met' | 'timeout' | 'failed' | 'lost' | 'owner' }
   /** A message the bridge never received (offline, dropped connection). Kept locally with Retry. */
   unsent?: boolean
   sendError?: string
@@ -303,9 +309,38 @@ export interface ModelSettings {
 
 export type Access = 'supervised' | 'edits' | 'auto' | 'full'
 
+/**
+ * Something the chat's agent is waiting for (chat/waits.mjs on the bridge): Totem checks it
+ * without AI and wakes the chat with a message when it happens. Added to the chat on every read.
+ */
+export interface ChatWait {
+  id: string
+  threadId: string
+  kind: 'time' | 'tool' | 'command' | 'url' | 'git'
+  /** What it waits for, in the agent's words for the owner. */
+  label: string
+  /** What is checked and how often, in a few words. */
+  describe: string
+  createdAt: number
+  /** When it gives up and wakes the chat anyway. */
+  deadline?: number
+  nextCheckAt?: number
+  lastCheckedAt?: number
+  checks: number
+  failures?: number
+  lastError?: string
+  /** A command it runs is still running. */
+  running?: boolean
+  /** It is over, and wakes the chat once its reply ends. */
+  waking?: boolean
+}
+
 export interface ChatThread {
   id: string
-  kind: 'regular' | 'temporary'
+  /** `voice` is the one Voice chat (spoken transcripts, written only by the bridge). */
+  kind: 'regular' | 'temporary' | 'voice'
+  /** A chat a voice hand-off started: Supervised for good, run on Claude (docs/home.md → Voice). */
+  origin?: 'voice'
   title?: string
   /** A chat/thread-icons.mjs name the title model picked. */
   icon?: string
@@ -343,6 +378,8 @@ export interface ChatThread {
    * the bridge on every read and never stored: reopening the task takes it away. See settle.ts taskDoneSince.
    */
   taskDoneAt?: number
+  /** What its agent is waiting for, then wakes it (chat/waits.mjs); added by the bridge on every read, never stored. */
+  waits?: ChatWait[]
   /** When he last wrote in it (the bridge's reading of the whole chat, which a summary or window may cut short of). */
   lastOwnerAt?: number
   messages: ChatMessage[]

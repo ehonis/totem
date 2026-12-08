@@ -2,7 +2,7 @@
 // subagentDisplay helpers: a status dot and label, the title, how long it has run,
 // and one detail line (what it is doing while it works, what it handed back after).
 // The app reads agents brief (chat/subagents.mjs): no steps, only stepCount, now and
-// lastAt, so nothing here needs the log. Pure, so node can test it (agentRows.test.mjs).
+// lastAt, so nothing here needs the log. Pure, so node can test it (agentRows.test.ts).
 import type { AgentInfo } from '../../lib/chat/types'
 
 export type AgentTone = 'working' | 'completed' | 'failed' | 'stopped'

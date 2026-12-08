@@ -11,8 +11,11 @@ import { pushError } from '../toast'
 /** window event: open the check-in now, whatever is pending. */
 export const OPEN_HABIT_CHECKIN = 'totem:habit-checkin'
 
-/** Enough history to count a monthly habit's quota. */
-const CHECKIN_DAYS = 35
+/**
+ * Enough history to count a monthly habit's quota (only the current month is read).
+ * 40, the Overview's window, so the two boot reads share one request (api.ts getJSON).
+ */
+const CHECKIN_DAYS = 40
 /** How often focusing the window may ask the bridge again on the same morning. */
 const RECHECK_MS = 10 * 60_000
 

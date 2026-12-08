@@ -1,7 +1,7 @@
 # AGENTS.md — Totem for iPhone
 
 The native client for the Totem bridge. It recreates the web dashboard's **phone** layout
-(`../web`, served by `../bridge.mjs`) one to one, and uses native mechanics where a phone
+(`../web`, served by `../bridge.ts`) one to one, and uses native mechanics where a phone
 has them: the push drawer follows your finger, detail views are page sheets, "…" menus are system menus,
 lists swipe, and toggles and completions give haptic feedback.
 
@@ -24,7 +24,7 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   (expo-secure-store), never in localStorage. Every request goes through `bridgeFetch`/`bridgeUrl`.
 - Every GET in `api.ts` goes through the on-disk cache (`src/lib/httpCache.ts`, its own SQLite file via
   `httpCacheStorage.ts`, memory only in the web preview). An answer is kept only when the bridge tagged it
-  with an ETag (`http/etag.mjs`'s allow list), keyed by bridge URL, a hash of the secret, and path; 200
+  with an ETag (`http/etag.ts`'s allow list), keyed by bridge URL, a hash of the secret, and path; 200
   entries at most, the least recently used evicted first. Each GET sends `If-None-Match`. A 304 answers the
   stored body (its new savedAt reaches the disk at most every ten minutes). So does anything that is not the
   bridge's answer: a network failure, no answer within 8 s, a 502/503/504, a Cloudflare Access response, or a
@@ -54,25 +54,25 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   clear lands after any write already under way, and a GET still out then rejects with `AccountChangedError`
   (named `AbortError`) rather than answering for the old account; screens and stores drop it silently
   (`isAccountChanged` in `api.ts`). Its tests run under the bridge's `npm test`
-  (`src/lib/httpCache.test.mjs`): keep `httpCache.ts` free of React Native imports.
+  (`src/lib/httpCache.test.ts`): keep `httpCache.ts` free of React Native imports.
 - The chat list is pulled one at a time (`syncThreads` is `oneAtATime(pullThreads)`): a call while one is out
   waits, then one more pull runs for every caller in between, so slow downloads queue rather than throw each
   other's answers away. A chat this device followed a run in stays when a list asked for before that run
   ended leaves it out (`runLeft`); a later list is the word.
 - Chats load as the web's do (docs/chat.md → Loading chats): the drawer from summaries, a chat's
   latest window on opening (`loadThread` in `lib/chat/store.ts`, drawn first from the stored answer via
-  `peekThreadPage`), "Load earlier messages" as the list's header, and the scroll position per chat
-  (`lib/chat/scrollMemory.ts`, `ChatFrame`'s `openAt`/`onPosition`). `lib/chat/history.ts` is the
-  web's file byte for byte (`features/chat/history.shared.test.mjs`): change it on the web and copy it.
+  `peekThreadPage`), "Load earlier messages" as the list's header, and every chat opening at its end
+  (`ChatFrame`; a Search hit lands on its message instead). `lib/chat/history.ts` is the
+  web's file byte for byte (`features/chat/history.shared.test.ts`): change it on the web and copy it.
   A chat stream silent past 50 s is dropped and re-attached (`lib/chat/api.ts`). The Overview's
   Recent chats (`features/overview/RecentChats.tsx`, `lib/chat/recents.ts`) puts chats with a composer
   draft first, then the ones opened (`totem.chat.opened.v1`) or answered last.
 - Saved drafts are the web's (docs/chat.md → Drafts → On the iPhone): `lib/chat/drafts.ts`, `draftsShared.ts` and
-  `refs.ts` are the web's files byte for byte (`features/chat/drafts.shared.test.mjs`): change the logic on the web
+  `refs.ts` are the web's files byte for byte (`features/chat/drafts.shared.test.ts`): change the logic on the web
   and copy it. `lib/chat/draftsApp.ts` is the app's storage (a record per bridge, saved as the app leaves the
-  foreground; tested by `draftsApp.test.mjs`), one store in `features/chat/appDrafts.ts`, the chat screen's draft in
+  foreground; tested by `draftsApp.test.ts`), one store in `features/chat/appDrafts.ts`, the chat screen's draft in
   `features/chat/useChatDrafts.ts`, the drawer's rows in `features/chat/ChatsNavDrafts.tsx`. A new way to write a
-  draft goes through that store, never localStorage. `lib/chat/storeDrafts.test.mjs` runs the real chat store in
+  draft goes through that store, never localStorage. `lib/chat/storeDrafts.test.ts` runs the real chat store in
   node behind loader hooks that stand in for React Native and the bridge calls.
 - The approval code (`src/lib/approvalCode.ts`, ported from `web/src/approvalCode.ts`) is kept in the
   keychain beside the secret and sent by `api()` as `x-totem-approval-code`, on the approval routes
@@ -107,7 +107,7 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   Overview's app row), `Screen` (top bar with the AI usage pill on the right, where the web phone bar has new chat; plus
   the corner new-chat button; voice mode starts from the home-screen quick action, not a corner button), `nav.ts` (`navigateTo` takes the
   web's tab/app ids, `openChat`, `newChat`, `startVoice`), `routes.ts` (where each id lands, pure and
-  tested by `routes.test.mjs`), `ToolIcon` (each tool's mark), `quickActions.ts` (home-screen long-press).
+  tested by `routes.test.ts`), `ToolIcon` (each tool's mark), `quickActions.ts` (home-screen long-press).
 - `src/app/` holds routes only. `(app)/` is the drawer with one screen per web tab. Pushed screens and sheets
   are files directly under `src/app/` and set their own presentation with `<Stack.Screen options>`.
 - `src/features/<area>/` holds the screens. **Each Productivity tool is its own drawer page** at the web's
@@ -122,7 +122,9 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   holds still while it is out of view. `/productivity` itself is the hub, one tile per tool with a number
   (`glance.ts`, Overview's rules) read from the tool's own store once its page has loaded, else from the
   GET cache, and never from a bridge call of its own; a cached answer from an earlier day or week shows no
-  number. It forwards the old pager's `/productivity?app=<id>` to that page.
+  number. It forwards the old pager's `/productivity?app=<id>` to that page. The drawer's Productivity
+  heading opens Tasks, as the web's Productivity tab does, so the hub is reached from Tasks' "…" menu
+  (All tools) or a link to `/productivity`.
   `navigateTo('todos')`, `{ tab: 'productivity', app }`, notification links (`destination.ts`) and the
   landing-tab preference all go through `routes.ts`.
 
@@ -153,34 +155,65 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   first, then Working), each a card with its place, its status in words and its linked task (`features/work/TaskBadge.tsx`,
   a tap opens the task's page); Snoozed and Settled are the foot's buttons, which open `ShelfSheet.tsx` on one shelf for
   the whole scope. The shelves and scope are `lib/chat/sidebar.ts`, the web's file byte for byte
-  (`features/chat/history.shared.test.mjs`, with `settle.ts`). The scope button (All chats, Home, a project or folder;
+  (`features/chat/history.shared.test.ts`, with `settle.ts`). The scope button (All chats, Home, a project or folder;
   a native menu, so folders are indented rows, never a submenu) is kept per device in `features/chat/chatsScope.ts`
   under the web's key, and New chat (`shell/nav.ts` `newChat`) starts in the scoped project, else at Home. A chat whose
   linked task is done settles once read, as T3 settles a merged PR (`settle.ts` `taskDoneSince`, from the bridge's
   `taskDoneAt`); every task status call in `lib/api.ts` goes through `toldTasks`, which makes the chat store read the
   list again (`onTaskStatus` in `initChat`), so a new call that finishes or reopens a task goes through it too.
+  Settling the chat the chat screen shows (a row's swipe or menu, the title menu, the running chats) opens the next
+  chat in the drawer's order, else the scope's new chat: every Settle goes through `settleThread` in
+  `features/chat/threadOps.ts` (never the store's directly), which reads the order the drawer publishes
+  (`publishDrawn`, from `drawnOrder` in `sidebar.ts`; `features/chat/settleOpen.test.ts`). Its Undo is the app's Undo
+  line (`features/work/undoDock.tsx`, handed in as the store's `showUndo`, since the app drops info toasts): in the drawer's
+  foot when the drawer is open, else on the chat screen (`<DockedUndo where="chat" />` in `ChatScreen.tsx`), because a
+  closed drawer stays mounted off screen and a line there runs out unseen. The line's state is `features/work/undoDockState.ts`
+  (pure, node-tested): the drawer says whether it is open (`setDrawerOpen`), and `dockOf` draws a chat line in the drawer's
+  foot while it is open, so the one line follows what he can see.
   Recent / By task at the top (`features/chat/chatsOrder.ts`, By task by default) is the web's order:
-  `lib/tasksnav/lists.ts` is the web's `tasksnav/lists.ts` byte for byte (`features/work/shared.test.mjs`), and
+  `lib/tasksnav/lists.ts` is the web's `tasksnav/lists.ts` byte for byte (`features/work/shared.test.ts`), and
   `features/chat/TaskRows.tsx` draws a task's group and the next tasks (ring = Done, tap = new chat for it, swipe
   right = Done, swipe left = Snooze and Open, long-press = all four; `snoozeTask` in `features/work/state.ts`).
+- **`$` in a new chat** (docs/chat.md → On the iPhone): the composer's `$` menu is the web's,
+  over `lib/chat/destinations.ts` and `destinationRows.ts`, the web's files byte for byte
+  (`lib/chat/destinations.shared.test.ts`); they read no store (the snooze options are handed in),
+  so node loads them. Places, tasks, ghost, models, `$pin`/`$snooze` (chips over the box, sent with
+  the first message) and "New folder …", which asks inline in place of the menu (Cancel, Create or
+  Start there) before `createProject` runs with `{ open: false }`; `pickDestination` in
+  `features/chat/useChatDrafts.ts` moves the draft (and tells the screen its new key, `onMoved`, so
+  `$pin`/`$snooze` go along). `$` skills follow the places; a started chat gets none of it, and its
+  composer reads no task board (`useWorkTasksWhile` in `features/work/state.ts`, on only while the
+  `$` menu is open). Not yet: `$task`'s task line.
 - **Tasks and chats** (`src/features/work/`): the task store the Tasks page uses (`features/work/state.ts` derives the
   WorkTasks, it keeps no copy; `lib/work/groups.ts` is the web's `work/groups.ts` byte for byte,
-  `features/work/shared.test.mjs`). A task opens its page (`todo/[id]`), whose Chats section is the web card's;
+  `features/work/shared.test.ts`). A task opens its page (`todo/[id]`), whose Chats section is the web card's;
   a chat's task strip and Link to task… sheet (`chat/task`) link chats to tasks through `linkTask`/`startTaskDraft`
   in `lib/chat/store.ts`. The drawer's Undo line is docked in its foot (`undoDock.tsx`).
 - **Sub-habits**: `lib/habits/groups.ts` is the web's file byte for byte
-  (`lib/habits/groups.test.mjs`). A habit with sub-habits is a group: every view reads the payload through
+  (`lib/habits/groups.test.ts`). A habit with sub-habits is a group: every view reads the payload through
   `foldGroups` (a group becomes a daily habit counting its sub-habits done) and lists rows with `habitTree`, so a group
   is one row in every count (the Habits page's Today bar, `rowsProgress`; the Overview; the hub tile, `glance.ts`). Its
   card holds its sub-habits' rows (`features/habits/HabitRow.tsx` `group`/`nested`), its check (`GroupCheck`) logs
   `complete` and its undo line sends `groupToggle(...).undo`; its streaks count whole days (`wholeDays`), and a day
   picked in its grid steps the page to that day. The form's "Part of" files a habit under one; `/habit/new?parentId=`
   starts one there. The morning check-in asks a group's sub-habits, never the group.
+- **Home** (`src/features/home/`, docs/home.md → Home in the iPhone app): the web's Home tab, opened from the Overview's
+  app row (after Fleet) only while Home Assistant is set up. `lib/home/types.ts`, `state.ts` and `automationModel.ts` are
+  the web's files byte for byte (`lib/home/shared.test.ts`). One store (`homeStore.ts`, tested in node) holds the live
+  stream while the Home page is in view (`useHomeFocused`) or a Home sheet is open, and the app is in front. Sliders are SwiftUI's (`Level.ios.tsx`, `@expo/ui`);
+  `Level.tsx` is the web preview's stand-in. Alarms (`features/home/alarms/`) are the web's
+  alarm editor: a pushed page and an editor sheet over `lib/home/alarms/{types,model}.ts`, the
+  web's byte for byte (`lib/home/alarms.shared.test.ts`, which also runs the model against the
+  bridge's `home/alarms/spec.ts`); the push's `/home/alarms#<id>` lands there ringing.
+  Admin (`features/home/admin/`, the wrench on Home's head): the `home/admin` sheet and `home/integration` for
+  adding an integration, over `lib/home/admin/flowModel.ts` and `types.ts` (the web's byte for byte,
+  `lib/home/adminShared.test.ts`); every write, and reading a flow, carries the approval code
+  (`lib/approvalRoutes.ts`).
 - **CLIProxy** (`src/features/cliproxy/`, docs/cliproxy.md → On the iPhone): the web's `/cliproxy` page as a drawer page, reached
   from the Overview's app row and the usage sheet's "Forecast and logins", both only once the bridge has a proxy set up
   (`useCliproxyConfigured`). The graphs first, then each login's windows; **read only**: every change to a login is an
   approval route the app does not send, so the foot opens the dashboard. The pool model, the chart's layout and the cards'
-  figures are the web's files byte for byte (`lib/cliproxy/pool/`, `lib/usagePools.ts`; `features/cliproxy/shared.test.mjs`):
+  figures are the web's files byte for byte (`lib/cliproxy/pool/`, `lib/usagePools.ts`; `features/cliproxy/shared.test.ts`):
   change them on the web and copy them. `PoolChart.tsx` draws that layout with react-native-svg. In the page a press-and-hold
   then drag walks the crosshair (so a swipe still scrolls; the page stops scrolling while a finger works a chart), a tap reads
   a moment, two fingers pinch and slide (`chartGestures.ts`), a double tap shows the whole range. Each card's corner button
@@ -196,9 +229,14 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   so are Voice's Reading aloud (the app has no read-aloud) and Appearance's Compact density (no screen has a denser
   layout); `search.ts` lists them. Notification history follows Notifications. Detail screens are routed from
   `app/settings/*` and live under `features/settings/` (an account, a skill, a connection, Edit tracking, the log sheet).
-  A screen with unsaved edits asks before Back or the edge swipe drops them (`useDiscardGuard`). Appearance › Background is
+  A screen with unsaved edits asks before Back or the edge swipe drops them (`useDiscardGuard`). Chat › Snooze options
+  and Tasks › Snooze options are the web's editor (`features/settings/SnoozePresetsRow.tsx`, times typed as 13:00 like
+  Retention's); every snooze menu reads its list through `features/snooze/options.ts` (chat store prefs, the task
+  board's preferences), and a native menu action carries its preset and shown wake (`snooze:<id>@<ms>`) so a press is
+  worked out again then (`snoozeWake`, which toasts "1:00 PM has passed. Choose another time." for a time gone since),
+  as the web's `pickSnoozePreset` does; the task page and the sheet row page use it too. Appearance › Background is
   read once at launch by `theme.ts` (StyleSheets are built at import), so a new palette restarts the app (the native splash keeps Original's colour until a new build); the app starts on
-  Original where the web starts on True black, so an update repaints no phone. `paneRoutes.test.mjs` checks that every
+  Original where the web starts on True black, so an update repaints no phone. `paneRoutes.test.ts` checks that every
   search id the app keeps is drawn by its pane, and that the ported files still match the web's.
 
 ## Rules
@@ -218,17 +256,18 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   per-icon imports (`@tabler/icons-react-native/dist/esm/icons/IconX.mjs`, default export). A page's own glyph
   (the drawer's Overview, Search and Settings, the Overview's app row) comes from `src/lib/navIcons.tsx`,
   the web rail's Lucide table (`web/src/navIcons.tsx`); change both together. Brand art is
-  rendered to PNG from the web's SVGs by `scripts/build-logo-assets.mjs` (the app icon, splash and
+  rendered to PNG from the web's SVGs by `scripts/build-logo-assets.ts` (the app icon, splash and
   `assets/images/`); never edit those PNGs by hand.
-- **Keep the bridge contract aligned with `bridge.mjs`.** The app has no API of its own.
+- **Keep the bridge contract aligned with `bridge.ts`.** The app has no API of its own.
 - Scrolling screens pad their foot by `FAB_CLEARANCE` so the floating buttons never cover the last row.
 
 ## Running, building, shipping
 
 ```sh
 cd mobile && npm install                      # its own install; app.local.json first (README)
-npx tsc --noEmit                                   # typecheck
-node --test src/shell/*.test.mjs src/features/*/*.test.mjs src/features/*/*/*.test.mjs  # pure logic outside src/lib (also in the root npm test)
+npx tsc --noEmit                                   # typecheck the app (strict, no Node types; tests, scripts/ and app.config.ts left out)
+npx tsc --noEmit -p tsconfig.node.json             # app.config.ts and scripts/, with Node's types
+node --test src/shell/*.test.ts src/features/*/*.test.ts src/features/*/*/*.test.ts  # pure logic outside src/lib (also in the root npm test)
 npx expo export --platform ios --output-dir /tmp/x # proves the JS bundles
 npm run start:tailscale                            # Metro on the Tailscale IP, for the dev client
 ```
@@ -240,16 +279,27 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   TestFlight builds. `runtimeVersion` uses the fingerprint policy, so an update only reaches binaries
   whose native code matches. If native code changed, build again instead.
 - **Which update is running:** the drawer shows the version and merge date beside TOTEM, as the web
-  rail does (`<major>.<minor>.<commits on main>`, `web/build-version.mjs`). The deploy stamps
-  `src/lib/buildVersion.ts` with `node scripts/stamp-version.mjs` (full history needed) right before
+  rail does (`<major>.<minor>.<commits on main>`, `web/build-version.ts`). The deploy stamps
+  `src/lib/buildVersion.ts` with `node scripts/stamp-version.ts` (full history needed) right before
   `eas update`; the committed copy is unstamped and shows "dev". A hand-run `eas update` should stamp
   first too, and not commit the stamped file.
+- **Tests and scripts are TypeScript that Node runs as it is** (type stripping, Node 22.18 or later), like
+  the server: `*.test.ts` from the root test script, `scripts/stamp-version.ts` in the deploy.
+  `app.config.ts` is transpiled by Expo itself (`@expo/require-utils`, to CommonJS, so `__dirname`
+  works). Its file name is not part of the runtime fingerprint, only the config it resolves to.
+  Those two are checked by `tsconfig.node.json`, never by the app's program, so a Node global (`Buffer`,
+  `__dirname`) in `src/` still fails the app's typecheck.
+  `mobile/.gitignore` *is* a fingerprint source: a change there, even a comment, forces an App Store build.
 - The EAS project's slug is `vesper-mobile` (from before the rename). Keep it; the project id is bound to it.
 - Web preview (layouts only): `npx expo export --platform web`, served beside a proxy to the bridge
   (it sends no CORS headers). Native-only modules need a Platform guard or a `.web.tsx` fallback.
 
 ## Gotchas
 
+- **A platform file never imports its own base name.** Metro resolves `./Level` from `Level.ios.tsx` to
+  `Level.ios.tsx` itself, so what it re-exports from there recurses on the first render (Home's sliders did, #338);
+  typecheck, node tests and the web export all miss it. Put what both share in a third file (`LevelHead.tsx`);
+  `import type` is erased and fine. `shell/platformImports.test.ts` resolves every platform file's imports as Metro does.
 - iOS ATS allows plain http (`NSAllowsArbitraryLoads`) because the bridge is usually reached over
   Tailscale at `http://<100.x>:8787`.
 - A 401 from the chat store's sync loop signs out (forgets the secret, keeps the address).
@@ -265,7 +315,7 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
 - `react-native-nitro-markdown`, `react-native-pager-view`, `@react-native-menu/menu` and `react-native-webview`
   are native-only. They need a dev build; Expo Go cannot run this app.
 - **`ui/BridgeWebView.tsx` is the one WebView for bridge pages** (rules in `lib/bridgePage.ts`, tested by
-  `lib/bridgePage.test.mjs`; `docs/chat.md` → Charts in replies). Charts in replies use it; so should any screen that
+  `lib/bridgePage.test.ts`; `docs/chat.md` → Charts in replies). Charts in replies use it; so should any screen that
   shows a page the bridge serves. Its one credential, the Access token, is the source's
   header, built once per mount for a bridge target only, so it goes with the first request and nowhere else: never
   attach a header, rebuild the source or reload the view. Keep `incognito`, `originWhitelist={['*']}` (otherwise the
@@ -278,7 +328,7 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   EAS's capability sync fails on an Apple API error, and Push Notifications is already enabled on the
   bundle id.
 - **The install's identity is not in the repo.** The bundle id and the EAS project id live in the gitignored
-  `app.local.json`, which `app.config.js` merges into `app.json`. The repo-root `.easignore` uploads only
+  `app.local.json`, which `app.config.ts` merges into `app.json`. The repo-root `.easignore` uploads only
   `mobile/` to EAS, including that file. Never put an account, bundle id or project id back in a tracked
   file: this directory is published with the rest of Totem.
 - `eas.json` is part of the runtime fingerprint. Editing it (even the `submit` block) after a build
@@ -313,7 +363,7 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   `originOf` (links.ts, also used by `destination.ts`): an authority with `\`, `@`, `%`, whitespace or a
   control character is never the bridge, because iOS's RFC 3986 parser and WHATWG URL read those
   differently. `FileViewer` and `FileSheet` take only a `/`-relative bridge path as their `url` param (a
-  deep link can reach them). Tested in `lib/links.test.mjs`.
+  deep link can reach them). Tested in `lib/links.test.ts`.
 - **A reply's long-press menu is React Native's, not `@react-native-menu/menu`.** That `MenuView` is a
   native UIButton with a context-menu interaction; a reply's links, tables and code sat inside it, and
   its touch tracking swallowed sideways swipes and some link taps. `ReplyMenu` (Message.tsx) is a
@@ -341,11 +391,11 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   block, so both menus have **Select text**: `features/chat/selectText.ts` hands the text to
   `SelectTextSheet.tsx` (`/chat/select`), a non-editable multiline `TextInput` (a UITextView: iOS's own
   selection handles, Copy, Look Up). A reply goes through `lib/chat/plainText.ts` first, so it reads as its
-  words, not its Markdown. Its tests are `lib/chat/plainText.test.mjs` (the root `npm test` runs
-  `mobile/src/lib/*/*.test.mjs` too).
+  words, not its Markdown. Its tests are `lib/chat/plainText.test.ts` (the root `npm test` runs
+  `mobile/src/lib/*/*.test.ts` too).
 - **A remote push's `content.data` is only its `body` key.** expo-notifications (iOS) builds
   `notification.request.content.data` from the APNs payload's `body` dictionary and ignores every
-  other top-level key, so `notify/apns.mjs` puts `url`, `entryId`, `category` and `tag` under `body`.
+  other top-level key, so `notify/apns.ts` puts `url`, `entryId`, `category` and `tag` under `body`.
   With them only at the top level every tap opened the app wherever it was. Read them through
   `pushData()` (`src/shell/pushDismiss.ts`), which falls back to the raw `trigger.payload`.
   A tap's `url` is mapped by the pure `src/features/notifications/destination.ts`.

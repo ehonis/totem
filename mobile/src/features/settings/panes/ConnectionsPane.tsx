@@ -10,6 +10,8 @@ import {
   setMcpMode, setStudioConnection,
 } from '../../../lib/api'
 import { attentionItems, serverState, sortServers, SERVER_STATES, type ServerState } from '../../../lib/connections/state'
+import { getHomeStatus } from '../../../lib/home/api'
+import type { HomeStatus } from '../../../lib/home/types'
 import { loadConnectionIcons } from '../../../lib/connections/icons'
 import {
   getSourceHealth, isMcpSource, since, sortSources, sourceSummary, waitingLabel,
@@ -18,7 +20,7 @@ import {
 import { plainError } from '../../../lib/sources/plainError'
 import {
   Hi, ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, CloudIcon, CubeIcon, ExclamationTriangleIcon, FlagIcon,
-  HeartIcon, MapIcon, NewspaperIcon, SquaresPlusIcon, WrenchScrewdriverIcon,
+  HeartIcon, HomeIcon, MapIcon, NewspaperIcon, SquaresPlusIcon, WrenchScrewdriverIcon,
 } from '../../../lib/icons'
 import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors, fonts } from '../../../theme'
@@ -238,6 +240,28 @@ function BushidoRow({ which, reloadKey, onProblem }: { which: 'whoop' | 'strava'
       onPress={() => openConnection({ account: which })}
       chevron
       accessory={<Pill label={GRANT_LABEL[state]} tone={state === 'unconfigured' ? undefined : GRANT_TONE[state]} />}
+    />
+  )
+}
+
+// Home Assistant, read-only here: its URL and token are set from the dashboard
+// (Settings → Connections), and the token never comes to the phone.
+function HomeAssistantRow({ reloadKey, onProblem }: { reloadKey: number; onProblem: (name: string, problem: boolean) => void }) {
+  const [status, setStatus] = useState<HomeStatus | null>(null)
+  useEffect(() => { getHomeStatus().then(setStatus).catch(() => setStatus(null)) }, [reloadKey])
+  const bad = !!status?.configured && !status.connected
+  useEffect(() => { if (status) onProblem('Home Assistant', bad) }, [status, bad, onProblem])
+  if (!status) return null
+  const label = !status.configured ? 'Not set up' : status.connected ? 'Connected' : 'Not connected'
+  return (
+    <Row
+      id="home-assistant"
+      title="Home Assistant"
+      icon={<ConnectionIcon id="home-assistant" size={26} icon={HomeIcon} color="#18bcf2" />}
+      description={!status.configured ? 'Set its URL and token from the dashboard.'
+        : status.connected ? `Lights, scenes, speakers and automations${status.haVersion ? ` · ${status.haVersion}` : ''}`
+          : status.error || 'Not connected'}
+      accessory={<Pill label={label} tone={!status.configured ? undefined : status.connected ? 'ok' : 'error'} />}
     />
   )
 }
@@ -604,6 +628,7 @@ export default function ConnectionsPane(_: { target?: string }) {
         <GoogleRow which="calendar" reloadKey={reloadKey} onProblem={report} />
         <BushidoRow which="whoop" reloadKey={reloadKey} onProblem={report} />
         <BushidoRow which="strava" reloadKey={reloadKey} onProblem={report} />
+        <HomeAssistantRow reloadKey={reloadKey} onProblem={report} />
       </Section>
 
       <DataSection />

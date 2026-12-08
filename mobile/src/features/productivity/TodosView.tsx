@@ -3,7 +3,7 @@
 // answers "what now?". A task is open or done, and filed under one of the chat
 // projects or their folders, or Personal (features/todos/folders.ts): the scope chips
 // pick one, and each row says which. Open tasks and the shared task sheet's
-// rows sit in one set of groups (Overdue, Today, Upcoming, No date), in the shared
+// rows sit in one set of groups (Today, Overdue, Upcoming, No date), in the shared
 // order (lib/todos/board.ts buildList: due day, priority, tasks before sheet rows,
 // then manual position), and Completed is one folded row (features/todos/list.ts). A
 // status line says what is left today, what is done today, and how many are snoozed.

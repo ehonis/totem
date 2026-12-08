@@ -5,14 +5,14 @@
 // so the message string stays the one source of truth. The composer draws them
 // as chips, the transcripts too (by the message's own attachments), and every
 // list or title shows the plain name. The bridge turns them into model text
-// (chat/refs.mjs, the same pattern). Copied byte for byte to
+// (chat/refs.ts, the same pattern). Copied byte for byte to
 // mobile/src/lib/chat/refs.ts; pure, so node runs it.
 
 export const REF_HREF = 'totem-ref://upload/'
 export const LABEL_MAX = 200
 export const NAME_MAX = 36
 
-/** One reference: `image` is the leading `!`; `id` an upload id (chat/uploads.mjs `validUploadId`). */
+/** One reference: `image` is the leading `!`; `id` an upload id (chat/uploads.ts `validUploadId`). */
 export interface Ref { image: boolean; label: string; id: string }
 export type RefPart = { text: string; ref?: undefined } | { text: string; ref: Ref }
 

@@ -14,9 +14,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { MenuView } from '@react-native-menu/menu'
-import { useChat, getState, setActive, stop, settleThread, snoozeThread, markRead, threadTitle, type RunState } from '../../lib/chat/store'
+import { useChat, getState, setActive, stop, snoozeThread, markRead, threadTitle, type RunState } from '../../lib/chat/store'
+import { settleThread } from './threadOps'
 import { useOnScreen, getOnScreen } from '../../lib/chat/onScreen'
-import { isSnoozed, ago, snoozePresets } from '../../lib/chat/settle'
+import { isSnoozed, ago } from '../../lib/chat/settle'
+import { snoozeActions, snoozeWake, useChatSnoozePresets } from '../snooze/options'
 import type { ChatThread, Project } from '../../lib/chat/types'
 import { attentionOf, attentionStatus } from '../../lib/chat/attention'
 import { pushToast } from '../../lib/toast'
@@ -77,7 +79,7 @@ function Row({ t, run, now, onOpen }: { t: ChatThread; run?: RunState; now: numb
     : run ? `${elapsed(now - run.startedAt)} · ${run.activity?.split('\n')[0] || 'Working'}`
     : failed ? `Failed ${when !== 'now' ? `${when} ago` : 'just now'}`
       : when !== 'now' ? `Done ${when} ago` : 'Done just now'
-  const presets = snoozePresets(new Date(now))
+  const snoozeOptions = useChatSnoozePresets()
   return (
     <View style={st.row}>
       <Press style={st.rowMain} onPress={onOpen} accessibilityLabel={`Open “${title}”`}>
@@ -97,10 +99,10 @@ function Row({ t, run, now, onOpen }: { t: ChatThread; run?: RunState; now: numb
       ) : null}
       <MenuView
         title="Snooze until"
-        actions={presets.map((p) => ({ id: String(p.until), title: p.label, subtitle: p.when }))}
+        actions={snoozeActions(snoozeOptions, new Date(now))}
         themeVariant="dark"
         onOpenMenu={tap}
-        onPressAction={({ nativeEvent }) => { tap(); snoozeThread(t.id, Number(nativeEvent.event)) }}
+        onPressAction={({ nativeEvent }) => { tap(); const until = snoozeWake(nativeEvent.event, snoozeOptions); if (until) snoozeThread(t.id, until.getTime()) }}
       >
         <View style={st.act} accessible accessibilityRole="button" accessibilityLabel={`Snooze ${title}`}>
           <TI icon={IconClock} size={16} color={vc.soft} />

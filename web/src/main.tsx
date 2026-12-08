@@ -9,6 +9,7 @@ import WindowControls from './components/WindowControls'
 import { installWindowChrome } from './desktop'
 import { registerServiceWorker, reportNotificationOpen } from './push'
 import { watchForNewBuild } from './newBuild'
+import { preloadLanding } from './pages'
 import './tailwind.css'
 import './styles.css'
 import './shell.css'
@@ -28,6 +29,9 @@ if ('serviceWorker' in navigator) {
 reportNotificationOpen()
 
 watchForNewBuild()
+
+// The page this load opens on is fetched now, beside the sign-in check (pages.ts).
+preloadLanding()
 
 // The desktop app's frameless window (desktop.ts); nothing in a browser.
 installWindowChrome()

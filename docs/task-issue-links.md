@@ -19,7 +19,7 @@ the `github-todos-sync` job, sharing a task to GitHub, and the GitHub App behind
 
 ## Migration 011
 
-`todos/migrations/011-no-doing.mjs`, with `backupBefore` (an existing database is copied to
+`todos/migrations/011-no-doing.ts`, with `backupBefore` (an existing database is copied to
 `todos.db.pre-migration-11-<stamp>` first). In one transaction it:
 
 1. turns every `doing` row into `todo`, placed above the open tasks in the order it had (new
@@ -63,7 +63,7 @@ connector owns completion since the sheet sync went too), and it has no sync sta
 for the GitHub links on tasks that are not archived or deleted, at most 50 issues (the most
 recently updated tasks first). It reads `gh api repos/<owner>/<repo>/issues/<n>` through the
 service user's `gh` (`ghCapture`, the Dev tab's runner), four at a time
-(`todos/issue-states.mjs`):
+(`todos/issue-states.ts`):
 
 - each issue keeps its own reading and is read again once that is five minutes old, so a link
   added, or a task brought back from the archive, is read on its own; `fetchedAt` is the oldest
@@ -72,7 +72,7 @@ service user's `gh` (`ghCapture`, the Dev tab's runner), four at a time
   names the linked issues still failing (in the words `ghErrorMessage` uses for the Dev tab);
 - an issue no longer linked is forgotten, and nothing is read while no task has a link.
 
-It is not in `ETAG_PATHS`, and `ETAG_RECORD` excludes it (`http/etag.mjs`), so the phone never
+It is not in `ETAG_PATHS`, and `ETAG_RECORD` excludes it (`http/etag.ts`), so the phone never
 caches it as a task.
 
 ## In the iPhone app
@@ -96,7 +96,7 @@ beat), and a finished one reopens from its circle, its swipe or its menu.
 
 ## What GitHub sharing became
 
-- One check, `assertSyncTarget` in `todos/errors.mjs`, runs before anything is written on every
+- One check, `assertSyncTarget` in `todos/errors.ts`, runs before anything is written on every
   path that takes a `syncTarget`: `POST /api/todos`, `POST /api/todos/board`, `PATCH /api/todos`
   and `PATCH /api/todos/:id`, `share`, MCP `totem_create_task` and `totem_update_task`, and an
   inbox proposal's `sync:` marker. Only `local` (or none) passes. `github`, in any case, answers
@@ -105,12 +105,12 @@ beat), and a finished one reopens from its circle, its swipe or its menu.
 - `POST /api/todos/:id/external-links` refuses connector `github` (400 `USE_ISSUE_LINK_ROUTE`), so
   the validated `PUT /api/todos/:id/issue-link` is the only way a GitHub link is set.
 - The `/api/todos/connectors/github*` routes, `POST /api/todos/:id/publish-description` and
-  `node todos/cli.mjs github-check` are gone. `GITHUB_APP_*`, `GITHUB_ASSIGNEE_LOGIN` and
+  `node todos/cli.ts github-check` are gone. `GITHUB_APP_*`, `GITHUB_ASSIGNEE_LOGIN` and
   `GITHUB_TODOS_SYNC_ENABLED` are no longer read.
 - The `github-todos-sync` job is in the job store's `retiredIds`: a saved entry in
   `data/jobs.json` is dropped on read and never re-seeded.
 - A `github` inbox proposal (staged by the journal and meeting ingests) still files its finished
-  issue when the owner accepts it, now directly through `gh api` (`todos/inbox-issue.mjs`, every
+  issue when the owner accepts it, now directly through `gh api` (`todos/inbox-issue.ts`, every
   field a raw `-f`), and makes no task. Its repo is checked (`isGithubRepo` in
-  `todos/issue-link.mjs`) when the proposal is read, so a bad one is unreadable, never a send that
+  `todos/issue-link.ts`) when the proposal is read, so a bad one is unreadable, never a send that
   failed after dispatch. Link the issue to a task by hand if it should be one.

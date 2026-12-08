@@ -11,10 +11,11 @@ import UsageChips, { useUsageSummary } from './UsageChips'
 import { HeaderChip, HeaderMenu, type HeaderItem } from './HeaderPanels'
 import { useHeaderFold } from './headerFold'
 import TotemsGlyph from '../components/TotemsIcon'
+import { useUsageInTitleStrip } from '../components/TitleStrip'
 import { TotemIcon, TotemRunButton, useTotemRun } from '../totems/shared'
 
 // The chat's top bar. It takes everything it shows as props, so the layout test
-// (scripts/web-layout.test.mjs, through ChatHeader.harness.tsx) draws this very
+// (scripts/web-layout.test.ts, through ChatHeader.harness.tsx) draws this very
 // component; ChatView reads the store and hands it over. What folds as it narrows,
 // and in what order, is chat/headerFold.ts. A control that folds away has a row in
 // "…", so all of them stay reachable at any width; the two that only shrink are the
@@ -104,7 +105,10 @@ export default function ChatHeader(p: ChatHeaderProps) {
   const ref = useRef<HTMLElement>(null)
   const fold = useHeaderFold(ref)
   const totemRun = useTotemRun(p.totem?.job)
-  const usage = useUsageSummary()
+  // In the Mac app's title strip the pills are above the header, not in it.
+  const usageInStrip = useUsageInTitleStrip()
+  const summary = useUsageSummary()
+  const usage = usageInStrip ? null : summary
   const memberCount = p.members?.ids.length || 0
 
   // Each control's row in "…", in the order the header shows them.
@@ -225,7 +229,7 @@ export default function ChatHeader(p: ChatHeaderProps) {
           </span>
         )}
         <HeaderMenu items={rows} fold={fold} />
-        <UsageChips onManage={p.onManageUsage} foldInto="usage" />
+        {!usageInStrip && <UsageChips onManage={p.onManageUsage} foldInto="usage" />}
         {p.onKeep && (
           <button type="button" className="vc-btn sm" onClick={p.onKeep} title="Keep this chat after midnight" data-fold-into="menu">Keep</button>
         )}

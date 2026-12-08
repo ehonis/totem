@@ -1,0 +1,142 @@
+/* Home's admin (home/admin/AdminView.tsx), over the Home tab's look (home.css) and the
+   Productivity kit. Phone first; two columns from 980px. Colours only from the palette. */
+
+.hm-ad-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (min-width: 980px) {
+  .hm-ad-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .hm-ad-areas { grid-row: span 2; }
+}
+@media (max-width: 720px) { .hm-ad-grid { gap: 12px; } }
+
+.hm-ad-icon {
+  width: 28px; height: 28px; border-radius: 8px; flex: none; display: grid; place-items: center;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg-3));
+}
+.hm-ad-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hm-ad-rows > li + li { border-top: 1px solid var(--line); }
+.hm-ad-line { display: flex; align-items: center; gap: 10px; min-height: 52px; min-width: 0; }
+.hm-ad-line.off .hm-name { color: var(--muted); }
+.hm-ad-badge {
+  flex: none; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  color: var(--muted); background: var(--bg-3); border: 1px solid var(--line); white-space: nowrap;
+}
+.hm-ad-badge.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); }
+.hm-ad-help { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.hm-ad-failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hm-ad-more { align-self: flex-start; }
+.hm-ad-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.hm-ad-inline .hm-input { flex: 1 1 160px; width: auto; }
+.hm-ad-indent { padding: 0 0 10px 14px; }
+@media (max-width: 720px) { .hm-ad-indent { padding-left: 0; } }
+
+/* updates and backups */
+.hm-ad-backup { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* pairing */
+.hm-ad-permit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hm-ad-permit .hm-light-text { flex: 1 1 200px; }
+.hm-ad-permit.on {
+  padding: 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-3)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.hm-ad-count { font-size: 26px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; min-width: 64px; }
+.hm-ad-joined { padding: 10px 0; }
+.hm-ad-joined-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px) auto; gap: 8px; align-items: center; }
+.hm-ad-joined-form > .hm-meta { grid-column: 1 / -1; }
+@media (max-width: 520px) { .hm-ad-joined-form { grid-template-columns: minmax(0, 1fr) auto; } .hm-ad-joined-form .hm-input { grid-column: 1 / -1; } }
+
+/* areas and devices */
+.hm-ad-expand {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 0; margin: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px;
+}
+.hm-ad-expand:disabled { cursor: default; }
+.hm-ad-expand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hm-ad-expand .hm-chev { color: var(--muted); transition: transform 0.15s; }
+.hm-ad-expand .hm-chev.open { transform: rotate(90deg); }
+.hm-ad-area-pick { flex: 0 1 150px; min-height: 36px; font-size: 14px; }
+.hm-ad-entity { padding: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.hm-ad-id { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+@media (max-width: 520px) {
+  .hm-ad-device > .hm-ad-line { flex-wrap: wrap; padding-bottom: 8px; }
+  .hm-ad-device .hm-ad-expand { flex-basis: 100%; }
+  .hm-ad-device > .hm-ad-line .hm-ad-area-pick { flex: 1; }
+}
+
+/* voice */
+.hm-ad-pipeline { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.hm-ad-pipeline:first-of-type { border-top: 0; padding-top: 0; }
+.hm-ad-pl-head { display: flex; align-items: center; gap: 8px; }
+.hm-ad-pipeline .hm-select { width: 100%; }
+
+/* adding an integration */
+.hm-ad-search { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.hm-ad-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: min(60vh, 560px); overflow-y: auto; }
+.hm-ad-list > li + li { border-top: 1px solid var(--line); }
+.hm-ad-row {
+  width: 100%; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 4px; margin: 0; border: 0;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px;
+}
+.hm-ad-row:hover:not(:disabled) { background: var(--bg-hover); }
+.hm-ad-row:disabled { opacity: 0.6; cursor: default; }
+.hm-ad-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hm-ad-flow { max-width: 640px; width: 100%; margin: 0 auto; }
+.hm-ad-step-title { font-size: 20px; outline: none; }
+.hm-ad-desc { margin: 0; font-size: 14px; color: var(--text); line-height: 1.5; white-space: pre-line; }
+.hm-ad-links { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+.hm-ad-links a { color: var(--accent); }
+.hm-ad-step { display: flex; flex-direction: column; gap: 14px; }
+.hm-ad-form { display: flex; flex-direction: column; gap: 14px; }
+.hm-ad-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hm-ad-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.hm-ad-check label, .hm-ad-check-row { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; color: var(--text); cursor: pointer; }
+.hm-ad-check input, .hm-ad-check-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+.hm-ad-multi { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
+.hm-ad-suffixed { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hm-ad-suffixed .hm-input { flex: 1; }
+.hm-ad-num { max-width: 140px; }
+.hm-ad-coord { max-width: 150px; }
+.hm-ad-area { min-height: 96px; padding: 10px 12px; resize: vertical; }
+.hm-ad-select { width: 100%; }
+.hm-ad-parts { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.hm-ad-part { display: flex; align-items: center; gap: 6px; }
+.hm-ad-section { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.hm-ad-section > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--text); min-height: 32px; display: flex; align-items: center; }
+.hm-ad-section[open] > summary { margin-bottom: 10px; }
+.hm-ad-wait { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; color: var(--muted); }
+.hm-ad-spinner {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent);
+  animation: hm-ad-spin 0.9s linear infinite;
+}
+@keyframes hm-ad-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hm-ad-spinner { animation: none; } }
+.hm-ad-result { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 15px; line-height: 1.45; }
+.hm-ad-result.ok { color: var(--green); }
+.hm-ad-result.bad { color: var(--text); }
+.hm-ad-result.bad .hi { color: var(--amber); flex: none; }
+.hm-ad-code {
+  font: 0.92em/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 5px;
+  background: var(--bg-3); color: var(--text); overflow-wrap: anywhere;
+}
+.hm-ad-found .hm-name { color: var(--accent); }
+
+/* ---- 44px to tap, seen, on a phone ----
+   Home's 44px hit areas are invisible; on the admin screens every control is 44px as drawn. */
+@media (max-width: 720px) {
+  .hm-admin .pk-btn, .hm-admin .pk-btn.pk-compact { min-height: 44px; padding-inline: 14px; }
+  .hm-admin .pk-icon-btn, .hm-admin .pk-icon-btn.pk-compact { width: 44px; height: 44px; }
+  .hm-admin .hm-input, .hm-admin .hm-select, .hm-admin .hm-ad-area-pick { min-height: 44px; }
+  .hm-admin .pk-chip { min-height: 44px; padding-inline: 14px; }
+  .hm-admin .hm-ad-check label, .hm-admin .hm-ad-check-row { min-height: 44px; }
+  .hm-admin .hm-ad-check input, .hm-admin .hm-ad-check-row input { width: 22px; height: 22px; }
+  .hm-admin .hm-ad-section > summary { min-height: 44px; }
+}
+
+/* A pipeline's switch row: the words are its label, the whole row its target. */
+.hm-ad-switch-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; }
+.hm-ad-fixed { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hm-ad-fixed .hm-meta { white-space: normal; }
+@media (max-width: 720px) {
+  /* Room under the last card for the shell's floating buttons. */
+  .hm-admin { padding-bottom: 112px; }
+}

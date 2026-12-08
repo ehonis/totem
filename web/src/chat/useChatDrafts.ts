@@ -10,7 +10,7 @@ import {
   type ChatView,
 } from './draftsShared'
 import { drafts, useDraftState, useMissingUploads, setShownDraft, takeOpenedDraft, openDraft } from './draftsWeb'
-import { placeAfter, type Destination } from './destinations'
+import { placeAfter, stripTyped, type Destination } from './destinations'
 import { createTask, taskHome } from '../work/state'
 import type { NewTaskFields } from './newTask'
 import { pushError, pushToast } from '../toast'
@@ -21,7 +21,7 @@ const NO_FILES: Attachment[] = []
 const sameFiles = (a: Attachment[], b: Attachment[]) => a.length === b.length && a.every((x, i) => x.id === b[i].id)
 export const fileNames = (list: Attachment[]) => list.map((a) => a.name).join(', ')
 
-export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, slot, visible, editing, onEditFiles }: {
+export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, slot, visible, editing, onEditFiles, onMoved }: {
   activeId: string | null
   active: ChatThread | null
   /** The project or folder the panel is in: a new chat starts there. */
@@ -36,6 +36,8 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   /** A queued message is being edited in the composer: the tray is its files, not the draft's. */
   editing: boolean
   onEditFiles: (list: Attachment[]) => void
+  /** A new chat's draft moved to another place under a new key: what was picked for it (`$pin`, `$snooze`) goes along. */
+  onMoved?: (from: string, to: string) => void
 }) {
   const state = useDraftState()
   const missing = useMissingUploads()
@@ -78,6 +80,7 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   function placeDraft(next: { taskId: string | null; projectId: string | null }, ghost = false, from = draftKey) {
     setDraftKind(ghost ? 'temporary' : 'regular')
     const key = drafts.move(from, placeFor(next, getState().projects), ghost)
+    if (key !== from) onMoved?.(from, key)
     if (drafts.get().drafts[key]) { openDraft(key); return }
     if (next.taskId) startTaskDraft(next.taskId, next.projectId)
     else openProject(next.projectId)
@@ -89,10 +92,13 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
     if (activeId) { startTaskDraft(ref, taskHome(ref)); return }
     placeDraft({ taskId: ref, projectId: taskHome(ref) })
   }
-  /** `$`: the words, less the `$…`, and the tray's files go to the picked place. */
-  const pickDestination = (d: Destination, text: string) => {
+  /**
+   * `$`: the words, less the `$…`, and the tray's files go to the picked place. A new
+   * folder resolves once it is made (true) or refused (false: the words are as they were).
+   */
+  const pickDestination = (d: Destination, text: string, _caret?: number, token?: string): Promise<boolean> | void => {
+    if (d.kind === 'new-folder') return newFolder(d, text, token)
     drafts.write(draftKey, { text }, at)
-    if (d.kind === 'new-folder') { void newFolder(d); return }
     placeDraft(placeAfter(d, { taskId: draftTaskId, projectId: scopeProject?.id ?? null }, taskHome), d.kind === 'ghost')
     requestAnimationFrame(() => composer.current?.focus())
   }
@@ -102,19 +108,26 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
    * move the draft there, keeping a task it was being started for. If he moved on
    * while it was being made, the folder is made and he stays where he is.
    */
-  async function newFolder(d: Extract<Destination, { kind: 'new-folder' }>) {
+  async function newFolder(d: Extract<Destination, { kind: 'new-folder' }>, text: string, token?: string) {
     const key = draftKey
+    const place = at
     const taskId = draftTaskId
     let project: Project
     try {
       project = await createProject({ name: d.name, ...(d.parent ? { parentId: d.parent.id } : {}) }, { open: false })
     } catch (e: any) {
+      // The `$…` is still in the words, so he can try again or change it.
       pushError(`Couldn't make “${d.name}”: ${e?.message || e}`)
-      return
+      return false
     }
-    if (keyRef.current !== key) { pushToast(`Made “${project.name}”.`, 'info'); return }
+    // Made: the words lose the `$…` only now, from the words as they stand (he may have typed on meanwhile).
+    const now = drafts.get().drafts[key]?.text
+    const words = token && now != null ? stripTyped(now, token) ?? now : text
+    drafts.write(key, { text: words }, place)
+    if (keyRef.current !== key) { pushToast(`Made “${project.name}”.`, 'info'); return true }
     placeDraft({ taskId, projectId: project.id }, false, key)
     requestAnimationFrame(() => composer.current?.focus())
+    return true
   }
 
   /**

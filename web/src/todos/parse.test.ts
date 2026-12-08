@@ -12,7 +12,7 @@ const ACME = [f('acme', 'Acme'), f('labs', 'Acme Labs'), f('side', 'Side')]
 
 test('plain titles pass through untouched', () => {
   const result = parse('  Renew the passport  ')
-  assert.deepEqual(result, { title: 'Renew the passport', hints: [], dueDate: null, priority: null, folderId: null })
+  assert.deepEqual(result, { title: 'Renew the passport', hints: [], dueDate: null, dueWhen: null, priority: null, folderId: null })
 })
 
 test('relative days and the board’s “next week”', () => {
@@ -143,4 +143,50 @@ test('a kind left out stays in the title (its chip was set by hand)', () => {
   assert.equal(result.priority, null)
   assert.equal(result.dueDate, '2026-11-05')
   assert.deepEqual(parse('Review p2 bug list', { kinds: [] }).hints, [])
+})
+
+test('a part of the day after a date, or on its own for today', () => {
+  const at = (input) => { const r = parse(input); return [r.title, r.dueDate, r.dueWhen] }
+  assert.deepEqual(at('Call the bank tomorrow morning'), ['Call the bank', '2026-11-05', 'morning'])
+  assert.deepEqual(at('Call the bank tmrw night'), ['Call the bank', '2026-11-05', 'night'])
+  assert.deepEqual(at('Call the bank today at lunch'), ['Call the bank', '2026-11-04', 'midday'])
+  assert.deepEqual(at('Call the bank by tomorrow at noon p2'), ['Call the bank', '2026-11-05', 'midday'])
+  assert.deepEqual(at('Call the bank nov 12 in the evening'), ['Call the bank', '2026-11-12', 'night'])
+  assert.deepEqual(at('Call the bank fri morning'), ['Call the bank', '2026-11-06', 'morning'])
+  assert.deepEqual(at('Call the bank tonight'), ['Call the bank', '2026-11-04', 'night'])
+  assert.deepEqual(at('Call the bank this morning'), ['Call the bank', '2026-11-04', 'morning'])
+  assert.deepEqual(at('Call the bank at lunch'), ['Call the bank', '2026-11-04', 'midday'])
+  // The phrase is one hint, dismissed as one.
+  assert.equal(parse('Call the bank tomorrow morning').hints[0].text, 'tomorrow morning')
+  // A plain date has no part of the day.
+  assert.equal(parse('Call the bank tomorrow').dueWhen, null)
+})
+
+test('lunch and a time word stay in the title unless they name when', () => {
+  assert.deepEqual([parse('Tomorrow lunch with Sam').title, parse('Tomorrow lunch with Sam').dueWhen], ['lunch with Sam', null])
+  assert.equal(parse('Morning pages').dueDate, null)
+  assert.equal(parse('Night shift handover').dueDate, null)
+  // A bare weekday still has to come last, a part of the day after it included.
+  assert.equal(parse('Monday morning standup').dueDate, null)
+  assert.equal(parse('Book the table for friday night').dueWhen, 'night')
+})
+
+test('a part of the day before a date goes with that date, not today', () => {
+  const at = (input) => { const r = parse(input); return [r.title, r.dueDate, r.dueWhen] }
+  assert.deepEqual(at('Call the vet at noon tomorrow'), ['Call the vet', '2026-11-05', 'midday'])
+  assert.deepEqual(at('Lunch with Sam at lunch on friday'), ['Lunch with Sam', '2026-11-06', 'midday'])
+  assert.deepEqual(at('Run in the morning next week'), ['Run', '2026-11-09', 'morning'])
+  assert.equal(parse('Call the vet at noon tomorrow').hints[0].text, 'at noon tomorrow')
+})
+
+test('a dismissed phrase stays text, and nothing inside it turns into a chip of its own', () => {
+  const r = parse('Call the vet tomorrow at lunch', { ignore: ['tomorrow at lunch'] })
+  assert.deepEqual([r.title, r.dueDate, r.hints.length], ['Call the vet tomorrow at lunch', null, 0])
+})
+
+test('dismissing a part of the day leaves the date, and a dismissed date keeps its part of the day as text', () => {
+  const a = parse('Meet Sam at lunch tomorrow', { ignore: ['at lunch'] })
+  assert.deepEqual([a.title, a.dueDate, a.dueWhen], ['Meet Sam at lunch', '2026-11-05', null])
+  const b = parse('Meet Sam tomorrow at lunch', { ignore: ['tomorrow'] })
+  assert.deepEqual([b.title, b.dueDate, b.hints.length], ['Meet Sam tomorrow at lunch', null, 0])
 })

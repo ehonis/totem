@@ -6,7 +6,11 @@
 // it can't go, it all goes back in the box.
 //
 // Typing "/" or "$" anywhere opens the skills menu above the box (mentions.ts);
-// a cited skill is tinted in the text, as the web marks it. Task mode, the
+// a cited skill is tinted in the text, as the web marks it. In a chat not started
+// yet, `$` first offers where it goes, as on the web (lib/chat/destinations.ts and
+// destinationRows.ts, the web's files byte for byte): Home, a project or folder,
+// a task, a ghost chat, a model, Pin it, a snooze time, and for a name no place
+// has, "New folder …", which asks before anything is made. Task mode, the
 // browser and computer use are no longer switches: every run may use them and
 // the agent decides, so a message is always sent as mode 'chat'.
 import React, { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState, useEffect, useSyncExternalStore } from 'react'
@@ -18,7 +22,13 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import { deleteUpload } from '../../lib/chat/api'
 import { insertMention, mentionAtCaret, splitMentions } from '../../lib/chat/mentions'
-import type { Attachment, ChatMode, DraftAttachment } from '../../lib/chat/types'
+import { ghostDestinations, rankDestinations, stripToken, type Destination } from '../../lib/chat/destinations'
+import { cleanFolderName, destDesc, destGroup, destTitle, folderPick, folderQuestion, menuRows, placeHeldBy, sameNamed, stays, type NewFolder } from '../../lib/chat/destinationRows'
+import { ensureModels, useChat } from '../../lib/chat/store'
+import { chatSnoozePresets } from '../snooze/options'
+import { useWorkTasksWhile } from '../work/state'
+import { ProjectIcon } from './ThreadIcon'
+import type { Attachment, ChatMode, DraftAttachment, ModelRow, Project, ProviderRow } from '../../lib/chat/types'
 import type { Answering } from './QuestionsPanel'
 import { getChatCommands, subscribeChatCommands, type ChatCommand } from '../../lib/studio'
 import { pushError } from '../../lib/toast'
@@ -30,10 +40,11 @@ import { impact, tap } from '../../ui/haptics'
 import { AttachmentChip, useMentionSet } from './Message'
 import { uploadLocalFile, type LocalFile } from './upload'
 import { useDictation } from './dictation'
-import { TI, vc } from './ui'
+import { ProviderLogo, TI, vc } from './ui'
 import {
   IconArrowUp, IconPlayerStopFilled, IconPlus, IconMicrophone, IconWaveSine, IconX, IconCheck, IconCornerUpRight, IconPuzzle,
-  IconPlaylistAdd, IconPlayerPlayFilled,
+  IconPlaylistAdd, IconPlayerPlayFilled, IconHome, IconFolder, IconFolderPlus, IconChecklist, IconTable, IconGhost2, IconGhostOff,
+  IconPinned, IconZzz,
 } from './icons'
 import { holdReload } from '../../shell/otaUpdates'
 
@@ -93,6 +104,103 @@ export interface ComposerProps {
   onFocus?: () => void
   /** The agent's questions are open (QuestionsPanel.tsx): the box is the typed answer. */
   answering?: Answering
+  /**
+   * A chat not started yet (web Composer's `destinations`): `$` also offers where it
+   * goes and the task it is for. Picking one takes the `$…` out of the words and
+   * hands them over, since they move to the new place's draft.
+   */
+  destinations?: {
+    projectId: string | null
+    taskId: string | null
+    /** A new folder's pick resolves once it is made (true) or refused (false: the question stays). */
+    onPick: (d: Destination, text: string, caret: number, token?: string) => Promise<boolean> | void
+    /** `$opus`: start on this model (the model chip shows it). */
+    onModel?: (d: Extract<Destination, { kind: 'model' }>) => void
+    /** `$pin`, `$snooze`: how the chat starts, sent with its first message. */
+    onStartOption?: (d: Extract<Destination, { kind: 'pin' | 'snooze' }>) => void
+    /** Pinned by `$pin` already. */
+    pinned?: boolean
+    /** The draft on screen: a question about another draft's words is dropped. */
+    draftKey?: string
+  }
+  /**
+   * A ghost chat. Its `/` and `$` menus are off (`allowCommands` false) but for one
+   * row, the way out: `$regular`, `$back`, `$keep`. Not started yet, it goes through
+   * `destinations.onPick`; started, `onKeep`.
+   */
+  ghost?: { started: boolean; onKeep?: () => void }
+}
+
+type MenuItem = { kind: 'dest'; d: Destination } | { kind: 'cmd'; c: ChatCommand }
+const itemKey = (it: MenuItem) => (it.kind === 'dest' ? it.d.key : it.c.cmd)
+const itemGroup = (it: MenuItem) => (it.kind === 'dest' ? destGroup(it.d) : it.c.kind === 'agent' ? 'Your agent skills' : 'Totem skills')
+const NO_PROVIDERS: ProviderRow[] = []
+const NO_CATALOGS: Record<string, ModelRow[]> = {}
+
+function DestIcon({ d }: { d: Destination }) {
+  if (d.kind === 'home') return <TI icon={IconHome} size={17} />
+  if (d.kind === 'ghost') return <TI icon={IconGhost2} size={17} />
+  if (d.kind === 'leave-ghost') return <TI icon={IconGhostOff} size={17} />
+  if (d.kind === 'new-folder') return <TI icon={IconFolderPlus} size={17} />
+  if (d.kind === 'model') return <ProviderLogo driver={d.provider.driver} name={d.provider.name} size={17} />
+  if (d.kind === 'pin') return <TI icon={IconPinned} size={17} />
+  if (d.kind === 'snooze') return <TI icon={IconZzz} size={17} />
+  if (d.kind === 'project') return d.project.icon || d.project.imageUrl ? <ProjectIcon p={d.project} size={17} /> : <TI icon={IconFolder} size={17} />
+  if (d.kind === 'task') return <TI icon={d.task.kind === 'sheet' ? IconTable : IconChecklist} size={17} />
+  return <TI icon={IconChecklist} size={17} />
+}
+
+/**
+ * A picked "New folder …" row (web NewFolderConfirm.tsx): in place of the menu, the
+ * question naming what will be made and where, the name still editable for a typo,
+ * Cancel and Create (Start there for a name a place there already has). Return creates.
+ */
+function NewFolderQuestion({ d, name, onName, existing, busy = false, held, onCreate, onCancel }: {
+  d: NewFolder
+  name: string
+  onName: (name: string) => void
+  existing?: Project
+  /** Create is under way: the name and Cancel hold still until the folder lands or is refused. */
+  busy?: boolean
+  held: string
+  onCreate: () => void
+  onCancel: () => void
+}) {
+  const { question, action, label, ready } = folderQuestion(d, name, existing, held)
+  return (
+    <View style={st.ask} accessibilityRole="none" accessibilityLabel={question}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={st.cmdIcon}><TI icon={IconFolderPlus} size={17} /></View>
+        <T size={14.5} weight={500} style={{ flex: 1 }} accessibilityRole="header">{question}</T>
+      </View>
+      <TextInput
+        value={name}
+        onChangeText={onName}
+        editable={!busy}
+        autoFocus
+        selectTextOnFocus
+        maxLength={80}
+        autoCorrect={false}
+        spellCheck={false}
+        returnKeyType="done"
+        submitBehavior="submit"
+        onSubmitEditing={() => { if (ready) onCreate() }}
+        keyboardAppearance="dark"
+        selectionColor={colors.accent}
+        placeholder={label}
+        placeholderTextColor={vc.faint}
+        style={st.askName}
+        accessibilityLabel={label}
+      />
+      <View style={st.askRow}>
+        {held ? <T size={12.5} color={vc.faint} style={{ flex: 1 }}>{held}</T> : <View style={{ flex: 1 }} />}
+        <Press style={[st.askBtn, busy && { opacity: 0.45 }]} disabled={busy} onPress={() => { tap(); onCancel() }} accessibilityLabel="Cancel" accessibilityState={{ disabled: busy }}><T size={14} weight={500} color={vc.soft}>Cancel</T></Press>
+        <Press style={[st.askBtn, st.askGo, !ready && st.sendOff]} disabled={!ready} onPress={() => { impact(); onCreate() }} accessibilityLabel={action} accessibilityState={{ disabled: !ready }}>
+          <T size={14} weight={600} color={ready ? '#0f1115' : colors.muted}>{action}</T>
+        </Press>
+      </View>
+    </View>
+  )
 }
 
 type Draft = DraftAttachment & { progress?: number; localUri?: string }
@@ -117,7 +225,7 @@ function rankCommands(catalog: ChatCommand[], prefix: string, term: string, alon
 }
 
 const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, ref) {
-  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, above, onVoice, busy, placeholder: idlePlaceholder = 'Ask Totem anything', allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, leftSlot, rightSlot, compacting, onFocus, answering } = props
+  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, above, onVoice, busy, placeholder: idlePlaceholder = 'Ask Totem anything', allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, leftSlot, rightSlot, compacting, onFocus, answering, destinations, ghost } = props
   const input = useRef<TextInput>(null)
   const { height } = useWindowDimensions()
   const [drafts, setDrafts] = useState<Draft[]>([])
@@ -207,12 +315,49 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   // A message that is only a Totem command still runs that skill on its own.
   const catalog = useSyncExternalStore(subscribeChatCommands, getChatCommands, getChatCommands)
   const known = useMentionSet()
-  const token = allowCommands && !dictation.state ? mentionAtCaret(value, Math.min(caret, value.length)) : null
+  // A ghost chat reads only `$`, for its way out (no skills, no places).
+  const ghostOnly = !allowCommands && !!ghost
+  const rawToken = (allowCommands || ghostOnly) && !dictation.state ? mentionAtCaret(value, Math.min(caret, value.length)) : null
+  const token = rawToken && (!ghostOnly || rawToken.prefix === '$') ? rawToken : null
   const query = token && token.start !== dismissed ? token : null
   // Only the token in an otherwise empty box can take a fill-mode skill's prefix.
   const alone = !!query && query.start === 0 && !value.slice(query.end).trim()
-  const matches = useMemo(() => (query ? rankCommands(catalog, query.prefix, query.term, alone) : []), [catalog, query?.prefix, query?.term, alone]) // eslint-disable-line react-hooks/exhaustive-deps
+  const matches = useMemo(() => (query && !ghostOnly ? rankCommands(catalog, query.prefix, query.term, alone) : []), [catalog, query?.prefix, query?.term, alone, ghostOnly]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!token) setDismissed(null) }, [token?.start]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // `$` in a chat not started yet: where it goes and which task it is for, before the `$` skills (web Composer).
+  const dollar = !!query && query.prefix === '$' && !!destinations && !ghostOnly
+  const projects = useChat((s) => s.projects)
+  const providers = useChat((s) => s.providers) || NO_PROVIDERS
+  const catalogs = useChat((s) => s.models) || NO_CATALOGS
+  // The tasks, only while the `$` menu is open (read once then, if no screen has yet): a
+  // started chat's composer never re-renders for the task board.
+  const { tasks: workTasks, sheetName } = useWorkTasksWhile(dollar)
+  const wantModels = dollar && !!destinations?.onModel && query!.term.length >= 2
+  // Every account's models, so `$opus` finds a model on any of them (the picker loads them the same way).
+  useEffect(() => { if (wantModels) for (const p of providers) ensureModels(p.id) }, [wantModels, providers])
+  const accounts = useMemo(() => providers.map((provider) => ({ provider, models: catalogs[provider.id] || [] })), [providers, catalogs])
+  const places = useMemo(() => (ghostOnly && query?.prefix === '$'
+    ? ghostDestinations(query.term, ghost!.started)
+    : dollar && destinations
+    ? rankDestinations({
+      projects, tasks: workTasks, projectId: destinations.projectId, taskId: destinations.taskId,
+      models: destinations.onModel ? accounts : [], startOptions: !!destinations.onStartOption, pinned: destinations.pinned,
+      snoozePresets: chatSnoozePresets(),
+    }, query!.term, value.slice(query!.start + 1, query!.end))
+      // `$task`'s task line is the web's alone so far: the app offers no New task row.
+      .filter((d) => d.kind !== 'new-task')
+    : []), [value, ghostOnly, dollar, query?.prefix, query?.term, query?.start, query?.end, ghost?.started, projects, workTasks, accounts, destinations?.projectId, destinations?.taskId, destinations?.pinned, !!destinations?.onModel, !!destinations?.onStartOption]) // eslint-disable-line react-hooks/exhaustive-deps
+  const items: MenuItem[] = menuRows(places, matches, query?.term ?? '')
+  const here = destinations?.projectId ? projects.find((p) => p.id === destinations.projectId) : undefined
+
+  // A "New folder …" row picked from `$`: it asks first, with the token's place, the words it was picked over and the draft they are.
+  const [confirming, setConfirming] = useState<null | { d: NewFolder; name: string; start: number; end: number; value: string; draftKey?: string }>(null)
+  const [creating, setCreating] = useState(false)
+  // Only while the same words are in the same draft: typing on, or another draft, drops the question.
+  const asking = confirming && confirming.value === value && destinations && confirming.draftKey === destinations.draftKey ? confirming : null
+  useEffect(() => { if (confirming && !asking) setConfirming(null) }, [confirming, asking])
+  const existing = asking ? sameNamed(projects, asking.d, asking.name) : undefined
 
   function placeCaret(next: string, pos: number) {
     onChange(next)
@@ -229,9 +374,63 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     placeCaret(next, pos)
   }
 
-  function startMention() {
+  function chooseItem(it: MenuItem) {
+    if (it.kind === 'cmd') { chooseCommand(it.c); return }
+    if (!query) return
+    // Only a move waits for uploads: a model, pin, snooze or Keep leaves the files where they are.
+    if (placeHeld && !stays(it.d)) return
+    tap()
+    const { value: next, caret: pos } = stripToken(value, query.start, query.end)
+    if (it.d.kind === 'leave-ghost' && it.d.started) {
+      setDismissed(null)
+      placeCaret(next, pos)
+      ghost?.onKeep?.()
+      return
+    }
+    if (!destinations) return
+    // A new folder asks first, so a typo makes nothing: the menu becomes the question.
+    if (it.d.kind === 'new-folder') { setConfirming({ d: it.d, name: it.d.name, start: query.start, end: query.end, value, draftKey: destinations.draftKey }); return }
+    setDismissed(null)
+    // These change how the chat starts, not where: the words stay in this draft.
+    if (it.d.kind === 'model') { placeCaret(next, pos); destinations.onModel?.(it.d); return }
+    if (it.d.kind === 'pin' || it.d.kind === 'snooze') { placeCaret(next, pos); destinations.onStartOption?.(it.d); return }
+    destinations.onPick(it.d, next, pos)
+  }
+
+  /** Create: only now is the folder made (or, named like a place that is there, that place picked) and the chat moved. */
+  async function createFolder() {
+    if (!asking || !destinations || placeHeld || creating) return
+    const picked = folderPick(projects, asking.d, asking.name)
+    if (!picked) return
+    const { value: next, caret: pos } = stripToken(value, asking.start, asking.end)
+    const made = destinations.onPick(picked, next, pos, value.slice(asking.start, asking.end))
+    if (made) {
+      // The folder is being made: the question waits, saying so; refused, it stays to try again or Cancel.
+      setCreating(true)
+      let ok = false
+      try { ok = await made } finally { setCreating(false) }
+      if (!ok) return
+    }
+    setConfirming(null)
+    setDismissed(null)
+  }
+
+
+  /** Cancel: nothing made, the `$…` left as typed and the caret back on it, so the menu offers it again. */
+  function cancelFolder() {
+    // Once Create is under way the folder is being made; the question goes when it lands.
+    if (creating) return
+    const at = asking?.end ?? value.length
+    setConfirming(null)
+    setDismissed(null)
+    setCaret(at)
+    selection.current = { start: at, end: at }
+    requestAnimationFrame(() => { input.current?.focus(); (input.current as any)?.setSelection?.(at, at) })
+  }
+
+  function startMention(prefix: '/' | '$' = '/') {
     const sep = value && !/\s$/.test(value) ? ' ' : ''
-    const next = `${value}${sep}/`
+    const next = `${value}${sep}${prefix}`
     setDismissed(null)
     placeCaret(next, next.length)
   }
@@ -241,9 +440,10 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     { id: 'photos', title: 'Photo library', image: 'photo.on.rectangle' },
     { id: 'camera', title: 'Take a photo', image: 'camera' },
     { id: 'files', title: 'Add files', image: 'paperclip' },
-    ...(allowCommands && catalog.length ? [{
+    ...(allowCommands && (catalog.length || destinations) ? [{
       id: 'skills', title: '', displayInline: true, subactions: [
-        { id: 'skill', title: 'Use a skill', subtitle: 'Or type / anywhere in the message', image: 'sparkles' },
+        ...(catalog.length ? [{ id: 'skill', title: 'Use a skill', subtitle: 'Or type / anywhere in the message', image: 'sparkles' }] : []),
+        ...(destinations ? [{ id: 'place', title: 'Put it in a folder or task', subtitle: 'Or type $ anywhere in the message', image: 'folder' }] : []),
       ],
     }] : []),
   ]
@@ -253,12 +453,15 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     else if (id === 'camera') takePhoto().catch((e) => pushError(e.message))
     else if (id === 'files') pickFiles().catch((e) => pushError(e.message))
     else if (id === 'skill') startMention()
+    else if (id === 'place') startMention('$')
   }
 
   // --- sending ------------------------------------------------------------------
   const uploading = drafts.some((d) => d.status === 'uploading')
   const failed = drafts.some((d) => d.status === 'error')
   const ready = drafts.filter((d) => d.status === 'ready' && d.uploaded).map((d) => d.uploaded!)
+  // A pick that moves the draft waits for its files (web Composer's placeHeld).
+  const placeHeld = placeHeldBy(uploading, failed)
   const unfinished = drafts.length - ready.length
   // Files still uploading (or failed) live only here: they hold off an over-the-air reload (shell/otaUpdates.tsx).
   const pendingFiles = unfinished > 0
@@ -335,30 +538,46 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
 
   return (
     <View>
-    {matches.length > 0 ? (
+    {asking ? (
+      <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(100)} style={st.cmdMenu}>
+        <NewFolderQuestion d={asking.d} name={asking.name} onName={(name) => setConfirming((c) => (c ? { ...c, name } : c))}
+          existing={existing} busy={creating} held={creating ? `Creating “${cleanFolderName(asking.name)}”…` : placeHeld} onCreate={() => { void createFolder() }} onCancel={cancelFolder} />
+      </Animated.View>
+    ) : items.length > 0 ? (
       <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(100)} style={st.cmdMenu}>
         <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: Math.min(300, Math.round(height * 0.32)) }} contentContainerStyle={{ padding: 6 }}>
-          {matches.map((c, i) => {
-            const group = c.kind === 'agent' ? 'Your agent skills' : 'Totem skills'
-            const prev = i > 0 ? (matches[i - 1].kind === 'agent' ? 'Your agent skills' : 'Totem skills') : ''
+          {items.map((it, i) => {
+            const group = itemGroup(it)
+            const prev = i > 0 ? itemGroup(items[i - 1]) : ''
+            const held = it.kind === 'dest' && !stays(it.d) && !!placeHeld
             return (
-              <React.Fragment key={c.cmd}>
+              <React.Fragment key={itemKey(it)}>
                 {group !== prev ? <T size={12} color={vc.faint} style={{ paddingTop: i ? 10 : 4, paddingBottom: 4, paddingHorizontal: 10 }}>{group}</T> : null}
-                <Press style={st.cmd} onPress={() => chooseCommand(c)} accessibilityLabel={`${c.cmd}: ${c.desc}`}>
-                  <View style={st.cmdIcon}>{c.kind === 'agent' || !c.icon ? <TI icon={IconPuzzle} size={17} /> : <Hi icon={c.icon} size={17} color={vc.soft} />}</View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-                      <T size={14} style={{ fontFamily: fonts.mono }} numberOfLines={1}>{c.cmd}</T>
-                      {c.source ? <T size={11} color={vc.faint}>{c.source}</T> : null}
+                {it.kind === 'dest' ? (
+                  <Press style={[st.cmd, held && { opacity: 0.5 }]} onPress={() => chooseItem(it)} accessibilityLabel={`${destTitle(it.d)}: ${(held && placeHeld) || destDesc(it.d, { sheetName, here, forTask: !!destinations?.taskId })}`} accessibilityState={{ disabled: held }}>
+                    <View style={st.cmdIcon}><DestIcon d={it.d} /></View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <T size={14.5} numberOfLines={1}>{destTitle(it.d)}</T>
+                      <T size={12.5} color={vc.faint} numberOfLines={2}>{(held && placeHeld) || destDesc(it.d, { sheetName, here, forTask: !!destinations?.taskId })}</T>
                     </View>
-                    <T size={12.5} color={vc.faint} numberOfLines={1}>{c.desc}</T>
-                  </View>
-                </Press>
+                  </Press>
+                ) : (
+                  <Press style={st.cmd} onPress={() => chooseItem(it)} accessibilityLabel={`${it.c.cmd}: ${it.c.desc}`}>
+                    <View style={st.cmdIcon}>{it.c.kind === 'agent' || !it.c.icon ? <TI icon={IconPuzzle} size={17} /> : <Hi icon={it.c.icon} size={17} color={vc.soft} />}</View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+                        <T size={14} style={{ fontFamily: fonts.mono }} numberOfLines={1}>{it.c.cmd}</T>
+                        {it.c.source ? <T size={11} color={vc.faint}>{it.c.source}</T> : null}
+                      </View>
+                      <T size={12.5} color={vc.faint} numberOfLines={1}>{it.c.desc}</T>
+                    </View>
+                  </Press>
+                )}
               </React.Fragment>
             )
           })}
         </ScrollView>
-        <Press style={st.cmdClose} hitSlop={8} onPress={() => { tap(); setDismissed(query!.start) }} accessibilityLabel="Close the skills menu">
+        <Press style={st.cmdClose} hitSlop={8} onPress={() => { tap(); setDismissed(query!.start) }} accessibilityLabel={dollar ? 'Close the menu' : 'Close the skills menu'}>
           <TI icon={IconX} size={14} color={vc.faint} />
         </Press>
       </Animated.View>
@@ -392,7 +611,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
           {...(runs ? {} : { value })}
           onChangeText={(v) => { onChange(v); if (v.length !== value.length) setCaret(selection.current.end + v.length - value.length) }}
           onSelectionChange={(e) => { selection.current = e.nativeEvent.selection; setCaret(e.nativeEvent.selection.end) }}
-          onFocus={onFocus}
+          // Back in the box, the question about a new folder goes (Cancel, or a tap on the words).
+          onFocus={() => { if (confirming && !creating) setConfirming(null); onFocus?.() }}
           placeholder={placeholder}
           placeholderTextColor={vc.faint}
           keyboardAppearance="dark"
@@ -517,5 +737,13 @@ const st = StyleSheet.create({
   },
   cmd: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingVertical: 7, paddingLeft: 10, paddingRight: 30, borderRadius: 10 },
   cmdIcon: { width: 32, height: 32, borderRadius: 8, backgroundColor: '#12141b', alignItems: 'center', justifyContent: 'center' },
+  ask: { padding: 12, gap: 10 },
+  askName: {
+    color: colors.text, fontSize: 16, fontFamily: fonts[400], height: 40, paddingHorizontal: 12, borderRadius: 10,
+    borderWidth: 1, borderColor: vc.line, backgroundColor: '#12141b',
+  },
+  askRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  askBtn: { height: 36, paddingHorizontal: 14, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  askGo: { backgroundColor: colors.text },
   cmdClose: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: vc.raise },
 })

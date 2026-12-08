@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  afterDone, buildList, clearScope, compareListItems, rollsOnCompletion, sectionFor, sheetAsTaskPriority, sheetDone, sheetDoneToday, sheetMarkOf, sheetName, sheetSnoozed, SHEET_PRIORITY_WORD, urgency, withSheetMark,
+  afterDone, buildList, clearScope, SECTION_ORDER, compareListItems, rollsOnCompletion, sectionFor, sheetAsTaskPriority, sheetDone, sheetDoneToday, sheetMarkOf, sheetName, sheetSnoozed, SHEET_PRIORITY_WORD, urgency, withSheetMark,
   type ListItem, type TaskList,
 } from './board'
 import type { SheetFeed, SheetItem, Todo } from './types'
@@ -51,12 +51,13 @@ function inNewYork() {
 }
 
 describe('buildList', () => {
-  it('groups open tasks Overdue, Today, Upcoming, No date by the local day', () => {
+  it('groups open tasks Today, Overdue, Upcoming, No date by the local day: today first, then everything not due today', () => {
     const list = buildList([
       todo({ id: 'none' }), todo({ id: 'late', dueDate: '2026-11-01' }), todo({ id: 'soon', dueDate: '2026-11-09' }),
       todo({ id: 'now', dueDate: '2026-11-04' }),
     ], [], { now: NOW })
-    expect(shape(list)).toEqual(['overdue: late', 'today: now', 'upcoming: soon', 'nodate: none'])
+    expect(shape(list)).toEqual(['today: now', 'overdue: late', 'upcoming: soon', 'nodate: none'])
+    expect(SECTION_ORDER).toEqual(['today', 'overdue', 'upcoming', 'nodate'])
     expect(list.completed).toEqual([])
   })
 
@@ -86,8 +87,8 @@ describe('buildList', () => {
       row({ row: 10, id: 'row-undated' }),
     ], { now: NOW })
     expect(shape(list)).toEqual([
-      'overdue: row-late task-late',
       'today: row-today',
+      'overdue: row-late task-late',
       'upcoming: row-soon task-later',
       'nodate: row-undated',
     ])
@@ -168,7 +169,7 @@ describe('buildList', () => {
   it('reads "today" from the local calendar across midnight', () => {
     const tasks = [todo({ id: 'wed', dueDate: '2026-11-04' }), todo({ id: 'thu', dueDate: '2026-11-05' })]
     expect(shape(buildList(tasks, [], { now: new Date(2026, 10, 4, 23, 59, 59) }))).toEqual(['today: wed', 'upcoming: thu'])
-    expect(shape(buildList(tasks, [], { now: new Date(2026, 10, 5, 0, 0, 1) }))).toEqual(['overdue: wed', 'today: thu'])
+    expect(shape(buildList(tasks, [], { now: new Date(2026, 10, 5, 0, 0, 1) }))).toEqual(['today: thu', 'overdue: wed'])
   })
 
   it('keeps the local day in the evening, when UTC has already moved on', () => {
@@ -191,7 +192,7 @@ describe('buildList', () => {
     const midnight = new Date(y, m, d).getTime()
     expect((new Date(y, m, d + 1).getTime() - midnight) / 3_600_000).toBe(hours)
     const tasks = [todo({ id: 'before', dueDate: before }), todo({ id: 'today', dueDate: today }), todo({ id: 'after', dueDate: after })]
-    const expected = ['overdue: before', 'today: today', 'upcoming: after']
+    const expected = ['today: today', 'overdue: before', 'upcoming: after']
     expect(shape(buildList(tasks, [], { now: new Date(y, m, d, 0, 30) }))).toEqual(expected)
     expect(shape(buildList(tasks, [], { now: new Date(y, m, d, 23, 30) }))).toEqual(expected)
   })
@@ -327,5 +328,22 @@ describe('clearScope', () => {
     expect(clearScope([{ dueDate: '2026-11-04' }], 1, '2026-11-04', {})).toBeNull()
     expect(clearScope([{ dueDate: '2026-11-01' }], 1, '2026-11-04', {})).toBeNull()
     expect(clearScope([], 3, '2026-11-04', { filtered: true })).toBeNull()
+  })
+})
+
+describe('a part of the due day', () => {
+  it('orders a day morning, midday, night, then any time, before urgency, and leaves sheet rows with the any-time tasks', () => {
+    const list = buildList([
+      todo({ id: 'any', dueDate: '2026-11-04', priority: 4 }),
+      todo({ id: 'night', dueDate: '2026-11-04', dueWhen: 'night' }),
+      todo({ id: 'morning', dueDate: '2026-11-04', dueWhen: 'morning' }),
+      todo({ id: 'midday', dueDate: '2026-11-04', dueWhen: 'midday' }),
+      todo({ id: 'tomorrow-am', dueDate: '2026-11-05', dueWhen: 'morning' }),
+      todo({ id: 'tomorrow', dueDate: '2026-11-05', priority: 4 }),
+    ], [row({ row: 3, dueDate: '2026-11-04', priority: 1 })], { now: NOW })
+    expect(shape(list)).toEqual([
+      'today: morning midday night any sheet:0:3:0000abcd',
+      'upcoming: tomorrow-am tomorrow',
+    ])
   })
 })

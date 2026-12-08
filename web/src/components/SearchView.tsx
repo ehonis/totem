@@ -15,7 +15,7 @@ import {
 } from '../icons'
 import './search.css'
 
-// Highlight markers from search/index.mjs.
+// Highlight markers from search/index.ts.
 const MARK_START = '\u0002'
 const MARK_END = '\u0003'
 

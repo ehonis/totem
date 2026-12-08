@@ -29,7 +29,7 @@ Photos within seconds and there's no backlog to track. Plugging into the **Linux
 box** works when the Mac is shut, which it usually is — but the photos then wait
 for a laptop lid.
 
-Both paths run **the same engine**. `sync.mjs`, the ledger, and the EXIF date
+Both paths run **the same engine**. `sync.ts`, the ledger, and the EXIF date
 parsing are identical; only how the card arrives differs:
 
 | | Linux | macOS |
@@ -73,12 +73,12 @@ Shared by both machines:
 
 | Thing | Where |
 |---|---|
-| Card pull | `camera/sync.mjs` |
-| Shot-date parsing | `camera/exif.mjs` |
-| Dedupe + naming | `camera/ledger.mjs` |
-| Path defaults per platform | `camera/paths.mjs` |
-| Archive-on-import | `camera/ack.mjs` |
-| Tests | `camera/*.test.mjs` — `npm test` |
+| Card pull | `camera/sync.ts` |
+| Shot-date parsing | `camera/exif.ts` |
+| Dedupe + naming | `camera/ledger.ts` |
+| Path defaults per platform | `camera/paths.ts` |
+| Archive-on-import | `camera/ack.ts` |
+| Tests | `camera/*.test.ts` — `npm test` |
 
 Linux only:
 
@@ -88,14 +88,14 @@ Linux only:
 | Unit | `camera/systemd/totem-camera-sync@.service` |
 | node resolver (root, no `HOME`) | `camera/run-sync.sh` → `/usr/local/lib/totem-camera/` |
 | node resolver (non-login shell) | `camera/with-node.sh` |
-| Totem reporting | `camera/report.mjs` + the `camera-sync` runner |
+| Totem reporting | `camera/report.ts` + the `camera-sync` runner |
 | Installer | `camera/install.sh` |
 
 macOS only:
 
 | Thing | Where |
 |---|---|
-| Find a mounted card | `camera/volumes.mjs` |
+| Find a mounted card | `camera/volumes.ts` |
 | Mount-triggered pull | `camera/mac/totem-camera-pull.sh` + `com.totem.camera-pull.plist` |
 | Import into Photos | `camera/mac/totem-photo-import.sh` + `com.totem.photo-import.plist` |
 | Installer | `camera/mac/install-mac.sh` |
@@ -189,7 +189,7 @@ Steps 3–7 are identical on both machines — it's the same code.
 
 1. udev sees a USB volume with a filesystem and starts
    `totem-camera-sync@sdb1.service`.
-2. `sync.mjs` mounts the card **read-only** at a private temp path.
+2. `sync.ts` mounts the card **read-only** at a private temp path.
 3. No `DCIM` folder → exits silently. This is what plugging in a memory stick
    does.
 4. Every JPEG under `DCIM` is checked against the ledger's **cheap key**
@@ -210,7 +210,7 @@ Steps 3–7 are identical on both machines — it's the same code.
 
 1. macOS mounts the card under `/Volumes` and launchd fires
    `com.totem.camera-pull`.
-2. `volumes.mjs` looks for a volume with a `DCIM` folder, skipping the boot
+2. `volumes.ts` looks for a volume with a `DCIM` folder, skipping the boot
    volume, Time Machine, disk images and network shares. Nothing found → exits
    silently, which is what mounting anything else does.
 3. …same steps 3–7, except there is nothing to mount or unmount: macOS already
@@ -226,14 +226,14 @@ On the Linux box:
 ```sh
 journalctl -f -u 'totem-camera-sync@*'          # the pull, live
 ls -R ~/Pictures/camera-inbox                    # what is waiting for the Mac
-sudo camera/sync.mjs --path /media/somewhere --dry-run
+sudo camera/sync.ts --path /media/somewhere --dry-run
 ```
 
 On the Mac (both agents log to the same file):
 
 ```sh
 tail -f ~/Library/Logs/totem-photo-import.log
-~/.local/lib/totem-camera/with-node.sh ~/.local/lib/totem-camera/volumes.mjs   # what it thinks is a camera
+~/.local/lib/totem-camera/with-node.sh ~/.local/lib/totem-camera/volumes.ts   # what it thinks is a camera
 launchctl kickstart -k gui/$(id -u)/com.totem.photo-import   # import now
 launchctl kickstart -k gui/$(id -u)/com.totem.camera-pull    # re-scan volumes now
 launchctl print gui/$(id -u)/com.totem.camera-pull | head -20 # is it loaded?
@@ -265,7 +265,7 @@ Read by both agents on every run.
 | `REMOTE_HOST` | none; required unless `--local-only` | The Linux box's tailnet hostname, where to rsync from |
 | `REMOTE_USER` | the Mac's own username | Account on the Linux box that owns the Totem checkout |
 | `REMOTE_STAGING` | `/home/$REMOTE_USER/Pictures/camera-inbox` | Linux staging dir; must match `/etc/default/totem-camera` |
-| `REMOTE_REPO` | `/home/$REMOTE_USER/projects/totem` | The Totem checkout on the Linux box (for `ack.mjs`) |
+| `REMOTE_REPO` | `/home/$REMOTE_USER/projects/totem` | The Totem checkout on the Linux box (for `ack.ts`) |
 | `REMOTE_INBOX` | `~/Pictures/TotemCameraInbox` | Where its photos land |
 | `BATCH` | `80` | Files per `osascript` import call |
 | `LIB_DIR` | `~/.local/lib/totem-camera` | The installed engine |
@@ -281,7 +281,7 @@ Read by both agents on every run.
 
 ### Narrowing to just the XZ-1
 
-The rule deliberately matches **any** USB volume, and `sync.mjs` decides using
+The rule deliberately matches **any** USB volume, and `sync.ts` decides using
 the presence of `DCIM`. Guessing the camera's storage-mode USB id wrong would
 mean the whole thing silently never fires, which is the worst possible failure
 for something whose promise is that you don't think about it. The broad match
@@ -334,7 +334,7 @@ does support XZ-1 ORF files.
 
 **`StartOnMount` fires on everything.** Disk images, Time Machine, SMB shares,
 USB sticks — every mount starts `totem-camera-pull.sh`. It has to be a
-sub-second silent no-op in all those cases, which is why `volumes.mjs` has both a
+sub-second silent no-op in all those cases, which is why `volumes.ts` has both a
 skip list and a 4-second per-volume probe timeout: a hung network mount must not
 hang the scan, and the scan may well have been triggered *by* that mount.
 

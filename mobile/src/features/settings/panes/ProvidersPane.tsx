@@ -12,6 +12,7 @@ import { T } from '../../../ui/Text'
 import { Btn, Press } from '../../../ui/kit'
 import { ProviderLogo } from '../../chat/ui'
 import { IntegrationSection } from '../integrations'
+import { ComputersSection } from '../providers/ComputersSection'
 import {
   FALLBACK_PROVIDER, accountLine, addAccount, changeDefaultModel, ensureModels, loadProviders, makeDefault,
   toggleEnabled, useProviders, type Provider,
@@ -212,6 +213,7 @@ export default function ProvidersPane(_: { target?: string }) {
         <>
           <Defaults />
           <Accounts />
+          <ComputersSection />
           <ApiKeys data={ai} onSaved={setAi} />
           <IntegrationSection
             id="cliproxy"

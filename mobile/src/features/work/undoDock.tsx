@@ -1,26 +1,18 @@
-// The drawer's Undo line, drawn in its foot (AppDrawer) rather than in the list:
-// a row removed halfway down a long drawer would otherwise take its Undo out of
-// sight with it. One line at a time, as on the Tasks page (undo.ts). A discarded
-// draft's line (features/chat/appDrafts.ts) shows here.
+// The app's Undo line, drawn in the dock that undoDockState.ts says he can see: the
+// drawer's foot (AppDrawer) or the chat screen, over its composer (ChatScreen).
 import React, { useCallback, useSyncExternalStore } from 'react'
 import { View } from 'react-native'
-import { UndoLine, type UndoState } from '../todos/detail/bits'
+import { UndoLine } from '../todos/detail/bits'
+import { currentUndo, dockOf, isDrawerOpen, showUndo, subscribeUndo, type UndoDock } from './undoDockState'
 
-let line: UndoState | null = null
-const subs = new Set<() => void>()
-const subscribe = (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn) } }
+export { showUndo, type DockedLine, type UndoDock } from './undoDockState'
 
-export function showUndo(next: UndoState | null) {
-  const was = line
-  line = next
-  subs.forEach((fn) => fn())
-  // A pressed line is closed before its action runs; onGone waits for that.
-  if (was?.onGone && was !== next) setTimeout(was.onGone, 0)
-}
-
-export function DockedUndo() {
-  const undo = useSyncExternalStore(subscribe, () => line, () => line)
+/** The line, if it is drawn here: the drawer's foot (the default) or the chat screen. */
+export function DockedUndo({ where = 'drawer' }: { where?: UndoDock }) {
+  const undo = useSyncExternalStore(subscribeUndo, currentUndo, currentUndo)
+  const open = useSyncExternalStore(subscribeUndo, isDrawerOpen, isDrawerOpen)
   const done = useCallback(() => showUndo(null), [])
-  if (!undo) return null
-  return <View style={{ paddingTop: 8 }}><UndoLine undo={undo} onDone={done} /></View>
+  if (!undo || dockOf(undo, open) !== where) return null
+  // On the chat screen it sits over the composer, spaced like the other rows docked there (HandoffBar's 6).
+  return <View style={where === 'chat' ? { marginBottom: 8 } : { paddingTop: 8 }}><UndoLine undo={undo} onDone={done} /></View>
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { attachmentWord } from './Actions'
 import type { Message } from './api'
-import { initials, layoutThread, listTime, mergeLatest, prependOlder, previewText, reactionLabel } from './format'
+import { badgeLabel, displayTitle, firstName, formatHandle, highlightParts, initials, joinWords, jumboEmoji, layoutThread, listTime, mergeLatest, prependOlder, previewText, reactionLabel, receiptText, settlePending, snippetAround, tapbackBadges, upsertPending } from './format'
 
 const NOW = new Date(2026, 9, 5, 15, 0) // Mon 5 Oct 2026, 3 pm local
 
@@ -81,5 +82,152 @@ describe('small labels', () => {
     expect(initials('Ada Lovelace')).toBe('AL')
     expect(initials('Ada')).toBe('A')
     expect(initials('+1 (555) 000-1234')).toBe('#')
+  })
+})
+
+
+describe('names and numbers', () => {
+  it('formats North American numbers and leaves the rest alone', () => {
+    expect(formatHandle('+15550101001')).toBe('+1 (555) 010-1001')
+    expect(formatHandle('5550101001')).toBe('(555) 010-1001')
+    expect(formatHandle('sam@example.com')).toBe('sam@example.com')
+    expect(formatHandle('+447700900123')).toBe('+447700900123')
+    expect(formatHandle('12345')).toBe('12345')
+    expect(displayTitle('+15550107788')).toBe('+1 (555) 010-7788')
+    expect(displayTitle('Weekend Climb')).toBe('Weekend Climb')
+    expect(firstName('Maya Chen')).toBe('Maya')
+    expect(firstName('+15550107788')).toBe('+1 (555) 010-7788')
+  })
+})
+
+describe('jumboEmoji', () => {
+  it('counts one to three emoji and nothing else', () => {
+    expect(jumboEmoji('👍')).toBe(1)
+    expect(jumboEmoji('🙋‍♀️🔥')).toBe(2)
+    expect(jumboEmoji('👍🏽👍🏽👍🏽')).toBe(3)
+    expect(jumboEmoji('🇺🇸')).toBe(1)
+    expect(jumboEmoji('👍👍👍👍')).toBe(0)
+    expect(jumboEmoji('ok 👍')).toBe(0)
+    expect(jumboEmoji('1')).toBe(0)
+    expect(jumboEmoji('')).toBe(0)
+  })
+})
+
+describe('tapbackBadges', () => {
+  it('one badge per distinct reaction, the owner’s marked', () => {
+    const badges = tapbackBadges([
+      { by: 'Sofia Alvarez', type: 'love', kind: 'loved' },
+      { by: 'Leo Park', type: 'like', kind: 'liked' },
+      { by: 'Me', fromMe: true, type: 'like', kind: 'liked' },
+      { by: 'Maya Chen', type: 'emoji', emoji: '🔥', kind: 'reacted 🔥 to' },
+    ])
+    expect(badges.map((b) => [b.key, b.people.length, b.mine])).toEqual([['love', 1, false], ['like', 2, true], ['emoji:🔥', 1, false]])
+    expect(badgeLabel(badges[1])).toBe('Liked by Leo and you')
+    expect(badgeLabel(badges[2])).toBe('Reacted 🔥 by Maya')
+  })
+  it('reads an older server’s verbs', () => {
+    expect(tapbackBadges([{ by: 'Ada', kind: 'laughed at' }])[0].type).toBe('laugh')
+  })
+})
+
+describe('receiptText', () => {
+  it('Not Delivered, Read (one-to-one only), Sent as Text Message, Delivered', () => {
+    expect(receiptText({ failed: true }, false)).toBe('Not Delivered')
+    expect(receiptText({ readAt: at(14, 30).toISOString(), deliveredAt: at(14, 0).toISOString() }, false, NOW)).toMatch(/^Read 2.*30/)
+    expect(receiptText({ readAt: at(14, 30).toISOString(), deliveredAt: at(14, 0).toISOString() }, true, NOW)).toBe('Delivered')
+    expect(receiptText({ downgraded: true, deliveredAt: at(14, 0).toISOString() }, false)).toBe('Sent as Text Message')
+    expect(receiptText({}, false)).toBe(null)
+  })
+})
+
+describe('search helpers', () => {
+  it('marks every hit, case-insensitively, and keeps the text whole', () => {
+    const parts = highlightParts('New rope came in, rope!', 'ROPE')
+    expect(parts.map((p) => p.text).join('')).toBe('New rope came in, rope!')
+    expect(parts.filter((p) => p.hit).map((p) => p.text)).toEqual(['rope', 'rope'])
+    expect(highlightParts('a.b', '.')).toEqual([{ text: 'a.b', hit: false }])
+  })
+  it('starts a long message near its first hit', () => {
+    expect(snippetAround(`${'x'.repeat(200)} needle`, 'needle', 10).startsWith('…')).toBe(true)
+  })
+})
+
+describe('layoutThread with status lines', () => {
+  it('a group event or an unsent message ends the run around it', () => {
+    const a = msg(at(10, 0))
+    const ev = msg(at(10, 1), { event: 'Leo left the conversation.', text: '' })
+    const b = msg(at(10, 2))
+    const items = layoutThread([a, ev, b], true, NOW)
+    expect(items.map((i) => [i.first, i.last, i.showSender])).toEqual([[true, true, true], [true, true, false], [true, true, true]])
+  })
+})
+
+
+describe('upsertPending', () => {
+  it('keeps a batch in send order while each bubble updates (photo, then words)', () => {
+    let list = [{ tempId: 'f1', state: 'sending' }, { tempId: 'f2', state: 'sending' }, { tempId: 't1', state: 'sending' }]
+    // The first photo's upload is retried, then the words start: nothing moves.
+    list = upsertPending(list, { tempId: 'f1', state: 'sending' })
+    list = upsertPending(list, { tempId: 't1', state: 'failed' })
+    expect(list.map((p) => p.tempId)).toEqual(['f1', 'f2', 't1'])
+    expect(list[2].state).toBe('failed')
+    expect(upsertPending(list, { tempId: 'n', state: 'sending' }).map((p) => p.tempId)).toEqual(['f1', 'f2', 't1', 'n'])
+  })
+})
+
+
+describe('attachmentWord', () => {
+  const base = { id: 1, text: '', attachments: [], reactions: [] } as any
+  const file = (mime: string | null, extra = {}) => ({ id: 1, name: 'a.bin', mime, bytes: 1, sticker: false, ...extra })
+  it('names a wordless message by what it carries', () => {
+    expect(attachmentWord({ ...base, attachments: [file('image/jpeg')] })).toBe('Photo')
+    expect(attachmentWord({ ...base, attachments: [file('image/jpeg'), file('image/png')] })).toBe('2 photos')
+    expect(attachmentWord({ ...base, attachments: [file('video/mp4')] })).toBe('Video')
+    expect(attachmentWord({ ...base, audio: true, attachments: [file('audio/x-caf')] })).toBe('Voice message')
+    expect(attachmentWord({ ...base, attachments: [file('application/pdf', { name: 'lease.pdf' })] })).toBe('lease.pdf')
+    expect(attachmentWord({ ...base, attachments: [file('image/png', { sticker: true })] })).toBe('Sticker')
+  })
+})
+
+describe('settlePending', () => {
+  const row = (id: number, text: string, extra = {}) => ({ id, fromMe: true, text, attachments: [], reactions: [], ...extra }) as any
+  it('an earlier identical message never settles a new bubble', () => {
+    const pending = [{ tempId: 'b', text: 'ok', after: 10 }]
+    expect(settlePending(pending, [row(9, 'ok'), row(10, 'hi')]).settled).toEqual([])
+    expect(settlePending(pending, [row(9, 'ok'), row(11, 'ok')]).settled).toEqual(pending)
+  })
+  it('two quick identical messages need two rows', () => {
+    const pending = [{ tempId: 'a', text: 'ok', after: 10 }, { tempId: 'b', text: 'ok', after: 10 }]
+    const one = settlePending(pending, [row(11, 'ok')])
+    expect(one.settled.map((p) => p.tempId)).toEqual(['a'])
+    expect(one.keep.map((p) => p.tempId)).toEqual(['b'])
+  })
+  it('a row a send already named is not taken by another bubble', () => {
+    const pending = [{ tempId: 'a', text: 'ok', after: 10 }, { tempId: 'b', text: 'ok', after: 10, messageId: 11 }]
+    const out = settlePending(pending, [row(11, 'ok')])
+    expect(out.settled.map((p) => p.tempId)).toEqual(['b'])
+    expect(out.keep.map((p) => p.tempId)).toEqual(['a'])
+  })
+  it('a bubble whose send named its row waits for that row', () => {
+    const pending = [{ tempId: 'a', text: 'ok', after: 10, messageId: 12 }]
+    expect(settlePending(pending, [row(11, 'ok')]).settled).toEqual([])
+    expect(settlePending(pending, [row(11, 'ok'), row(12, 'ok')]).settled).toEqual(pending)
+  })
+  it('a file settles by the name the bridge staged', () => {
+    const pending = [{ tempId: 'f', text: '', after: 10, file: { name: 'IMG_1.jpg' } }]
+    const att = { id: 1, name: 'IMG_1.jpg', mime: 'image/jpeg', bytes: 1, sticker: false }
+    expect(settlePending(pending, [row(11, '', { attachments: [att] })]).settled).toEqual(pending)
+    expect(settlePending(pending, [row(9, '', { attachments: [att] })]).settled).toEqual([])
+  })
+})
+
+describe('joinWords', () => {
+  it('puts back words that failed without dropping or doubling what was typed since', () => {
+    expect(joinWords('A', '')).toBe('A')
+    expect(joinWords('A', 'B')).toBe('A\nB')
+    expect(joinWords('A', 'A')).toBe('A')
+    expect(joinWords('A', 'A\nB')).toBe('A\nB')
+    // A short word inside what was typed since is not the same words.
+    expect(joinWords('ok', 'okay then')).toBe('ok\nokay then')
   })
 })

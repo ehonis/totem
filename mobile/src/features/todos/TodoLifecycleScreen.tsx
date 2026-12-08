@@ -81,7 +81,9 @@ function Panels({ panel }: { panel: Exclude<Panel, 'archive'> }) {
   }
   async function saveRetention() {
     setError(''); setNotice('')
-    try { await updateTodoPreferences(prefs); setNotice('Retention settings saved.'); success(); void loadBoard() }
+    // Only what this sheet edits: the snooze options ride on the same preferences, and a copy read before they changed would put them back.
+    const { autoArchiveDays, autoArchiveAt, recyclePurgeDays } = prefs
+    try { await updateTodoPreferences({ autoArchiveDays, autoArchiveAt, recyclePurgeDays }); setNotice('Retention settings saved.'); success(); void loadBoard() }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Retention settings could not be saved.') }
   }
   const days = (value: number | null) => (value === null ? '' : String(value))

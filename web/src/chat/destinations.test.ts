@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ghostDestinations, matchScore, nameFromTerm, placeAfter, rankDestinations, slug, stripToken } from './destinations'
+import { ghostDestinations, matchScore, nameFromTerm, placeAfter, rankDestinations, slug, stripToken, stripTyped } from './destinations'
 import type { Project } from './types'
 import type { WorkTask } from '../work/groups'
 
@@ -76,6 +76,22 @@ describe('rankDestinations', () => {
 
   it('leaves out done and snoozed tasks', () => {
     expect(keys(rankDestinations(ctx, 'thing')).filter((k) => k.startsWith('t:'))).toEqual([])
+  })
+})
+
+describe('stripTyped: a `$…` taken out where it stands later', () => {
+  it('finds the token as a whole word, after words typed before or after it', () => {
+    expect(stripTyped('sort the 1099s $taxx', '$taxx')).toBe('sort the 1099s')
+    expect(stripTyped('sort the 1099s $taxx and the W-2s', '$taxx')).toBe('sort the 1099s and the W-2s')
+    expect(stripTyped('first: sort the 1099s $taxx', '$taxx')).toBe('first: sort the 1099s')
+    // Not a longer token that starts with it, nor one glued to a word.
+    expect(stripTyped('see $taxxes and $taxx', '$taxx')).toBe('see $taxxes and')
+    expect(stripTyped('a$taxx', '$taxx')).toBeNull()
+  })
+
+  it('answers null once the token is gone', () => {
+    expect(stripTyped('sort the 1099s', '$taxx')).toBeNull()
+    expect(stripTyped('anything', '')).toBeNull()
   })
 })
 
@@ -202,12 +218,19 @@ describe('$opus, $pin and $snooze', () => {
   })
 
   it('lists the snooze times for $snooze, $later and $remind, and narrows with $snooze-tom', () => {
-    for (const term of ['sn', 'snooze', 'later', 'rem']) expect(keys(rankDestinations(ctx, term))).toContain('snooze:tomorrow')
-    expect(keys(rankDestinations(ctx, 'snooze-tom'))).toEqual(['snooze:tomorrow'])
+    for (const term of ['sn', 'snooze', 'later', 'rem']) expect(keys(rankDestinations(ctx, term))).toContain('snooze:at:tomorrow:09:00')
+    expect(keys(rankDestinations(ctx, 'snooze-tom'))).toEqual(['snooze:at:tomorrow:09:00'])
     const tomorrow = rankDestinations(ctx, 'snooze-tom')[0]
     expect(tomorrow.kind === 'snooze' && new Date(tomorrow.until).getDate()).toBe(26)
     expect(keys(rankDestinations({ ...ctx, startOptions: false }, 'snooze'))).toEqual([])
-    expect(keys(rankDestinations(ctx, 'la'))).not.toContain('snooze:tomorrow')
+    expect(keys(rankDestinations(ctx, 'la'))).not.toContain('snooze:at:tomorrow:09:00')
+  })
+
+  it('offers the snooze options it is handed (Settings → Chat), not the store’s', () => {
+    const snoozePresets = [{ kind: 'at' as const, inDays: 3, time: '08:00' }]
+    expect(keys(rankDestinations({ ...ctx, snoozePresets }, 'snooze'))).toEqual(['snooze:in:3:08:00'])
+    // Left out, the defaults.
+    expect(keys(rankDestinations(ctx, 'snooze'))).toContain('snooze:at:tomorrow:09:00')
   })
 
   it('none of them move the chat', () => {

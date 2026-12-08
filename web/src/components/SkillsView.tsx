@@ -19,7 +19,7 @@ import { copyText } from '../clipboard'
 // the bridge never read. So the skills that shipped couldn't be changed, and the
 // ones you wrote couldn't actually run. Worse, the real work — the sixty-line
 // prompts behind the daily brief and both Plaud ingests — wasn't here at all. It
-// was a template literal inside bridge.mjs, reachable only by editing the server
+// was a template literal inside bridge.ts, reachable only by editing the server
 // and restarting it.
 //
 // Now every skill is a Markdown file on the bridge that this tab reads and writes.

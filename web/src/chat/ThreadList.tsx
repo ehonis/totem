@@ -1,16 +1,19 @@
 import React, { useCallback, useRef, useState } from 'react'
-import { useChat, getState, linkTask, threadTitle, renameThread, setPinned, keepThread, removeThread, regenerateTitle, moveThread, markRead, markUnread, setProjectContext, settleThread, unsettleThread, snoozeThread, wakeThread } from './store'
+import { useChat, getState, linkTask, threadTitle, renameThread, setPinned, keepThread, removeThread, regenerateTitle, moveThread, markRead, markUnread, setProjectContext, unsettleThread, snoozeThread, wakeThread } from './store'
+import { settleByOwner } from './settleOpen'
+import { setShelfOpen, shelfOpen, type ShelfKind } from './shelves'
 import { attentionOf, attentionBadge, attentionTitle } from './attention'
 import type { ChatThread } from './types'
 import { TI, useDismiss } from './ui'
-import { IconDots, IconPinned, IconPencil, IconTrash, IconCheck, IconSparkles, IconFolder, IconFolderOff, IconMail, IconMailOpened, IconClock, IconAlarmOff, IconArrowBackUp, IconChevronUp, IconChevronDown, IconPlus, IconLink, IconX, IconHome, IconCircleCheck } from './icons'
+import { IconDots, IconPinned, IconPencil, IconTrash, IconCheck, IconSparkles, IconFolder, IconFolderOff, IconMail, IconMailOpened, IconClock, IconAlarmOff, IconArrowBackUp, IconChevronUp, IconChevronDown, IconPlus, IconLink, IconX, IconHome, IconCircleCheck, IconHourglass } from './icons'
 import { useRowOnScreen } from './onScreen'
 import { pushToast } from '../toast'
 import ThreadIcon from './ThreadIcon'
 import SnoozeMenu from './SnoozeMenu'
 import { discardDraft, useHasDraft } from './draftsWeb'
 import { FolderPicker, TaskPicker } from '../work/pickers'
-import { nextWake, wokeAt, countdown, ago, settledAt, activeAt, wakeDescription, offersSettle, taskDoneSince, type Shelf } from './settle'
+import { nextWake, wokeAt, countdown, ago, settledAt, activeAt, wakeDescription, offersSettle, taskDoneSince, isWaiting, type Shelf } from './settle'
+import { waitsTitle } from './waits'
 import type { Project } from './types'
 import ProjectIcon from './ProjectIcon'
 import TaskBadge from '../work/TaskBadge'
@@ -20,6 +23,8 @@ function ThreadMenu({ t, shelf, live, unsent, onRename, onSnooze, onMove, onLink
   const ref = useRef<HTMLDivElement>(null)
   const inProject = useChat((s) => !!(t.projectId && s.projects.some((p) => p.id === t.projectId)))
   useDismiss(true, ref, onClose)
+  // The Voice chat: the bridge refuses a delete, a new title, a move and totems (docs/home.md → Voice).
+  const voice = t.kind === 'voice'
   return (
     <div className="vc-menu vc-thread-menu" ref={ref} role="menu" onClick={(e) => e.stopPropagation()}>
       {t.needsReply
@@ -27,17 +32,17 @@ function ThreadMenu({ t, shelf, live, unsent, onRename, onSnooze, onMove, onLink
         : <button type="button" role="menuitem" onClick={() => { onClose(); markUnread(t.id) }}><TI icon={IconMail} size={16} /><span>Mark as unread</span></button>}
       {shelf === 'settled'
         ? <button type="button" role="menuitem" onClick={() => { onClose(); unsettleThread(t.id) }}><TI icon={IconArrowBackUp} size={16} /><span>Un-settle</span></button>
-        : <button type="button" role="menuitem" disabled={live} onClick={() => { onClose(); settleThread(t.id) }}><TI icon={IconCheck} size={16} /><span>Settle</span></button>}
+        : <button type="button" role="menuitem" disabled={live} onClick={() => { onClose(); settleByOwner(t.id) }}><TI icon={IconCheck} size={16} /><span>Settle</span></button>}
       {shelf === 'snoozed'
         ? <button type="button" role="menuitem" onClick={() => { onClose(); wakeThread(t.id) }}><TI icon={IconAlarmOff} size={16} /><span>Wake now</span></button>
         : <button type="button" role="menuitem" onClick={onSnooze}><TI icon={IconClock} size={16} /><span>Snooze…</span></button>}
       <div className="vc-menu-sep" />
       <button type="button" role="menuitem" onClick={() => { onClose(); onRename() }}><TI icon={IconPencil} size={16} /><span>Rename</span></button>
-      {(t.messages.some((m) => m.role === 'user') || !!t.firstUserText) && (
+      {!voice && (t.messages.some((m) => m.role === 'user') || !!t.firstUserText) && (
         <button type="button" role="menuitem" onClick={() => { onClose(); regenerateTitle(t.id) }}><TI icon={IconSparkles} size={16} /><span>Regenerate title and icon</span></button>
       )}
       <button type="button" role="menuitem" onClick={() => { onClose(); setPinned(t.id, !t.pinned) }}><TI icon={IconPinned} size={16} /><span>{t.pinned ? 'Unpin' : 'Pin'}</span></button>
-      <button type="button" role="menuitem" onClick={() => { onClose(); onMove() }}><TI icon={IconFolder} size={16} /><span>Move to…</span></button>
+      {!voice && <button type="button" role="menuitem" onClick={() => { onClose(); onMove() }}><TI icon={IconFolder} size={16} /><span>Move to…</span></button>}
       <button type="button" role="menuitem" onClick={() => { onClose(); onLinkTask() }}><TI icon={IconLink} size={16} /><span>{t.taskId ? 'Change task…' : 'Link to task…'}</span></button>
       {inProject && (
         <button type="button" role="menuitem" onClick={() => { onClose(); setProjectContext(t.id, !!t.projectContextOff) }}>
@@ -50,8 +55,8 @@ function ThreadMenu({ t, shelf, live, unsent, onRename, onSnooze, onMove, onLink
       {unsent && (
         <button type="button" role="menuitem" onClick={() => { onClose(); discardDraft(t.id) }}><TI icon={IconX} size={16} /><span>Discard draft</span></button>
       )}
-      <div className="vc-menu-sep" />
-      <button
+      {!voice && <div className="vc-menu-sep" />}
+      {!voice && <button
         type="button"
         role="menuitem"
         className="danger"
@@ -62,18 +67,23 @@ function ThreadMenu({ t, shelf, live, unsent, onRename, onSnooze, onMove, onLink
         }}
       >
         <TI icon={IconTrash} size={16} /><span>Delete</span>
-      </button>
+      </button>}
     </div>
   )
 }
 
 /**
- * One chat in a list. Where it sits decides its look and its quick actions
+ * One chat in a list, memoised: a list re-renders on every store change (a streamed
+ * word in any chat), and a row only redraws when its own props change, so every prop
+ * must be stable (the chat object the store kept, a `place` from `usePlaces`, an
+ * `onOpen` that never changes).
+ *
+ * Where it sits decides its look and its quick actions
  * (settle.ts): an active chat offers Snooze and Settle on hover; a snoozed one
  * shows the time left and Wake now; a settled one is dimmed, shows how long ago
  * it settled, and offers Un-settle.
  */
-export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Date.now(), card = false, place }: {
+export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Date.now(), card = false, place }: {
   t: ChatThread; active: boolean; live: boolean; onOpen: (id: string) => void; shelf?: Shelf; now?: number
   /**
    * T3 Code's card (the chats panel's live list): where the chat lives and what it is doing
@@ -130,18 +140,21 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Da
   // What the chat waits on him for outranks everything else on the row, as in T3 (attention.ts).
   const needs = attentionOf(t, handoff)
   const unread = !!t.needsReply && !live
+  // Its agent waits for something Totem wakes it for (waits.ts): Waiting, as T3 Code shows a parked thread.
+  const waiting = isWaiting(t)
   const pen = unsent && <span className="vc-thread-draft" title="Unsent draft" role="img" aria-label="Unsent draft"><TI icon={IconPencil} size={13} /></span>
   // A card says what the chat is doing in words, T3's way: the one thing it waits on him
   // for, Working, Woke, Done (finished and unread), else how long since it last moved.
   const status = !card ? null
     : needs ? <span className={`sb-status sb-needs ${needs.kind}`} title={attentionTitle(needs)}>{attentionBadge(needs)}</span>
       : live ? <span className="sb-status sb-working" title="A reply is running"><Spark size={11} />Working</span>
+        : waiting ? <span className="sb-status sb-waiting" title={waitsTitle(t.waits, now)}><TI icon={IconHourglass} size={12} />Waiting</span>
         : woke ? <span className="sb-status sb-woke" title={`Woke ${wakeDescription(wokeAt(t, now), now)}`}><TI icon={IconAlarmOff} size={12} />Woke</span>
           : unread && !offersSettle(t, shelf, live) ? <span className="sb-status sb-done" title="Finished: waiting for you to read it"><TI icon={IconCircleCheck} size={12} />Done</span>
             : <span className="sb-status sb-time" title={new Date(activeAt(t, now)).toLocaleString()}>{ago(activeAt(t, now), now)}</span>
   const offered = offersSettle(t, shelf, live)
   const settleChip = offered && (
-    <button type="button" className="vc-thread-done" onClick={stop(() => settleThread(t.id))} aria-label={`Settle ${title}`} title="Done: settles by itself once you've read it">
+    <button type="button" className="vc-thread-done" onClick={stop(() => settleByOwner(t.id))} aria-label={`Settle ${title}`} title="Done: settles by itself once you've read it">
       <TI icon={IconCheck} size={12} />Settle
     </button>
   )
@@ -174,6 +187,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Da
           {pen}
           {needs ? <span className="vc-asking" title={attentionTitle(needs)}>{attentionBadge(needs)}</span>
             : live ? <span className="vc-live-dot" aria-label="Answering" />
+            : waiting ? <span className="vc-waiting" title={waitsTitle(t.waits, now)}>Waiting</span>
             : woke ? <span className="vc-woke" title={`Woke ${wakeDescription(wokeAt(t, now), now)}`}>Woke</span>
             : t.needsReply && !offersSettle(t, shelf, live) && <span className="vc-reply-dot" aria-label="Waiting on you" title="Waiting on you" />}
           {meta}
@@ -207,7 +221,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Da
               <TI icon={IconClock} size={15} />
             </button>
             {!(card && offered) && (
-              <button type="button" className="vc-thread-act" onClick={stop(() => settleThread(t.id))} disabled={live} aria-label={`Settle ${title}`} title={live ? 'Settle once the reply finishes' : 'Settle'}>
+              <button type="button" className="vc-thread-act" onClick={stop(() => settleByOwner(t.id))} disabled={live} aria-label={`Settle ${title}`} title={live ? 'Settle once the reply finishes' : 'Settle'}>
                 <TI icon={IconCheck} size={15} />
               </button>
             )}
@@ -246,7 +260,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Da
       {snoozing && <SnoozeMenu onSnooze={(until) => snoozeThread(t.id, until)} onClose={closeSnooze} />}
     </div>
   )
-}
+})
 
 /** The current time, ticking each minute and exactly when the next snooze runs out. */
 export function useNow(threads: ChatThread[]) {
@@ -265,12 +279,10 @@ export function useNow(threads: ChatThread[]) {
   return now
 }
 
-const SHELVES_KEY = 'totem.chats.openShelves'
 const SETTLED_FIRST = 10
 const SETTLED_PAGE = 25
-const readOpenShelves = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(SHELVES_KEY) || '[]')) } catch { return new Set<string>() } }
 
-export type ShelfKind = 'working' | 'snoozed' | 'settled'
+export type { ShelfKind }
 const SHELF_LABEL: Record<ShelfKind, string> = { working: 'Working', snoozed: 'Snoozed', settled: 'Settled' }
 
 /**
@@ -287,21 +299,14 @@ export function ShelfSection({ kind, scope, threads, activeId, first, children }
   first: boolean
   children: (rows: ChatThread[]) => React.ReactNode
 }) {
-  const key = `${scope}:${kind}`
-  const closedKey = `${scope}:${kind}:closed`
-  const [open, setOpen] = useState(() => (kind === 'working' ? !readOpenShelves().has(closedKey) : readOpenShelves().has(key)))
+  const [open, setOpen] = useState(() => shelfOpen(scope, kind))
   const [shown, setShown] = useState(SETTLED_FIRST)
   React.useEffect(() => {
     setShown(SETTLED_FIRST)
-    setOpen(kind === 'working' ? !readOpenShelves().has(closedKey) : readOpenShelves().has(key))
+    setOpen(shelfOpen(scope, kind))
   }, [scope]) // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = () => {
-    const next = readOpenShelves()
-    const stored = kind === 'working' ? closedKey : key
-    const storeIt = kind === 'working' ? open : !open
-    if (storeIt) next.add(stored)
-    else next.delete(stored)
-    try { localStorage.setItem(SHELVES_KEY, JSON.stringify([...next])) } catch { /* private window */ }
+    setShelfOpen(scope, kind, !open)
     setOpen(!open)
   }
   const label = SHELF_LABEL[kind]

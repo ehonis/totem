@@ -1,12 +1,19 @@
 {
+  // The build's own files: vite.config.ts and the scripts it loads. Node runs the
+  // scripts as they are, stripping the types (precompress.ts is also imported by
+  // the bridge's tests), so only syntax Node can erase. Loose, like the server.
   "compilerOptions": {
-    "composite": true,
-    "skipLibCheck": true,
+    "target": "ES2022",
+    "lib": ["ES2022"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "allowSyntheticDefaultImports": true,
-    "strict": true,
-    "noEmit": true
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": false,
+    "types": ["node"]
   },
-  "include": ["vite.config.ts"]
+  "include": ["vite.config.ts", "build-version.ts", "page-css.ts", "precompress.ts", "sw-build.ts"]
 }

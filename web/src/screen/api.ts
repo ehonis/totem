@@ -32,7 +32,7 @@ export const screenEnabled = (s: ScreenStatus | null) => !!s && s.enabled && s.s
 
 // "Remember for …": the bridge seals the Mac login and hands back a token; the
 // browser keeps only that token (never the password) and trades it back for the
-// login on the next connect, until it expires. screen/credentials.mjs.
+// login on the next connect, until it expires. screen/credentials.ts.
 export interface MacLogin { username?: string; password: string }
 
 export const sealLogin = (login: MacLogin, minutes: number) =>

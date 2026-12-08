@@ -7,7 +7,7 @@
 import { originOf } from '../../lib/links.ts'
 
 /** web/src/router.ts TAB_IDS. */
-const WEB_TABS = ['overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'cliproxy', 'inbox', 'logs', 'brain', 'settings']
+const WEB_TABS = ['overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'home', 'cliproxy', 'inbox', 'logs', 'brain', 'settings']
 /** web/src/router.ts PRODUCTIVITY_APPS. */
 const PRODUCTIVITY = ['todos', 'calendar', 'habits', 'goals', 'lists', 'recs', 'journal']
 /** Tabs the app doesn't have: they open on the web dashboard. */
@@ -17,7 +17,7 @@ export type Destination =
   | { kind: 'external'; url: string }
   | { kind: 'web'; path: string }
   | { kind: 'landing' }
-  | { kind: 'tab'; tab: 'overview' | 'search' | 'totems' | 'fleet' | 'cliproxy' }
+  | { kind: 'tab'; tab: 'overview' | 'search' | 'totems' | 'fleet' | 'home' | 'cliproxy' }
   | { kind: 'chat'; thread: string | null; project: string | null }
   | { kind: 'totem'; id: string }
   | { kind: 'device'; id: string }
@@ -25,6 +25,8 @@ export type Destination =
   | { kind: 'productivity'; app: string | null }
   /** A Settings section as the link names it; routes.ts resolves retired ones (paneRoutes.ts). */
   | { kind: 'settings'; pane: string | null; row: string | null }
+  /** Home's alarms; `focus` is the alarm a `home.alarm` push names (/home/alarms#<id>), shown ringing. */
+  | { kind: 'alarms'; focus: string | null }
 
 const decode = (s: string) => {
   try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch { return s }
@@ -107,6 +109,10 @@ export function notificationDestination(url: string, bridgeOrigins: (string | nu
     case 'settings': return { kind: 'settings', pane: sub, row: hash }
     // A machine's notification names it in the hash (fleet/store.mjs).
     case 'fleet': return hash ? { kind: 'device', id: hash } : { kind: 'tab', tab }
+    // Home's alarms page, with the alarm the push names; its other sub-pages land on Home.
+    case 'home':
+      if (sub === 'alarms') return { kind: 'alarms', focus: hash && /^[a-z0-9_]{1,40}$/.test(hash) ? hash : null }
+      return { kind: 'tab', tab }
     case 'overview': case 'search': case 'cliproxy': return { kind: 'tab', tab }
     default: return { kind: 'landing' }
   }

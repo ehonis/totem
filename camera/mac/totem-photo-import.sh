@@ -172,14 +172,17 @@ import_tree "$LOCAL_STAGING" "$STATE_DIR/imported-local.txt" >/dev/null
 local_done=$(reconcile_tree "$LOCAL_STAGING" "$STATE_DIR/imported-local.txt")
 if [ -n "$local_done" ]; then
   n=$(printf '%s\n' "$local_done" | wc -l | tr -d ' ')
-  if [ -x "$LIB/with-node.sh" ]; then
+  # ack.ts since #419; a lib installed before #407 has only ack.mjs.
+  ack="$LIB/ack.ts"
+  [ -e "$ack" ] || ack="$LIB/ack.mjs"
+  if [ -x "$LIB/with-node.sh" ] && [ -e "$ack" ]; then
     log "archiving $n local photo(s)"
     printf '%s\n' "$local_done" | \
       CAMERA_STAGING_DIR="$LOCAL_STAGING" CAMERA_ARCHIVE_DIR="$LOCAL_ARCHIVE" \
-      "$LIB/with-node.sh" "$LIB/ack.mjs" >&2 \
+      "$LIB/with-node.sh" "$ack" >&2 \
       || log "local archive failed — retried on the next tick"
   else
-    log "$LIB/ack.mjs missing; $n photo(s) are in Photos but left in staging"
+    log "$LIB/ack.ts missing; $n photo(s) are in Photos but left in staging"
   fi
 fi
 
@@ -209,7 +212,7 @@ else
       n=$(printf '%s\n' "$remote_done" | wc -l | tr -d ' ')
       log "acknowledging $n to $REMOTE"
       if printf '%s\n' "$remote_done" | ssh "${SSH_OPTS[@]}" "$REMOTE" \
-        "cd '$REMOTE_REPO' && ./camera/with-node.sh camera/ack.mjs" >&2; then
+        "cd '$REMOTE_REPO' && if [ -e camera/ack.ts ]; then a=camera/ack.ts; else a=camera/ack.mjs; fi && ./camera/with-node.sh \"\$a\"" >&2; then
         printf '%s\n' "$remote_done" >> "$acked"
         LC_ALL=C sort -u -o "$acked" "$acked"
       else

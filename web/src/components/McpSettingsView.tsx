@@ -24,8 +24,11 @@ import { TI } from '../chat/ui'
 import { IconUpload, IconWorld } from '../chat/icons'
 import {
   siLinear, siNotion, siAsana, siAtlassian, siGithub, siSentry, siVercel,
-  siIntercom, siStripe, siPaypal, siAirtable, siHuggingface, siActualbudget, siGmail, siGoogledrive,
+  siIntercom, siStripe, siPaypal, siAirtable, siHuggingface, siActualbudget, siGmail, siGoogledrive, siHomeassistant,
 } from 'simple-icons'
+import { IntegrationFieldRow, useIntegrations } from './IntegrationsSettings'
+import { getHomeStatus } from '../home/api'
+import type { HomeStatus } from '../home/types'
 import googleCalendarIcon from '../assets/connection-icons/google-calendar.svg'
 import plaudIcon from '../assets/connection-icons/plaud.png'
 import slackIcon from '../assets/connection-icons/slack.svg'
@@ -59,6 +62,7 @@ const CONNECTION_GLYPHS: Record<string, any> = {
   actual: siActualbudget,
   gmail: siGmail,
   'google-drive': siGoogledrive,
+  'home-assistant': siHomeassistant,
 }
 
 // Deterministic accent per id so letter-avatar fallbacks read as distinct
@@ -463,6 +467,73 @@ function DriveConnectionRow({ onAuthError, onProblem, reloadKey }: { onAuthError
       file or delete one for good. Uses Calendar's Google OAuth client with the Drive, Sheets and Docs APIs enabled
       and the <code>drive</code> scope (<code>docs/drive.md</code>).
     </GoogleServiceRow>
+  )
+}
+
+// Home Assistant: Totem's own connection (home/), not an MCP server. The URL and
+// a long-lived token live in data/home-tokens.json; the token never reaches an
+// agent (docs/home.md).
+const HOME_PLACEHOLDERS: Record<string, string> = {
+  HA_URL: 'http://homeassistant.local:8123',
+  HA_TOKEN: 'A long-lived access token',
+  HOME_SATELLITE_ENTITY: 'e.g. assist_satellite.voice_pe',
+  HOME_SPEAKER_ENTITY: 'e.g. media_player.voice_pe',
+}
+
+function HomeAssistantConnectionRow({ onAuthError, onProblem, reloadKey }: { onAuthError: () => void; onProblem: (name: string, problem: boolean) => void; reloadKey?: number }) {
+  const [expanded, setExpanded] = useState(false)
+  const [status, setStatus] = useState<HomeStatus | null>(null)
+  const { data, saving, save, error } = useIntegrations(onAuthError)
+  const info = data?.integrations.find((i) => i.id === 'home')
+  const load = useCallback(() => {
+    getHomeStatus().then(setStatus).catch((e) => { if (e instanceof AuthError) onAuthError() })
+  }, [onAuthError])
+  useEffect(() => { load() }, [load, reloadKey, data])
+  // A save reconnects in the background; look again once it has had a moment.
+  useEffect(() => {
+    if (!status?.configured || status.connected) return
+    const t = setTimeout(load, 3000)
+    return () => clearTimeout(t)
+  }, [status, load])
+  const chip = !status ? '' : !status.configured ? 'Not set up' : status.connected ? `Connected${status.haVersion ? ` · ${status.haVersion}` : ''}` : 'Not connected'
+  const tone = status?.configured ? (status.connected ? 'on' : 'bad') : ''
+  useEffect(() => { if (status) onProblem('Home Assistant', tone === 'bad') }, [status, tone, onProblem])
+  return (
+    <section className={`app-row ${expanded ? 'open' : ''} ${status && !status.configured ? 'disabled' : ''}`} id="home-assistant">
+      <button className="app-row-head" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
+        <ConnectionIcon id="home-assistant" name="Home Assistant" size={30} />
+        <span className="app-row-title">
+          <strong>Home Assistant</strong>
+          <span>Lights, scenes, speakers and automations.</span>
+        </span>
+        <span className="app-row-status">{chip && <span className={`app-row-chip ${tone}`}>{chip}</span>}</span>
+        <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
+      </button>
+      {expanded && (
+        <div className="app-row-body">
+          <p className="app-row-desc">
+            Totem talks to your Home Assistant with a long-lived access token (your HA profile → Security). Agents get{' '}
+            <code>home__*</code> tools to control devices and edit automations, never to administer Home Assistant, and
+            never see the token (<code>docs/home.md</code>).
+          </p>
+          {status?.configured && !status.connected && status.error && <p className="app-row-hint">{status.error}</p>}
+          {data?.notice && <p className="app-row-hint">{data.notice}</p>}
+          {info?.fields.map((f) => (
+            <IntegrationFieldRow
+              key={f.name}
+              id={`home-${f.name.toLowerCase()}`}
+              field={f}
+              description={f.name === 'HA_URL' ? 'Changing it removes the saved token, so the token only ever goes to the address it was saved for.' : undefined}
+              placeholder={f.source ? undefined : HOME_PLACEHOLDERS[f.name]}
+              saving={saving}
+              onSave={(v) => save({ [f.name]: v })}
+            />
+          ))}
+          {error && <p className="s-error">{error}</p>}
+          <IconField id="home-assistant" name="Home Assistant" />
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -1351,6 +1422,7 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
                 <DriveConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} />
                 <WhoopConnectionRow onProblem={reportAccount} reloadKey={sourcesKey} />
                 <StravaConnectionRow onProblem={reportAccount} reloadKey={sourcesKey} />
+                <HomeAssistantConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} />
               </div>
             </section>
 

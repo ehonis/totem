@@ -91,6 +91,7 @@ export {
   InboxStackIcon,
   InformationCircleIcon,
   LinkIcon,
+  LinkSlashIcon,
   MagnifyingGlassIcon,
   MapIcon,
   MinusIcon,

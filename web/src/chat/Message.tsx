@@ -1,7 +1,7 @@
 import { POWER_NAMES } from './models'
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import Markdown from '../components/Markdown'
+import Markdown, { StreamingMarkdown } from '../components/Markdown'
 import TotemProposal from './TotemProposal'
 import ChangeCard from './ChangeCard'
 import { QuestionsRecord } from './QuestionsPanel'
@@ -20,11 +20,11 @@ import type { ApprovalPart, Attachment, ChangePart, ChatMessage, CompactionPart,
 import { TI, ProviderLogo, formatDuration } from './ui'
 import { IconAlertCircle,
   IconCopy, IconCheck, IconRefresh, IconVolume, IconPencil, IconFileText, IconFileTypePdf, IconClipboardText,
-  IconPlayerPause, IconBolt, IconDeviceDesktop, IconMicrophone, IconX, IconArrowForwardUp,
+  IconPlayerPause, IconBolt, IconDeviceDesktop, IconMicrophone, IconX, IconArrowForwardUp, IconArrowUpRight,
 } from './icons'
 import { readMessageAloud, speechSupported } from './speech'
 import { FileCard, ARTIFACT_PREVIEWABLE } from './ArtifactPanel'
-import { openArtifact } from './store'
+import { openArtifact, setActive } from './store'
 import { downloads, downloadUrl } from '../downloads'
 import { useSmoothText } from './smooth'
 import { useTextTicks } from './ticks'
@@ -329,7 +329,7 @@ function useQuiet(live: boolean, signature: string) {
 function StreamingText({ text }: { text: string }) {
   const shown = useSmoothText(text, true)
   useTextTicks(shown)
-  return <Markdown text={shown} className="vc-streaming" />
+  return <StreamingMarkdown text={shown} className="vc-streaming" />
 }
 
 export function AssistantMessage({ m, live, activity, provider, modelName, isLast, onRegenerate }: {
@@ -408,6 +408,12 @@ export function AssistantMessage({ m, live, activity, provider, modelName, isLas
         )}
         {/* A stopped compaction says so in its own divider. */}
         {m.status === 'stopped' && !m.parts?.some((p) => p.type === 'compaction' && p.status === 'stopped') && <div className="vc-note">Stopped</div>}
+        {/* A Voice chat answer that handed the request off links to the chat it started. */}
+        {m.handoffThreadId && (
+          <button type="button" className="vc-handoff-link" onClick={() => setActive(m.handoffThreadId!)}>
+            <TI icon={IconArrowUpRight} size={14} />Open the chat it started
+          </button>
+        )}
       </div>
       {!live && (m.content || m.status === 'error') && (
         <div className="vc-actions">
@@ -435,6 +441,8 @@ export function AssistantMessage({ m, live, activity, provider, modelName, isLas
             <TurnStats m={m} modelName={modelName} account={provider?.name}>
               {provider && <ProviderLogo driver={provider.driver} name={provider.name} size={12} />}
               {meta}
+              {/* Where it ran, when that was another computer (docs/agent-hosts.md). */}
+              {(m.hostName || m.host) && <span className="vc-meta-host"> · {m.hostName || m.host}</span>}
             </TurnStats>
           )}
         </div>

@@ -102,9 +102,12 @@
 /* The drift runs at the display's refresh rate for as long as a page is open, and
    anything see-through over it is recomposited each frame. Nobody is watching
    it while the window is in the background, so it holds still (App.tsx sets
-   glow-paused on blur). The reply swing is left running. */
+   glow-paused on blur), and so does the reply's swing: its phases are custom
+   properties, restyled on the main thread every frame. Paused, they hold their
+   values and carry on from there when he comes back. */
 :root.glow-paused .page-glow::before,
-:root.glow-paused .page-glow::after { animation-play-state: paused; }
+:root.glow-paused .page-glow::after,
+:root.glow-paused .vc .page-glow.live { animation-play-state: paused; }
 /* Held still while a panel is dragged or the window resized too: the lights
    blend with each other (screen), and a moving blend over a page that is
    changing size was most of a drag's cost on the compositor. The drift takes

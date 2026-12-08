@@ -4,12 +4,9 @@
 // app signs in with is not enough on its own.
 
 import { getStoredApprovalCode, saveApprovalCode, useConnection } from './connection'
+import { isApprovalRoute } from './approvalRoutes'
 
 export const APPROVAL_CODE_HEADER = 'x-totem-approval-code'
-
-// The routes in auth/approval-routes.mjs. Only these carry the code.
-const APPROVAL_PATHS = new Set(['/api/inbox/resolve', '/api/approvals/approve', '/api/apple/send', '/api/totems/proposal', '/api/inbox/release', '/api/chat/approvals'])
-const APPROVAL_PATTERN = /^\/api\/(recs\/[^/]+\/(decision|outcome)|away(\/[^/]+)?)$/
 
 export type ApprovalState = 'armed' | 'missing' | 'tampered' | 'legacy' | 'unset'
 
@@ -28,10 +25,7 @@ export const setApprovalCode = (code: string) => saveApprovalCode(code)
 /** The header for one request, when it goes to an approval route and this phone holds a code. */
 export function approvalHeaders(path: string, method = 'POST'): Record<string, string> {
   const code = getApprovalCode()
-  // Every approval route is a write: a read never carries the code.
-  if (!code || /^(GET|HEAD)$/i.test(method)) return {}
-  const bare = path.split('?')[0]
-  return APPROVAL_PATHS.has(bare) || APPROVAL_PATTERN.test(bare) ? { [APPROVAL_CODE_HEADER]: code } : {}
+  return code && isApprovalRoute(path, method) ? { [APPROVAL_CODE_HEADER]: code } : {}
 }
 
 export function useHasApprovalCode(): boolean {

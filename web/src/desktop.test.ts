@@ -1,5 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { desktopChrome, installWindowChrome } from './desktop'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RESIZE_SETTLE_MS, desktopChrome, installWindowChrome } from './desktop'
 
 const calls: string[] = []
 let boot: string[] = []
@@ -52,6 +52,24 @@ describe('desktop window chrome', () => {
   it('maximizes on a double click', () => {
     press(document.querySelector('.vc-top-title')!, 2)
     expect(calls).toEqual(['plugin:window|internal_toggle_maximize'])
+  })
+
+  it('asks whether the window is maximized at the start and the end of a resize, not on every event', () => {
+    vi.useFakeTimers()
+    try {
+      // A maximize: one resize, answered at once.
+      window.dispatchEvent(new Event('resize'))
+      expect(calls).toEqual(['plugin:window|is_maximized'])
+      vi.advanceTimersByTime(RESIZE_SETTLE_MS)
+      calls.length = 0
+      // A drag: thirty resizes, two asks.
+      for (let i = 0; i < 30; i++) { window.dispatchEvent(new Event('resize')); vi.advanceTimersByTime(16) }
+      expect(calls).toEqual(['plugin:window|is_maximized'])
+      vi.advanceTimersByTime(RESIZE_SETTLE_MS)
+      expect(calls).toEqual(['plugin:window|is_maximized', 'plugin:window|is_maximized'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('leaves buttons and page content alone', () => {

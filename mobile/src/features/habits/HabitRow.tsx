@@ -7,17 +7,17 @@
 // A group (a habit with sub-habits, lib/habits/groups.ts) is one card holding its
 // sub-habits' rows, indented along a line in its colour: its own check is a pie of
 // them done and marks them all; each sub-habit's row works as any other.
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { colors, alpha } from '../../theme'
 import { T } from '../../ui/Text'
 import { Btn, Press } from '../../ui/kit'
 import {
-  Hi, ChatBubbleLeftEllipsisIcon, ChatBubbleLeftRightIcon, ChevronDownIcon, FireIcon, MoonIcon, PencilSquareIcon, SunIcon,
+  Hi, ChatBubbleLeftEllipsisIcon, ChatBubbleLeftRightIcon, ChevronDownIcon, FireIcon, MoonIcon, PencilSquareIcon, SunIcon, UserGroupIcon,
 } from '../../lib/icons'
 import {
-  CADENCE_NOUN, LEVEL_MIX, bestStreakOf, mixHex, periodLabel, periodTotal, recentDays, streakOf, totalFor, wholeDays,
+  CADENCE_NOUN, LEVEL_MIX, bestStreakOf, dayLabel, mixHex, periodLabel, periodTotal, recentDays, streakOf, toDate, totalFor, wholeDays,
   type Entries, type Habit,
 } from './logic'
 import { HabitMetricInput, QuotaDots, Stepper } from './parts'
@@ -26,6 +26,8 @@ import { useCalm } from './motion'
 import { LinkedAppButton } from './LinkedApp'
 import HabitGrid from './HabitGrid'
 import { HabitMetricSection } from './MetricChart'
+import { useHabitShares } from './store'
+import { friendMarks, friendProgress, type FriendProgress } from '../../lib/habits/shares'
 
 
 /** What a group's card draws besides its own line. */
@@ -138,8 +140,91 @@ function counted(habit: Habit, entries: Entries, group: boolean): { shape: Habit
   return group ? { shape: { ...habit, target: 1 }, entries: wholeDays(habit, entries) } : { shape: habit, entries }
 }
 
+const FCELL = 22
+const FGAP = 4
+
+/** One of a friend's days in words: for a square's label and the picked-day line. */
+function friendDayWords(habit: Habit, d: FriendProgress['days'][number]): string {
+  const state = d.level >= 4 ? 'done' : d.count > 0 ? `${d.count} of ${habit.target}` : 'not marked'
+  return `${dayLabel(d.date)}: ${state}${d.note ? `. “${d.note}”` : ''}`
+}
+
+/**
+ * A friend's history on a shared habit, under the owner's own (lib/habits/shares.ts
+ * friendProgress; the web's FriendHistory in HabitsView.tsx): their streak, ten weeks
+ * of days and their notes, so the owner never needs their link. Read only.
+ */
+function FriendHistory({ habit, friend, today }: { habit: Habit; friend: FriendProgress; today: string }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const day = picked ? friend.days.find((d) => d.date === picked) : undefined
+  const daily = habit.cadence === 'daily'
+  const weeks: FriendProgress['days'][] = []
+  for (let i = 0; i < friend.days.length; i += 7) weeks.push(friend.days.slice(i, i + 7))
+  const seen = friend.lastSeenAt
+    ? `opened ${new Date(friend.lastSeenAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}`
+    : 'hasn’t opened the link yet'
+  return (
+    <View style={s.friendHist} accessibilityLabel={`${friend.name}’s progress`}>
+      <View style={s.friendHead}>
+        <Hi icon={UserGroupIcon} size={14} color={habit.color} />
+        <T size={14} weight={600}>{friend.name}</T>
+        <T size={12} muted numberOfLines={1} style={{ flexShrink: 1 }}>{seen}</T>
+      </View>
+      <View style={[s.stats, { marginBottom: 10 }]}>
+        {daily && <Stat value={String(friend.streak)} label="day streak" accent={friend.streak > 1 ? colors.amber : undefined} />}
+        {daily && <Stat value={String(friend.best)} label="best streak" />}
+        <Stat value={`${friend.recent}/30`} label="last 30 days" />
+      </View>
+      <View style={{ flexDirection: 'row', gap: FGAP }}>
+        {weeks.map((week) => (
+          <View key={week[0].date} style={{ gap: FGAP }}>
+            {week.map((d) => {
+              if (d.future) return <View key={d.date} style={{ width: FCELL, height: FCELL }} />
+              const on = picked === d.date
+              return (
+                <Press
+                  key={d.date}
+                  onPress={() => setPicked((p) => (p === d.date ? null : d.date))}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${friend.name}, ${friendDayWords(habit, d)}`}
+                  style={[
+                    s.fcell,
+                    d.level ? { backgroundColor: mixHex(habit.color, colors.bg3, LEVEL_MIX[d.level]), borderColor: 'transparent' } : null,
+                    d.date === today && { borderColor: colors.text },
+                    on && { borderColor: colors.text, borderWidth: 2 },
+                  ]}
+                >
+                  {d.note ? <View style={[s.fnoteDot, { backgroundColor: d.level ? colors.bg : colors.muted }]} /> : null}
+                </Press>
+              )
+            })}
+          </View>
+        ))}
+      </View>
+      {day && <T size={13} style={{ marginTop: 8 }}>{friendDayWords(habit, day)}</T>}
+      {friend.notes.length > 0 ? (
+        <View style={{ marginTop: 10, gap: 6 }} accessibilityLabel={`${friend.name}’s notes`}>
+          {friend.notes.slice(0, 5).map((n) => (
+            <View key={n.date} style={{ flexDirection: 'row', gap: 8 }}>
+              <T size={13} muted style={{ width: 92, fontVariant: ['tabular-nums'] }}>
+                {toDate(n.date).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+              </T>
+              <T size={13} style={{ flex: 1 }}>{n.note}</T>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <T size={12.5} muted style={{ marginTop: 8 }}>No notes from {friend.name} yet.</T>
+      )}
+    </View>
+  )
+}
+
 function History({ habit, entries, today, group, onEdit, onChat, onPickDay, onPickPeriod }: Pick<HabitRowProps,
   'habit' | 'entries' | 'today' | 'onEdit' | 'onChat' | 'onPickDay' | 'onPickPeriod'> & { group: boolean }) {
+  const shares = useHabitShares()
+  const friends = group ? [] : friendProgress(shares, habit, today)
   const whole = counted(habit, entries, group)
   const streak = streakOf(whole.shape, whole.entries, today)
   const best = bestStreakOf(whole.shape, whole.entries, today)
@@ -164,6 +249,7 @@ function History({ habit, entries, today, group, onEdit, onChat, onPickDay, onPi
       />
       {group && <T size={12.5} muted style={{ marginTop: 8 }}>Pick a day to answer its sub-habits for that day.</T>}
       {habit.metric && <HabitMetricSection habit={habit} entries={entries} today={today} />}
+      {friends.map((f) => <FriendHistory key={f.id} habit={habit} friend={f} today={today} />)}
       <View style={s.historyActions}>
         <Btn compact icon={PencilSquareIcon} title={group ? 'Edit group' : 'Edit habit'} onPress={() => onEdit(habit)} style={s.historyBtn} />
         <Btn compact icon={ChatBubbleLeftRightIcon} title="Chat about it" onPress={() => onChat(habit)} style={s.historyBtn} />
@@ -191,6 +277,9 @@ export default function HabitRow(props: HabitRowProps) {
   // A group's strip shades partial days; only full ones count as done.
   const recent = recentDays(habit, entries, date).filter((d) => d.level >= (group ? 4 : 1)).length
   const unit = CADENCE_NOUN[habit.cadence]
+  // The friends it is shared with, lit once each is done for the day (lib/habits/shares.ts).
+  const shares = useHabitShares()
+  const friends = group ? [] : friendMarks(shares, habit, date, today)
   // The row is one VoiceOver element, so it says everything its pieces show.
   const spoken = [
     habit.name,
@@ -200,6 +289,7 @@ export default function HabitRow(props: HabitRowProps) {
     streak > 1 ? `${streak}-${unit} streak` : '',
     !group && habit.cadence !== 'daily' ? `${periodCount} of ${habit.target} ${periodLabel(habit.cadence)}` : '',
     `done ${recent} of the last 7 days`,
+    ...friends.map((f) => `${f.name} ${f.done ? 'done' : 'not done yet'}${f.note ? `, note: ${f.note}` : ''}`),
   ].filter(Boolean).join(', ')
 
   const checkSize = nested ? NESTED_CHECK : CHECK
@@ -277,8 +367,18 @@ export default function HabitRow(props: HabitRowProps) {
             </View>
           </View>
           {sub ? <T size={12.5} muted numberOfLines={1} style={{ marginLeft: 18 }}>{sub}</T> : null}
+          {friends.filter((f) => f.note).map((f) => (
+            <T key={f.id} size={12.5} muted numberOfLines={2} style={{ marginLeft: 18 }}>
+              <T size={12.5} weight={600}>{f.name}:</T> {f.note}
+            </T>
+          ))}
           <View style={s.stripLine}>
             <WeekStrip habit={habit} entries={entries} date={date} />
+            {friends.map((f) => (
+              <View key={f.id} style={[s.friend, f.done && { borderColor: alpha(habit.color, 0.45), backgroundColor: alpha(habit.color, 0.12) }]}>
+                <T size={11.5} weight={600} numberOfLines={1} color={f.done ? habit.color : colors.muted}>{f.name}{f.done ? ' ✓' : ''}</T>
+              </View>
+            ))}
           </View>
         </Press>
         {!crowded && controls}
@@ -322,6 +422,7 @@ const s = StyleSheet.create({
   stripLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, marginLeft: 18 },
   strip: { flexDirection: 'row', gap: 5 },
   stripDay: { alignItems: 'center', gap: 3 },
+  friend: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, borderWidth: 1, borderColor: colors.line, maxWidth: 110 },
   stripDot: { width: 12, height: 12, borderRadius: 3, backgroundColor: colors.bg3, borderWidth: 1, borderColor: alpha('#ffffff', 0.14) },
   stripSkipped: { borderStyle: 'dashed', borderColor: colors.muted },
   chev: { width: 18, alignItems: 'center' },
@@ -335,4 +436,8 @@ const s = StyleSheet.create({
   stat: { flex: 1, backgroundColor: colors.bg, borderRadius: 10, borderWidth: 1, borderColor: colors.line, paddingVertical: 10, paddingHorizontal: 10, gap: 2 },
   historyActions: { flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap' },
   historyBtn: { minHeight: 44 },
+  friendHist: { marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.line, borderStyle: 'dashed' },
+  friendHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+  fcell: { width: FCELL, height: FCELL, borderRadius: 4, backgroundColor: colors.bg3, borderWidth: 1, borderColor: alpha('#ffffff', 0.04) },
+  fnoteDot: { position: 'absolute', top: 3, right: 3, width: 4, height: 4, borderRadius: 2 },
 })

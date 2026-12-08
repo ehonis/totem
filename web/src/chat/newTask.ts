@@ -3,12 +3,15 @@
 // "p2", "#folder"), and the task is filed where the chat is being started unless a
 // #folder says otherwise. Pure, so the composer and its tests read the same rules.
 import { parseQuickAdd, type FolderName, type QuickAdd } from '../todos/parse'
+import type { DueWhen } from '../todos/types'
 import { plainRefs } from './refs'
 import { messageText } from './editor/markdown'
 
 export interface NewTaskFields {
   title: string
   dueDate: string | null
+  /** Morning, midday or night of the due day ("tomorrow morning"), or null. */
+  dueWhen: DueWhen | null
   priority: 1 | 2 | 3 | 4 | null
   /** Where the task is filed (and the chat for it starts); null is Personal. */
   folderId: string | null
@@ -21,5 +24,5 @@ export function readNewTask(value: string, opts: { now: Date; folders: readonly 
   const parsed = parseQuickAdd(taskLine(value), { now: opts.now, folders: opts.folders, ignore: opts.ignore })
   const title = parsed.title.slice(0, 500).trim()
   if (!title) return { parsed, fields: null }
-  return { parsed, fields: { title, dueDate: parsed.dueDate, priority: parsed.priority, folderId: parsed.folderId ?? opts.projectId } }
+  return { parsed, fields: { title, dueDate: parsed.dueDate, dueWhen: parsed.dueWhen, priority: parsed.priority, folderId: parsed.folderId ?? opts.projectId } }
 }

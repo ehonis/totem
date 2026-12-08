@@ -54,6 +54,7 @@ describe('stored hotkeys', () => {
     expect(DEFAULT_HOTKEYS['cmd.chatNewHome']).toBe('mod+shift+o')
     expect(findConflicts(DEFAULT_BINDINGS)).toEqual({})
     expect(hotkeyIndex(readConfig().hotkeys).get('mod+shift+o')?.command).toBe(COMMANDS.chatNewHome)
+    expect(hotkeyIndex(readConfig().hotkeys).get('mod+k')?.command).toBe(COMMANDS.chatSearch)
   })
 
   it('can be rebound and cleared, and keeps the clearing', () => {
@@ -61,7 +62,7 @@ describe('stored hotkeys', () => {
     expect(readConfig().hotkeys['cmd.chatNewHome']).toBe('alt+n')
     setHotkey('cmd.chatNewHome', '')
     expect(readConfig().hotkeys['cmd.chatNewHome']).toBe('')
-    expect(hotkeyIndex(readConfig().hotkeys).size).toBe(0)
+    expect([...hotkeyIndex(readConfig().hotkeys).values()].map((a) => a.id)).not.toContain('cmd.chatNewHome')
   })
 })
 

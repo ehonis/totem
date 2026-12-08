@@ -100,23 +100,111 @@ jobs:
         if: steps.pull.outputs.go == 'true'
         run: pnpm run build
 
+      # Shell functions the restart and the rollback share, written outside the checkout,
+      # since the rollback resets the checkout first.
+      - name: Service helpers
+        if: steps.pull.outputs.go == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/totem-service.sh" <<'HELPERS'
+          service_kind() { if [ "$(uname)" = Darwin ]; then echo launchd; else echo systemd; fi; }
+          service_target() { echo "gui/$(id -u)/$DEPLOY_SERVICE"; }
+          # What launchd or systemd has loaded for the service.
+          service_print() {
+            if [ "$(uname)" = Darwin ]; then launchctl print "$(service_target)" 2>/dev/null || true
+            else systemctl --user show --property=ExecStart,WorkingDirectory,FragmentPath,DropInPaths "$DEPLOY_SERVICE" 2>/dev/null || true; fi
+          }
+          json_field() { printf '%s' "$2" | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{const v=JSON.parse(s||"{}")[process.argv[1]];process.stdout.write(v==null?"":String(v))})' "$1"; }
+          # A job that is not loaded cannot be kickstarted; say how to load it instead.
+          service_restart() {
+            if [ "$(uname)" = Darwin ]; then
+              if ! launchctl print "$(service_target)" > /dev/null 2>&1; then
+                echo "::error::Totem's launchd job is not loaded. Load it by hand: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$DEPLOY_SERVICE.plist && launchctl kickstart gui/$(id -u)/$DEPLOY_SERVICE"
+                return 1
+              fi
+              launchctl kickstart -k "$(service_target)"
+            else systemctl --user restart "$DEPLOY_SERVICE"; fi
+          }
+          # Whether launchd takes a bootstrap from this runner at all (the runner may sit in
+          # a security session of its own): a throwaway agent that runs nothing is booted in
+          # and out. Asked before the service is ever booted out, so a refusal costs nothing.
+          # Returns 0 when both took, 1 when the bootstrap was refused, 2 when the agent went
+          # in but would not come out (it is left loaded, and named).
+          launchd_probe() {
+            local label="com.totem.deploy-probe.$$.${RANDOM:-0}" plist rc=1
+            plist="$RUNNER_TEMP/$label.plist"
+            printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' \
+              "<key>Label</key><string>$label</string>" \
+              '<key>ProgramArguments</key><array><string>/usr/bin/true</string></array>' \
+              '</dict></plist>' > "$plist"
+            # launchd refuses a plist others can write, which would read as a refusal here.
+            chmod 600 "$plist"
+            # A runner that can boot in but not out would fail every later reload.
+            if launchctl bootstrap "gui/$(id -u)" "$plist"; then
+              if launchctl bootout "gui/$(id -u)/$label"; then rc=0
+              else
+                rc=2
+                echo "::warning::launchd booted in the probe agent $label but would not boot it out. Remove it by hand: launchctl bootout gui/$(id -u)/$label"
+              fi
+            fi
+            rm -f "$plist"
+            return $rc
+          }
+          # Load the definition file again and start the service from it. launchd runs the
+          # plist it loaded, so it is booted out (which stops the service), booted in from
+          # the file, and started. Fails unless a bootstrap took and the job is loaded.
+          service_reload() {
+            if [ "$(uname)" = Darwin ]; then
+              launchctl bootout "$(service_target)" 2>/dev/null || true
+              for _ in $(seq 1 30); do launchctl print "$(service_target)" > /dev/null 2>&1 || break; sleep 1; done
+              local booted=false
+              for _ in 1 2 3 4 5; do
+                if launchctl bootstrap "gui/$(id -u)" "$1"; then booted=true; break; fi
+                sleep 2
+              done
+              [ "$booted" = true ] || return 1
+              launchctl print "$(service_target)" > /dev/null 2>&1 || return 1
+              launchctl kickstart "$(service_target)"
+            else
+              systemctl --user daemon-reload && systemctl --user restart "$DEPLOY_SERVICE"
+            fi
+          }
+          # After a put-back: the job must be loaded, or Totem stays down until someone loads
+          # it. One more bootstrap (on Linux, one more restart), then an error that names the
+          # command.
+          ensure_loaded() {
+            if [ "$(uname)" != Darwin ]; then
+              systemctl --user daemon-reload && systemctl --user restart "$DEPLOY_SERVICE" && return 0
+              echo "::error::Totem's service did not start. Start it by hand: systemctl --user daemon-reload && systemctl --user restart $DEPLOY_SERVICE"
+              return 1
+            fi
+            launchctl print "$(service_target)" > /dev/null 2>&1 && return 0
+            launchctl bootstrap "gui/$(id -u)" "$1" && launchctl kickstart "$(service_target)" && return 0
+            echo "::error::Totem's launchd job is not loaded. Load it by hand: launchctl bootstrap gui/$(id -u) $1 && launchctl kickstart $(service_target)"
+            return 1
+          }
+          # Put a backup back over the definition, atomically.
+          restore_definition() { cp -p "$1" "$2.totem-restore" && mv -f "$2.totem-restore" "$2"; }
+          HELPERS
+
       # A restart kills every chat reply and job in flight, so wait until no agent CLI is
       # running under the bridge (checked every 15 s, for up to 30 minutes), as the
       # bridge's own restartBridgeSoon does.
       - name: Restart once nothing is running
+        id: restart
         if: steps.pull.outputs.go == 'true'
         run: |
           set -uo pipefail
           deadline=$(( $(date +%s) + 1800 ))
           while :; do
             if [ "$(uname)" = Darwin ]; then
-              pid=$(launchctl print "gui/$(id -u)/$DEPLOY_SERVICE" 2>/dev/null | awk '/^\tpid =/{print $3}')
+              # A job that is not loaded has no pid; under pipefail that must not end the step.
+              pid=$(launchctl print "gui/$(id -u)/$DEPLOY_SERVICE" 2>/dev/null | awk '/^\tpid =/{print $3}') || pid=
             else
-              pid=$(systemctl --user show -p MainPID --value "$DEPLOY_SERVICE")
+              pid=$(systemctl --user show -p MainPID --value "$DEPLOY_SERVICE") || pid=
             fi
             busy=0
             if [ -n "$pid" ] && [ "$pid" != 0 ]; then
-              busy=$(ps -A -o ppid=,comm= | awk -v p="$pid" '$1==p && $2~/(claude|codex|cursor-agent|opencode)$/' | wc -l | tr -d ' ')
+              busy=$(ps -A -o ppid=,comm= | awk -v p="$pid" '$1==p && $2~/(claude|codex|agy|cursor-agent|opencode)$/' | wc -l | tr -d ' ')
             fi
             [ "$busy" = 0 ] && break
             if [ "$(date +%s)" -gt "$deadline" ]; then echo "::warning::Waited 30 minutes; restarting with $busy run(s) going"; break; fi
@@ -124,10 +212,67 @@ jobs:
             sleep 15
           done
           set -e
-          if [ "$(uname)" = Darwin ]; then
-            launchctl kickstart -k "gui/$(id -u)/$DEPLOY_SERVICE"
+          . "$RUNNER_TEMP/totem-service.sh"
+          # A definition still on bridge.mjs (the old name, deleted by #420) moves to bridge.ts
+          # (#419): a checked edit that changes one argument and refuses any shape it does
+          # not know, with the original copied outside LaunchAgents and the checkout.
+          # Judged by what launchd or systemd has loaded, not by the file.
+          loaded=$(service_print | node scripts/service-definition.ts loaded --kind "$(service_kind)" --checkout "$PWD")
+          entry=$(json_field entry "$loaded")
+          file=$(json_field file "$loaded")
+          reload=false
+          backup=
+          if [ "$entry" = bridge.mjs ] && [ -e bridge.ts ] && [ -n "$file" ]; then
+            probe=0
+            if [ "$(uname)" = Darwin ]; then launchd_probe || probe=$?; fi
+            if [ "$probe" != 0 ]; then
+              # Never boot the service out when it could not be booted back in, or out again.
+              echo "::warning::launchd refused a bootstrap/bootout probe from the runner; the service stays on bridge.mjs. Move $file to bridge.ts and reload it by hand."
+            else
+              result=$(node scripts/service-definition.ts move --kind "$(service_kind)" --file "$file" --checkout "$PWD" --drop-ins "$(json_field dropIns "$loaded")")
+              case "$(json_field status "$result")" in
+                moved)
+                  backup=$(json_field backup "$result")
+                  if [ "$(uname)" = Darwin ] && ! plutil -lint "$file" > /dev/null; then
+                    echo "::warning::The moved plist does not lint; put back $backup, and the service stays on bridge.mjs"
+                    restore_definition "$backup" "$file"
+                    backup=
+                  else
+                    echo "Moved $file to bridge.ts; the original is $backup"
+                    reload=true
+                  fi ;;
+                # The file names bridge.ts but what is loaded still runs bridge.mjs.
+                already) reload=true ;;
+                *) echo "::warning::The service stays on bridge.mjs: its definition $file was left as it was, because $(json_field reason "$result")" ;;
+              esac
+            fi
+            if [ "$reload" = true ]; then
+              # For the rollback: the definition, and the original when this run changed it.
+              echo "file=$file" >> "$GITHUB_OUTPUT"
+              [ -n "$backup" ] && echo "backup=$backup" >> "$GITHUB_OUTPUT"
+              entry=bridge.ts
+            fi
+          fi
+          # Never restart into a file this checkout does not have.
+          if [ -n "$entry" ] && [ ! -e "$entry" ]; then
+            echo "::error::The service runs $entry, which this checkout does not have; not restarting into it."
+            exit 1
+          fi
+          if [ "$reload" = true ]; then
+            # Roll back runs on failure(), not on a cancel: a cancel between the bootout and
+            # the bootstrap would leave the job unloaded, so it is loaded again on the way out.
+            trap 'ensure_loaded "$file" || true; exit 1' INT TERM
+            if ! service_reload "$file"; then
+              # Back to the definition that worked, at once; the rollback step puts it back again.
+              echo "::error::The moved definition would not load; putting the original back"
+              # A put-back that fails still reloads, so the job is not left booted out.
+              if [ -n "$backup" ]; then restore_definition "$backup" "$file" || echo "::error::Could not put $backup back over $file"; fi
+              service_reload "$file" || ensure_loaded "$file" || true
+              exit 1
+            fi
+            trap - INT TERM
           else
-            systemctl --user restart "$DEPLOY_SERVICE"
+            service_restart
           fi
 
       - name: The service answers
@@ -143,12 +288,17 @@ jobs:
 
       # A failed build or a service that will not start puts the last good version back.
       # It always reinstalls: a broken install fails the old version just the same.
+      # A definition this run moved to bridge.ts is put back as it was and loaded again.
       - name: Roll back
         if: failure() && steps.pull.outputs.before != ''
+        env:
+          BEFORE: ${{ steps.pull.outputs.before }}
+          DEFINITION: ${{ steps.restart.outputs.file }}
+          DEFINITION_BACKUP: ${{ steps.restart.outputs.backup }}
         run: |
           set -uo pipefail
-          echo "::warning::Rolling back to ${{ steps.pull.outputs.before }}"
-          git reset --hard --quiet "${{ steps.pull.outputs.before }}"
+          echo "::warning::Rolling back to $BEFORE"
+          git reset --hard --quiet "$BEFORE"
           # A commit from before the move to pnpm has only npm's lockfile.
           if [ -f pnpm-lock.yaml ]; then
             command -v pnpm >/dev/null || corepack enable pnpm
@@ -160,7 +310,31 @@ jobs:
           fi
           # node-pty ships its macOS helper without the execute bit.
           chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true
-          if [ "$(uname)" = Darwin ]; then
+          if [ -n "$DEFINITION" ]; then
+            # The restart reloaded the definition, so the job was booted out: load it again
+            # from the original (put back when this run changed it), and make sure it is.
+            . "$RUNNER_TEMP/totem-service.sh"
+            if [ -n "$DEFINITION_BACKUP" ] && [ -f "$DEFINITION_BACKUP" ]; then
+              echo "Putting $DEFINITION back from $DEFINITION_BACKUP"
+              restore_definition "$DEFINITION_BACKUP" "$DEFINITION" || echo "::error::Could not put $DEFINITION_BACKUP back over $DEFINITION"
+            fi
+            # A reload that failed fails the step on both systems, after one more try to
+            # load the job (which names the command when that fails too). On macOS a job
+            # still loaded (a bootout that did not take) is restarted on the old code.
+            if ! service_reload "$DEFINITION"; then
+              if ensure_loaded "$DEFINITION" && [ "$(uname)" = Darwin ]; then
+                launchctl kickstart -k "$(service_target)" || true
+              fi
+              if [ "$(uname)" = Darwin ]; then how="launchctl bootout $(service_target); launchctl bootstrap gui/$(id -u) $DEFINITION && launchctl kickstart $(service_target)"
+              else how="systemctl --user daemon-reload && systemctl --user restart $DEPLOY_SERVICE"; fi
+              echo "::error::The rollback could not reload $DEFINITION; Totem may still run the version that failed. Reload it by hand: $how"
+              exit 1
+            fi
+          elif [ "$(uname)" = Darwin ]; then
+            if ! launchctl print "gui/$(id -u)/$DEPLOY_SERVICE" > /dev/null 2>&1; then
+              echo "::error::Totem's launchd job is not loaded. Load it by hand: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$DEPLOY_SERVICE.plist && launchctl kickstart gui/$(id -u)/$DEPLOY_SERVICE"
+              exit 1
+            fi
             launchctl kickstart -k "gui/$(id -u)/$DEPLOY_SERVICE"
           else
             systemctl --user restart "$DEPLOY_SERVICE"
@@ -192,7 +366,7 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci --no-audit --no-fund
-      # The install's identity is not in the repository (mobile/app.config.js).
+      # The install's identity is not in the repository (mobile/app.config.ts).
       - name: The install's app identity
         env:
           BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
@@ -212,7 +386,7 @@ jobs:
 
       # After the fingerprint above (a JS file is not part of it either way).
       - name: Stamp the version the drawer shows
-        run: node scripts/stamp-version.mjs
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/stamp-version.ts
 
       - name: Publish the update
         run: npx eas-cli update --channel production --platform ios --environment production --non-interactive --message "$(git log -1 --format=%s)"

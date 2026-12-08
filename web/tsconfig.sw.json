@@ -1,0 +1,19 @@
+{
+  // The service worker (src/sw.ts, built to /sw.js by sw-build.ts): a worker's
+  // globals instead of the DOM's, as loose as the app.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "WebWorker"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "types": []
+  },
+  "include": ["src/sw.ts"]
+}

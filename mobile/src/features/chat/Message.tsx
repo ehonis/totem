@@ -46,8 +46,9 @@ import { foldTotemCalls, type TotemAnswer } from '../../lib/chat/totemReply'
 import { TotemIcon, loadJobs, useJobs } from '../totems/shared'
 import { TI, ProviderLogo, formatDuration, vc } from './ui'
 import { LandFlash } from '../../ui/landing'
+import { setActive } from '../../lib/chat/store'
 import {
-  IconAlertCircle, IconCopy, IconCheck, IconRefresh, IconFileText, IconFileTypePdf, IconClipboardText,
+  IconArrowUpRight, IconAlertCircle, IconCopy, IconCheck, IconRefresh, IconFileText, IconFileTypePdf, IconClipboardText,
   IconBolt, IconDeviceDesktop, IconMicrophone, IconX, IconArrowForwardUp, IconWorld, IconPencil,
 } from './icons'
 import { holdReload } from '../../shell/otaUpdates'
@@ -576,6 +577,13 @@ export const AssistantMessage = React.memo(function AssistantMessage({ m, live, 
       ) : null}
       {/* A stopped compaction says so in its own divider. */}
       {m.status === 'stopped' && !m.parts?.some((p) => p.type === 'compaction' && p.status === 'stopped') ? <T size={13} color={vc.faint}>Stopped</T> : null}
+      {/* A Voice chat answer that handed the request off links to the chat it started. */}
+      {m.handoffThreadId ? (
+        <Press onPress={() => { impact(); setActive(m.handoffThreadId!) }} style={st.handoffLink} accessibilityRole="link" accessibilityLabel="Open the chat it started">
+          <TI icon={IconArrowUpRight} size={14} color={colors.text} />
+          <T size={13.5}>Open the chat it started</T>
+        </Press>
+      ) : null}
       <LandFlash on={flash} radius={12} pad={8} />
     </View>
   )
@@ -610,6 +618,7 @@ export const st = StyleSheet.create({
   userAttachments: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginBottom: 8, maxWidth: '80%' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 6, minHeight: 30 },
   act: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  handoffLink: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, height: 32, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: vc.line },
   mention: { color: CHIP.skill, fontFamily: fonts[500] },
   ref: { fontFamily: fonts[500] },
   refSize: { fontSize: 11, fontFamily: fonts[500] },

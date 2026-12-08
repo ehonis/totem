@@ -1,0 +1,53 @@
+{
+ "_about": "Real 400 bodies Home Assistant 2026.11.3 answers to a config-flow step it refuses (recorded from a throwaway HA): a field error keyed by field, and a base error naming a path.",
+ "esphome.port": {
+  "status": 400,
+  "body": {
+   "errors": {
+    "port": "expected int"
+   }
+  }
+ },
+ "met.latitude": {
+  "status": 400,
+  "body": {
+   "errors": {
+    "base": [
+     "invalid latitude at 'location.latitude'"
+    ]
+   }
+  }
+ },
+ "met.elevation": {
+  "status": 400,
+  "body": {
+   "errors": {
+    "elevation": "expected float"
+   }
+  }
+ },
+ "esphome.user": {
+  "type": "form",
+  "flow_id": "01ESPHOMEUSER",
+  "handler": "esphome",
+  "data_schema": [
+   {
+    "type": "string",
+    "name": "host",
+    "required": true
+   },
+   {
+    "type": "integer",
+    "name": "port",
+    "required": false,
+    "optional": true,
+    "default": 6053
+   }
+  ],
+  "errors": {},
+  "description_placeholders": null,
+  "last_step": null,
+  "preview": null,
+  "step_id": "user"
+ }
+}

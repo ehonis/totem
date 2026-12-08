@@ -6,7 +6,7 @@ where settings live, the ways to run it, and what to back up.
 ## Sign-in
 
 Totem has exactly one account, the owner. Three things can get a request in, checked in this
-order (`auth/owner.mjs`):
+order (`auth/owner.ts`):
 
 1. **The bearer secret.** `Authorization: Bearer <BRIDGE_SECRET>`. Used by machine callers:
    the iOS Shortcut, the MCP gateway, sibling apps. Empty `BRIDGE_SECRET` disables it.
@@ -48,10 +48,11 @@ bearer secret does not have. It stops an agent following an injected instruction
 approving its own proposal with one `curl`. **It does not stop an agent that can write
 `data/` or the checkout**: see "What remains open" below.
 
-- **What it guards.** The routes in `auth/approval-routes.mjs`:
+- **What it guards.** The routes in `auth/approval-routes.ts`:
   - accepting, denying or saving as a draft an Inbox proposal (`POST /api/inbox/resolve`);
   - activating an MCP approval session (`/api/approvals/approve`);
-  - sending from the Messages tab (`/api/apple/send`);
+  - sending from the Messages tab (`/api/apple/send`, `/api/apple/send-file`) and reacting to a
+    message there (`/api/apple/chats/<id>/react`);
   - accepting a totem change proposed in chat (`/api/totems/proposal`);
   - showing a held proposal after all (`/api/inbox/release`);
   - approving or declining a tool call a Claude chat run is waiting on
@@ -155,14 +156,16 @@ agent running as the same user can still do all of these:
   agents' user can write, so nothing kept there can tell them apart from the owner's own.
 - **Forge a session cookie** from the signing key in `data/auth.json`. That is enough for
   low-risk approvals, and on a `legacy` install for all of them.
-- **Edit the code that checks**: `bridge.mjs`, `auth/`, or the built dashboard in
+- **Edit the code that checks**: `bridge.ts`, `auth/`, or the built dashboard in
   `web/dist`.
 - **Create or edit a job or totem** with an arbitrary prompt (`POST`/`PATCH /api/jobs`), and
   run it.
 - **Use the web terminal** (`TERMINAL_ENABLED=true`), whose WebSocket checks the bearer and
   an `Origin` header the caller chooses.
 - **Use the stored tokens directly**: Gmail and Drive in `data/*-tokens.json`, and
-  Messages through `osascript`.
+  Messages through `osascript`. The same goes for the Totem Tapback helper (`apple/tapback-helper/`): node is allowed to
+  drive it, so an agent's shell can send a tapback without the approval code, as it can already
+  send a message through Messages. The helper only reacts to a chat's newest message.
 - **Read the code from a browser profile** on a machine the agents share: localStorage is a
   file in that profile.
 
@@ -236,6 +239,7 @@ docker compose) always wins and is shown as read-only.
 | Default AI provider and model, accounts | Settings -> Providers | `data/provider-config.json` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CURSOR_API_KEY` | Settings -> Providers › API keys | `data/ai-settings.json` |
 | `PUBLIC_URL`; task sheet ID/tab/assignees/title/account/folder; CLIProxy | Settings -> General; Settings -> Tasks; Settings -> Providers | `data/integrations.json` |
+| `HA_URL`, `HA_TOKEN`, `HOME_SATELLITE_ENTITY`, `HOME_SPEAKER_ENTITY` | Settings -> Connections › Home Assistant | `data/home-tokens.json` (never put into the bridge's environment; docs/home.md) |
 | Task folders | A task's pane or card; a sheet row's pane or card | `data/todos.db` (`folder_id`); `data/task-folders.json` for sheet rows |
 | MCP servers | Settings -> Connections | `data/mcp-manifest.json` |
 | Connection icons | Settings -> Connections, a row's Icon | `data/connection-icons.json` (`CONNECTION_ICONS_FILE`); pictures are chat uploads |
@@ -259,7 +263,7 @@ them.
 - The web terminal: `TERMINAL_ENABLED=true`, and `node-pty` must have built (it needs a C++
   toolchain; `pnpm install` continues without it).
 - Voice journal transcription: run `scripts/install-whisper.sh`.
-- Web push: generate VAPID keys with `node notify/cli.mjs keys`.
+- Web push: generate VAPID keys with `node notify/cli.ts keys`.
 
 `OWNER_NAME` sets how prompts and greetings refer to you; without it they say "the owner".
 
@@ -284,7 +288,7 @@ visitor shares the proxy's address.
 
 ### Foreground
 
-`pnpm start` builds `web/dist` if it is missing, then runs `node --env-file=.env bridge.mjs`
+`pnpm start` builds `web/dist` if it is missing, then runs `node --env-file=.env bridge.ts`
 (without `--env-file` when there is no `.env`). After pulling changes to `web/`, rebuild with
 `pnpm run build`.
 
@@ -304,6 +308,33 @@ The agent CLIs have to be on the unit's `PATH`; if node or a CLI comes from nvm,
 version's `bin` directory. So does pnpm (or Corepack, which comes with node 22 and 24) if the
 "Deploy Totem" self-update job is on: it checks before pulling and refuses without it. `pnpm run service:restart`, `service:logs` and friends wrap these
 commands.
+
+A unit or plist written before #419 starts `bridge.mjs`, a link to `bridge.ts` that #420
+deleted. Deploy Totem moves such a unit to `bridge.ts` before it pulls (one argument changed,
+the original copied to `~/.local/state/totem/service-backups/`, then `daemon-reload`), refuses
+any unit it does not recognise, and refuses to pull while a launchd plist still names it.
+
+A Deploy Totem from before #419 does none of that, so the build it runs after pulling
+(`pnpm run build`, which starts with `scripts/service-entry-check.ts`) does it: a systemd unit
+is moved and reloaded before the restart; a launchd plist cannot be reloaded from inside its
+own job, so the build fails with this message, nothing restarts, and the running bridge keeps
+serving. Until the plist is fixed, a reboot or crash restarts into the missing file. When the
+service's definition cannot be read, the check judges by the command line the running bridge
+was started with, and fails the build if that cannot be read either. The failed build also
+skipped the dashboard, so the fix is edit, build, then reload. To fix one by hand, in the
+checkout:
+
+```sh
+# systemd: in ~/.config/systemd/user/assistant-bridge.service, ExecStart ... bridge.mjs -> bridge.ts
+pnpm run build
+systemctl --user daemon-reload && systemctl --user restart assistant-bridge
+# launchd: in ~/Library/LaunchAgents/<label>.plist, <string>bridge.mjs</string> -> bridge.ts
+pnpm run build
+launchctl bootout gui/$(id -u)/<label>; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist
+```
+
+A provider's MCP config that still runs `mcp-gateway.mjs` is moved to `mcp-gateway.ts` the next
+time the bridge starts.
 
 The camera sync has its own root-run units, installed by `camera/install.sh`; see
 [camera-sync.md](camera-sync.md). Nothing else needs a unit.

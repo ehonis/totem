@@ -16,11 +16,11 @@ import {
   takeVoiceRequest, openProject, threadProject, projectById, setProjectContext, respondToApproval, loadThread, loadEarlier,
 } from '../../lib/chat/store'
 import { isLoaded } from '../../lib/chat/history'
-import { createScrollMemory, restorePlan } from '../../lib/chat/scrollMemory'
 import { contextVersion, subscribeContext, takeContext } from '../../lib/chat/pendingContext'
 import { useViewing } from '../../lib/chat/onScreen'
 import { startQueueEdit, type QueueEdit } from '../../lib/chat/queueEdit'
-import { EFFORT_LABELS, visibleModels } from '../../lib/chat/models'
+import { EFFORT_LABELS, settingsForPick, visibleModels } from '../../lib/chat/models'
+import type { Destination } from '../../lib/chat/destinations'
 import { isSnoozed, settledAt, shelfOf, wakeDescription, wokeAt } from '../../lib/chat/settle'
 import { attentionOf } from '../../lib/chat/attention'
 import type { ChatThread } from '../../lib/chat/types'
@@ -28,7 +28,9 @@ import type { Attachment, ChatMessage, ChatMode, ModelSettings, QueuedMessage } 
 import { useOwnerName } from '../../lib/useOwnerName'
 import { AuthError, getSkills } from '../../lib/api'
 import { setChatCommands } from '../../lib/studio'
-import { pushToast } from '../../lib/toast'
+import { pushError, pushToast } from '../../lib/toast'
+import { pickSnoozePreset, snoozeDroppedMessage } from '../../lib/snooze/presets'
+import { chatSnoozePresets } from '../snooze/options'
 import { openDrawer } from '../../shell/nav'
 import { openVoice, takeDictationHandoff } from '../voice/handoff'
 import { colors } from '../../theme'
@@ -40,6 +42,7 @@ import QueuedMessages from './QueuedMessages'
 import { UserMessage, AssistantMessage } from './Message'
 import { useQuestionFlow } from './QuestionsPanel'
 import HandoffBar from './HandoffBar'
+import { DockedUndo, showUndo } from '../work/undoDock'
 import TaskStrip from '../work/TaskStrip'
 import { pendingQuestions } from '../../lib/chat/questions'
 import { DECLINE_PLACEHOLDER, pendingApproval } from '../../lib/chat/approvals'
@@ -52,7 +55,7 @@ import { AccessControl, ThinkingControl, hintFor } from './controls'
 import UsageChips from './UsageChips'
 import { AgentsChip } from './AgentsPanel'
 import RunningChats from './RunningChats'
-import ChatFrame, { type ChatFrameHandle, type OpenAt } from './ChatFrame'
+import ChatFrame, { type ChatFrameHandle } from './ChatFrame'
 import { ThreadIcon, ProjectIcon } from './ThreadIcon'
 import ProjectHome from './ProjectHome'
 import { threadMenu } from './threadMenu'
@@ -67,7 +70,8 @@ import { chatGlow } from '../../lib/chat/glow'
 import { useSettings } from '../../lib/settings'
 import { useLanding, useLandOn, useStill } from '../../ui/landing'
 import { farIndex } from '../../lib/landing'
-import { IconArrowDown, IconGhost2, IconMenu, IconFolder, IconFolderOff, IconSparkles, IconChevronDown, IconSettings, IconUsersGroup, IconUserPlus } from './icons'
+import { IconPinned, IconX, IconZzz, IconArrowDown, IconGhost2, IconMenu, IconFolder, IconFolderOff, IconMicrophone, IconSparkles, IconChevronDown, IconSettings, IconUsersGroup, IconUserPlus } from './icons'
+import { VOICE_CHAT_NOTE, VOICE_CHAT_TITLE } from './voiceHandoff'
 import { holdReload } from '../../shell/otaUpdates'
 
 function greeting(name: string) {
@@ -85,8 +89,9 @@ const STARTERS: { text: string; fill?: boolean }[] = [
   { text: 'Remind me to ', fill: true },
 ]
 
-// Where he left each chat (lib/chat/scrollMemory.ts).
-const scrollMemory = createScrollMemory(localStorage)
+
+/** `$pin` and `$snooze` picked for a new chat's draft (`key`), sent with its first message. */
+interface StartOptions { key: string; pinned?: boolean; snooze?: { id: string; until: number; when: string } }
 
 export default function ChatScreen() {
   const glowOn = useSettings().chatGlow
@@ -119,6 +124,8 @@ export default function ChatScreen() {
   // A model picked for a new chat, for the place (project, folder or Home) it was picked in.
   const [draftPick, setDraftPick] = useState<DraftPick | null>(null)
   const [draftContextOff, setDraftContextOff] = useState(false)
+  // `$pin` and `$snooze` picked for a new chat's draft (`key`), sent with its first message (web ChatView).
+  const [startOpts, setStartOpts] = useState<StartOptions | null>(null)
   const [atEnd, setAtEnd] = useState(true)
   const composer = useRef<ComposerHandle>(null)
   const frame = useRef<ChatFrameHandle>(null)
@@ -198,8 +205,12 @@ export default function ChatScreen() {
   const parentProject = project?.parentId ? projectById(project.parentId) : undefined
   const contextOff = active ? !!active.projectContextOff : draftContextOff
   // A task's chat is kept like any project's: never a temporary one, whatever the draft was set to.
-  const kind = project || (!active && draftTaskId) ? 'regular' : active?.kind || draftKind
+  const kind: 'regular' | 'temporary' = project || (!active && draftTaskId) ? 'regular' : active ? (active.kind === 'temporary' ? 'temporary' : 'regular') : draftKind
   const temporary = kind === 'temporary'
+  // The Voice chat (spoken transcripts, written only by the bridge) has no composer,
+  // and a chat a voice hand-off started stays Supervised on Claude (docs/home.md → Voice).
+  const voiceChat = active?.kind === 'voice'
+  const voiceHandoff = active?.origin === 'voice'
   // A queued message being edited in the composer, its words and files. The chat's
   // draft waits in the store meanwhile and is back in the box once the edit ends.
   const [queueEdit, setQueueEdit] = useState<QueueEdit | null>(null)
@@ -209,11 +220,13 @@ export default function ChatScreen() {
   const onEditFiles = useCallback((files: Attachment[]) => setQueueEdit((e) => (e ? { ...e, files } : e)), [])
   // What the composer shows: an open chat's own draft, or the new-chat draft its place shows now.
   const {
-    draftKey, input, setInput, askFresh, startIn: moveTo, takeForSend, fromDraft, onDiscarded,
+    draftKey, input, setInput, askFresh, startIn: moveTo, pickDestination, takeForSend, fromDraft, onDiscarded,
     onAttachmentsChange, showEditFiles, missingFiles, removeMissing, keepEdit,
   } = useChatDrafts({
     activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, focused, editing, onEditFiles,
     onNewChat: () => newChat('regular', false),
+    // `$pin` / `$snooze` picked, then `$harbor`: the options go with the draft to its new key.
+    onMoved: (from, to) => setStartOpts((o) => (o?.key === from ? { ...o, key: to } : o)),
   })
   // A new chat starts on what was picked for it here, else its folder's or
   // project's model (threadChoice). A pick never follows him to another place,
@@ -241,42 +254,6 @@ export default function ChatScreen() {
   // A chat in the list that was opened before its summary arrived: read its window now.
   useEffect(() => { if (activeId && active && !isLoaded(active) && !page) void loadThread(activeId) }, [activeId, !!active, active && isLoaded(active), !!page]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Where to open this chat: where he left it (scrollMemory), reading older pages
-  // until that message is loaded, or its end. Worked out once per opening.
-  const [openAt, setOpenAt] = useState<{ id: string; at: OpenAt } | null>(null)
-  // Usually known at once (the message is loaded, or it was left at the end); only
-  // a message older than the window waits for pages.
-  const planNow = useMemo<OpenAt | null>(() => {
-    if (!activeId || waiting || openAt?.id === activeId) return null
-    const t = active && isLoaded(active) ? active : null
-    const p = restorePlan(scrollMemory.get(activeId), messages.map((m) => m.id), { hasMore: !!t?.history?.hasMore })
-    return p.mode === 'load' ? null : p
-  }, [activeId, waiting, openAt, messages]) // eslint-disable-line react-hooks/exhaustive-deps
-  const opening = openAt?.id === activeId ? openAt.at : planNow
-  const ready = !!activeId && !waiting && !!opening
-  useEffect(() => {
-    if (!activeId) { setOpenAt(null); return }
-    if (waiting || openAt?.id === activeId) return
-    if (planNow) { setOpenAt({ id: activeId, at: planNow }); return }
-    let cancelled = false
-    let pages = 0
-    const plan = async (): Promise<void> => {
-      const t = getState().threads.find((x) => x.id === activeId)
-      const ids = t ? t.messages.map((m) => m.id) : []
-      const p = restorePlan(scrollMemory.get(activeId), ids, { hasMore: !!t?.history?.hasMore, pagesRead: pages })
-      if (p.mode === 'load') {
-        pages++
-        const ok = await loadEarlier(activeId)
-        if (cancelled) return
-        if (!ok) { setOpenAt({ id: activeId, at: { mode: 'top' } }); return }
-        return plan()
-      }
-      if (!cancelled) setOpenAt({ id: activeId, at: p })
-    }
-    void plan()
-    return () => { cancelled = true }
-  }, [activeId, waiting]) // eslint-disable-line react-hooks/exhaustive-deps
-
   /** Open a project for a new chat, taking the draft, words and files, along. */
   function startIn(id: string) {
     tap()
@@ -289,6 +266,7 @@ export default function ChatScreen() {
     setDraftKind(k)
     setDraftPick(null)
     setDraftContextOff(false)
+    setStartOpts(null)
     askFresh()
   }
 
@@ -296,15 +274,40 @@ export default function ChatScreen() {
   // agent decides, so the app sends neither a mode switch nor a browser flag.
   function onSend({ text, attachments, mode }: { text: string; attachments: Attachment[]; mode: ChatMode }) {
     const onRefused = takeForSend()
-    const id = send({ threadId: activeId, text, attachments, mode, kind, provider: draft.provider, modelSettings: draft.modelSettings, projectId: active ? undefined : project?.id, projectContextOff: !active && !!project && draftContextOff, taskId: !active && draftTaskId ? draftTaskId : undefined, compactFirst: compactTokens != null && !keepHistory, onRefused })
+    let opts = shownOpts
+    // `$snooze` is worked out again now (web ChatView): a duration counts from the send, and a
+    // set time that has passed since it was picked is dropped (the message still goes), with a word.
+    if (opts?.snooze) {
+      const { id: presetId, until, when } = opts.snooze
+      const chosen = pickSnoozePreset({ shown: [{ id: presetId, label: '', when, until }], id: presetId, now: new Date(), presets: chatSnoozePresets() })
+      if (!chosen) pushError(snoozeDroppedMessage(until))
+      opts = { ...opts, snooze: chosen ? { id: presetId, until: chosen.until, when: wakeDescription(chosen.until, Date.now()) } : undefined }
+    }
+    const snoozed = opts?.snooze
+    const id: string = send({
+      threadId: activeId, text, attachments, mode, kind, provider: draft.provider, modelSettings: draft.modelSettings, projectId: active ? undefined : project?.id, projectContextOff: !active && !!project && draftContextOff, taskId: !active && draftTaskId ? draftTaskId : undefined, compactFirst: compactTokens != null && !keepHistory, pinned: opts?.pinned, snoozeUntil: snoozed?.until, onRefused,
+      // Said once the bridge has it: one that never gets there is Not sent, and not snoozed (store.ts).
+      // The app shows no info toasts, so the word and "Open now" are the Undo line over the composer.
+      onStarted: snoozed ? () => {
+        const said = text.replace(/\s+/g, ' ').trim()
+        showUndo({ id: Date.now(), where: 'chat', text: `Sent${said ? ` “${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : ''}. Back ${snoozed.when}.`, action: { label: 'Open now', run: () => { wakeThread(id); setActive(id) } } })
+      } : undefined,
+    })
     setKeepHistory(false)
     if (id !== activeId) {
       setDraftPick(null)
+      setStartOpts(null)
+      // `$snooze`: it is answered out of sight, and he stays on a new chat.
+      if (snoozed) {
+        requestAnimationFrame(() => composer.current?.focus())
+        return
+      }
       setActive(id)
     }
     setAtEnd(true)
     requestAnimationFrame(() => frame.current?.scrollToEnd())
   }
+
 
   // The agent's questions (web ChatView): a panel above the composer, and the
   // box is the typed answer while they are open.
@@ -378,6 +381,35 @@ export default function ChatScreen() {
       onSteer={(id) => { void updateQueue(activeId, { action: 'steer', id }) }}
       onRemove={(id) => { if (queueEdit?.id === id) cancelQueueEdit(); void updateQueue(activeId, { action: 'remove', id }) }}
     />
+  ) : null
+
+  // --- `$` in a new chat (lib/chat/destinations.ts; web ChatView) -------------------
+  // Options picked with `$` belong to the draft they were picked in.
+  const shownOpts = !active && startOpts?.key === draftKey ? startOpts : null
+  const onStartOption = (d: Extract<Destination, { kind: 'pin' | 'snooze' }>) => setStartOpts((o) => ({
+    ...(o?.key === draftKey ? o : {}), key: draftKey,
+    ...(d.kind === 'pin' ? { pinned: true } : { snooze: { id: d.key.replace(/^snooze:/, ''), until: d.until, when: wakeDescription(d.until, Date.now()) } }),
+  }))
+  const onModel = (d: Extract<Destination, { kind: 'model' }>) => {
+    const s = getState()
+    changeModel({ provider: d.provider.id, modelSettings: settingsForPick(d.provider, d.modelId, s.defaultProvider, s.defaultModel) })
+  }
+  const destinations = { projectId: scopeProject?.id ?? null, taskId: draftTaskId, onPick: pickDestination, onModel, onStartOption, pinned: !!shownOpts?.pinned, draftKey }
+  const optsEl = shownOpts && (shownOpts.pinned || shownOpts.snooze) ? (
+    <View style={st.opts} accessibilityLabel="How this chat starts">
+      {shownOpts.pinned ? (
+        <View style={st.optChip}>
+          <TI icon={IconPinned} size={13} color={vc.soft} /><T size={13} color={vc.soft}>Pinned</T>
+          <Press hitSlop={8} onPress={() => { tap(); setStartOpts({ ...shownOpts, pinned: false }) }} accessibilityLabel="Don’t pin it"><TI icon={IconX} size={12} color={vc.faint} /></Press>
+        </View>
+      ) : null}
+      {shownOpts.snooze ? (
+        <View style={st.optChip}>
+          <TI icon={IconZzz} size={13} color={vc.soft} /><T size={13} color={vc.soft}>Back {shownOpts.snooze.when}</T>
+          <Press hitSlop={8} onPress={() => { tap(); setStartOpts({ ...shownOpts, snooze: undefined }) }} accessibilityLabel="Don’t snooze it"><TI icon={IconX} size={12} color={vc.faint} /></Press>
+        </View>
+      ) : null}
+    </View>
   ) : null
 
   function changeModel(patch: { provider: string; modelSettings: ModelSettings }) {
@@ -483,7 +515,7 @@ export default function ChatScreen() {
         {m.role === 'user' ? (
           <UserMessage
             m={m}
-            canEdit={!busy && !m.id.startsWith('local-')}
+            canEdit={!voiceChat && !busy && !m.id.startsWith('local-')}
             onEdit={(text) => active && editAndResend(active.id, m.id, text)}
             onRetry={m.unsent && active && !busy ? () => retryUnsent(active.id, () => onDiscarded(m.content, m.attachments, active.id)) : undefined}
             onDiscard={m.unsent && active && !busy ? () => { const text = discardUnsent(active.id); if (text || m.attachments?.length) onDiscarded(text, m.attachments) } : undefined}
@@ -497,7 +529,7 @@ export default function ChatScreen() {
             provider={providerById(m.provider || choice.provider) || providers.find((p) => p.driver === m.provider)}
             modelName={modelNameFor(m.provider, m.model)}
             isLast={m.id === lastAssistantId && last}
-            onRegenerate={!busy && active && !compaction ? () => regenerate(active.id) : undefined}
+            onRegenerate={!voiceChat && !busy && active && !compaction ? () => regenerate(active.id) : undefined}
             flash={landed === m.id}
           />
         )}
@@ -529,7 +561,7 @@ export default function ChatScreen() {
     </View>
   ) : null
 
-  const emptyEl = waiting || (activeId && !empty && !ready) ? loadingEl : !empty ? null : project ? (
+  const emptyEl = waiting ? loadingEl : !empty ? null : project ? (
     <ProjectHome projectId={project.id} />
   ) : (
     <View style={st.empty}>
@@ -628,7 +660,7 @@ export default function ChatScreen() {
               <TI icon={IconSettings} size={20} color={vc.soft} />
             </Press>
           ) : null}
-          {active && !active.totemId && !empty ? (
+          {active && !active.totemId && !empty && !voiceChat ? (
             <Press style={st.iconBtn} onPress={() => { tap(); router.push({ pathname: '/totem/group', params: { chat: active.id } }) }} accessibilityLabel={active.members?.length ? `Totems in this chat: ${active.members.length}` : 'Bring totems into this chat'}>
               <TI icon={active.members?.length ? IconUsersGroup : IconUserPlus} size={20} color={active.members?.length ? colors.text : vc.soft} />
             </Press>
@@ -655,9 +687,7 @@ export default function ChatScreen() {
       <ChatFrame
         ref={frame}
         listKey={activeId || 'new'}
-        openAt={opening || undefined}
         header={headerEl}
-        onPosition={activeId ? (p) => scrollMemory.save(activeId, p) : undefined}
         data={messages}
         keyExtractor={(m: ChatMessage) => m.id}
         renderItem={renderItem}
@@ -677,8 +707,20 @@ export default function ChatScreen() {
               </Animated.View>
             ) : null}
             <RunningChats />
-            {questionFlow ? questionFlow.panel : <><HandoffBar threadId={activeId} />{parkedEl}{pendingHandoff}</>}
-            {questionFlow ? null : <TaskStrip thread={active} draftTaskId={draftTaskId} />}
+            {/* A chat settled from here with the drawer closed: its Undo, where he landed (threadOps.ts). */}
+            <DockedUndo where="chat" />
+            {voiceChat ? (
+              // Read-only: where the composer would be, what this chat is.
+              <View style={st.voiceNote} accessibilityRole="text">
+                <TI icon={IconMicrophone} size={18} color={colors.text} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <T size={14} weight={600}>{VOICE_CHAT_TITLE}</T>
+                  <T size={13} lineHeight={18} color={vc.faint}>{VOICE_CHAT_NOTE}</T>
+                </View>
+              </View>
+            ) : null}
+            {voiceChat ? null : questionFlow ? questionFlow.panel : <><HandoffBar threadId={activeId} />{parkedEl}{pendingHandoff}</>}
+            {questionFlow || voiceChat ? null : <TaskStrip thread={active} draftTaskId={draftTaskId} />}
             {empty && !project && !temporary && !questionFlow && !draftTaskId && startInProjects.length ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={st.startIn} contentContainerStyle={st.startInRow}>
                 <T size={12.5} color={vc.soft} style={{ marginRight: 2 }}>Start in</T>
@@ -690,7 +732,7 @@ export default function ChatScreen() {
                 ))}
               </ScrollView>
             ) : null}
-            <Composer
+            {voiceChat ? null : <Composer
               ref={composer}
               value={questionFlow ? questionFlow.value : editing ? queueEdit!.text : input}
               onChange={questionFlow ? questionFlow.onChange : editing ? setEditText : setInput}
@@ -703,11 +745,14 @@ export default function ChatScreen() {
               followUp={followUp}
               queueEdit={editing ? { onSave: saveQueueEdit } : undefined}
               onResume={!busy && active?.queueHeld && queue.length && activeId ? () => { void updateQueue(activeId, { action: 'resume' }) } : undefined}
-              above={missingEl || queueEl ? <>{missingEl}{queueEl}</> : null}
+              above={missingEl || optsEl || queueEl ? <>{missingEl}{optsEl}{queueEl}</> : null}
               onVoice={() => openVoice({ threadId: activeId, kind })}
               busy={busy}
               placeholder={waitingApproval ? DECLINE_PLACEHOLDER : temporary ? 'Ghost chat — gone at midnight' : project && empty ? `New chat in ${project.name}` : 'Ask Totem anything'}
               allowCommands={!temporary}
+              destinations={active ? undefined : destinations}
+              // `$regular` / `$back` / `$keep`: out of a ghost chat, before it starts or after.
+              ghost={temporary ? { started: !!active, onKeep: active ? () => keepThread(active.id) : undefined } : undefined}
               maxUploadBytes={caps?.maxUploadBytes}
               compacting={compactTokens != null && !keepHistory}
               rightSlot={questionFlow?.answering || queueEdit ? null : (
@@ -719,18 +764,18 @@ export default function ChatScreen() {
               )}
               leftSlot={
                 <>
-                  <ModelChip provider={choice.provider} settings={choice.settings} onChange={changeModel} started={!empty} locked={temporary && !empty} />
+                  <ModelChip provider={choice.provider} settings={choice.settings} onChange={changeModel} started={!empty} locked={temporary && !empty} voiceHandoff={voiceHandoff} />
                   {/* Answering questions: effort and access make way for the answer buttons. */}
                   {questionFlow?.answering ? null : (
                     <>
                       {/* The meter or the Compact chip takes its room, so the model keeps its name; effort is in the model picker too. */}
                       {contextShown || (compactTokens != null && !busy) ? null : effortEl}
-                      <AccessControl value={choice.settings.access} onChange={(v) => changeModel({ provider: choice.provider, modelSettings: { ...choice.settings, access: v } })} />
+                      <AccessControl value={choice.settings.access} onChange={(v) => changeModel({ provider: choice.provider, modelSettings: { ...choice.settings, access: v } })} voiceHandoff={voiceHandoff} notClaude={providerById(choice.provider)?.driver !== 'claude'} />
                     </>
                   )}
                 </>
               }
-            />
+            />}
           </View>
         }
       />
@@ -741,6 +786,7 @@ export default function ChatScreen() {
 const NO_MESSAGES: ChatMessage[] = []
 
 const st = StyleSheet.create({
+  voiceNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginHorizontal: 12, marginBottom: 6, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: vc.line, backgroundColor: vc.raise },
   waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24, paddingBottom: 60 },
   earlier: { alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingTop: 4, paddingBottom: 12 },
   earlierBtn: { height: 32, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: vc.line, alignItems: 'center', justifyContent: 'center' },
@@ -760,6 +806,8 @@ const st = StyleSheet.create({
   startIn: { marginHorizontal: -10, marginBottom: 8 },
   startInRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 },
   startInChip: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 30, paddingLeft: 10, paddingRight: 12, borderRadius: 999, borderWidth: 1, borderColor: vc.line },
+  opts: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  optChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingLeft: 10, paddingRight: 10, borderRadius: 999, backgroundColor: vc.raise, borderWidth: 1, borderColor: vc.line },
   missing: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6, paddingVertical: 4, paddingLeft: 14, paddingRight: 4, borderRadius: 12, backgroundColor: vc.raise },
   parked: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6, paddingVertical: 4, paddingLeft: 14, paddingRight: 4, borderRadius: 12, backgroundColor: vc.raise },
   ghostBtn: { height: 30, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },

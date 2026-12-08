@@ -16,7 +16,8 @@ import { chatsByTask, resolveRef, snoozeSubject, type WorkTask } from './groups'
 import { closeTaskCard, newTaskChat, openTaskChat, pinTask, showInTasks, useTaskCard } from './card'
 import { FolderField } from './FolderField'
 import { usePhone, usePinFold } from '../chat/pins'
-import { completeTask, deleteTask, findTask, reopenTask, setTaskFolder, snoozeTask, updateTask, useWork } from './state'
+import { completeTask, deleteTask, findTask, getWork, linkT3, loadWork, reopenTask, setTaskFolder, snoozeTask, unlinkT3, updateTask, useWork } from './state'
+import { T3Threads } from './T3Threads'
 import './work.css'
 
 // A task's card, T3 Code's thread card for a task: the check circle and title, one
@@ -42,15 +43,47 @@ const PIN_FOLD_KEY = 'totem.taskPin.folded'
 /** A menu or picker the card opened is up (they are portalled, and take Esc and outside clicks first). */
 const menuUp = () => Boolean(document.querySelector('.wk-combo, .tk-menu'))
 
-/** Mounted once, by App: the dialog for whichever task is open. */
+/**
+ * Mounted once, by App: the dialog for whichever task is open. Only an open card reads
+ * the task list: a subscription here keeps the list polled (work/state.ts), which with
+ * no card up was a read every minute for nothing.
+ */
 export default function TaskCardHost() {
   const ref = useTaskCard()
-  // Subscribing keeps the task store fresh while a card is up.
-  const task = useWork(() => (ref ? findTask(ref) : null))
-  const loaded = useWork((s) => s.loaded)
-  // A task that left the list (deleted elsewhere) closes its card once the list has been read.
-  useEffect(() => { if (ref && loaded && !task) closeTaskCard() }, [ref, loaded, task])
-  if (!ref || !task) return null
+  return ref ? <OpenTaskCard key={ref} taskRef={ref} /> : null
+}
+
+/** Waits between reads of the task list while an open card's task is unaccounted for. */
+const REREAD_MS = [200, 2_000, 5_000, 15_000, 60_000]
+
+function OpenTaskCard({ taskRef }: { taskRef: string }) {
+  // Subscribing keeps the task store fresh while the card is up.
+  const task = useWork(() => findTask(taskRef))
+  // Nothing may have kept the list current while no card was open, so it is read on opening,
+  // and a task that left it (deleted elsewhere) closes its card only after a read that covered
+  // the task: one that succeeded and changed the list, and for a sheet row heard from the sheet
+  // feed too (`sheetRead`: a fresh read of the sheet, or the bridge saying none is set up; a
+  // failed or stale sheet read keeps the rows already held, so a row on screen stays). A read
+  // that failed or was put off says nothing about the task: the card waits and reads again;
+  // when the reads run out it settles anyway, rather than stay open unseen and polling.
+  const [read, setRead] = useState(false)
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    const sheetRow = taskRef.startsWith('sheet:')
+    const readList = async (attempt: number) => {
+      const before = getWork()
+      await loadWork()
+      if (!alive) return
+      const after = getWork()
+      if ((after !== before && !after.error && (!sheetRow || after.sheetRead)) || attempt >= REREAD_MS.length) { setRead(true); return }
+      timer = window.setTimeout(() => void readList(attempt + 1), REREAD_MS[attempt])
+    }
+    void readList(0)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [taskRef])
+  useEffect(() => { if (read && !task) closeTaskCard() }, [read, task])
+  if (!task) return null
   return <TaskDialog key={task.ref} task={task} />
 }
 
@@ -218,7 +251,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
             {todo ? (
               <>
                 <CardRow icon={IconCalendar} label="Due">
-                  <ValueButton empty={!todo.dueDate} onClick={open('due')} text={todo.dueDate ? dueText(todo.dueDate, now, todo.status) : 'No date'} />
+                  <ValueButton empty={!todo.dueDate} onClick={open('due')} text={todo.dueDate ? dueText(todo.dueDate, now, todo.status, todo.dueWhen) : 'No date'} />
                 </CardRow>
                 <CardRow icon={IconFlag} label="Priority">
                   <ValueButton empty={todo.priority === 1} onClick={open('priority')} text={priorityName(todo.priority)} tone={`tk-prio-${5 - todo.priority}`} />
@@ -257,6 +290,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
           ) : sheet?.notes ? <p className="wk-card-notes">{sheet.notes}</p> : null}
 
           <TaskChats taskRef={task.ref} onLeave={leave} />
+          {todo && <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => linkT3(task.ref, link, title)} onUnlink={(thread) => unlinkT3(task.ref, thread.id)} />}
 
           <div className="wk-card-foot">
             {todo
@@ -274,7 +308,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
         </>
       )}
 
-      {todo && menu?.kind === 'due' && <DueMenu anchor={menu.anchor} now={now} dueDate={todo.dueDate} title={todo.title} idKey={`card-${todo.id}`} onClose={() => setMenu(null)} onDue={(dueDate) => void updateTask(task.ref, { dueDate })} />}
+      {todo && menu?.kind === 'due' && <DueMenu anchor={menu.anchor} now={now} dueDate={todo.dueDate} dueWhen={todo.dueWhen} status={todo.status} title={todo.title} idKey={`card-${todo.id}`} onClose={() => setMenu(null)} onDue={(due) => void updateTask(task.ref, due)} />}
       {todo && menu?.kind === 'priority' && <PriorityMenu anchor={menu.anchor} priority={todo.priority} title={todo.title} onClose={() => setMenu(null)} onPriority={(priority) => void updateTask(task.ref, { priority })} />}
       {todo && menu?.kind === 'repeat' && <RepeatMenu anchor={menu.anchor} recurrence={todo.recurrence} title={todo.title} onClose={() => setMenu(null)} onRepeat={(recurrence) => void updateTask(task.ref, { recurrence })} />}
       {menu?.kind === 'snooze' && <SnoozeMenu anchor={menu.anchor} now={now} todo={snoozeable} onClose={() => setMenu(null)} onSnooze={(until) => void snoozeTask(task.ref, until)} onWake={() => void snoozeTask(task.ref, null)} />}

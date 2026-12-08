@@ -5,9 +5,9 @@ per repo, start a review of one PR, and receive production alerts from outside. 
 the source of truth: Totem reads its state, sets one repo variable and dispatches the review
 workflow, nothing else.
 
-Code: `dev/` (`github.mjs` the `gh` calls, `service.mjs` config and cache, `issues.mjs` the
-Issues list, `watcher.mjs` the background check, `alerts.mjs` the alert record, `runs.mjs`
-the orchestrated runs, `ingest.mjs` the public alert and run routes, `http.mjs` the
+Code: `dev/` (`github.ts` the `gh` calls, `service.ts` config and cache, `issues.ts` the
+Issues list, `watcher.ts` the background check, `alerts.ts` the alert record, `runs.ts`
+the orchestrated runs, `ingest.ts` the public alert and run routes, `http.ts` the
 `/api/dev` routes), `web/src/components/DevView.tsx` and `web/src/dev/` (the Runs and Issues
 cards).
 
@@ -275,13 +275,53 @@ The answer is `{ ok, slug, archived, notified }`, where `notified` lists what wa
 
 ### The run alert
 
-The owner is pushed (category `dev.run`, "Orchestrated runs", which can be muted on its own in
-Settings → Notifications and waits out quiet hours) when a run's `waitingOnEthan` goes from
-empty to non-empty ("Totem tasks ORCH: waiting on you", the lines as the body), and when it
-reports an incident it did not report in its last push. The same item (the run's waiting
-lines as a whole, or one incident's text) is not pushed again within the hour, even if it
-drops off and comes back; a push that did not reach a device is tried again on the next
-change. The push opens the Dev tab.
+Each `waitingOnEthan` line the run's last push did not have is its own "Needs you"
+(category `thread.needs-you`, below): "Needs you · Totem tasks ORCH: Merge PR #212", the
+line in full as the body. So a second line added while the first still waits is pushed too.
+Each incident the run did not report in its last push is pushed as well (category `dev.run`,
+"Orchestrated run incidents", "Totem tasks ORCH: incident"). The same item (one waiting
+line, or one incident's text) is not pushed again within the hour, even if it drops off and
+comes back; a push that did not reach a device is tried again on the next change. Both open
+the ORCH's T3 thread when the push carries `orchThreadId` and `environmentId`, else the Dev
+tab. The answer's `notified` lists one `waiting` or `incident` per push.
+
+## Thread notifications
+
+`POST /api/dev/notify`: any T3 Code thread telling the owner it needs him, or what it just
+did. The skills repo's `totem-notify` sends it, from the Totem machine's localhost like
+`post-status`. Same token and rules as the runs route (`DEV_RUNS_TOKEN`, else
+`ALERT_INGEST_TOKEN`; a 404 with neither, a 401 for a wrong one, POST only ahead of the gate).
+The body is JSON, at most 8 KB:
+
+```json
+{
+  "kind": "needs-you",
+  "title": "merge prod hotfix",
+  "detail": "before-merge checks are in the PR body",
+  "threadTitle": "SUB Acme v2 · #36 prod hotfix",
+  "project": "Acme",
+  "threadId": "<T3 thread id>",
+  "environmentId": "<T3 environment id>",
+  "pr": "https://github.com/owner/acme/pull/36",
+  "key": "merge-36"
+}
+```
+
+Only `kind` (`needs-you` or `update`) and `title` (what he is needed for, or what happened)
+are required. The title the phone shows is built so the lock screen alone answers which
+kind, from where and what for, in at most 120 characters:
+
+| Kind | Title | Push |
+|---|---|---|
+| `needs-you` | `Needs you · Acme #36: merge prod hotfix` | `thread.needs-you`, "Threads that need you": warn, with sound, pinned. The same item (its `key`, else its title, per thread) at most once an hour. |
+| `update` | `Update · Totem: PR #372 opened` | `thread.update`, "Thread updates": info, passive (iOS's passive interruption level, a silent Web Push), so it lands on the lock screen without a sound or a buzz. One per thread per 15 minutes; the rest are folded into the next one that goes out ("Also: CI green; review 9/10"). |
+
+The place is the project, else the thread's title, with `#<n>` added for a PR. The body is
+`detail` and, when the title named the project, the thread's title. The push opens the T3
+thread when both ids came with it, else the PR, else the Dev tab. The answer is
+`{ ok, kind, title, url, notified, reason }`, `reason` being `sent`, `duplicate`, `folded` or
+`undelivered` (tried again on the next call). State is in `data/dev-thread-notify.json`
+(`DEV_THREAD_NOTIFY_FILE`).
 
 ## Alerts from outside
 
@@ -322,7 +362,7 @@ widen the bypass to the rest of `/api/`.
 The `orchestrate` skill's `post-status` needs no bypass: it sends from the Totem machine's
 own localhost over ssh, reading the token from that machine's `.env`, so it never meets the
 proxy. Only a sender that must come through the proxy needs a second bypass application, on
-exactly `/api/dev/runs/*`, the same way. Access matches paths, not methods, so that bypass also lets
+exactly `/api/dev/runs/*` (and one on exactly `/api/dev/notify`), the same way. Access matches paths, not methods, so that bypass also lets
 `PUT /api/dev/runs/<slug>` (archiving) reach Totem without Access. Totem's own sign-in still
 guards it, so this is safe with the normal password sign-in. With `TOTEM_AUTH=proxy` Totem
 trusts every request that reaches it, so do not add the `/api/dev/runs/*` bypass in that mode.

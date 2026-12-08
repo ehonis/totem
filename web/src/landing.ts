@@ -193,7 +193,7 @@ export function useLandOn(kind: string, opts: {
 const APP_KINDS: Record<string, string> = { todos: 'task', goals: 'goal', lists: 'list', journal: 'journal' }
 
 /**
- * Where a search hit's target (search/sources.mjs) lands: the kind and id a
+ * Where a search hit's target (search/sources.ts) lands: the kind and id a
  * destination view looks for, plus what it needs to find it. Null for a target
  * that names no item.
  */
@@ -229,7 +229,7 @@ export function goalAnchor(extra: Record<string, string>, today: string): { type
  * Which heading of a Markdown text starts at 1-based `line`, counting from 0 the
  * way the rendered note's h1–h6 elements are ordered; null when that line is not
  * a heading (the text before the first one). Fenced code is skipped, as
- * search/sources.mjs's markdownSections() skips it.
+ * search/sources.ts's markdownSections() skips it.
  */
 export function headingIndexAtLine(markdown: string, line: number): number | null {
   const lines = String(markdown || '').split('\n')

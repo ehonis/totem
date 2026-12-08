@@ -4,7 +4,7 @@ import { TI } from './ui'
 import { IconArrowsMaximize } from './icons'
 import { readVisualMessage, visualOpensOutside, VISUAL_SANDBOX } from './visuals'
 
-// A chart the agent rendered (chat/visuals.mjs), drawn where it sits in the
+// A chart the agent rendered (chat/visuals.ts), drawn where it sits in the
 // reply, the way T3 Code's html_render frame is. The page is loaded from its
 // signed upload URL into a sandboxed frame on the chat's own background and
 // fitted to its height, which the page reports as it changes; until then the

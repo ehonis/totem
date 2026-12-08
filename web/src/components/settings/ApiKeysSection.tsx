@@ -4,7 +4,7 @@ import type { AiSettings as AiSettingsData } from '../../api'
 import { SettingsRow as Row, SettingsSection } from './ui'
 
 // API keys the agent CLIs accept in place of a subscription sign-in
-// (data/ai-settings.json; ai/settings.mjs). Values in the server environment win.
+// (data/ai-settings.json; ai/settings.ts). Values in the server environment win.
 export default function ApiKeys({ data, onSaved, onAuthError }: { data: AiSettingsData | null; onSaved: (d: AiSettingsData) => void; onAuthError: () => void }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)

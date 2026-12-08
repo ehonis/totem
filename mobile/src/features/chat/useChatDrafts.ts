@@ -1,16 +1,18 @@
 // The chat screen's draft (web chat/useChatDrafts.ts; the logic is the shared
 // lib/chat/draftsShared.ts): which draft the composer shows, its words, its files
-// in the tray, and what happens to it on New chat, "Start in", send, a failed
+// in the tray, and what happens to it on New chat, "Start in", `$`, send, a failed
 // follow-up and a discarded unsent message.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
-import { getState, openProject, useChat } from '../../lib/chat/store'
+import { createProject, getState, openProject, startTaskDraft, useChat } from '../../lib/chat/store'
 import { draftKeyAt, placeKey } from '../../lib/chat/drafts'
 import {
   arrive, keepEdit as keepEditIn, ownedBy, placeFor, placeOfThread, returnFollowUp, returnUnsent, takeForSend as takeOut, trayOf, writeTray,
   type ChatView,
 } from '../../lib/chat/draftsShared'
-import { pushError } from '../../lib/toast'
+import { pushError, pushToast } from '../../lib/toast'
+import { placeAfter, stripTyped, type Destination } from '../../lib/chat/destinations'
+import { taskHome } from '../work/state'
 import { drafts, useDraftState, useMissingUploads, setShownDraft, takeOpenedDraft, openDraft, onDraftOpened, onNewChatRequest } from './appDrafts'
 import type { ComposerHandle, FollowUpPayload } from './Composer'
 import type { Attachment, ChatThread, Project } from '../../lib/chat/types'
@@ -19,7 +21,7 @@ const NO_FILES: Attachment[] = []
 const sameFiles = (a: Attachment[], b: Attachment[]) => a.length === b.length && a.every((x, i) => x.id === b[i].id)
 export const fileNames = (list: Attachment[]) => list.map((a) => a.name).join(', ')
 
-export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, focused, editing, onEditFiles, onNewChat }: {
+export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, focused, editing, onEditFiles, onNewChat, onMoved }: {
   activeId: string | null
   active: ChatThread | null
   /** The project or folder the drawer is in: a new chat starts there. */
@@ -34,6 +36,8 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   onEditFiles: (list: Attachment[]) => void
   /** "New chat" asked for from outside the screen (the drawer). */
   onNewChat: () => void
+  /** A new chat's draft moved to another place under a new key: what was picked for it (`$pin`, `$snooze`) goes along. */
+  onMoved?: (from: string, to: string) => void
 }) {
   const state = useDraftState()
   const missing = useMissingUploads()
@@ -70,12 +74,51 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   // The drawer marks the new-chat draft on screen and keeps its row in place.
   useEffect(() => { setShownDraft(focused && !activeId ? draftKey : null) }, [focused, activeId, draftKey])
 
-  /** "Start in" a project: the same draft, words and files, now at that project. */
-  function startIn(id: string) {
-    setDraftKind('regular')
-    const key = drafts.move(draftKey, placeFor({ taskId: null, projectId: id }, getState().projects))
+  // --- moving a new chat's draft ("Start in", `$`) ----------------------------
+  /** The same draft, words and files, now at that place. `ghost`: a ghost chat's draft, which is Home's. */
+  function placeDraft(next: { taskId: string | null; projectId: string | null }, ghost = false, from = draftKey) {
+    setDraftKind(ghost ? 'temporary' : 'regular')
+    const key = drafts.move(from, placeFor(next, getState().projects), ghost)
+    if (key !== from) onMoved?.(from, key)
     if (drafts.get().drafts[key]) { openDraft(key); return }
-    openProject(id)
+    if (next.taskId) startTaskDraft(next.taskId, next.projectId)
+    else openProject(next.projectId)
+  }
+  /** "Start in" a project. */
+  const startIn = (id: string) => placeDraft({ taskId: null, projectId: id })
+  /** `$` (lib/chat/destinations.ts): the words, less the `$…`, and the tray's files go to the picked place. */
+  const pickDestination = (d: Destination, text: string, _caret?: number, token?: string): Promise<boolean> | void => {
+    if (d.kind === 'new-folder') return newFolder(d, text, token)
+    drafts.write(draftKey, { text }, at)
+    placeDraft(placeAfter(d, { taskId: draftTaskId, projectId: scopeProject?.id ?? null }, taskHome), d.kind === 'ghost')
+    requestAnimationFrame(() => composer.current?.focus())
+  }
+
+  /**
+   * "New folder …" once Create was pressed (the composer asked first): make the
+   * folder or project, then move the draft there, keeping a task it was being
+   * started for. If he moved on while it was being made, it is made and he stays.
+   */
+  async function newFolder(d: Extract<Destination, { kind: 'new-folder' }>, text: string, token?: string) {
+    const key = draftKey
+    const place = at
+    const taskId = draftTaskId
+    let project: Project
+    try {
+      project = await createProject({ name: d.name, ...(d.parent ? { parentId: d.parent.id } : {}) }, { open: false })
+    } catch (e: any) {
+      // The `$…` is still in the words, so he can try again or change it.
+      pushError(`Couldn't make “${d.name}”: ${e?.message || e}`)
+      return false
+    }
+    // Made: the words lose the `$…` only now, from the words as they stand (he may have typed on meanwhile).
+    const now = drafts.get().drafts[key]?.text
+    const words = token && now != null ? stripTyped(now, token) ?? now : text
+    drafts.write(key, { text: words }, place)
+    if (keyRef.current !== key) { pushToast(`Made “${project.name}”.`, 'success'); return true }
+    placeDraft({ taskId, projectId: project.id }, false, key)
+    requestAnimationFrame(() => composer.current?.focus())
+    return true
   }
 
   // --- sending ---------------------------------------------------------------
@@ -157,7 +200,7 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   const keepEdit = (threadId: string, text: string, files: Attachment[]) => keepEditIn(drafts, threadId, text, files, atRef.current)
 
   return {
-    draftKey, input: rec?.text || '', setInput, askFresh, startIn, takeForSend, fromDraft, onDiscarded,
+    draftKey, input: rec?.text || '', setInput, askFresh, startIn, pickDestination, takeForSend, fromDraft, onDiscarded,
     onAttachmentsChange, showEditFiles, missingFiles, removeMissing, keepEdit,
   }
 }

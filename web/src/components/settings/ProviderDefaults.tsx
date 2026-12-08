@@ -8,7 +8,7 @@ import { SettingsRow as Row, SettingsSection } from './ui'
 type Provider = any
 
 // The free platform default. Paid providers fall back to it on usage limits
-// (mirrors FALLBACK_PROVIDER in bridge.mjs).
+// (mirrors FALLBACK_PROVIDER in bridge.ts).
 export const FALLBACK_PROVIDER = 'opencode'
 
 // The default-model picker for the default account. defaultModel may carry param

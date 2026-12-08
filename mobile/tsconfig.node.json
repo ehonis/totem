@@ -1,0 +1,13 @@
+{
+  // The files Node (or Expo's config loader) runs on the build machine, not in the app:
+  // checked with Node's types, which the app's own program (tsconfig.json) must not see.
+  // `npx tsc --noEmit -p tsconfig.node.json`, as CI's mobile job runs it.
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["app.config.ts", "scripts/*.ts"]
+}

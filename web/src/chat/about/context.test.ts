@@ -15,7 +15,7 @@ describe('contextMarkdown', () => {
     expect(md).toContain('- Page: Goals, /productivity/goals')
     expect(md).toContain('`web/src/goals/GoalCard.tsx`')
     expect(md).toContain('- In the iPhone app: `mobile/src/features/productivity/GoalsView.tsx`')
-    expect(md).toContain('- Data: `goals/service.mjs`')
+    expect(md).toContain('- Data: `goals/service.ts`')
   })
 
   it('uses a more exact route when the card gives one', () => {

@@ -22,7 +22,7 @@ vi.mock('../useAiUsageLive', () => ({ useAiUsageLive: () => ({ data: snapshot, e
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   getProxyHistory: async () => ({ supported: false, samples: [] }),
-  // Exactly what cliproxy/manage.mjs overview() answers when the list call fails.
+  // Exactly what cliproxy/manage.ts overview() answers when the list call fails.
   getProxy: async () => ({
     configured: true, url: 'http://proxy.example.net:8317', reachable: false, error: 'CLIProxy is unreachable', code: 'unreachable',
     accounts: snapshot.accounts.map((q) => ({ ...q, name: q.label, cooldowns: [], recent: [], successCount: 0, failedCount: 0, note: null, priority: null, weight: null, websockets: null, runtimeOnly: false })),

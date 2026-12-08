@@ -4,6 +4,7 @@ import { visibleModels, EFFORT_LABELS } from '../chat/models'
 import { pushError } from '../toast'
 import { DEFAULTS, setSetting, useSettings } from '../settings'
 import { SettingsPage, SettingsRow, SettingsSection, Switch } from './settings/ui'
+import { SnoozePresetsRow } from './settings/SnoozePresetsRow'
 
 // Settings → Chat: what sending does mid-reply, how long chats keep their context
 // (T3 Code's Compact idle threads and Claude's auto-compact window), when quiet chats settle, whether
@@ -137,6 +138,13 @@ export default function ChatSettings({ onNavigate }: { onNavigate?: (section: st
               <option value="0">Never</option>
             </select>
           }
+        />
+        <SnoozePresetsRow
+          id="chat-snooze-options"
+          list="chat"
+          saved={prefs.snoozePresets}
+          onSave={(snoozePresets) => savePrefs({ snoozePresets }).catch((e) => { pushError(e.message); throw e })}
+          description="Choices in every chat’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
         />
       </SettingsSection>
 

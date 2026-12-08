@@ -38,4 +38,9 @@ if [ "${1:-}" = "--print-node" ]; then
   exit 0
 fi
 
-exec "$NODE_BIN" "$REPO/camera/sync.mjs" "$@"
+# An installed copy of this wrapper outlives the checkout it was installed from, so
+# it runs sync.ts and falls back to sync.mjs, the name a checkout from before the
+# TypeScript move (#407) has.
+SYNC="$REPO/camera/sync.ts"
+[ -e "$SYNC" ] || SYNC="$REPO/camera/sync.mjs"
+exec "$NODE_BIN" "$SYNC" "$@"

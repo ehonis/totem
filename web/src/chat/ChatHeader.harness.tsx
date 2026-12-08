@@ -5,7 +5,7 @@ import { panelItems, type PanelState } from './HeaderPanels'
 import type { Project } from './types'
 import { FOLD_STEPS, titleFloor } from './headerFold'
 
-// Not part of the app: scripts/web-layout.test.mjs bundles this page and draws
+// Not part of the app: scripts/web-layout.test.ts bundles this page and draws
 // the real chat header in every shape it takes, beside a side panel, at widths
 // down to 180px, with the real CSS. The usage pills are the real UsageChips, fed
 // by the test (one provider or three). Each variant sits in its own .vc-split.

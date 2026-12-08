@@ -17,6 +17,9 @@ import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import IconBrandGithub from '@tabler/icons-react-native/dist/esm/icons/IconBrandGithub.mjs'
 import IconRepeat from '@tabler/icons-react-native/dist/esm/icons/IconRepeat.mjs'
+import IconSunrise from '@tabler/icons-react-native/dist/esm/icons/IconSunrise.mjs'
+import IconSunHigh from '@tabler/icons-react-native/dist/esm/icons/IconSunHigh.mjs'
+import IconMoon from '@tabler/icons-react-native/dist/esm/icons/IconMoon.mjs'
 import IconZzz from '@tabler/icons-react-native/dist/esm/icons/IconZzz.mjs'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'
@@ -30,7 +33,8 @@ import type { Project } from '../../lib/chat/types'
 import { ProjectIcon } from '../chat/ThreadIcon'
 import { folderNameNow } from './useFolders'
 import { priorityLabel, priorityMarks, type IssueState, type Todo, type TodoStatus } from '../../lib/todos/types'
-import { dateKey, dateLabel, dueDateChoices, dueText, dueTone, snoozeTimes } from './format'
+import { dateKey, dateLabel, dueDateChoices, dueMark, dueText, dueTone } from './format'
+import { isSnoozeAction, snoozeActions as presetActions, snoozeWake, taskSnoozePresets } from '../snooze/options'
 import { PickWhenSheet } from './ui'
 import CheckCircle from './CheckCircle'
 import { morningSnooze } from './board'
@@ -98,13 +102,13 @@ function dueActions(todo: Todo, now: Date, nested = false): MenuAction[] {
 
 function snoozeActions(todo: Todo, now: Date, nested = false): MenuAction[] {
   return [
-    ...snoozeTimes(now).map((option): MenuAction => ({
-      id: `snooze:${option.value.toISOString()}`, title: option.label, subtitle: option.detail,
-    })),
+    // Settings → Tasks › Snooze options.
+    ...presetActions(taskSnoozePresets(), now),
     ...group('snooze-more', [{ id: 'snooze:pick', title: 'Pick a date and time', image: 'calendar' }], nested),
   ]
 }
 
+const WHEN_ICON = { morning: IconSunrise, midday: IconSunHigh, night: IconMoon } as const
 
 export default function TodoCard({
   todo, onOpen, onAddNote, onMove, onReorder, reorder, onSnooze, onDueDate, onNotDoing, onPriority, onDelete,
@@ -229,6 +233,7 @@ export default function TodoCard({
     if (id === 'due:none') return onDueDate?.(todo, null)
     if (id.startsWith('due:')) return onDueDate?.(todo, id.slice(4))
     if (id === 'snooze:pick') return void setTimeout(() => setPick('snooze'), 400)
+    if (isSnoozeAction(id)) { const until = snoozeWake(id, taskSnoozePresets(), now()); return void (until && onSnooze?.(todo, until.toISOString())) }
     if (id.startsWith('snooze:')) return void onSnooze?.(todo, id.slice(7))
     if (id === 'up') return onReorder?.(todo, -1)
     if (id === 'down') return onReorder?.(todo, 1)
@@ -245,12 +250,14 @@ export default function TodoCard({
 
   // The quiet line: each mark only when it says something.
   const marks: React.ReactNode[] = []
-  // Under a Today heading the date says nothing more; under Overdue the day is enough.
-  if (todo.dueDate && !(dueSection === 'today' && toneNow === 'today')) {
-    const text = dueSection === 'overdue' && toneNow === 'overdue' ? dateLabel(todo.dueDate) : dueText(todo.dueDate, today, todo.status)
+  // The web's row rule, shared (format.ts dueMark): under Today only the part of the day, under Overdue only the day.
+  const due = dueMark(todo.dueDate, todo.dueWhen, dueSection ?? '', today, todo.status)
+  if (todo.dueDate && due) {
+    const text = due.text
+    const WhenIcon = due.when ? WHEN_ICON[due.when] : null
     const body = (
       <View style={st.mark}>
-        <Hi icon={CalendarDaysIcon} size={13} color={dueColor} />
+        {WhenIcon ? <WhenIcon size={13} color={dueColor} strokeWidth={2} /> : <Hi icon={CalendarDaysIcon} size={13} color={dueColor} />}
         <T size={12.5} lineHeight={17} weight={toneNow === 'overdue' || toneNow === 'today' ? 600 : 400} color={dueColor}>{text}</T>
       </View>
     )
@@ -300,7 +307,7 @@ export default function TodoCard({
   // nested buttons (reschedule, the issue link) as actions on it.
   const spoken = [
     todo.title,
-    todo.dueDate ? (toneNow === 'overdue' ? `overdue, ${dateLabel(todo.dueDate)}` : `due ${dueText(todo.dueDate, today, todo.status)}`) : null,
+    todo.dueDate ? (toneNow === 'overdue' ? `overdue, ${dateLabel(todo.dueDate)}` : `due ${dueText(todo.dueDate, today, todo.status, todo.dueWhen)}`) : null,
     label !== 'P4' ? `${label} priority` : null,
     folder ? `in ${folder.label}` : null,
     link ? `issue ${link.number}${issue ? `, ${issue.state}` : ''}` : null,

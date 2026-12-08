@@ -1,7 +1,9 @@
 // The Overview's "Recent chats": the chats to get back into. First the ones with
 // words or files still in their composer (an unsent draft, drafts.ts), then the
-// ones most recently opened here or answered. Totems' own chats and temporary chats stay out. Pure.
+// ones most recently opened here or written in (settle.ts placedAt: a reply streaming
+// in never reorders them). Totems' own chats and temporary chats stay out. Pure.
 import type { ChatThread } from './types'
+import { placedAt } from './settle'
 
 export const OPENED_KEY = 'totem.chat.opened.v1'
 const OPENED_MAX = 200
@@ -19,7 +21,7 @@ export function recentChats(
     if (t.totemId || t.kind === 'temporary' || !hasContent(t)) continue
     if (t.expiresAt && t.expiresAt <= now) continue
     const draft = (drafts[t.id] || '').trim() || null
-    rows.push({ thread: t, draft, at: Math.max(opened[t.id] || 0, t.updatedAt || 0) })
+    rows.push({ thread: t, draft, at: Math.max(opened[t.id] || 0, placedAt(t, now)) })
   }
   return rows
     .sort((a, b) => (a.draft ? 0 : 1) - (b.draft ? 0 : 1) || b.at - a.at)

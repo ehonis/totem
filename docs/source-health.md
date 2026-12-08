@@ -33,12 +33,12 @@ boot, `sourceRuns.forget`, so it never shows in Settings → Connections.)
 
 ## The run log
 
-`sources/store.mjs`, a SQLite file at `data/source-runs.db` (`SOURCE_RUNS_DB` moves it), WAL with
+`sources/store.ts`, a SQLite file at `data/source-runs.db` (`SOURCE_RUNS_DB` moves it), WAL with
 `synchronous = NORMAL`.
 
 - `source_runs`: one row per run, with `source`, `started_at`, `finished_at`, `ok`, `error`
   and `rows` (how many items came back, where that means something).
-- `source_health`: one row per source, the health folded from its runs (`sources/health.mjs`).
+- `source_health`: one row per source, the health folded from its runs (`sources/health.ts`).
   Reading health is one row per source, and pruning old runs never forgets when a source last
   worked. A working run that changes nothing but the time does not rewrite this row within a
   minute, so "last OK" on a busy source is at most a minute behind.
@@ -57,7 +57,7 @@ throws.
 
 ## Scrubbing
 
-Errors are scrubbed before they are written (`sources/scrub.mjs`). Only the first 8 KB of a
+Errors are scrubbed before they are written (`sources/scrub.ts`). Only the first 8 KB of a
 message is read, cut back to the last whitespace so no token is left half in; then, in layers:
 
 1. Percent-escapes are decoded, so `access%5Ftoken%3D…` is seen as `access_token=…`.
@@ -88,7 +88,7 @@ prose). Treating `/` as part of a token would redact ordinary URL paths.
 
 The scrubber runs on the bridge's main thread on text a remote server chose, so it must stay
 linear: no pattern may backtrack over a run (a name is captured atomically and tested after
-the match, a URL scheme and a quoted value are bounded). `sources/scrub.test.mjs` times 100 KB
+the match, a URL scheme and a quoted value are bounded). `sources/scrub.test.ts` times 100 KB
 inputs and every pattern's worst case at the cap. An earlier `[\w-]*(?:token|…)[\w-]*` took
 25 s on 100 KB of one letter.
 
@@ -96,18 +96,18 @@ Messages are cut to 500 characters. The notification never carries the error at 
 
 ## Source ids
 
-`<kind>` or `<kind>:<instance>`. `describeSourceId` in `sources/health.mjs` names them.
+`<kind>` or `<kind>:<instance>`. `describeSourceId` in `sources/health.ts` names them.
 
 | Id | Written by | One run is |
 |---|---|---|
-| `strava` | `strava/remote.mjs` | one call that reaches Strava through Bushido (sync, activities, gear, …) |
-| `whoop` | `whoop/remote.mjs` | one call that reaches WHOOP through Bushido (the sleep nights) |
-| `calendar:<account>` | `fetchCalendar` in `bridge.mjs` | one account's event read |
-| `gmail:<account>` | `gmail/index.mjs` | one operation (a search with its message reads, a thread read, a trash), token refresh included |
-| `drive:<account>` | `drive/index.mjs` | one operation (a file read with its export or download, a trash), token refresh included |
-| `task-sheet` | `todos/connectors/task-sheet-feed.mjs` | one read of the shared task sheet (cache misses only); not set up until `TASK_SHEET_*` and a Drive account are. `sheet-tasks`, the retired two-way sync's id, is marked not set up at boot and pruned with age |
-| `feed:<id>` | `runFeedScan` in `bridge.mjs` | one feed read in a feed scan |
-| `mcp:<server>` | `sources/gateway.mjs`, from the bridge's gateway status check | one server in a check (Connections open) |
+| `strava` | `strava/remote.ts` | one call that reaches Strava through Bushido (sync, activities, gear, …) |
+| `whoop` | `whoop/remote.ts` | one call that reaches WHOOP through Bushido (the sleep nights) |
+| `calendar:<account>` | `fetchCalendar` in `bridge.ts` | one account's event read |
+| `gmail:<account>` | `gmail/index.ts` | one operation (a search with its message reads, a thread read, a trash), token refresh included |
+| `drive:<account>` | `drive/index.ts` | one operation (a file read with its export or download, a trash), token refresh included |
+| `task-sheet` | `todos/connectors/task-sheet-feed.ts` | one read of the shared task sheet (cache misses only); not set up until `TASK_SHEET_*` and a Drive account are. `sheet-tasks`, the retired two-way sync's id, is marked not set up at boot and pruned with age |
+| `feed:<id>` | `runFeedScan` in `bridge.ts` | one feed read in a feed scan |
+| `mcp:<server>` | `sources/gateway.ts`, from the bridge's gateway status check | one server in a check (Connections open) |
 | `mcp-gateway` | the same | the status check itself |
 
 Not tracked: Bushido's answers from its own copy of the activity history (`readCache`,
@@ -127,7 +127,7 @@ proves the grant works.
 A connector takes `runs` (the store) and wraps each operation on what it reads:
 
 ```js
-import { tracker } from '../sources/track.mjs'
+import { tracker } from '../sources/track.ts'
 const track = tracker(runs)  // a pass-through when built without a run log
 return track('mysource', () => fetchTheThing(), { rows: (r) => r.items.length })
 ```
@@ -177,7 +177,7 @@ newest `error` and the newest working run's `rows`.
 ## Telling the owner
 
 When a source is failing and the owner has not been told about this outage, the bridge queues
-one notification (`sources/notice.mjs`): category `job.failed` ("Something broke"), title
+one notification (`sources/notice.ts`): category `job.failed` ("Something broke"), title
 "<source> is failing", a body with how many failures over how long and the goals it feeds, and a
 link to `/settings/connections`. **The body never carries the error**; a push lands on a lock
 screen, and the error is in Settings.
@@ -199,7 +199,7 @@ screen, and the error is in Settings.
 
 ## Goals
 
-`GOAL_SOURCE_IDS` in `goals/sources.mjs` maps a metric's source kind to the source id it reads
+`GOAL_SOURCE_IDS` in `goals/sources.ts` maps a metric's source kind to the source id it reads
 (`strava_distance` and `strava_gear_odometer` → `strava`). `sourcedGoals()` on the goal service
 lists open goals in a window that covers today whose metrics (or their steps' metrics) read a
 connector, without resolving any metric. The API names those goals on each source (`goals`), lists a
@@ -210,7 +210,7 @@ ungrouped rather than failing the page.
 
 ## API
 
-Behind the `/api/*` auth gate (`sources/http.mjs`):
+Behind the `/api/*` auth gate (`sources/http.ts`):
 
 - `GET /api/sources`: `{ generatedAt, disabled, sources: [health + label, kind, instance, via,
   goals], goals: [{ id, title, periodType, sources, failing }], metricSources }`. `disabled` is

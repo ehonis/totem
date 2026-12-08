@@ -1,4 +1,4 @@
-// Inbox proposals a chat's agent staged (chat/inbox-outcome.mjs on the bridge).
+// Inbox proposals a chat's agent staged (chat/inbox-outcome.ts on the bridge).
 // The card shows in the reply that staged it (InboxCardRow.tsx) with the
 // Inbox's own Accept and Deny, a note for the agent and Reply; the owner's
 // decision comes back into the chat as his message, marked `inbox`.

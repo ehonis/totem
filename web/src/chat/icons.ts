@@ -96,6 +96,8 @@ export { default as IconPencilCheck } from '@tabler/icons-react/dist/esm/icons/I
 // Settle and snooze (settle.ts), the glyphs T3 Code uses for the same actions.
 export { default as IconClock } from '@tabler/icons-react/dist/esm/icons/IconClock.mjs'
 export { default as IconAlarmOff } from '@tabler/icons-react/dist/esm/icons/IconAlarmOff.mjs'
+export { default as IconHourglass } from '@tabler/icons-react/dist/esm/icons/IconHourglass.mjs'
+export { default as IconAlarm } from '@tabler/icons-react/dist/esm/icons/IconAlarm.mjs'
 export { default as IconArrowBackUp } from '@tabler/icons-react/dist/esm/icons/IconArrowBackUp.mjs'
 export { default as IconChevronUp } from '@tabler/icons-react/dist/esm/icons/IconChevronUp.mjs'
 export { default as IconMailOpened } from '@tabler/icons-react/dist/esm/icons/IconMailOpened.mjs'

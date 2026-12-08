@@ -300,3 +300,35 @@
 .stg .stg-archive-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .stg .stg-archive-name .vc-proj-icon { flex: none; color: var(--muted); }
 .stg .stg-archive-name .vc-proj-img { border-radius: 4px; object-fit: cover; }
+
+/* Snooze options (SnoozePresetsRow): one line per option, its menu reading at the right. */
+.stg .snz-list { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
+.stg .snz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.stg .snz-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.stg .snz-fields .model-select, .stg .snz-fields .s-input { min-width: 0; height: 30px; }
+.stg .snz-when-pick { width: 128px; }
+.stg .snz-unit { width: 104px; }
+.stg .snz-num { width: 72px; }
+.stg .snz-time { width: 120px; }
+.stg .snz-at { font-size: 12px; color: var(--muted); }
+.stg .snz-preview { margin-left: auto; display: flex; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stg .snz-label { color: var(--text); }
+.stg .snz-when { font-variant-numeric: tabular-nums; }
+.stg .snz-remove { width: 28px; height: 28px; }
+.stg .snz-summary { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.stg .snz-muted { font-size: 12px; color: var(--muted); }
+.stg .snz-add { display: flex; align-items: center; gap: 8px; }
+.stg .snz-add .btn { display: inline-flex; align-items: center; gap: 5px; }
+.stg .snz-hint { flex-basis: 100%; order: 4; font-size: 12px; color: var(--amber, #e8b44c); }
+@media (max-width: 600px) {
+  /* The fields keep one line; the reading drops under them, the remove button at its right. */
+  .stg .snz-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .stg .snz-fields { flex-wrap: nowrap; gap: 6px; }
+  /* Phone inputs draw at 16px (no zoom on focus), so the boxes trim their padding instead. */
+  .stg select.snz-when-pick { width: 130px; padding: 0 22px 0 8px; }
+  .stg input.snz-num { width: 44px; padding: 0 4px; text-align: center; }
+  .stg input.snz-time { width: 108px; padding: 0 4px; }
+  .stg select.snz-unit { width: 104px; padding: 0 22px 0 8px; }
+  .stg .snz-preview { margin-left: 0; flex: 1 1 auto; order: 2; }
+  .stg .snz-remove { order: 3; margin-left: auto; }
+}

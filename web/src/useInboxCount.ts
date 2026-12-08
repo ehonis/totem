@@ -42,7 +42,8 @@ export function useInboxCount(enabled: boolean): InboxCount {
   useEffect(() => {
     if (!enabled) return
     load()
-    const timer = window.setInterval(load, POLL_MS)
+    // Not while hidden (a minimised window): showing it again reads at once (onVisible).
+    const timer = window.setInterval(() => { if (!document.hidden) load() }, POLL_MS)
     const onVisible = () => { if (!document.hidden) load() }
     window.addEventListener(INBOX_CHANGED, load)
     document.addEventListener('visibilitychange', onVisible)

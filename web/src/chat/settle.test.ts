@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shelve, shelfOf, settledAt, offersSettle, taskDoneSince, ownerAt, keptOpenId, snoozePresets, customSnooze, countdown, ago, wakeChange, ownerMessageChange, nextWake, DAY_MS, HOUR_MS } from './settle'
+import { shelve, shelfOf, settledAt, offersSettle, taskDoneSince, ownerAt, keptOpenId, customSnooze, countdown, ago, wakeChange, ownerMessageChange, nextWake, DAY_MS, HOUR_MS } from './settle'
 import type { ChatThread } from './types'
 
 const NOW = new Date(2026, 9, 6, 10, 0).getTime() // Tue 6 Oct 2026, 10:00 local
@@ -154,24 +154,6 @@ describe('writing in a chat', () => {
   })
   it('leaves a chat already in play where it is', () => {
     expect(ownerMessageChange(chat('p'), NOW)).not.toHaveProperty('unsettledAt')
-  })
-})
-
-describe('snooze presets', () => {
-  const ids = (d: Date) => snoozePresets(d).map((p) => p.id)
-  it('offers the evening only while it is over an hour away', () => {
-    expect(ids(new Date(2026, 9, 6, 16, 59))).toContain('evening')
-    expect(ids(new Date(2026, 9, 6, 17, 0))).not.toContain('evening')
-  })
-  it('wakes tomorrow and next Monday at 9:00', () => {
-    const p = snoozePresets(new Date(NOW))
-    expect(new Date(p.find((x) => x.id === 'tomorrow')!.until)).toEqual(new Date(2026, 9, 7, 9, 0))
-    expect(new Date(p.find((x) => x.id === 'next-week')!.until)).toEqual(new Date(2026, 9, 12, 9, 0))
-  })
-  it('leaves out next week on a Sunday, and means a week on a Monday', () => {
-    expect(ids(new Date(2026, 9, 11, 10, 0))).not.toContain('next-week')
-    const monday = snoozePresets(new Date(2026, 9, 12, 10, 0)).find((x) => x.id === 'next-week')!
-    expect(new Date(monday.until)).toEqual(new Date(2026, 9, 19, 9, 0))
   })
 })
 

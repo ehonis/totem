@@ -17,7 +17,7 @@ with git and `gh`.
    chats don't get them: the checks run the change's own code with network, which is only as
    much as a Full-access agent can already do from its shell. Whether other modes should get
    them is the owner's call.
-2. `change_start` (`dev/change.mjs` → `start`, one at a time per chat):
+2. `change_start` (`dev/change.ts` → `start`, one at a time per chat):
    - checks where the worktree would go before creating anything there;
    - fetches `origin/main` into `refs/totem-change/base`, so the live checkout's own
      `refs/remotes/origin/main` (which a deploy fast-forwards from) is never locked;
@@ -68,7 +68,7 @@ with git and `gh`.
 ## What is refused
 
 Every path is compared case-folded, because the deploy host's filesystem (macOS) is
-case-insensitive: `Auth/owner.mjs` lands on `auth/owner.mjs` there. Names outside plain ASCII are
+case-insensitive: `Auth/owner.ts` lands on `auth/owner.ts` there. Names outside plain ASCII are
 refused outright, since JavaScript and the filesystem fold `ſ`, `ß` and `ı` differently.
 
 Every check reads git's output in full: a list or a diff that would not fit is a refusal, never
@@ -89,15 +89,15 @@ could apply it.
 - **Case collisions:** a new path that differs from an existing one only in case.
 - **Protected:**
   - `auth/`, `logs/approval*` and `.github/`;
-  - the change flow itself (`dev/change.mjs`, its test, `skills/seeds/change-totem/`);
-  - code served before sign-in, each guarding itself: `chat/uploads.mjs`, `notify/http.mjs`,
-    `dev/ingest.mjs`, `fleet/http.mjs`, `google/accounts.mjs` (the OAuth callbacks' state check),
-    and in `bridge.mjs` `/mcp`, the callbacks, the push and alert routes and the signed uploads;
-  - files that enforce rules agents are held to: `providers/instances.mjs`, `drive/index.mjs`,
-    `providers/claude-tools.mjs`, `chat/approvals.mjs`,
-    `scripts/kill-tree.mjs`, `gmail/index.mjs`, `terminal/sessions.mjs`, `goals/http.mjs`,
-    `chat/reach.mjs`, `mcp-gateway.mjs`, `scripts/start.mjs`, `scripts/service-manager.mjs`.
-- **`bridge.mjs` lines** naming the approval routes (including Claude's tool approvals,
+  - the change flow itself (`dev/change.ts`, its test, `skills/seeds/change-totem/`);
+  - code served before sign-in, each guarding itself: `chat/uploads.ts`, `notify/http.ts`,
+    `dev/ingest.ts`, `fleet/http.ts`, `google/accounts.ts` (the OAuth callbacks' state check),
+    and in `bridge.ts` `/mcp`, the callbacks, the push and alert routes and the signed uploads;
+  - files that enforce rules agents are held to: `providers/instances.ts`, `drive/index.ts`,
+    `providers/claude-tools.ts`, `chat/approvals.ts`,
+    `scripts/kill-tree.ts`, `gmail/index.ts`, `terminal/sessions.ts`, `goals/http.ts`,
+    `chat/reach.ts`, `mcp-gateway.ts`, `scripts/start.ts`, `scripts/service-manager.ts`.
+- **`bridge.ts` lines** naming the approval routes (including Claude's tool approvals,
   `/api/chat/approvals`, `askApproval`, `permissionResult`, `allowedTools`), inbox resolution
   (`approvedVia`, `doResolveInboxItem`), chat access modes, the auth wiring, agent reach (`handleAgentMcp`, `grantChatAccess`,
   `limitReach`) or this flow's own wiring.
@@ -112,7 +112,7 @@ could apply it.
     `data/*-tokens.json`, `~/.config/google-calendar-mcp/tokens.json`), the env values and
     headers of `data/mcp-manifest.json`, and secret-named environment variables such as
     `BRIDGE_SECRET`, each 12 characters or longer;
-  - for the token shapes `chat/redact.mjs` knows, plus Google's OAuth tokens (GitHub,
+  - for the token shapes `chat/redact.ts` knows, plus Google's OAuth tokens (GitHub,
     Anthropic/OpenAI, Slack, AWS, Google API keys, `ya29.` and `1//` tokens, JWTs, private
     keys).
 
@@ -142,7 +142,7 @@ The issue offered "refuse, or flag loudly in the PR body". Refusing wins:
   own guardrails and ship them (the external repo this idea came from) is the failure to avoid.
   The checks run from the live checkout's code, never the worktree's.
 
-Changes there are for a normal dev session. The `bridge.mjs` line check is a tripwire, not a
+Changes there are for a normal dev session. The `bridge.ts` line check is a tripwire, not a
 proof; the owner's review is still the boundary.
 
 ## Limits

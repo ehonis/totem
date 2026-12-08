@@ -6,7 +6,7 @@ import { formatDuration, useDismiss } from './ui'
 // The line under a reply stays short (the account's logo, lane · model). Hovering it, or
 // tapping it on a phone, grows the chip's own background into a card holding what the reply ran on and how it went: the
 // setting and effort, speed, time to first token, tokens and cost — whatever the
-// CLI reported (chat/stats.mjs); a number it did not report is left out.
+// CLI reported (chat/stats.ts); a number it did not report is left out.
 
 const tokens = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 const seconds = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : formatDuration(ms))
@@ -26,7 +26,10 @@ export function turnRows(m: ChatMessage, modelName?: string, account?: string): 
   const effort = m.effort || (spec && spec.effort !== 'default' ? spec.effort : '')
   const rows: [string, string][] = [['Setting', setting(m)]]
   if (effort) rows.push(['Effort', EFFORT_LABELS[effort] || effort])
-  if (account) rows.push(['Account', account])
+  // On another computer it is that computer's own login, not one of this server's accounts.
+  if (account && !m.host) rows.push(['Account', account])
+  // It ran on another computer (docs/agent-hosts.md): that computer's own login.
+  if (m.hostName || m.host) rows.push(['Computer', m.hostName || m.host || ''])
   if (spec && spec.speed !== 'default') rows.push(['Mode', spec.speed === 'fast' ? 'Fast' : 'Quality'])
   if (m.model) rows.push(['Model', modelName && modelName !== m.model.split('[')[0] ? `${modelName} (${m.model.split('[')[0]})` : m.model.split('[')[0]])
   if (s.tps) rows.push(['Speed', `${s.tps >= 100 ? Math.round(s.tps) : s.tps} tok/s`])

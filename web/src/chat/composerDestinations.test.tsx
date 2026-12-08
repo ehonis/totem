@@ -29,21 +29,27 @@ vi.mock('./store', async (orig) => ({
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), uploadFile: () => new Promise(() => {}) }))
 vi.mock('../work/state', async (orig) => ({ ...(await orig<typeof import('../work/state')>()), getWork: () => work, subscribeWork: () => () => {} }))
 
+// jsdom lays nothing out; ProseMirror measures when Cancel focuses the box and scrolls the caret into view.
+for (const proto of [Element.prototype, Text.prototype, Range.prototype] as unknown as Record<string, unknown>[]) {
+  proto.getClientRects ??= () => []
+  proto.getBoundingClientRect ??= () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
+}
+
 const { default: Composer } = await import('./Composer')
 
 afterEach(cleanup)
 
-function Harness({ onPick, destinations = true, onNewTask, projectId = null, onSend = () => {}, onModel, onStartOption, valueSpy, ghost }: {
-  onPick: (d: Destination, text: string) => void; destinations?: boolean
+function Harness({ onPick, destinations = true, onNewTask, projectId = null, onSend = () => {}, onModel, onStartOption, valueSpy, ghost, draftKey }: {
+  onPick: (d: Destination, text: string) => Promise<boolean> | void; destinations?: boolean
   onNewTask?: (fields: NewTaskFields) => Promise<boolean>; projectId?: string | null; onSend?: () => void
   onModel?: (d: any) => void; onStartOption?: (d: any) => void; valueSpy?: (v: string) => void
-  ghost?: { started: boolean; onKeep?: () => void }
+  ghost?: { started: boolean; onKeep?: () => void }; draftKey?: string
 }) {
   const [value, setValue] = useState('')
   return (
     <Composer value={value} onChange={(v) => { valueSpy?.(v); setValue(v) }} onSend={onSend} onStop={() => {}} busy={false}
       allowCommands={!ghost} ghost={ghost}
-      destinations={destinations ? { projectId, taskId: null, onPick: (d, text) => onPick(d, text), onNewTask, onModel, onStartOption } : undefined} />
+      destinations={destinations ? { projectId, taskId: null, onPick: (d, text, caret, token) => (onPick as (...a: unknown[]) => Promise<boolean> | void)(d, text, caret, token), onNewTask, onModel, onStartOption, draftKey } : undefined} />
   )
 }
 
@@ -152,8 +158,192 @@ describe('composer $ destinations', () => {
     expect(options[0]).toContain('New folder in Work - Acme')
     expect(options[1]).toContain('New project “NYC trip”')
     fireEvent.mouseDown(screen.getAllByRole('option')[1])
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
     expect(onPick.mock.calls[0][0]).toMatchObject({ kind: 'new-folder', name: 'NYC trip' })
     expect(onPick.mock.calls[0][0].parent).toBeUndefined()
+  })
+
+  // #372: a typo ("$taxx") must not make a folder nobody wanted, so a new folder asks first.
+  describe('a new folder asks first', () => {
+    // As the chat view does (useChatDrafts.pickDestination): a new-folder pick is what makes the folder.
+    const harness = () => {
+      const create = vi.fn()
+      const onPick = vi.fn((d: Destination, _text: string) => { if (d.kind === 'new-folder') create({ name: d.name, ...(d.parent ? { parentId: d.parent.id } : {}) }) })
+      return { create, onPick }
+    }
+
+    it('picking New project makes nothing until Create, and the question names it', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} />)
+      await type('sort the 1099s $taxx')
+      fireEvent.mouseDown(screen.getByRole('option', { name: /New project “Taxx”/ }))
+      expect(create).not.toHaveBeenCalled()
+      expect(onPick).not.toHaveBeenCalled()
+      expect(screen.getByRole('group', { name: 'Create project “Taxx”?' })).toBeTruthy()
+      const name = screen.getByRole('textbox', { name: 'Project name' }) as HTMLInputElement
+      expect(document.activeElement).toBe(name)
+      expect(name.value).toBe('Taxx')
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+      expect(create).toHaveBeenCalledWith({ name: 'Taxx' })
+      expect(onPick.mock.calls[0][1]).toBe('sort the 1099s')
+    })
+
+    it('Cancel (Escape) makes nothing, keeps the $ text and gives the box back with the menu', async () => {
+      const { create, onPick } = harness()
+      const valueSpy = vi.fn()
+      render(<Harness onPick={onPick} valueSpy={valueSpy} />)
+      const box = await type('sort the 1099s $taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      const name = await screen.findByRole('textbox', { name: 'Project name' })
+      fireEvent.keyDown(name, { key: 'Escape' })
+      expect(screen.queryByRole('group')).toBeNull()
+      expect(create).not.toHaveBeenCalled()
+      expect(onPick).not.toHaveBeenCalled()
+      expect(valueSpy).toHaveBeenLastCalledWith('sort the 1099s $taxx')
+      await waitFor(() => expect(box.contains(document.activeElement)).toBe(true))
+      expect(screen.getByRole('option', { name: /New project “Taxx”/ })).toBeTruthy()
+    })
+
+    it('the Cancel button does the same', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} />)
+      const box = await type('$taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+      expect(create).not.toHaveBeenCalled()
+      expect(screen.queryByRole('group')).toBeNull()
+      await waitFor(() => expect(box.contains(document.activeElement)).toBe(true))
+    })
+
+    it('Enter creates the folder in the project under the name as corrected', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} projectId="harbor" />)
+      const box = await type('file these $taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(screen.getByRole('group', { name: 'Create folder “Taxx” in Work - Acme?' })).toBeTruthy()
+      const name = screen.getByRole('textbox', { name: 'Folder name' })
+      fireEvent.change(name, { target: { value: '  Tax  ' } })
+      expect(screen.getByRole('group', { name: 'Create folder “Tax” in Work - Acme?' })).toBeTruthy()
+      expect(create).not.toHaveBeenCalled()
+      fireEvent.keyDown(name, { key: 'Enter' })
+      expect(create).toHaveBeenCalledWith({ name: 'Tax', parentId: 'lp' })
+      expect(onPick.mock.calls[0][0]).toMatchObject({ kind: 'new-folder', name: 'Tax', parent: { id: 'lp' } })
+      expect(onPick.mock.calls[0][1]).toBe('file these')
+    })
+
+    it('says so while the folder is being made, and stays to try again when it is refused', async () => {
+      let settle: (ok: boolean) => void = () => {}
+      const onPick = vi.fn(() => new Promise<boolean>((r) => { settle = r }))
+      render(<Harness onPick={onPick} />)
+      const box = await type('sort the 1099s $taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+      expect(onPick).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('Creating “Taxx”…')).toBeTruthy()
+      expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true)
+      // Cancel and the name hold still: the folder is already on its way under that name.
+      expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true)
+      expect((screen.getByRole('textbox', { name: 'Project name' }) as HTMLInputElement).readOnly).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(screen.getByRole('group')).toBeTruthy()
+      // Create hands on the `$…` as typed, so the words can lose it wherever it stands when the folder lands.
+      expect(onPick.mock.calls[0]).toEqual([expect.objectContaining({ kind: 'new-folder', name: 'Taxx' }), 'sort the 1099s', expect.any(Number), '$taxx'])
+      await act(async () => { settle(false) })
+      expect(screen.getByRole('group', { name: 'Create project “Taxx”?' })).toBeTruthy()
+      expect(screen.queryByText('Creating “Taxx”…')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+      await act(async () => { settle(true) })
+      expect(screen.queryByRole('group')).toBeNull()
+    })
+
+    it('a name corrected to one that is there starts the chat there instead of making a second', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} projectId="harbor" />)
+      const box = await type('$harborr')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      fireEvent.change(screen.getByRole('textbox', { name: 'Folder name' }), { target: { value: 'Harbor' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Start there' }))
+      expect(create).not.toHaveBeenCalled()
+      expect(onPick.mock.calls[0][0]).toMatchObject({ kind: 'project', project: { id: 'harbor' } })
+    })
+
+    it('an empty name cannot be created', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} />)
+      const box = await type('$taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      const name = screen.getByRole('textbox', { name: 'Project name' })
+      fireEvent.change(name, { target: { value: '   ' } })
+      expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.keyDown(name, { key: 'Enter' })
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('a press outside lets it go and makes nothing', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} />)
+      const box = await type('$taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Project name' }))
+      expect(screen.getByRole('group')).toBeTruthy()
+      fireEvent.mouseDown(document.body)
+      expect(screen.queryByRole('group')).toBeNull()
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('keys in the box while it asks never reach the menu it hides', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} projectId="harbor" />)
+      // "$site" lists the task too; New project is the row picked.
+      const box = await type('$site')
+      fireEvent.mouseDown(screen.getByRole('option', { name: /New project/ }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Project name' }), { target: { value: 'Site fixes' } })
+      fireEvent.keyDown(box, { key: 'Tab' })
+      fireEvent.keyDown(box, { key: 'ArrowUp' })
+      fireEvent.keyDown(box, { key: 'ArrowUp' })
+      fireEvent.keyDown(box, { key: 'Tab' })
+      expect(onPick).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+      // Still asking, with the name as he edited it.
+      expect(screen.getByRole('group', { name: 'Create project “Site fixes”?' })).toBeTruthy()
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(create).toHaveBeenCalledWith({ name: 'Site fixes' })
+    })
+
+    it('an Enter that commits an IME word (Safari: keyCode 229) makes nothing', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} />)
+      const box = await type('$taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      const name = screen.getByRole('textbox', { name: 'Project name' })
+      fireEvent.keyDown(name, { key: 'Enter', keyCode: 229 })
+      expect(create).not.toHaveBeenCalled()
+      fireEvent.keyDown(name, { key: 'Enter' })
+      expect(create).toHaveBeenCalledWith({ name: 'Taxx' })
+    })
+
+    it('another draft on screen drops the question, even with the same words', async () => {
+      const { create, onPick } = harness()
+      const { rerender } = render(<Harness onPick={onPick} projectId="harbor" draftKey="a" />)
+      const box = await type('$taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(screen.getByRole('group', { name: 'Create folder “Taxx” in Work - Acme?' })).toBeTruthy()
+      rerender(<Harness onPick={onPick} projectId={null} draftKey="b" />)
+      expect(screen.queryByRole('group')).toBeNull()
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('typing on in the box drops the question', async () => {
+      const { create, onPick } = harness()
+      render(<Harness onPick={onPick} />)
+      const box = await type('$taxx')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(screen.getByRole('group')).toBeTruthy()
+      act(() => { (box as unknown as { editor: Editor }).editor.commands.insertContent('y') })
+      expect(screen.queryByRole('group')).toBeNull()
+      expect(create).not.toHaveBeenCalled()
+    })
   })
 
   it('$opus picks the model and leaves the words in the box', async () => {
@@ -213,7 +403,7 @@ describe('composer $task', () => {
     expect(screen.getByLabelText('New task').textContent).toContain('P1')
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
     expect(onSend).not.toHaveBeenCalled()
-    expect(onNewTask).toHaveBeenCalledWith({ title: 'Renew passport', dueDate: null, priority: 4, folderId: 'harbor' })
+    expect(onNewTask).toHaveBeenCalledWith({ title: 'Renew passport', dueDate: null, dueWhen: null, priority: 4, folderId: 'harbor' })
     expect(screen.queryByLabelText('New task')).toBeNull()
   })
 
@@ -223,7 +413,7 @@ describe('composer $task', () => {
     const box = await type('Fix the site map #harbor $new')
     fireEvent.keyDown(box, { key: 'Enter' })
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
-    expect(onNewTask).toHaveBeenCalledWith({ title: 'Fix the site map', dueDate: null, priority: null, folderId: 'harbor' })
+    expect(onNewTask).toHaveBeenCalledWith({ title: 'Fix the site map', dueDate: null, dueWhen: null, priority: null, folderId: 'harbor' })
   })
 
   it('keeps the task line when the bridge refuses it, and Escape makes it a message again', async () => {

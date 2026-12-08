@@ -14,6 +14,7 @@ export const DRIVER_LOGOS: Record<string, ImageSourcePropType> = {
   cursor: require('../../assets/images/provider-logos/cursor.png'),
   codex: require('../../assets/images/provider-logos/codex.png'),
   claude: require('../../assets/images/provider-logos/claude.png'),
+  antigravity: require('../../assets/images/provider-logos/antigravity.png'),
   opencode: require('../../assets/images/provider-logos/opencode.png'),
 }
 
@@ -21,6 +22,7 @@ export const DRIVER_LOGOS: Record<string, ImageSourcePropType> = {
 export const DRIVER_ACCENTS: Record<string, string> = {
   codex: '#f3f4f6',
   claude: '#d97757',
+  antigravity: '#22d3ee',
   cursor: '#5b8cff',
   opencode: '#f0506e',
 }

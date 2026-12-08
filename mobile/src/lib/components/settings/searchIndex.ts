@@ -36,6 +36,7 @@ const ENTRIES: Partial<Record<SettingsSection, Entry[]>> = {
     ['compact-idle', 'Compact idle threads', 'Context', 'compaction context window cache summarize tokens'],
     ['auto-compact', 'Auto-compact after', 'Context', 'compaction context window tokens claude'],
     ['auto-settle', 'Settle quiet chats', 'Chat list', 'archive settled days'],
+    ['chat-snooze-options', 'Snooze options', 'Chat list', 'snooze presets later remind times menu tomorrow evening afternoon'],
     ['totems-in-chat', 'Let chats bring in totems', 'Totems', 'group totem agents'],
     ['titles', 'Name chats automatically', 'Titles', 'thread title naming'],
     ['title-account', 'Title account', 'Titles', 'title model provider effort'],
@@ -66,6 +67,7 @@ const ENTRIES: Partial<Record<SettingsSection, Entry[]>> = {
     ['default-account', 'Default account', 'Defaults', 'default provider ai cli agent'],
     ['default-model', 'Default model', 'Defaults', 'model ai'],
     ['accounts', 'Accounts', 'Accounts', 'claude codex cursor opencode login sign in streaming models environment'],
+    ['computers', 'Computers', 'Computers', 'run ai on this computer laptop desktop mac pc runner pair another machine remote'],
     ['api-keys', 'API keys', 'API keys', 'anthropic openai cursor key token'],
     ['cliproxy', 'CLIProxy', 'CLIProxy', 'proxy pool management key'],
   ],
@@ -81,6 +83,7 @@ const ENTRIES: Partial<Record<SettingsSection, Entry[]>> = {
     ['conn-sources', 'Data sources', 'Connections', 'health sync failing'],
     ['conn-mcp', 'MCP servers', 'Connections', 'mcp gateway servers sign in'],
     ['conn-accounts', 'Gmail, Drive, WHOOP and Strava', 'Accounts', 'google email drive whoop strava'],
+    ['home-assistant', 'Home Assistant', 'Accounts', 'home assistant ha smart home lights scenes speaker automations token url voice satellite'],
     ['conn-data', 'Weather and news', 'Built-in data', 'weather news feeds'],
     ['conn-claude', 'Claude tools', 'Connections', 'connectors claude tools allow deny'],
     ['conn-add', 'Add a connection', 'Connections', 'catalog custom server'],
@@ -88,6 +91,7 @@ const ENTRIES: Partial<Record<SettingsSection, Entry[]>> = {
   tasks: [
     ['sheet-task_sheet_folder', 'File sheet rows in', 'Tasks', 'task sheet folder default project file rows'],
     ['task-sheet', 'Task sheet', 'Tasks', 'spreadsheet action items sheet google drive read-only assignees'],
+    ['task-snooze-options', 'Snooze options', 'Snooze', 'snooze presets later remind times menu tomorrow afternoon evening days week'],
     ['task-retention', 'Retention', 'Tasks', 'archive completed finished recycle bin purge empty delete days time'],
   ],
   archive: [

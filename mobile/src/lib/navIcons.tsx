@@ -2,7 +2,7 @@
  * The web rail's glyphs (web/src/navIcons.tsx), one per destination, from Lucide
  * (T3 Code's icon set): the drawer, the Overview's app row and anything else that
  * leads to one of these pages take their glyph from here. Change both tables
- * together; navIcons.test.mjs checks they name the same icons.
+ * together; navIcons.test.ts checks they name the same icons.
  *
  * Imported deep, per icon, so the package tree-shakes (AGENTS.md › Gotchas).
  * Totems keep their own mark (assets/images/totems-icon.png).
@@ -12,13 +12,14 @@ import type { LucideIcon, LucideProps } from 'lucide-react-native'
 import LayoutDashboard from 'lucide-react-native/icons/layout-dashboard'
 import Search from 'lucide-react-native/icons/search'
 import MessagesSquare from 'lucide-react-native/icons/messages-square'
-import CalendarCheck from 'lucide-react-native/icons/calendar-check'
+import ListTodo from 'lucide-react-native/icons/list-todo'
 import Inbox from 'lucide-react-native/icons/inbox'
 import CodeXml from 'lucide-react-native/icons/code-xml'
 import Server from 'lucide-react-native/icons/server'
 import MessageCircle from 'lucide-react-native/icons/message-circle'
 import Monitor from 'lucide-react-native/icons/monitor'
 import KeyRound from 'lucide-react-native/icons/key-round'
+import House from 'lucide-react-native/icons/house'
 import Settings from 'lucide-react-native/icons/settings'
 
 /** Lucide's 2px stroke reads heavy at 20px; 1.75 matches the Tabler glyphs beside it, as on the web. */
@@ -34,12 +35,13 @@ export const NAV_ICONS = {
   overview: nav(LayoutDashboard, 'Overview'),
   search: nav(Search, 'Search'),
   chat: nav(MessagesSquare, 'Chat'),
-  productivity: nav(CalendarCheck, 'Productivity'),
+  productivity: nav(ListTodo, 'Productivity'),
   inbox: nav(Inbox, 'Inbox'),
   dev: nav(CodeXml, 'Dev'),
   fleet: nav(Server, 'Fleet'),
   messages: nav(MessageCircle, 'Messages'),
   screen: nav(Monitor, 'Screen'),
+  home: nav(House, 'Home'),
   cliproxy: nav(KeyRound, 'CLIProxy'),
   settings: nav(Settings, 'Settings'),
 }

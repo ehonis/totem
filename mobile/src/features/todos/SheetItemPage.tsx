@@ -27,7 +27,7 @@ import { InlineError, tone } from './ui'
 import { folderActions, folderFor, folderLabel, folderPicked } from './folders'
 import { useFolders } from './useFolders'
 import { fileSheet, markSheet } from './store'
-import { snoozeTimes } from './format'
+import { snoozeActions, snoozeWake, useTaskSnoozePresets } from '../snooze/options'
 import { sheetMarkOf, wakeLabel } from './board'
 import { PickWhenSheet } from './ui'
 import { showMenu } from '../../ui/menu'
@@ -45,6 +45,7 @@ export default function SheetItemPage({ item, source, fetchedAt }: { item: Sheet
   const [markError, setMarkError] = useState('')
   const [pick, setPick] = useState(false)
   const now = new Date()
+  const snoozeOptions = useTaskSnoozePresets()
   const mark = sheetMarkOf(item, now)
   const snoozedUntil = mark?.state === 'snoozed' && mark.until && new Date(mark.until) > now ? mark.until : null
   const head = (
@@ -86,8 +87,13 @@ export default function SheetItemPage({ item, source, fetchedAt }: { item: Sheet
     markSheet(id, next, until).then(() => { success(); if (next) router.back() })
       .catch((cause) => { warn(); setMarkError(cause instanceof Error && cause.message ? cause.message : 'The row could not be marked.') })
   }
+  // Settings → Tasks › Snooze options, as the sheet opens; each press is worked out again then
+  // (snoozeWake), as in every native menu.
   const snoozeMenu = () => showMenu([
-    ...snoozeTimes(now).map((option) => ({ label: `${option.label} (${option.detail})`, onPress: () => setMark('snoozed', option.value) })),
+    ...snoozeActions(snoozeOptions, new Date()).map((option) => ({
+      label: `${option.title} (${option.subtitle})`,
+      onPress: () => { const until = snoozeWake(option.id, snoozeOptions); if (until) setMark('snoozed', until) },
+    })),
     // The picker waits for the action sheet to finish closing: iOS refuses a second presentation mid-animation.
     { label: 'Pick a date and time', onPress: () => void setTimeout(() => setPick(true), 400) },
   ], { title: 'Snooze', message: `For you only; ${source} is unchanged.` })

@@ -73,7 +73,7 @@ export interface FolderSection {
 /**
  * The day groups regrouped by folder: projects in the chats panel's order, each
  * followed by its folders, then Personal. Inside a folder the items keep the day
- * order (overdue, today, upcoming, no date).
+ * order (today, overdue, upcoming, no date).
  */
 export function groupByFolder(sections: readonly ListSection[], projects: readonly Project[]): FolderSection[] {
   const buckets = new Map<string, ListItem[]>()

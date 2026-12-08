@@ -1,7 +1,7 @@
 // The browser panel's input, as the page should get it: where on the page the
 // pointer is, which button and modifiers, how many clicks, and which keys are
 // keys rather than text. Pure, so it is tested without a browser; the shapes
-// are browser/input.mjs's on the bridge.
+// are browser/input.ts's on the bridge.
 
 export type Modifier = 'Alt' | 'Control' | 'Meta' | 'Shift'
 export type MouseButton = 'none' | 'left' | 'middle' | 'right' | 'back' | 'forward'
@@ -77,7 +77,7 @@ export function keyAction(e: { key: string; isComposing?: boolean; keyCode?: num
   return 'key'
 }
 
-/** The bridge's binary frame: [u32 header length][header JSON][JPEG] (browser/socket.mjs). */
+/** The bridge's binary frame: [u32 header length][header JSON][JPEG] (browser/socket.ts). */
 export interface FrameHeader { tabId: string; url: string; title: string; width: number; height: number; at: number }
 export function decodeFrame(buf: ArrayBuffer): { header: FrameHeader; jpeg: Uint8Array } | null {
   if (buf.byteLength < 4) return null
@@ -91,7 +91,7 @@ export function decodeFrame(buf: ArrayBuffer): { header: FrameHeader; jpeg: Uint
 
 /**
  * One panel's id for what it holds down, sent on its socket and its POSTs so
- * either lets go of what the other pressed (browser/socket.mjs `panelOwner`).
+ * either lets go of what the other pressed (browser/socket.ts `panelOwner`).
  * getRandomValues, not randomUUID, which a plain-http origin does not have.
  */
 export function newPanelOwner(): string {

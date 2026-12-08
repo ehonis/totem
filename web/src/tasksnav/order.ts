@@ -17,4 +17,7 @@ export function setChatsOrder(next: ChatsOrder) {
   subs.forEach((fn) => fn())
 }
 
+/** The order now, for code outside React (chat/settleOpen.ts). */
+export const getChatsOrder = () => order
+
 export const useChatsOrder = () => useSyncExternalStore((fn) => { subs.add(fn); return () => { subs.delete(fn) } }, () => order)

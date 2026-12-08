@@ -11,17 +11,20 @@ import { isCompactionTurn } from './context'
 import { getThreadSummaries, getThreadPage, putThread, deleteThread as apiDeleteThread, getChatModels, setProviderConfig, AuthError, ApiError, api, authHeaders } from '../api'
 import { pushError, pushToast } from '../toast'
 import { announceTasks, onTasksChanged } from '../todos/bus'
+import { hostById } from '../hosts/store'
+import { WAKE_FRESH } from '../wake'
 import { applyEvent } from './reduce'
 import {
-  sendChat, attachRun, stopChat, steerChat, decideApproval, changeQueue, getRuns, getCapabilities, probeCapabilities, listProjects, getProject, createProjectApi, patchProjectApi, projectFaviconApi,
+  sendChat, attachRun, stopChat, steerChat, decideApproval, changeQueue, waitAction, getRuns, getCapabilities, probeCapabilities, listProjects, getProject, createProjectApi, patchProjectApi, projectFaviconApi,
   archiveProjectApi, restoreProjectApi, putProjectMemory, addProjectFilesApi, removeProjectFilesApi, moveProjectMemoryApi, moveProjectFilesApi, type SendArgs, type StreamHandle,
 } from './api'
 import type { QueueAction } from './api'
 import { defaultSettingsFor, fromPreset, normalizeModelSettings, parseModelSpec, visibleModels, wireModel } from './models'
 import type { ApprovalDecision, Attachment, BrowserFrame, BrowserHandoff, ChatCapabilities, ChatMessage, ChatThread, ModelRow, ModelSettings, Project, ProviderRow, QueuedMessage, StreamEvent } from './types'
 import type { RawInput } from './browserInput'
+import type { SnoozePresetSetting } from '../snooze/presets'
 import { isLoaded, mergeEarlier, mergeLatest, mergeSummary, PAGE_TURNS, summarize, type ThreadPage } from './history'
-import { activeAt, wokeAt, settledAt, settleFieldsOf, settleChange, unsettleChange, snoozeChange, wakeChange, ownerMessageChange, wakeDescription, type SettleFields } from './settle'
+import { placedAt, wokeAt, settledAt, settleFieldsOf, settleChange, unsettleChange, snoozeChange, wakeChange, ownerMessageChange, wakeDescription, type SettleFields } from './settle'
 import { attentionOf } from './attention'
 import { plainRefs } from './refs'
 
@@ -38,6 +41,7 @@ const LEGACY_KEY = 'chat_threads_v1'
 const MIGRATED = 'chat_threads_migrated_v1'
 
 export interface RunState {
+  /** Where the run's stream has got to, for attaching again: bookkeeping, set in place (noteSeq), never read in render. */
   seq: number
   activity: string
   startedAt: number
@@ -105,13 +109,15 @@ export interface ChatPrefs {
   totemsInChat?: boolean
   /** What sending does while a reply runs: wait its turn or steer the reply. Ctrl/⌘ does the other. */
   followUp?: 'queue' | 'steer'
-  /** Claude's auto-compact window: '' for Claude's default, else 100,000–1,000,000 (chat/context.mjs). */
+  /** Claude's auto-compact window: '' for Claude's default, else 100,000–1,000,000 (chat/context.ts). */
   autoCompactWindow?: string
   /** What an idle Claude chat of 200k tokens or more does when its prompt cache goes cold (T3's Compact idle threads). */
   compactIdle?: 'onReturn' | 'beforeCacheExpires' | 'off'
+  /** Settings → Chat › Snooze options; null or missing is the defaults (snooze/presets.ts). */
+  snoozePresets?: SnoozePresetSetting[] | null
 }
 
-// A file the bridge sent here to be shown (chat/files.mjs, chatFileRedirect).
+// A file the bridge sent here to be shown (chat/files.ts, chatFileRedirect).
 // Read at load: the router drops query params it does not know.
 let pendingFile = new URLSearchParams(window.location.search).get('file')
 export function takePendingFile() { const f = pendingFile; pendingFile = null; return f }
@@ -164,9 +170,58 @@ let onAuthError: () => void = () => {}
 
 function set(patch: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) {
   const next = typeof patch === 'function' ? patch(state) : patch
+  // Nothing that changes nothing: no new state, no notification, no cache write.
+  let changed = false
+  for (const k in next) if (!Object.is(next[k as keyof ChatState], state[k as keyof ChatState])) { changed = true; break }
+  if (!changed) return
+  const threadsMoved = !!next.threads && next.threads !== state.threads
   state = { ...state, ...next }
-  if (next.threads) scheduleCache()
+  if (threadsMoved) scheduleCache()
+  if (heldFor) notifySoon(heldFor === 'other')
+  else notifyNow()
+}
+
+// A run's events (20–50 a second per reply) change the state at once but tell the
+// subscribers later: every useChat selector runs on each notification, and each changed
+// one renders. The open chat's own reply is told once a frame, so it streams as smoothly
+// as before; another chat's events at most every OTHER_RUN_MS, which is all its row in
+// the chats panel and Running chats need (a reply elsewhere used to redraw the whole
+// panel 30 times a second while he typed). Events that end a reply or wait on the owner
+// (URGENT_EVENTS), and anything that is not a run's event, notify at once and take any
+// pending notification with them. While the page is hidden there are no frames, so every
+// held notification waits on the OTHER_RUN_MS timer, and showing the page flushes it.
+export const OTHER_RUN_MS = 250
+const FRAME_FALLBACK_MS = 100
+let heldFor: 'open' | 'other' | null = null
+let notifyPending = false
+let notifyFrame = 0
+let notifyTimer: ReturnType<typeof setTimeout> | null = null
+let notifyAt = 0
+function notifyNow() {
+  notifyPending = false
+  if (notifyFrame) { cancelAnimationFrame(notifyFrame); notifyFrame = 0 }
+  if (notifyTimer) { clearTimeout(notifyTimer); notifyTimer = null }
   subs.forEach((fn) => fn())
+}
+const flushNotify = () => { if (notifyPending) notifyNow() }
+function notifySoon(other: boolean) {
+  const byFrame = !other && document.visibilityState !== 'hidden' && typeof requestAnimationFrame === 'function'
+  const due = Date.now() + (byFrame ? FRAME_FALLBACK_MS : OTHER_RUN_MS)
+  // One pending notification, at its soonest: a frame's beats a pending timer.
+  if (notifyPending && (notifyFrame || notifyAt <= due)) return
+  notifyPending = true
+  if (notifyTimer) clearTimeout(notifyTimer)
+  notifyAt = due
+  notifyTimer = setTimeout(() => { notifyTimer = null; flushNotify() }, due - Date.now())
+  if (byFrame) notifyFrame = requestAnimationFrame(() => { notifyFrame = 0; flushNotify() })
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushNotify() })
+
+/** Apply `fn` (a run's event for `threadId`) with its notifications held back (above). */
+function holdNotifications(threadId: string, fn: () => void) {
+  if (heldFor) { fn(); return }
+  heldFor = threadId === state.activeId ? 'open' : 'other'
+  try { fn() } finally { heldFor = null }
 }
 
 export const getState = () => state
@@ -237,29 +292,68 @@ function readCache(): ChatThread[] {
 
 /** What the cache holds: every chat, the last-opened CACHE_WINDOWS with their windows, within CACHE_BYTES. */
 export function cachePayload(threads: ChatThread[], openedIds: string[], { windows = CACHE_WINDOWS, bytes = CACHE_BYTES } = {}) {
-  let keep = new Set(openedIds.slice(0, windows))
-  for (;;) {
-    const list = threads.map((t) => (keep.has(t.id) || !isLoaded(t) ? t : summarize(t)))
-    const json = JSON.stringify({ v: 3, opened: openedIds, threads: list })
-    if (json.length <= bytes || !keep.size) return json.length <= bytes ? json : null
-    // Over: drop the window opened longest ago and try again.
-    const order = [...keep]
-    keep = new Set(order.slice(0, -1))
+  const keep = new Set(openedIds.slice(0, windows))
+  // Each chat measured once, both ways; then the windows opened longest ago go back to
+  // summaries until it fits. The same text JSON.stringify({ v, opened, threads }) gives.
+  const head = `{"v":3,"opened":${JSON.stringify(openedIds)},"threads":[`
+  const kept = threads.map((t) => keep.has(t.id) && isLoaded(t))
+  const parts = threads.map((t, i) => JSON.stringify(kept[i] || !isLoaded(t) ? t : summarize(t)))
+  let size = head.length + 2 + Math.max(0, parts.length - 1) + parts.reduce((n, p) => n + p.length, 0)
+  const byId = new Map(threads.map((t, i) => [t.id, i]))
+  for (const id of [...keep].reverse()) {
+    if (size <= bytes) break
+    const i = byId.get(id)
+    if (i === undefined || !kept[i]) continue
+    const small = JSON.stringify(summarize(threads[i]))
+    size += small.length - parts[i].length
+    parts[i] = small
+    kept[i] = false
   }
+  return size <= bytes ? `${head}${parts.join(',')}]}` : null
 }
 
+// The cache is for paint, so it is written when it is cheap: two seconds after a change,
+// at most every fifteen while a reply streams (each write is up to 2.5 MB, on this
+// thread), in idle time, and at once when the page is hidden or closed. Nothing is
+// written when the list and the chats opened are what the last write had.
+const CACHE_DELAY = 2_000
+const CACHE_DELAY_STREAMING = 15_000
 let cacheTimer: ReturnType<typeof setTimeout> | null = null
+let cacheIdle: number | null = null
+let cacheDirty = false
+let cachedThreads: ChatThread[] | null = null
+let cachedOpened = ''
+
 function scheduleCache() {
-  if (cacheTimer) return
-  // Streaming touches threads many times a second; the cache is for paint, so
-  // writing it every two seconds is plenty.
+  cacheDirty = true
+  if (cacheTimer || cacheIdle !== null) return
   cacheTimer = setTimeout(() => {
     cacheTimer = null
-    try {
-      const json = cachePayload(state.threads, opened)
-      if (json) localStorage.setItem(CACHE_KEY, json)
-    } catch {}
-  }, 2000)
+    const idle = (window as { requestIdleCallback?: (fn: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    if (idle) cacheIdle = idle(() => { cacheIdle = null; writeCache() }, { timeout: 2_000 })
+    else writeCache()
+  }, Object.keys(state.runs).length ? CACHE_DELAY_STREAMING : CACHE_DELAY)
+}
+
+/** Write the cache now if anything changed since it was last written. */
+export function writeCache() {
+  if (cacheTimer) { clearTimeout(cacheTimer); cacheTimer = null }
+  if (cacheIdle !== null) { (window as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(cacheIdle); cacheIdle = null }
+  if (!cacheDirty) return
+  cacheDirty = false
+  const openedNow = opened.join('\n')
+  if (state.threads === cachedThreads && openedNow === cachedOpened) return
+  try {
+    const json = cachePayload(state.threads, opened)
+    cachedThreads = state.threads
+    cachedOpened = openedNow
+    if (json) localStorage.setItem(CACHE_KEY, json)
+  } catch {}
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', writeCache)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') writeCache() })
 }
 
 const now = () => Date.now()
@@ -267,8 +361,26 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.no
 
 const isExpired = (t: ChatThread) => t.kind === 'temporary' && Number(t.expiresAt || 0) > 0 && Number(t.expiresAt) <= now()
 
+// In the panel's order (settle.ts placedAt), never by `updatedAt`: every streamed reply bumps that,
+// so lists drawn in the store's order (running chats, a task's chats) reshuffled as replies ran.
 function sortThreads(list: ChatThread[]) {
-  return list.filter((t) => !isExpired(t)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  const at = now()
+  return list.filter((t) => !isExpired(t)).sort((a, b) => placedAt(b, at) - placedAt(a, at) || a.id.localeCompare(b.id))
+}
+
+/** `next`, or `prev` itself when it holds the same threads in the same order: nothing to redraw. */
+function sameList<T>(prev: T[], next: T[]): T[] {
+  if (prev.length !== next.length) return next
+  for (let i = 0; i < next.length; i++) if (prev[i] !== next[i]) return next
+  return prev
+}
+
+/** `next`, or `prev` itself when it holds the same entries. */
+function sameRecord<T>(prev: Record<string, T>, next: Record<string, T>): Record<string, T> {
+  const keys = Object.keys(next)
+  if (keys.length !== Object.keys(prev).length) return next
+  for (const k of keys) if (!(k in prev) || prev[k] !== next[k]) return next
+  return prev
 }
 
 function patchThread(id: string, fn: (t: ChatThread) => ChatThread) {
@@ -332,11 +444,20 @@ export function toggleFavorite(providerId: string, modelId: string) {
     .catch((e) => { if (!fail(e)) { pushError(`Couldn't save the favourite: ${e.message}`); set((s) => ({ models: { ...s.models, [providerId]: list } })) } })
 }
 
+// Saves begun so far. A read (a wake's, a load's) that a save began after may answer with the
+// list from before it, after the save's own answer: it is dropped rather than put back.
+let prefsSaves = 0
+
 export async function loadPrefs() {
-  try { const { settings } = await api<{ settings: ChatPrefs }>('/api/chat/settings'); set({ prefs: settings }) } catch (e) { fail(e) }
+  const began = prefsSaves
+  try {
+    const { settings } = await api<{ settings: ChatPrefs }>('/api/chat/settings')
+    if (began === prefsSaves) set({ prefs: settings })
+  } catch (e) { fail(e) }
 }
 
 export async function savePrefs(patch: Partial<ChatPrefs>) {
+  prefsSaves += 1
   const { settings } = await api<{ settings: ChatPrefs }>('/api/chat/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) })
   set({ prefs: settings })
   return settings
@@ -351,7 +472,7 @@ export async function loadCapabilities({ probe = false } = {}) {
  * The account and model a new chat in this project or folder starts on: the
  * folder's own default, else its parent project's; null when neither has one
  * (the default in Settings → Providers). An account that is no longer listed is
- * passed over. projectModelDefault in chat/projects.mjs is the bridge's twin.
+ * passed over. projectModelDefault in chat/projects.ts is the bridge's twin.
  */
 function projectDefault(projectId?: string | null): { provider: string; modelSettings?: Partial<ModelSettings> } | null {
   const own = projectById(projectId)
@@ -446,9 +567,68 @@ function setLoad(id: string, patch: ThreadLoad | null) {
   })
 }
 
+// --- what stays in memory ---------------------------------------------------
+// A window open for days would otherwise hold every chat ever opened, whole, and a
+// browser frame (a JPEG as base64) for each. The chats opened last keep theirs; the
+// rest go back to the summary the list gives, and opening one reads its window again,
+// as for a chat not opened before. Never the open chat, a running one, one waiting on
+// the owner (a question, an approval, a card, the browser) or one with an unsent message.
+
+/** Chats whose windows (and browser frames) stay in memory: the ones opened last. */
+export const KEEP_WINDOWS = 15
+
+function keptChats(s: ChatState): Set<string> {
+  const keep = new Set(opened.slice(0, KEEP_WINDOWS))
+  if (s.activeId) keep.add(s.activeId)
+  for (const id of Object.keys(s.runs)) keep.add(id)
+  for (const id of Object.keys(s.handoffs)) keep.add(id)
+  return keep
+}
+
+/**
+ * A loaded chat whose window must stay: kept (opened last, open, running, a handoff), a read
+ * of it out, something waiting on the owner, or an unsent message (in the outbox, or only on
+ * screen when the outbox could not be written: a full localStorage). A chat with messages
+ * queued is not pinned: the next one's run reads the window before attaching (attachLoaded).
+ */
+function pinnedWindow(t: ChatThread, keep: Set<string>, outbox: () => Record<string, OutboxEntry>): boolean {
+  return keep.has(t.id) || latestReads.has(t.id) || earlierReads.has(t.id) || !!attentionOf(t)
+    || t.messages.some((m) => m.unsent) || !!outbox()[t.id]
+}
+
+/** `threads` with the windows of chats not kept put back to summaries; the same array when none is. */
+function evictWindows(threads: ChatThread[], s: ChatState): ChatThread[] {
+  const keep = keptChats(s)
+  let box: Record<string, OutboxEntry> | null = null
+  const outbox = () => (box ??= readOutbox())
+  let out: ChatThread[] | null = null
+  threads.forEach((t, i) => {
+    if (!isLoaded(t) || pinnedWindow(t, keep, outbox)) return
+    out ??= threads.slice()
+    out[i] = summarize(t)
+  })
+  return out ?? threads
+}
+
+/** Browser frames of chats not kept, dropped; the same record when none is. A chat opened again reads its frame (loadBrowser). */
+function evictFrames(s: ChatState): ChatState['browser'] {
+  const keep = keptChats(s)
+  // Running chats are in `keep`; a frame still marked live whose stream closed without an `end` goes too.
+  const gone = Object.keys(s.browser).filter((id) => !keep.has(id))
+  if (!gone.length) return s.browser
+  const browser = { ...s.browser }
+  for (const id of gone) delete browser[id]
+  return browser
+}
+
+function evict() {
+  set((s) => ({ threads: evictWindows(s.threads, s), browser: evictFrames(s) }))
+}
+
 /** Opening a chat: read its latest window, even with one cached (it shows meanwhile). */
 export function openThread(id: string): Promise<void> {
   noteOpened(id)
+  evict()
   // A chat started here a moment ago: its run owns it, and its end reads it.
   if (state.runs[id] && isLoaded(state.threads.find((t) => t.id === id))) return Promise.resolve()
   return loadLatest(id)
@@ -539,7 +719,7 @@ export function clearTaskDraft() { set({ draftTaskId: null }) }
 
 // --- projects -----------------------------------------------------------------
 // A project groups chats that share a default model, instructions, a memory the
-// agent keeps, and files (chat/projects.mjs). The chats panel shows one scope at
+// agent keeps, and files (chat/projects.ts). The chats panel shows one scope at
 // a time: Home (chats in no project, plus the project list) or one project.
 
 /** Show a project's page (or Home with null) with no chat open. */
@@ -710,17 +890,22 @@ function writeSettle(id: string, change: SettleFields) {
   putThread(wire as any).catch(fail)
 }
 
-function undoable(id: string, text: string, before: SettleFields) {
-  pushToast(text, 'info', { action: { label: 'Undo', onClick: () => writeSettle(id, before) } })
+function undoable(id: string, text: string, before: SettleFields, onUndo?: () => void) {
+  pushToast(text, 'info', { action: { label: 'Undo', onClick: () => { writeSettle(id, before); onUndo?.() } } })
 }
 
-export function settleThread(id: string) {
+/**
+ * Settle a chat by hand, with an Undo. False when it can't be (unknown, or a reply is running).
+ * `onUndo` runs after the Undo puts it back: settleOpen.ts reopens the chat it moved him off.
+ */
+export function settleThread(id: string, { onUndo }: { onUndo?: () => void } = {}): boolean {
   const t = state.threads.find((x) => x.id === id)
-  if (!t || state.runs[id]) return
+  if (!t || state.runs[id]) return false
   const before = settleFieldsOf(t)
   writeSettle(id, settleChange(now()))
-  if (t.kind === 'temporary') { settleGhost(id, threadTitle(t), before); return }
-  undoable(id, `Settled “${threadTitle(t)}”`, before)
+  if (t.kind === 'temporary') settleGhost(id, threadTitle(t), before, onUndo)
+  else undoable(id, `Settled “${threadTitle(t)}”`, before, onUndo)
+  return true
 }
 
 /**
@@ -728,11 +913,11 @@ export function settleThread(id: string) {
  * screen if it was open, and deleted once the toast's Undo has passed. A tab closed
  * before then leaves it settled, so hidden, until the bridge drops it at midnight.
  */
-function settleGhost(id: string, title: string, before: SettleFields) {
+function settleGhost(id: string, title: string, before: SettleFields, onUndo?: () => void) {
   if (state.activeId === id) set({ activeId: null })
   pushToast(`Ghost chat “${title}” is gone`, 'info', {
     duration: 6000,
-    action: { label: 'Undo', onClick: () => writeSettle(id, before) },
+    action: { label: 'Undo', onClick: () => { writeSettle(id, before); onUndo?.() } },
     onExpire: () => {
       const t = state.threads.find((x) => x.id === id)
       if (t?.kind === 'temporary' && t.settledOverride === 'settled') void removeThread(id)
@@ -878,6 +1063,24 @@ function onHandoff(threadId: string, handoff: BrowserHandoff | null) {
   if (handoff && state.activeId === threadId && state.browser[threadId]) {
     browserDismissed.delete(threadId)
     set({ browserOpen: true, artifact: null, agentsOpen: false })
+  }
+}
+
+/**
+ * The owner's Check now, Wake now or Stop on one of the chat's waits (chat/waits.ts). The chat
+ * takes the bridge's list after it; a wake starts a reply there, which the run watcher picks up.
+ */
+export async function actOnWait(threadId: string, waitId: string, action: 'check' | 'wake' | 'cancel') {
+  try {
+    const r = await waitAction(waitId, action)
+    patchThread(threadId, (t) => ({ ...t, waits: r.waits?.length ? r.waits : undefined }))
+    if (action === 'wake') watchQueue(threadId)
+  } catch (e: any) {
+    if ((e as { status?: number })?.status === 404) {
+      patchThread(threadId, (t) => ({ ...t, waits: t.waits?.filter((w) => w.id !== waitId) }))
+      return
+    }
+    if (!fail(e)) pushError(`Couldn't ${action === 'cancel' ? 'stop' : action} the wait: ${e?.message || 'Totem is out of reach'}`)
   }
 }
 
@@ -1035,7 +1238,9 @@ let syncAsked = 0
 let syncApplied = 0
 /** Changes each time the bridge's list of chats is applied; 0 until it first answers (a failed sync leaves it). */
 export const listAnswered = () => syncApplied
-// At most this many changed chats with loaded windows are read again per sync; the rest go back to summaries.
+// At most this many changed chats with loaded windows are read again per sync (the open chat
+// always is); the rest take the fresh summary, as before #383, except a chat whose window must
+// not be dropped yet (an unsent message, a read out), which stays stale for a later sync.
 const STALE_READS = 6
 
 /**
@@ -1061,20 +1266,27 @@ export async function syncThreads(): Promise<boolean> {
     const listed = takeHandoffs(threads as ChatThread[], sentAt)
     const stale: string[] = []
     set((s) => {
-      const local = new Map(s.threads.map((t) => [t.id, t]))
+      const handoffs = sameRecord(s.handoffs, listed(s))
+      const kept = { ...s, handoffs }
+      // Chats not kept go back to summaries first, so none of them is read again for nothing.
+      const local = new Map(evictWindows(s.threads, kept).map((t) => [t.id, t]))
       let reads = 0
       const merged = withOutbox((threads as ChatThread[]).map((remote) => {
         const mine = local.get(remote.id)
         if (mine && s.runs[remote.id]) return mine
         const { thread, stale: changed } = mergeSummary(mine, remote)
         if (!changed) return thread
-        // The open chat always reads again; others while few, else back to a summary.
+        // The open chat always reads again; others while few, else back to the fresh summary (its
+        // attention, cards and preview current at once), unless dropping the window would lose
+        // something: a message not sent, or a read of it still out. Those wait, stale, for a later sync.
         if (remote.id === s.activeId || reads < STALE_READS) { if (remote.id !== s.activeId) reads++; stale.push(remote.id); return thread }
+        if (mine && (latestReads.has(mine.id) || earlierReads.has(mine.id) || mine.messages.some((m) => m.unsent))) return thread
         return remote
       }), new Set(Object.keys(s.runs)))
       // A thread created here a moment ago may not have reached the bridge yet.
       for (const t of s.threads) if (s.runs[t.id] && !merged.some((m) => m.id === t.id)) merged.push(t)
-      return { threads: sortThreads(merged), loaded: true, handoffs: listed(s) }
+      // A sync that changed nothing leaves the list and the handoffs as they were.
+      return { threads: sameList(s.threads, sortThreads(merged)), loaded: true, handoffs, browser: evictFrames(kept) }
     })
     for (const id of stale) loadLatest(id)
     return true
@@ -1085,29 +1297,51 @@ export async function syncThreads(): Promise<boolean> {
   }
 }
 
+/**
+ * Follow a run the bridge has going: a run's events go onto real messages, never onto a
+ * summary's preview, so the chat's window is read first if it is not loaded. False when
+ * it is still a summary (the read failed) and nothing was attached.
+ */
+async function attachLoaded(threadId: string, startedAt: number): Promise<boolean> {
+  const loaded = () => isLoaded(state.threads.find((t) => t.id === threadId))
+  if (!state.runs[threadId] && !loaded()) await loadLatest(threadId)
+  if (state.runs[threadId]) return true
+  if (!loaded()) return false
+  watchRun(threadId, 0, startedAt)
+  return true
+}
+
 /** Re-attach to runs still going on the bridge (a reload mid-answer). */
 export async function resumeRuns() {
   try {
     const { runs } = await getRuns()
     for (const r of runs) {
-      if (r.status !== 'running' || state.runs[r.threadId]) continue
-      // A run's events go onto real messages, never onto a summary's preview.
-      if (!isLoaded(state.threads.find((t) => t.id === r.threadId))) await loadLatest(r.threadId)
       // Still a summary (the read failed): the next refresh attaches it.
-      if (!isLoaded(state.threads.find((t) => t.id === r.threadId))) continue
-      if (!state.runs[r.threadId]) watchRun(r.threadId, 0, r.startedAt)
+      if (r.status === 'running' && !state.runs[r.threadId]) await attachLoaded(r.threadId, r.startedAt)
     }
   } catch (e) { fail(e) }
 }
 
 let started = false
+export { WAKE_FRESH }
+const wakeListeners = new Set<() => void>()
+/**
+ * Read something again when the page wakes (focus, the tab showing again, the network back)
+ * and the last full refresh is older than WAKE_FRESH (initChat). Settings saved on another
+ * device (the snooze options, snooze/settings.ts) are read again here, not only at load.
+ */
+export function onChatWake(fn: () => void) { wakeListeners.add(fn); return () => { wakeListeners.delete(fn) } }
+
 export function initChat(authError: () => void) {
   onAuthError = authError
   if (started) return
   started = true
   // The chat the page opened on: its browser too, so a handoff waiting on him opens the panel.
   if (state.activeId) { openThread(state.activeId); loadBrowser(state.activeId) }
-  syncThreads().then(resumeRuns)
+  // When a refresh last went through, and whether the 30-second one was skipped while hidden.
+  let refreshedAt = 0
+  let missedTick = false
+  syncThreads().then((ok) => { if (ok) refreshedAt = Date.now(); resumeRuns() })
   loadProjects()
   loadProviders()
   loadCapabilities()
@@ -1119,22 +1353,46 @@ export function initChat(authError: () => void) {
     loadProjects()
     // The agent edits the memory and adds files while it works; keep the open project's page current.
     if (state.projectId) loadProject(state.projectId)
+    if (ok) { refreshedAt = Date.now(); missedTick = false }
+    return ok
+  }
+  // A wake soon after a full refresh: the chat list and the runs only.
+  const lightRefresh = async () => {
+    const ok = await syncThreads()
+    if (ok) resumeRuns()
     return ok
   }
   // Waking (focus, the tab showing again, the network back) fires several of
   // these at once: one refresh for all of them. Just after a wake the network is
-  // often not up yet, so a failed refresh tries again after 3 s and 10 s.
+  // often not up yet, so a failed refresh tries again after 3 s and 10 s. A focus
+  // within WAKE_FRESH of the last full refresh reads only the chat list and the runs
+  // (a reply that ended on the phone a moment ago shows as soon as he looks); the
+  // projects, the open project and what rides on the wake (wakeListeners: settings,
+  // snooze options) wait for the next full one. The network coming back, or a refresh
+  // skipped while hidden, always reads everything.
   let wakeTimer: ReturnType<typeof setTimeout> | null = null
+  let wakeForced = false
   let retryTimers: ReturnType<typeof setTimeout>[] = []
-  const wake = () => {
+  // Each wake's own retries: a newer wake replaces them, and an older retry never clears a newer wake's.
+  let wakeGen = 0
+  const wake = (e?: Event) => {
+    if (e?.type === 'online') wakeForced = true
     if (wakeTimer) clearTimeout(wakeTimer)
     wakeTimer = setTimeout(async () => {
       wakeTimer = null
+      const forced = wakeForced || missedTick
+      wakeForced = false
+      const light = !forced && Date.now() - refreshedAt < WAKE_FRESH
+      if (!light) wakeListeners.forEach((fn) => fn())
+      const read = light ? lightRefresh : refresh
+      const gen = ++wakeGen
       retryTimers.forEach(clearTimeout)
       retryTimers = []
-      if (await refresh()) return
+      if (await read() || gen !== wakeGen) return
+      // Not while hidden: showing the page again is a wake of its own.
       const again = (ms: number, last: boolean) => setTimeout(async () => {
-        if (await refresh() || last) { retryTimers.forEach(clearTimeout); retryTimers = [] }
+        if (gen !== wakeGen || document.visibilityState === 'hidden') return
+        if (await read() || last) { if (gen === wakeGen) { retryTimers.forEach(clearTimeout); retryTimers = [] } }
       }, ms)
       retryTimers = [again(3_000, false), again(10_000, true)]
     }, 300)
@@ -1142,8 +1400,9 @@ export function initChat(authError: () => void) {
   window.addEventListener('focus', wake)
   window.addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake() })
-  setInterval(refresh, 30_000)
-  setInterval(() => set((s) => ({ threads: sortThreads(s.threads) })), 60_000)
+  // Not while hidden (a minimised window): showing it again reads at once.
+  setInterval(() => { if (document.visibilityState === 'hidden') missedTick = true; else void refresh() }, 30_000)
+  setInterval(() => set((s) => ({ threads: sameList(s.threads, sortThreads(s.threads)) })), 60_000)
   // A task was finished or reopened here (the Tasks page, a task card, a chat's task bar): the
   // list says when each chat's task was done (`taskDoneAt`, settle.ts), so read it again now
   // rather than at the next 30-second refresh, and its chats settle or come back at once.
@@ -1215,6 +1474,9 @@ export async function removeThread(id: string) {
 // --- runs -------------------------------------------------------------------
 
 function setRun(id: string, patch: Partial<RunState> | null) {
+  // The same values again (`activity: ''` on every token) change nothing.
+  const cur = state.runs[id]
+  if (patch && cur && (Object.keys(patch) as (keyof RunState)[]).every((k) => Object.is(patch[k], cur[k]))) return
   set((s) => {
     const runs = { ...s.runs }
     if (patch === null) delete runs[id]
@@ -1246,8 +1508,27 @@ type Listener = (threadId: string, e: StreamEvent) => void
 const listeners = new Set<Listener>()
 export function onStreamEvent(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
 
+// Events that end a reply or put something in front of the owner: drawn at once, not a frame or OTHER_RUN_MS later.
+const URGENT_EVENTS = new Set<StreamEvent['type']>(['start', 'steer', 'done', 'end', 'error', 'approval', 'questions', 'inbox', 'queue', 'handoff'])
+
 function handleEvent(threadId: string, e: StreamEvent) {
-  if (typeof e.seq === 'number') setRun(threadId, { seq: e.seq })
+  holdNotifications(threadId, () => applyRunEvent(threadId, e))
+  if (URGENT_EVENTS.has(e.type)) flushNotify()
+}
+
+/**
+ * Where the run's stream has got to, for attaching again after a drop. Bookkeeping that is
+ * never drawn, so it is kept on the run in place: a new `runs` on every token would redraw
+ * everything that reads it (the open chat, the chats panel, Running chats) 30 times a second.
+ */
+function noteSeq(threadId: string, seq: number) {
+  const run = state.runs[threadId]
+  if (run) run.seq = seq
+  else setRun(threadId, { seq })
+}
+
+function applyRunEvent(threadId: string, e: StreamEvent) {
+  if (typeof e.seq === 'number') noteSeq(threadId, e.seq)
   listeners.forEach((fn) => { try { fn(threadId, e) } catch {} })
   switch (e.type) {
     case 'start':
@@ -1346,7 +1627,8 @@ function watchQueue(threadId: string) {
     try {
       const { runs } = await getRuns()
       const r = runs.find((x) => x.threadId === threadId && x.status === 'running')
-      if (r) { if (!state.runs[threadId]) watchRun(threadId, 0, r.startedAt); return }
+      // Its window could not be read: look again, as for a run not started yet.
+      if (r && await attachLoaded(threadId, r.startedAt)) return
     } catch (e) { if (fail(e)) return }
     if (++tries < 4) setTimeout(look, 400 * tries)
     else syncThreads()
@@ -1403,6 +1685,13 @@ export interface SendInput {
   snoozeUntil?: number
   /** The bridge refused the message before starting it (not a message that never reached it, which stays as "Not sent"). */
   onRefused?: () => void
+  /**
+   * The bridge took it (its `start` arrived): only then does a `$snooze` send say
+   * "Sent … Back …". One that never reaches the bridge stays Not sent, unsnoozed.
+   */
+  onStarted?: () => void
+  /** Where it runs (docs/agent-hosts.md): a computer's id, null for Totem's server; left out, where the chat is. */
+  host?: string | null
 }
 
 /** Start a turn. Returns the thread id (new chats get one here). */
@@ -1410,8 +1699,10 @@ export function send(input: SendInput): string {
   const threadId = input.threadId || newId()
   if (state.runs[threadId]) return threadId
   let thread = state.threads.find((t) => t.id === threadId) || null
+  const existed = !!thread
   const projectId = thread ? thread.projectId : (input.projectId || undefined)
-  const kind = projectId ? 'regular' : thread?.kind || input.kind || 'regular'
+  // A send never makes or keeps a Voice chat (the bridge refuses it); it reads as regular here.
+  const kind: 'regular' | 'temporary' = projectId ? 'regular' : (thread ? (thread.kind === 'temporary' ? 'temporary' : 'regular') : input.kind || 'regular')
   // Chosen from the chat as the list has it: a summary's preview still names its last reply's account and model.
   const { provider, row, settings } = threadChoice(thread, { provider: input.provider, modelSettings: input.modelSettings, projectId })
   // Sent before the chat's window arrived: its preview is no part of the chat. The
@@ -1422,6 +1713,10 @@ export function send(input: SendInput): string {
   }
   const wire = wireModel(row?.driver || 'cursor', settings)
   const t0 = now()
+  // Where it runs (docs/agent-hosts.md): the bridge moves the chat only when told to.
+  const host = input.host === undefined ? (thread?.host || null) : input.host
+  const moveHost = thread ? input.host !== undefined && (input.host || null) !== (thread.host || null) : !!host
+  const hostName = host ? hostById(host)?.name : undefined
   // Compact and send: what shows at once is the compaction, with his message waiting behind it.
   const compactFirst = !!thread && !!input.compactFirst
   const userMessage: ChatMessage = compactFirst
@@ -1433,6 +1728,7 @@ export function send(input: SendInput): string {
       }
   const assistant: ChatMessage = {
     id: `local-${newId()}`, role: 'assistant', content: '', status: 'streaming', provider, createdAt: t0,
+    ...(host ? { host, ...(hostName ? { hostName } : {}) } : {}),
     parts: compactFirst ? [{ type: 'compaction', id: `local-${newId()}`, status: 'running', trigger: 'onReturn', startedAt: t0 }] : [],
   }
   const contextOff = !!projectId && !thread && !!input.projectContextOff
@@ -1448,7 +1744,9 @@ export function send(input: SendInput): string {
     }
   }
   const queue = compactFirst ? [{ id: `local-${newId()}`, text: input.text, attachments: input.attachments || [], createdAt: t0 }, ...(thread.queue || [])] : thread.queue
-  upsertThread({ ...thread, messages: [...thread.messages, userMessage, assistant], updatedAt: t0, ...(compactFirst ? { queue } : {}) })
+  // A chat that exists keeps the bridge's `host` until the bridge says it moved (a refused
+  // move must not leave the next send thinking it is already there); a new one starts here.
+  upsertThread({ ...thread, ...(existed ? {} : { host: host || undefined }), messages: [...thread.messages, userMessage, assistant], updatedAt: t0, ...(compactFirst ? { queue } : {}) })
   const args: SendArgs = {
     threadId, text: input.text, attachments: (input.attachments || []).map((a) => a.id), provider,
     // The bridge keeps this model only when the turn runs on `provider`; a
@@ -1462,14 +1760,19 @@ export function send(input: SendInput): string {
     ...(compactFirst ? { compactFirst: true } : {}),
     ...(pinned ? { pinned: true } : {}),
     ...(snoozeUntil ? { snoozeUntil } : {}),
+    ...(moveHost ? { host: host || 'server' } : {}),
   }
-  const { messages: _m, needsReply: _n, keepUnread: _k, ...meta } = thread
+  // Kept for a message that never reaches the bridge, which shows it Not sent: never snoozed (his message wakes a chat).
+  const { messages: _m, needsReply: _n, keepUnread: _k, snoozedUntil: _su, snoozedAt: _sa, snoozeHeld: _sh, ...meta } = thread
   // Unsent, Retry and Discard work on what he wrote; a compact-first send carries it in its args.
   const unsentAs: ChatMessage = compactFirst
     ? { id: userMessage.id, role: 'user', content: input.text, createdAt: t0, ...(input.attachments?.length ? { attachments: input.attachments } : {}) }
     : userMessage
   outboxPut(threadId, { args, message: unsentAs, thread: { ...meta, updatedAt: t0 }, at: t0 })
-  return startRun(threadId, args, input.onRefused)
+  const id = startRun(threadId, args, input.onRefused, input.onStarted)
+  // Starting a turn wakes the chat (his message); a `$snooze` is that message's own, so it stays, as the bridge keeps it.
+  if (snoozeUntil) patchThread(threadId, (t) => ({ ...t, snoozedUntil: snoozeUntil, snoozedAt: t0, snoozeHeld: true, unsettledAt: undefined }))
+  return id
 }
 
 /** Send an unsent message again (or drop it if it turns out the bridge got it). `onRefused` as for `send`. */
@@ -1501,12 +1804,29 @@ export function discardUnsent(threadId: string): string {
   return e.message.content
 }
 
-function startRun(threadId: string, args: SendArgs, onRefused?: () => void) {
+/**
+ * A new chat's `$snooze` the bridge refused before starting: take the snooze off the
+ * chat, so it shows in the list with its error, and return what the error toast leads
+ * with. Null when the send carried no snooze, or the bridge had started it.
+ */
+function refusedSnooze(threadId: string, args: SendArgs, began: boolean): string | null {
+  if (began || !args.snoozeUntil) return null
+  const t = state.threads.find((x) => x.id === threadId)
+  if (!t?.snoozeHeld) return null
+  patchThread(threadId, (x) => ({ ...x, snoozedUntil: undefined, snoozedAt: undefined, snoozeHeld: undefined }))
+  const said = args.text.replace(/\s+/g, ' ').trim()
+  return `${said ? `“${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : 'It'} wasn’t sent, so it isn’t snoozed`
+}
+
+function startRun(threadId: string, args: SendArgs, onRefused?: () => void, onStarted?: () => void) {
   setRun(threadId, { seq: 0, activity: '', startedAt: now() })
   // Replying (or regenerating, or editing) is what clears "waiting on you".
   wakeOnOwnerMessage(threadId, true)
   let began = false
-  const handle = sendChat(args, (e) => { if (e.type === 'start') began = true; handleEvent(threadId, e) }, (err: any) => {
+  const handle = sendChat(args, (e) => {
+    if (e.type === 'start' && !began) { began = true; handleEvent(threadId, e); onStarted?.(); return }
+    handleEvent(threadId, e)
+  }, (err: any) => {
     if (fail(err)) { setRun(threadId, null); return }
     // Never reached the bridge: the message stays, marked unsent, with Retry —
     // and with no empty reply bubble under it. (A 4xx is a real refusal, not a
@@ -1515,6 +1835,17 @@ function startRun(threadId: string, args: SendArgs, onRefused?: () => void) {
     if (box && !(err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429)) {
       const reason = navigator.onLine === false ? 'You were offline' : networkText(err)
       box.message.sendError = reason
+      // A `$snooze` that never went is not snoozed: it would sit out of sight on the
+      // Snoozed shelf with its Retry until it woke. It shows Not sent, and a retry
+      // sends a plain message (`snoozeUntil` dropped).
+      const unsnoozed = !!box.args.snoozeUntil
+      if (unsnoozed) {
+        delete box.args.snoozeUntil
+        const t = state.threads.find((x) => x.id === threadId)
+        if (t?.snoozeHeld) patchThread(threadId, (x) => ({ ...x, snoozedUntil: undefined, snoozedAt: undefined, snoozeHeld: undefined }))
+        const said = box.message.content.replace(/\s+/g, ' ').trim()
+        pushError(`Not sent, so not snoozed${said ? `: “${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : ''}. Retry it from your chats.`)
+      }
       outboxPut(threadId, box)
       // Compact and send shows what he wrote, not the compaction that was to run first.
       const local = (m: ChatMessage) => (m.parts || []).every((p) => p.type === 'compaction' && p.id.startsWith('local-'))
@@ -1530,10 +1861,15 @@ function startRun(threadId: string, args: SendArgs, onRefused?: () => void) {
     }
     if (box) outboxDrop(threadId)
     if (!began) onRefused?.()
+    // A `$snooze` new chat the bridge refused is not snoozed either: on the Snoozed shelf its
+    // error, said only on the reply, would go unread until it woke.
+    const heldSnooze = refusedSnooze(threadId, args, began)
     // The bridge refused before starting (busy, bad input): show it on the reply.
     patchAssistant(threadId, (m) => (m.status === 'streaming' && !m.content ? { ...m, status: 'error', error: err.message } : m))
     setRun(threadId, null)
-    if (err.status !== 409) pushError(err.message)
+    if (heldSnooze) pushError(`${heldSnooze}: ${err.message}`)
+    // A refusal by the approval gate or another computer is said on the reply itself.
+    else if (err.status !== 409 && !/^(APPROVAL_|HOST_)/.test(err.code || '')) pushError(err.message)
   })
   setRun(threadId, { handle })
   handle.done.then(() => {
@@ -1570,7 +1906,7 @@ export async function steer(threadId: string, text: string, attachments?: string
 }
 
 /**
- * Decide on a tool call waiting for approval (chat/approvals.mjs). The new status
+ * Decide on a tool call waiting for approval (chat/approvals.ts). The new status
  * arrives through the run's own stream. False when the request had already ended.
  */
 export async function respondToApproval(threadId: string, messageId: string, partId: string, decision: ApprovalDecision, feedback?: string): Promise<boolean> {
@@ -1594,13 +1930,15 @@ function takeQueue(threadId: string, r: { queue: QueuedMessage[]; queueHeld: boo
  * model the composer shows now. False when it could not be queued: the caller
  * keeps the text.
  */
-export async function queueMessage(threadId: string, text: string, attachments: Attachment[] = []): Promise<boolean> {
+export async function queueMessage(threadId: string, text: string, attachments: Attachment[] = [], host?: string | null): Promise<boolean> {
   const thread = state.threads.find((t) => t.id === threadId)
   if (!thread || (!text.trim() && !attachments.length)) return false
   const { provider, row, settings } = threadChoice(thread)
   const wire = wireModel(row?.driver || 'cursor', settings)
+  // A computer picked for the chat goes with the message that waits (docs/agent-hosts.md).
+  const moveHost = host !== undefined && (host || null) !== (thread.host || null)
   try {
-    takeQueue(threadId, await changeQueue(threadId, { action: 'add', text, attachments: attachments.map((a) => a.id), provider, model: wire.model, effort: wire.effort, modelSettings: settings }))
+    takeQueue(threadId, await changeQueue(threadId, { action: 'add', text, attachments: attachments.map((a) => a.id), provider, model: wire.model, effort: wire.effort, modelSettings: settings, ...(moveHost ? { host: host || 'server' } : {}) }))
     wakeOnOwnerMessage(threadId)
     // It ended as this was sent, so the bridge started it at once.
     if (!state.runs[threadId]) watchQueue(threadId)
@@ -1700,8 +2038,8 @@ export function groupThreads(threads: ChatThread[]): { label: string; threads: C
   const groups: { label: string; threads: ChatThread[] }[] = pinned.length ? [{ label: 'Pinned', threads: pinned }] : []
   const rest = threads.filter((t) => !t.pinned)
   const used = new Set<string>()
-  // Coming off the Settled shelf or out of a snooze counts as activity (settle.ts).
-  const at = (t: ChatThread) => activeAt(t, Date.now())
+  // Bucketed by where each chat stands (settle.ts placedAt), so a reply never moves one between days.
+  const at = (t: ChatThread) => placedAt(t, Date.now())
   for (const [label, test] of buckets) {
     const list = rest.filter((t) => !used.has(t.id) && test(at(t)))
     list.forEach((t) => used.add(t.id))

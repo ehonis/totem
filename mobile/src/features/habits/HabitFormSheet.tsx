@@ -20,6 +20,7 @@ import {
 } from './logic'
 import { mutate, useHabits } from './store'
 import { handLogged } from '../../lib/habits/groups'
+import ShareSection from './ShareSection'
 
 export default function HabitFormSheet({ editing }: { editing?: boolean }) {
   const { id, parentId } = useLocalSearchParams<{ id?: string; parentId?: string }>()
@@ -202,6 +203,7 @@ function HabitForm({ initial, palette, usedColors, parents, defaultParent, hasCh
             : `e.g. gym 3× a week, or deep-clean once a month. You still check it off on the day you do it; the check-in shows ${periodLabel(form.cadence)}’s progress.`}
         </T>
       </>)}
+      {initial && !hasChildren && !initial.archived && <ShareSection habit={initial} />}
       <Field label="Color">
         <View style={s.swatches}>
           {!initial && (

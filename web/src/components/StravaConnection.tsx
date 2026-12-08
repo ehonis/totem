@@ -17,7 +17,7 @@ import { GRANT_PROBLEMS } from './WhoopConnection'
 // bike's odometer — the number the coming mileage goal will read.
 //
 // The grant is Bushido's (since 2026-10-14): Totem reads the owner's Strava from
-// there (strava/remote.mjs), so connecting and disconnecting happen in Bushido and
+// there (strava/remote.ts), so connecting and disconnecting happen in Bushido and
 // this row links to it rather than offering them.
 
 export interface StravaStatus {

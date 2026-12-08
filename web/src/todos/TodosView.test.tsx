@@ -145,7 +145,8 @@ describe('Tasks page', () => {
   it('draws buildList’s groups with the sheet’s rows mixed in, and marks only what says something', async () => {
     await mount(BOARD())
     const heads = screen.getAllByRole('columnheader').map((el) => el.textContent)
-    expect(heads.slice(0, 4)).toEqual(['Overdue1', 'Today2', 'Upcoming1', 'No date1'])
+    // Today first, then everything not due today (#356).
+    expect(heads.slice(0, 4)).toEqual(['Today2', 'Overdue1', 'Upcoming1', 'No date1'])
     // Snoozed and Completed are folded at the foot.
     expect(screen.getByRole('button', { name: /Snoozed/ })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByRole('button', { name: /Completed today/ })).toHaveAttribute('aria-expanded', 'false')
@@ -282,11 +283,11 @@ describe('Tasks page', () => {
     await user.click(await screen.findByRole('menuitem', { name: /Select tasks/ }))
     within(row('Call the bank')).getByRole('checkbox', { name: 'Select Call the bank' }).focus()
     await user.keyboard('j')
-    expect(row('Book flights')).toHaveFocus()
+    expect(row('Pay the invoice')).toHaveFocus()
     // Space on the box is the box's own: it selects the row, once.
-    within(row('Book flights')).getByRole('checkbox', { name: 'Select Book flights' }).focus()
+    within(row('Pay the invoice')).getByRole('checkbox', { name: 'Select Pay the invoice' }).focus()
     await user.keyboard(' ')
-    expect(within(row('Book flights')).getByRole('checkbox', { name: 'Select Book flights' })).toBeChecked()
+    expect(within(row('Pay the invoice')).getByRole('checkbox', { name: 'Select Pay the invoice' })).toBeChecked()
     expect(screen.getByText('1 task selected')).toBeVisible()
   })
 
@@ -351,23 +352,30 @@ describe('Tasks page', () => {
 
   it('walks the list with j/k, opens with Enter, closes with Esc, completes with x, searches with /', async () => {
     const user = await mount(BOARD())
-    row('Pay the invoice').focus()
-    // Inside Today the High sheet row ranks above a task with no priority (buildList).
+    // Today comes first, and inside it the High sheet row ranks above a task with no priority (buildList).
+    row('Order banner stands').focus()
     await user.keyboard('j')
-    expect(row('Order banner stands')).toHaveFocus()
-    await user.keyboard('{ArrowDown}')
     expect(row('Call the bank')).toHaveFocus()
+    // Down out of Today lands on Overdue, which follows it (#356).
+    await user.keyboard('{ArrowDown}')
+    expect(row('Pay the invoice')).toHaveFocus()
     await user.keyboard('{Enter}')
+    expect(await screen.findByRole('region', { name: 'Task: Pay the invoice' })).toBeVisible()
+    // The pane follows the cursor, back up into Today and onto the sheet row, then down again.
+    await user.keyboard('k')
     expect(await screen.findByRole('region', { name: 'Task: Call the bank' })).toBeVisible()
-    // The pane follows the cursor, onto the sheet row and back up to the overdue task.
     await user.keyboard('k')
     expect(await screen.findByRole('region', { name: 'Team HQ: Order banner stands' })).toBeVisible()
-    await user.keyboard('k')
+    await user.keyboard('j')
+    expect(await screen.findByRole('region', { name: 'Task: Call the bank' })).toBeVisible()
+    await user.keyboard('j')
     expect(await screen.findByRole('region', { name: 'Task: Pay the invoice' })).toBeVisible()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Task:/ })).toBeNull())
     // Nothing selected: the pane is today's summary.
     expect(screen.getByRole('region', { name: 'Today' })).toBeVisible()
+    // Its tiles read in the list's order: Today, then Overdue.
+    expect([...screen.getByRole('region', { name: 'Today' }).querySelectorAll('.tk-stat span')].map((el) => el.textContent)).toEqual(['Today', 'Overdue', 'Done today'])
     expect(row('Pay the invoice')).toHaveFocus()
     await user.keyboard('p')
     expect(await screen.findByRole('menu', { name: 'Priority for Pay the invoice' })).toBeVisible()
@@ -458,14 +466,15 @@ describe('Tasks page', () => {
 
   it('keeps the keyboard in the list after x: x x x walks three rows, and j carries on from there', async () => {
     const user = await mount(BOARD(), { sheet: { ...SHEET, items: [] } as SheetFeed })
-    row('Pay the invoice').focus()
+    // Today, then Overdue, then Upcoming: x walks across the groups in the order drawn.
+    row('Call the bank').focus()
     await user.keyboard('x')
-    expect(row('Call the bank')).toHaveFocus()
+    expect(row('Pay the invoice')).toHaveFocus()
     await user.keyboard('x')
     expect(row('Book flights')).toHaveFocus()
     await user.keyboard('x')
     await waitFor(() => expect(sent('POST', /\/move$/)).toHaveLength(3))
-    expect(sent('POST', /\/move$/).map((call) => call.url.split('/')[3])).toEqual(['late', 'today', 'soon'])
+    expect(sent('POST', /\/move$/).map((call) => call.url.split('/')[3])).toEqual(['today', 'late', 'soon'])
     // The finished rows have left; the cursor is still where the list is being worked.
     await waitFor(() => expect(screen.queryByText('Pay the invoice')).toBeNull())
     await waitFor(() => expect(row('Sort the garage')).toHaveFocus())
@@ -479,9 +488,32 @@ describe('Tasks page', () => {
     await user.keyboard('s')
     await user.click(within(await screen.findByRole('menu', { name: 'Snooze Call the bank' })).getByRole('menuitem', { name: /^Tomorrow/ }))
     await waitFor(() => expect(screen.queryByText('Call the bank')).toBeNull())
-    await waitFor(() => expect(row('Book flights')).toHaveFocus())
+    // The next row is the first of Overdue, below Today.
+    await waitFor(() => expect(row('Pay the invoice')).toHaveFocus())
     await user.keyboard('x')
-    await waitFor(() => expect(sent('POST', /\/api\/todos\/soon\/move$/)).toHaveLength(1))
+    await waitFor(() => expect(sent('POST', /\/api\/todos\/late\/move$/)).toHaveLength(1))
+  })
+
+  it('keeps the cursor in place when d moves its row to another group: Today’s row to tomorrow leaves it on Overdue below', async () => {
+    const user = await mount(BOARD(), { sheet: { ...SHEET, items: [] } as SheetFeed })
+    row('Call the bank').focus()
+    await user.keyboard('d')
+    await user.click(within(await screen.findByRole('menu', { name: 'Due date for Call the bank' })).getByRole('menuitemradio', { name: /^Tomorrow/ }))
+    await waitFor(() => expect(last(sent('PATCH', /\/api\/todos\/today$/))?.body).toEqual({ dueDate: '2026-11-10', dueWhen: null }))
+    // The row moved down into Upcoming; the cursor stayed at the top, on the row that took its place.
+    await waitFor(() => expect(row('Pay the invoice')).toHaveFocus())
+    const heads = screen.getAllByRole('columnheader').map((el) => el.textContent)
+    expect(heads.slice(0, 3)).toEqual(['Overdue1', 'Upcoming2', 'No date1'])
+  })
+
+  it('d sets a part of the day: Morning on a dated task keeps its day, and the row says it', async () => {
+    const user = await mount(BOARD(), { sheet: { ...SHEET, items: [] } as SheetFeed })
+    row('Call the bank').focus()
+    await user.keyboard('d')
+    await user.click(within(await screen.findByRole('menu', { name: 'Due date for Call the bank' })).getByRole('menuitemradio', { name: /^Morning/ }))
+    await waitFor(() => expect(last(sent('PATCH', /\/api\/todos\/today$/))?.body).toEqual({ dueDate: '2026-11-09', dueWhen: 'morning' }))
+    // Still in Today, whose heading says the day, so the row says only the part of it.
+    await waitFor(() => expect(row('Call the bank').getAttribute('aria-label')).toMatch(/^Call the bank, Morning/))
   })
 
   it('scrolls to a new task and its flash wears off', async () => {
@@ -586,7 +618,7 @@ describe('Tasks page', () => {
     expect(await screen.findByRole('region', { name: 'Task: Call the bank' })).toBeVisible()
     row('Call the bank').focus()
     await user.keyboard('x')
-    expect(await screen.findByRole('region', { name: 'Task: Book flights' })).toBeVisible()
+    expect(await screen.findByRole('region', { name: 'Task: Pay the invoice' })).toBeVisible()
   })
 
   it('keeps editing the title when Enter only picks an input method’s candidate', async () => {

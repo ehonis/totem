@@ -14,7 +14,7 @@ appears to work; nothing ever arrives.
 
 So the first-time setup is, in order:
 
-1. `node notify/cli.mjs keys` on the box, paste the three lines into `.env`,
+1. `node notify/cli.ts keys` on the box, paste the three lines into `.env`,
    restart the bridge (`npm run service:restart`).
 2. On the phone, open `https://<your-host>` **in Safari**, tap Share →
    **Add to Home Screen**.
@@ -42,7 +42,7 @@ Screen web app gets.
 3. Open the app and allow notifications. It registers its device token with
    `POST /api/push/native`; it shows up in Settings → Notifications as an APNs device.
 
-`notify/apns.mjs` signs an ES256 provider token with `node:crypto` and sends over
+`notify/apns.ts` signs an ES256 provider token with `node:crypto` and sends over
 `node:http2`, no dependencies. A device stores its environment: TestFlight and App
 Store builds use the production host, debug builds the sandbox, and a token sent to
 the wrong one comes back `BadDeviceToken`. `410 Unregistered` (the app was deleted)
@@ -69,25 +69,25 @@ subscription that gets one), so Home Screen web app notifications are not taken 
 
 | Thing | Location |
 |---|---|
-| Slots, quiet hours, spacing, expiry (pure, tested) | `notify/schedule.mjs` |
-| The routing table — one row per category | `notify/categories.mjs` |
-| Ranking a day's facts into a plan | `notify/plan.mjs` |
-| The facts themselves | `notify/signals.mjs` |
-| Quota facts from the usage poller | `notify/usage.mjs` |
-| Turning a release into an inbox item you can fire off | `notify/updates.mjs` |
-| Is it still true, seconds before sending? | `notify/revalidate.mjs` |
-| Queue, devices, ledger, feedback log | `notify/store.mjs` |
-| RFC 8291 encryption + RFC 8292 VAPID, no dependencies | `notify/push.mjs` |
-| APNs for the native app (ES256 token, HTTP/2), no dependencies | `notify/apns.mjs` |
-| The single place a push goes out | `notify/notifier.mjs` |
-| The dedupe gate every push passes: same key, same story | `notify/dedupe.mjs` |
-| The receipt + answer summary for a phone request | `notify/shortcut.mjs` |
-| `/api/push*` routes | `notify/http.mjs` |
-| Service worker | `web/public/sw.js` (served at `/sw.js`) |
+| Slots, quiet hours, spacing, expiry (pure, tested) | `notify/schedule.ts` |
+| The routing table — one row per category | `notify/categories.ts` |
+| Ranking a day's facts into a plan | `notify/plan.ts` |
+| The facts themselves | `notify/signals.ts` |
+| Quota facts from the usage poller | `notify/usage.ts` |
+| Turning a release into an inbox item you can fire off | `notify/updates.ts` |
+| Is it still true, seconds before sending? | `notify/revalidate.ts` |
+| Queue, devices, ledger, feedback log | `notify/store.ts` |
+| RFC 8291 encryption + RFC 8292 VAPID, no dependencies | `notify/push.ts` |
+| APNs for the native app (ES256 token, HTTP/2), no dependencies | `notify/apns.ts` |
+| The single place a push goes out | `notify/notifier.ts` |
+| The dedupe gate every push passes: same key, same story | `notify/dedupe.ts` |
+| The receipt + answer summary for a phone request | `notify/shortcut.ts` |
+| `/api/push*` routes | `notify/http.ts` (the bell's badge polls `GET /api/push/unread`, the ledger's count alone, every minute while the page shows: `web/src/useUnreadNotifications.ts`) |
+| Service worker | `web/src/sw.ts`, built by `web/sw-build.ts` to `/sw.js` (tested in `web/src/sw.test.ts`) |
 | Manifest + icons | `web/public/manifest.webmanifest`, `web/public/icons/` |
 | Client subscription | `web/src/push.ts` |
 | Settings panel | `web/src/components/NotificationsSettings.tsx` |
-| Preview / key generation | `node notify/cli.mjs preview` \| `facts` \| `keys` |
+| Preview / key generation | `node notify/cli.ts preview` \| `facts` \| `keys` |
 | Queue state | `data/notification-queue.json` (gitignored) |
 | Devices | `data/push-subscriptions.json` (gitignored — **secret**) |
 | The bell's record | `data/notification-ledger.json` (gitignored) |
@@ -97,12 +97,12 @@ subscription that gets one), so Home Screen web app notifications are not taken 
 
 ## One push per state, one per story — the dedupe gate
 
-`notify/dedupe.mjs`. `notifier.deliver` asks it first, so every path passes it:
+`notify/dedupe.ts`. `notifier.deliver` asks it first, so every path passes it:
 the queue drain (digests, feed scan, quota nudges, Timex), a direct push (chat,
 Shortcut, jobs, alerts, Fleet, journal) and APNs and Web Push alike. The jobs
 store's off-box webhook is skipped for anything it held back, and
 `jobStore.notify` returns what the notifier did (`delivery`), which is how
-`dev/alerts.mjs` knows whether an alert was really delivered.
+`dev/alerts.ts` knows whether an alert was really delivered.
 
 Two checks:
 
@@ -201,7 +201,7 @@ will too, which is the entire reason it was built that way.
 
 ## The phone's two pushes around a Shortcut request
 
-`notify/shortcut.mjs`, wired into `handleAskText` in `bridge.mjs`. A request from
+`notify/shortcut.ts`, wired into `handleAskText` in `bridge.ts`. A request from
 the iOS Shortcut is the one front door with no screen: the popup appears when the
 answer does — thirty seconds to two minutes of nothing on a real request — and
 it's gone the moment it's dismissed. So the phone gets two:
@@ -222,7 +222,7 @@ text, and a lock screen truncates it mid-sentence — so something has to choose
 the sentence. That's the whole reason this exists, and it's the one place a model
 is involved. The prompt is the editable `shortcut-summary` skill; the wording
 rules (title is a label, body is the content) are the same ones in
-`notify/text.mjs`.
+`notify/text.ts`.
 
 The summariser is **not** `runAgent`, and that is not an oversight:
 
@@ -263,7 +263,7 @@ failed job. See `docs/journal.md`.
 
 ## The feed — news, releases, people
 
-`notify/feed.mjs`. Everything else here reads the owner's own data, where a fact is
+`notify/feed.ts`. Everything else here reads the owner's own data, where a fact is
 true or it is not. A feed is an unbounded stream of things that are all true and
 mostly uninteresting, so the design is mostly restraint:
 
@@ -357,7 +357,7 @@ off. The rest of the design follows from that:
 
 ### A release you can actually act on
 
-`notify/updates.mjs`. "Claude Code 2.1.275 is out" names a version and leaves the
+`notify/updates.ts`. "Claude Code 2.1.275 is out" names a version and leaves the
 work to later, which usually means never. So for the two tools this box runs, a
 release it is **behind** stages a confirm-only `command` proposal in the inbox —
 the update command, screened and explained — and the push deep-links straight to
@@ -392,7 +392,7 @@ to date".
 
 ## Quota — what the subscriptions are doing
 
-`notify/usage.mjs`, fed by the ai-usage poller's last snapshot (no network call:
+`notify/usage.ts`, fed by the ai-usage poller's last snapshot (no network call:
 the collection runs on every drain tick to revalidate). Four facts, three
 categories:
 
@@ -467,11 +467,13 @@ source with the key in `.env` rather than scraped.
 - **A fact key with a number in it and no identity beside it goes silent, not
   stale-proof.** That is the old behaviour: any change dropped the notification.
   If you add a collector, give every fact both keys.
-- **`sw.js` must stay in `web/public/`** so Vite copies it to the origin root
-  unhashed. A bundled service worker cannot claim the scope it needs.
+- **The service worker is served at `/sw.js`, unhashed, always.** `web/sw-build.ts`
+  strips `web/src/sw.ts`'s types and writes it there on its own, never through the
+  app's bundle: a bundled or hashed worker cannot claim the scope it needs, and a
+  renamed one leaves every registered worker on the old file.
 - **A fact that stays true for days needs its own `dedupeKey`.** The derived key
   ends in the plan date, so without one the same fact is new every morning. Give
-  it the window it is about and a `dedupeUntil`, as `notify/usage.mjs` does.
+  it the window it is about and a `dedupeUntil`, as `notify/usage.ts` does.
 - **Never send a push around `notifier.deliver`.** It is where the dedupe gate
   runs; a second path is a second place repeats get through.
 
@@ -503,7 +505,7 @@ new one slots in. Three rules keep that from turning into repetition:
 
 ### Nothing goes out of date
 
-**Every entry is re-checked seconds before it goes out** (`notify/revalidate.mjs`),
+**Every entry is re-checked seconds before it goes out** (`notify/revalidate.ts`),
 because a plan built at 07:15 fires all day and the ride may have happened at
 13:00. Four verdicts:
 
@@ -537,7 +539,7 @@ Two consequences worth knowing:
 
 The same rule shapes what is allowed to be *raised* at all: **only raise a nudge
 whose truth outlives the gap between planning it and delivering it.** That is why
-`notify/usage.mjs` will not schedule "your 5-hour window is at 82%" — by the time
+`notify/usage.ts` will not schedule "your 5-hour window is at 82%" — by the time
 it lands, that window has reset.
 
 **Habits get no completion nudges.** There is no "streak ends tonight", "one more
@@ -545,14 +547,14 @@ to finish" or "short this week": a habit can be logged for any past day, so a
 deadline on it is invented urgency. `habitFacts` is gone, the revalidator has no
 `habits` resolver (so nothing turns into "Streak intact" or "Done for the week"),
 and the drain finishes any such entry still queued as `stale` before sending
-(`isRetiredNudge` in `notify/notifier.mjs`), whether it was filed under
+(`isRetiredNudge` in `notify/notifier.ts`), whether it was filed under
 `habit.slipping` or `goal.nearcomplete`. Metric trends on a habit ("Under goal",
 `metricFacts`) still go out; they report a run of days, not a deadline.
 
 **Nudges wait out an away day.** Each category's `away` column says whether a queued
 one is sent (`'send'`) or held (`'hold'`) on a day inside one of the owner's away spans
 (`docs/away.md`); an entry queued with `quietHours: 'override'` is always sent. The away
-hold is one `gate.addHold` (`createAwayHold` in `away/hold.mjs`): a held entry goes back to
+hold is one `gate.addHold` (`createAwayHold` in `away/hold.ts`): a held entry goes back to
 pending until the next local morning, tagged `heldBy: 'away'`, and is asked again then, so it
 goes out the first morning the owner is back. A tagged entry skips the missed-delivery cutoff
 (an outage at 07:00 must not lose the backlog); nudges about their own day still lapse on

@@ -5,7 +5,7 @@
 // text a few words per frame at a pace that adapts to the backlog: steady when
 // the model is trickling, faster when it has run ahead, so the visible reply is
 // never more than about half a second behind. When the stream ends it catches up
-// at once.
+// at once. Caught up, the loop sleeps until the text grows.
 import { useEffect, useRef, useState } from 'react'
 
 const MIN_WPS = 28   // words per second when keeping pace
@@ -18,6 +18,8 @@ export function useSmoothText(target: string, live: boolean): string {
   const raf = useRef(0)
   const last = useRef(0)
   const credit = useRef(0)
+  // Starts the frame loop again when it slept, caught up with the text.
+  const wake = useRef<(() => void) | null>(null)
   targetRef.current = target
 
   useEffect(() => {
@@ -51,11 +53,16 @@ export function useSmoothText(target: string, live: boolean): string {
           setShown(cur)
         }
       }
+      // Caught up: sleep until the text grows rather than wake every frame for nothing.
+      // Waking starts from a fresh frame, as a loop that kept running would have.
+      if (shownRef.current === targetRef.current) { raf.current = 0; last.current = 0; return }
       raf.current = requestAnimationFrame(tick)
     }
-    raf.current = requestAnimationFrame(tick)
-    return () => { cancelAnimationFrame(raf.current); last.current = 0 }
+    wake.current = () => { if (!raf.current) raf.current = requestAnimationFrame(tick) }
+    wake.current()
+    return () => { cancelAnimationFrame(raf.current); raf.current = 0; last.current = 0; wake.current = null }
   }, [live]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (live) wake.current?.() }, [target, live])
 
   // Finished: show everything immediately.
   useEffect(() => { if (!live) { shownRef.current = target; setShown(target) } }, [target, live])

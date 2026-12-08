@@ -9,6 +9,8 @@ export type TodoStatus = 'todo' | 'done'
 /** How a finished task ended: the work happened, or it never will. */
 export type TodoOutcome = 'completed' | 'not_doing'
 export type TodoSource = 'local' | 'github' | 'sheet'
+/** The part of the due day a task is for: an order within the day, never a clock time. */
+export type DueWhen = 'morning' | 'midday' | 'night'
 export type TodoSort = 'manual' | 'priority' | 'due' | 'created' | 'updated'
 export type TodoSortOrder = readonly TodoSort[]
 export type TodoDueFilter = 'overdue' | 'today' | 'upcoming' | 'none'
@@ -49,6 +51,21 @@ export interface TodoIssueLink {
   url: string
 }
 
+/**
+ * A T3 Code thread linked to the task (POST /api/todos/:id/t3-threads): work on it that
+ * happened in T3 Code. `appUrl` (t3code://) opens it in T3 Code's apps; `webUrl` is the
+ * app.t3.codes link that opens it anywhere. `title` is the label it was linked with.
+ */
+export interface TodoT3Thread {
+  id: string
+  environmentId: string
+  threadId: string
+  title: string
+  appUrl: string
+  webUrl: string
+  linkedAt: string
+}
+
 /** Tasks off the board, counted by GET /api/todos/board rather than listed. */
 export interface TodoBoardCounts { archived: number; snoozed: number; deleted: number }
 
@@ -83,6 +100,8 @@ export interface Todo {
   status: TodoStatus
   priority: 1 | 2 | 3 | 4
   dueDate: string | null
+  /** Morning, midday or night of the due day; null (or absent, from an older bridge) is any time that day. */
+  dueWhen?: DueWhen | null
   recurrence: string | null
   snoozedUntil: string | null
   position: number
@@ -101,6 +120,8 @@ export interface Todo {
   externalLinks: TodoExternalLink[]
   /** The task's GitHub issue, or null. */
   issueLink: TodoIssueLink | null
+  /** T3 Code threads working on it, oldest link first. Absent from a bridge older than the field. */
+  t3Threads?: TodoT3Thread[]
   syncState: TodoSyncState
 }
 
@@ -122,7 +143,7 @@ export interface TodoQuery {
 }
 
 export type TodoPatch = Partial<Pick<Todo,
-  'title' | 'description' | 'area' | 'ventureTag' | 'priority' | 'dueDate' |
+  'title' | 'description' | 'area' | 'ventureTag' | 'priority' | 'dueDate' | 'dueWhen' |
   'recurrence' | 'snoozedUntil' | 'position'
 >> & { tags?: string[]; folderId?: string | null }
 
@@ -178,7 +199,7 @@ export interface SheetItem {
 
 /**
  * The owner's own mark on a sheet row, kept in Totem and never written to the sheet
- * (POST /api/todos/sheet/mark, todos/sheet-marks.mjs): `done` until the owner takes it off
+ * (POST /api/todos/sheet/mark, todos/sheet-marks.ts): `done` until the owner takes it off
  * or the row leaves the feed, `snoozed` until `until`.
  */
 export interface SheetMark {
@@ -225,6 +246,8 @@ export interface TodoPreferences {
   /** Local "HH:MM": the daily hour completed tasks are filed into the archive. */
   autoArchiveAt: string | null
   recyclePurgeDays: number | null
+  /** Settings → Tasks › Snooze options: null is the defaults. Read through snooze/presets.ts (snoozePresetsOrDefault). */
+  snoozePresets?: unknown[] | null
 }
 
 export const priorityLabel = (priority: Todo['priority']) => `P${5 - priority}` as 'P1' | 'P2' | 'P3' | 'P4'

@@ -9,7 +9,7 @@ import { pushError, pushSuccess } from '../../toast'
 import { SettingsPage, SettingsRow, SettingsSection } from './ui'
 
 // Settings → Archive: what was put away, and the way back. Only chat projects and
-// folders for now (chat/projects.mjs `archivedAt`); nothing in Totem deletes one.
+// folders for now (chat/projects.ts `archivedAt`); nothing in Totem deletes one.
 // An archived project carries its folders; a folder archived on its own is listed
 // by itself, under its project's name.
 

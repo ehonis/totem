@@ -9,7 +9,10 @@ AI usage limits immediately, <kbd>G</kbd> <kbd>U</kbd> <kbd>A</kbd> switches to
 Totem activity, and <kbd>G</kbd> <kbd>U</kbd> <kbd>R</kbd> opens repositories.
 While AI limits is open, the dashboard holds `GET /api/ai-usage/stream` so bars
 move as the poller refreshes (after a Totem turn, and every 15s while someone
-is watching). Re-poll is only a force credential refresh.
+is watching). Only while the page shows: a hidden window closes the stream, so the
+poller drops to its idle cadence, and showing it again reopens it (its first event
+is the poller's latest snapshot; one older than 15 s is polled again at once).
+Re-poll is only a force credential refresh.
 
 Nothing is held down. You type the keys one after another, and a grace period
 (1.2s by default) decides how long a half-typed sequence stays live — so
@@ -29,11 +32,16 @@ since a chord with a modifier is never text.
 | Action | Default |
 |---|---|
 | New chat in Home | ⌘⇧O / Ctrl+Shift+O |
+| Search chats | ⌘K / Ctrl+K |
 
 New chat in Home goes to the chat and opens a blank chat outside any project or task,
 focused; `$` in its composer then puts it in a folder or starts it for a task
 (`docs/chat.md` → Placing a new chat with `$`). The plain New chat (`g c c`) still starts
 in the project the chats panel is showing.
+
+Search chats opens the chats panel's search over every chat (`docs/chat.md` → Searching
+chats) from any page; pressed again it closes. Being a default, it reaches existing installs
+too; if another action already had ⌘K/Ctrl+K, Settings → Keyboard flags the clash.
 
 Settings → Keyboard › Hotkeys lists the actions with a hotkey (or a default one) and adds
 any other from "Add a hotkey…". Click a field and press the keys; Backspace or × clears

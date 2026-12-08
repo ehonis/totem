@@ -9,11 +9,11 @@ revalidating each one before it goes out. Remaining: per-task `remindAt` (phase 
 notification centre bell, the feedback UI, and learned weights. 150 tests in `notify/`.
 
 **Earlier note (2026-09-15).** Phase 1's server side:
-`notify/schedule.mjs`, `notify/categories.mjs`, `notify/plan.mjs`, `notify/signals.mjs`
-(birthdays, habits, metrics, goals, tasks), `notify/store.mjs` (queue, devices, ledger,
-feedback log), `notify/push.mjs` (RFC 8291 + 8292, zero dependencies), and
-`notify/cli.mjs`. 103 tests. Still not wired into `bridge.mjs`, so nothing can send
-unprompted; `node notify/cli.mjs preview` and `keys` are the entry points. See "Rollout".
+`notify/schedule.ts`, `notify/categories.ts`, `notify/plan.ts`, `notify/signals.ts`
+(birthdays, habits, metrics, goals, tasks), `notify/store.ts` (queue, devices, ledger,
+feedback log), `notify/push.ts` (RFC 8291 + 8292, zero dependencies), and
+`notify/cli.ts`. 103 tests. Still not wired into `bridge.ts`, so nothing can send
+unprompted; `node notify/cli.ts preview` and `keys` are the entry points. See "Rollout".
 
 **Scope note.** Phase 1 — the notification structure and its internal API — was designed
 before the local-first todo core landed. Everything task-shaped here remains a documented
@@ -115,14 +115,14 @@ dependencies injected rather than imported.
 
 | Piece | File | Responsibility |
 |---|---|---|
-| Queue maths (pure, tested) | `notify/schedule.mjs` | Due-time resolution, lead times, quiet-hours shifting, dedupe keys, catch-up grace. |
-| Queue + subscriptions + ledger | `notify/store.mjs` | `data/notifications.json` (the existing ring, extended), `data/push-subscriptions.json`, `data/notification-queue.json`. Atomic tmp-then-rename writes behind a mutex, as `jobs/store.mjs` does. |
-| Web Push transport | `notify/push.mjs` | VAPID signing, payload encryption, per-subscription send, expiry handling, retry/backoff. |
-| Signal collectors (pure) | `notify/signals.mjs` | Facts with a salience score, from tasks, calendar, habits, brain, jobs, inbox. |
-| Digest composition | `notify/digest.mjs` | Rank and cap facts, fill the digest skill, fall back to a template. |
+| Queue maths (pure, tested) | `notify/schedule.ts` | Due-time resolution, lead times, quiet-hours shifting, dedupe keys, catch-up grace. |
+| Queue + subscriptions + ledger | `notify/store.ts` | `data/notifications.json` (the existing ring, extended), `data/push-subscriptions.json`, `data/notification-queue.json`. Atomic tmp-then-rename writes behind a mutex, as `jobs/store.ts` does. |
+| Web Push transport | `notify/push.ts` | VAPID signing, payload encryption, per-subscription send, expiry handling, retry/backoff. |
+| Signal collectors (pure) | `notify/signals.ts` | Facts with a salience score, from tasks, calendar, habits, brain, jobs, inbox. |
+| Digest composition | `notify/digest.ts` | Rank and cap facts, fill the digest skill, fall back to a template. |
 | Feedback + learned weights | `notify/feedback.mjs` | Append to `data/notification-feedback.jsonl`, derive `data/notification-weights.json`, expose the weights the ranker multiplies by. |
-| Routes, wiring, queue drain | `bridge.mjs` | `/api/push/*`, `/api/notifications*`, and one `drainNotifications()` call inside the existing job tick. |
-| Service worker | `web/public/sw.js` | Unbundled, stable path. `push`, `notificationclick`, `pushsubscriptionchange`. |
+| Routes, wiring, queue drain | `bridge.ts` | `/api/push/*`, `/api/notifications*`, and one `drainNotifications()` call inside the existing job tick. |
+| Service worker | `web/src/sw.ts` (served at `/sw.js`) | Unbundled, stable path. `push`, `notificationclick`, `pushsubscriptionchange`. |
 | Manifest + icons | `web/public/manifest.webmanifest`, `web/public/icons/` | Installability. |
 | Client subscription | `web/src/push.ts` | Permission, subscribe, register, unregister, state reporting. |
 | Settings UI | `web/src/components/NotificationsSettings.tsx` | Install state, permission, categories, quiet hours, devices, test push, learned weights and their reset. |
@@ -130,10 +130,10 @@ dependencies injected rather than imported.
 
 ### Notifications move out of the job store
 
-`jobs/store.mjs` currently owns `notify()`, the ring file, and the optional webhook. That
+`jobs/store.ts` currently owns `notify()`, the ring file, and the optional webhook. That
 made sense when a failed job was the only thing that ever raised one. It no longer is.
 
-Notifications move to `notify/store.mjs`, and `jobs/store.mjs` takes a `notify` function by
+Notifications move to `notify/store.ts`, and `jobs/store.ts` takes a `notify` function by
 injection — the same dependency-injection pattern it already uses for `webhookUrl` and
 `fetchImpl`. Every existing `jobStore.notify()` call site keeps working unchanged and
 starts pushing for free. There must not end up being two ledgers.
@@ -357,7 +357,7 @@ approvals are pinned above the ranker. Everything else competes.
 
 The planned facts fill a new seed skill, `data/skills/daily-digest/SKILL.md`, so the voice
 is an editable Markdown file like every other prompt Totem runs (`docs/skills.md`), not a
-template literal in `bridge.mjs`. The skill is handed the whole plan at once and writes each
+template literal in `bridge.ts`. The skill is handed the whole plan at once and writes each
 entry's one or two sentences in a single call — one call per digest run, not one per
 notification. Its job is stated narrowly in its body: rewrite these facts in Totem's voice,
 one short message per entry, add nothing, drop nothing.
@@ -509,8 +509,9 @@ anyway.
 
 ### Service worker
 
-Lives at `web/public/sw.js` so Vite copies it verbatim to a stable, unhashed path at the
-origin root — a bundled and hashed service worker cannot control the scope it needs.
+Lives at `web/src/sw.ts` and is served at `/sw.js`: `web/sw-build.ts` strips its types and
+writes it to that stable, unhashed path at the origin root (#416; it began as
+`web/public/sw.js`) — a bundled and hashed service worker cannot control the scope it needs.
 
 It is deliberately minimal. It caches nothing. Totem is a live dashboard behind an
 authenticated API, and an offline cache of it would be a stale, confusing copy of a
@@ -578,11 +579,11 @@ returns a public key and is harmless, but stays authed for consistency.
 Web Push requires VAPID signing (JWT, ECDSA P-256) and RFC 8291 payload encryption
 (ECDH + HKDF + AES-128-GCM).
 
-**Resolved: no dependency.** `notify/push.mjs` implements both specs on `node:crypto`
+**Resolved: no dependency.** `notify/push.ts` implements both specs on `node:crypto`
 alone, and the repo keeps its two runtime deps. The original recommendation was to add
 `web-push`, on the grounds that hand-rolled crypto fails silently behind a black-box push
 service. What changed that is the test: RFC 8291 publishes a complete worked example in
-Section 5 and Appendix A, and `notify/push.test.mjs` asserts against it byte for byte —
+Section 5 and Appendix A, and `notify/push.test.ts` asserts against it byte for byte —
 the ECDH agreement, `IKM`, `CEK`, `NONCE`, and the final encrypted body. A wire format
 that reproduces the RFC's own ciphertext exactly is not guesswork, and the failure mode
 the dependency was insurance against is the one the vector rules out.
@@ -599,7 +600,7 @@ VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=mailto:ethan@...
 ```
 
-Generated once with `node notify/cli.mjs keys`, which prints the three lines to paste.
+Generated once with `node notify/cli.ts keys`, which prints the three lines to paste.
 **Rotating the private key invalidates every existing subscription** and every device must
 re-subscribe — worth a line in the gotchas, because the symptom is silence, not an error.
 
@@ -624,13 +625,13 @@ to the device.
 
 Automated:
 
-- `notify/schedule.mjs` — due-time resolution across both DST switches (the existing
-  `jobs/schedule.mjs` tests are the model), quiet-hours deferral and override, catch-up
+- `notify/schedule.ts` — due-time resolution across both DST switches (the existing
+  `jobs/schedule.ts` tests are the model), quiet-hours deferral and override, catch-up
   grace, late-marking, dedupe windows, per-hour caps and collapsing.
 - Queue store — claim/deliver/finish across a simulated restart, no double delivery, no
   burst backfill after an outage, atomic write under concurrent enqueue.
 - Subscription store — register, duplicate endpoint, expiry on 410, removal.
-- `notify/push.mjs` — payload shape for both declarative and service-worker paths; VAPID
+- `notify/push.ts` — payload shape for both declarative and service-worker paths; VAPID
   header signing against a known key (or `web-push`'s own vectors if the dep lands).
 - Signal collectors against fixtures: a birthday today, a birthday in seven days, a leap
   day, a daily streak ending tonight, a weekly habit behind pace, an empty day producing
@@ -684,21 +685,21 @@ On the device, because none of the above proves iOS behaves:
 Phase 1 is what gets built now. The later phases are specified here so that phase 1's
 interfaces are the right shape, not so that they ship together.
 
-**Done, 2026-09-15 — phase 1's server side.** Everything below plus: `notify/store.mjs`
+**Done, 2026-09-15 — phase 1's server side.** Everything below plus: `notify/store.ts`
 (the queue with claim/finish, plan supersede, dedupe-on-reschedule, catch-up grace,
 expiry, device registry with expire-on-410, the ledger, and the append-only feedback log),
-`notify/push.mjs` (RFC 8291 encryption and RFC 8292 VAPID with no dependencies, checked
-against the RFC's own vector), real `taskFacts` against `todos/service.mjs`, and
-`notify/cli.mjs keys`. 103 tests.
+`notify/push.ts` (RFC 8291 encryption and RFC 8292 VAPID with no dependencies, checked
+against the RFC's own vector), real `taskFacts` against `todos/service.ts`, and
+`notify/cli.ts keys`. 103 tests.
 
-**Done, 2026-09-11 — the pure core.** `notify/schedule.mjs` (slots, quiet hours, spacing,
-expiry, catch-up, dedupe keys), `notify/categories.mjs` (the routing table above, verbatim),
-`notify/plan.mjs` (ranking, weights with pinned exemption, cap, supersede), and
-`notify/signals.mjs` (birthdays parsed from `people.md`, daily streaks, weekly
+**Done, 2026-09-11 — the pure core.** `notify/schedule.ts` (slots, quiet hours, spacing,
+expiry, catch-up, dedupe keys), `notify/categories.ts` (the routing table above, verbatim),
+`notify/plan.ts` (ranking, weights with pinned exemption, cap, supersede), and
+`notify/signals.ts` (birthdays parsed from `people.md`, daily streaks, weekly
 near-target and behind-pace, metric trends; the task collector present and deliberately
-empty). 51 tests in `notify/*.test.mjs`, wired into `npm test`. `node notify/cli.mjs
+empty). 51 tests in `notify/*.test.ts`, wired into `npm test`. `node notify/cli.ts
 preview [--evening] [--at "YYYY-MM-DD HH:MM"] [--json]` prints the plan the digest would
-build from live data. Nothing is wired into `bridge.mjs`, nothing touches the network, and
+build from live data. Nothing is wired into `bridge.ts`, nothing touches the network, and
 no subscription exists — this half cannot send, which is why it was safe to build while the
 todo port holds `main`.
 
@@ -706,7 +707,7 @@ todo port holds `main`.
    subscription store, the queue and its drain inside the existing job tick, `/api/push/*`,
    `/api/notifications*`, `/api/reminders`, `/api/notification-plan/preview`, the Settings
    panel, test push, and the notification centre with a bell. Notifications move out of
-   `jobs/store.mjs`. Every existing `notify()` call site starts reaching the phone — a
+   `jobs/store.ts`. Every existing `notify()` call site starts reaching the phone — a
    failed WHOOP sync becomes visible without any new content being written. **Feedback
    capture ships here too** — thumbs and reason chips in the bell, the Logs notifications
    view, `openedAt` from `notificationclick`, and the append-only feedback log — even

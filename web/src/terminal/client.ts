@@ -10,7 +10,7 @@
  * bridge replays that session's scrollback, so a dropped tunnel costs a redraw
  * rather than the session.
  *
- * Protocol and auth model: docs/terminal.md, terminal/ws.mjs.
+ * Protocol and auth model: docs/terminal.md, terminal/ws.ts.
  */
 
 import { getSecret } from '../api'
@@ -56,7 +56,7 @@ const RECONNECT_MAX_MS = 15_000
  * The browser cannot set an Authorization header on a WebSocket, and a bearer in
  * the query string ends up in access logs. Ride the subprotocol list instead —
  * base64url so any secret is a legal HTTP token. Mirrors `protocolsAuthorized`
- * in terminal/ws.mjs.
+ * in terminal/ws.ts.
  */
 export function bearerProtocol(secret: string): string {
   const bytes = new TextEncoder().encode(secret)

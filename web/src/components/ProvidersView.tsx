@@ -31,6 +31,7 @@ import {
 } from '../icons'
 import { IntegrationSection } from './IntegrationsSettings'
 import { SettingsNote, SettingsPage, SettingsRow as Row, SettingsSection } from './settings/ui'
+import HostsSection from '../hosts/HostsSection'
 import ApiKeys from './settings/ApiKeysSection'
 import ProviderDefaults, { FALLBACK_PROVIDER } from './settings/ProviderDefaults'
 import { driverLogo, driverAccent, providerInitial } from '../providers'
@@ -369,7 +370,7 @@ function ModelRow({ model, index, count, saving, onFavorite, onMove, onHide, onR
 }
 
 // Codex and Claude Code both publish a closed catalog, and the bridge drops any
-// saved model outside it (see resolveModelChoice in bridge.mjs). Offering an
+// saved model outside it (see resolveModelChoice in bridge.ts). Offering an
 // "add a model id" box for them would accept a value that silently disappears on
 // the next read, so say what the rule is instead.
 const CLOSED_CATALOG: Record<string, string> = {
@@ -957,6 +958,9 @@ export default function ProvidersView({ onAuthError }: ProvidersViewProps) {
               )}
             </div>
           </SettingsSection>
+
+          {/* The owner's other computers that can run a chat's AI (docs/agent-hosts.md). */}
+          <HostsSection />
 
           <ApiKeys data={ai} onSaved={setAi} onAuthError={onAuthError} />
 

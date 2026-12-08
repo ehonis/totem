@@ -1,5 +1,5 @@
 // Skill mentions: `/name` or `$name` anywhere in a message. The same token rules
-// as skills/agent-skills.mjs on the bridge, which decides what the agent is sent;
+// as skills/agent-skills.ts on the bridge, which decides what the agent is sent;
 // this side decides what the composer offers and what gets drawn as a chip.
 
 /** A token starts the text or follows whitespace or an opening bracket/quote. */

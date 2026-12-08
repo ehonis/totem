@@ -1,4 +1,4 @@
-// Typed mirror of the goal DTO the bridge returns (goals/service.mjs). Dates stay
+// Typed mirror of the goal DTO the bridge returns (goals/service.ts). Dates stay
 // date-only strings, exactly as `todos/types.ts` keeps due dates.
 
 export type GoalPeriodType = 'week' | 'month' | 'quarter' | 'year' | 'custom'
@@ -200,7 +200,7 @@ export interface NewGoalInput {
   subGoals?: { title?: string; metrics?: NewMetricInput[] }[]
 }
 
-/** "12 / 40 miles", matching goals/units.mjs so both sides round the same way. */
+/** "12 / 40 miles", matching goals/units.ts so both sides round the same way. */
 export function formatAmount(value: number, unit: string | null): string {
   const text = String(Math.round(value * 100) / 100)
   return unit ? `${text} ${unit}` : text

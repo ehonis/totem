@@ -1,7 +1,8 @@
 // Chat's bridge calls. Streaming endpoints are read as Server-Sent Events over
 // fetch (EventSource cannot send the bearer header).
 import { authHeaders, AuthError, api } from '../api'
-import type { ApprovalDecision, ArchivedProject, Attachment, ChatCapabilities, ModelSettings, Project, QueuedMessage, StreamEvent } from './types'
+import { approvalHeaders } from '../approvalCode'
+import type { ApprovalDecision, ArchivedProject, Attachment, ChatCapabilities, ChatWait, ModelSettings, Project, QueuedMessage, StreamEvent } from './types'
 
 export interface SendArgs {
   threadId: string
@@ -21,12 +22,14 @@ export interface SendArgs {
   voice?: boolean
   regenerate?: boolean
   editMessageId?: string
-  /** Compact the idle chat first; the message waits at the front of its queue (chat/context.mjs). */
+  /** Compact the idle chat first; the message waits at the front of its queue (chat/context.ts). */
   compactFirst?: boolean
   /** A new chat pinned from the start (`$pin`). */
   pinned?: boolean
   /** A new chat snoozed until then from the start (`$snooze`); its reply doesn't wake it. */
   snoozeUntil?: number
+  /** Move the chat to another computer ('server' is Totem's own). Left out, it stays where it is. */
+  host?: string
 }
 
 export interface StreamHandle {
@@ -61,7 +64,11 @@ function stream(url: string, init: RequestInit, onEvent: (e: StreamEvent) => voi
       if (r.status === 401) throw new AuthError()
       if (!r.ok || !r.body) {
         const body = await r.json().catch(() => ({}))
-        throw Object.assign(new Error(body?.error || `HTTP ${r.status}`), { status: r.status })
+        // The approval gate answers { error: { code, message } }; a chat refusal { error, code }.
+        const error = body?.error
+        const message = typeof error === 'object' && error ? error.message : error
+        const code = typeof error === 'object' && error ? error.code : body?.code
+        throw Object.assign(new Error(message || `HTTP ${r.status}`), { status: r.status, code: code || '' })
       }
       await readSse(r, onEvent)
     } catch (e: any) {
@@ -74,7 +81,8 @@ function stream(url: string, init: RequestInit, onEvent: (e: StreamEvent) => voi
 export function sendChat(args: SendArgs, onEvent: (e: StreamEvent) => void, onError: (e: Error) => void): StreamHandle {
   return stream('/api/chat', {
     method: 'POST',
-    headers: authHeaders({ 'content-type': 'application/json' }),
+    // A turn on another computer takes the approval code (approvalCode.ts).
+    headers: authHeaders({ 'content-type': 'application/json', ...approvalHeaders('/api/chat') }),
     body: JSON.stringify(args),
   }, onEvent, onError)
 }
@@ -91,21 +99,24 @@ export const stopChat = (threadId: string) =>
 export const steerChat = (threadId: string, text: string, attachments?: string[]) =>
   api<{ ok: boolean; steer: { id: string; via: 'live' | 'restart' } }>('/api/chat/steer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threadId, text, ...(attachments?.length ? { attachments } : {}) }) })
 
-/** The owner's decision on a tool call waiting for approval (chat/approvals.mjs). */
+/** The owner's decision on a tool call waiting for approval (chat/approvals.ts). */
 export const decideApproval = (threadId: string, messageId: string, partId: string, decision: ApprovalDecision, feedback?: string) =>
   api<{ status: string; live: boolean }>('/api/chat/approvals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threadId, messageId, partId, decision, ...(feedback ? { feedback } : {}) }) })
 
 export type QueueAction =
-  | { action: 'add'; text: string; attachments: string[]; provider?: string; model?: string; effort?: string; modelSettings?: Partial<ModelSettings> }
+  | { action: 'add'; text: string; attachments: string[]; provider?: string; model?: string; effort?: string; modelSettings?: Partial<ModelSettings>; host?: string }
   | { action: 'edit'; id: string; text: string; attachments: string[] }
   | { action: 'remove' | 'steer'; id: string }
   | { action: 'move'; id: string; beforeId: string | null }
   | { action: 'resume' }
 
-/** Change a chat's queue (chat/queue.mjs): answers with the queue as it now stands. */
+/** Change a chat's queue (chat/queue.ts): answers with the queue as it now stands. */
 export const changeQueue = (threadId: string, change: QueueAction) =>
   api<{ queue: QueuedMessage[]; queueHeld: boolean }>('/api/chat/queue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threadId, ...change }) })
 
+/** The owner's Check now, Wake now or Stop on one of a chat's waits (chat/waits.ts); the chat's waits after it. */
+export const waitAction = (id: string, action: 'check' | 'wake' | 'cancel') =>
+  api<{ ok: boolean; waits: ChatWait[] }>(`/api/chat/waits/${encodeURIComponent(id)}`, json('POST', { action }))
 export const getRuns = () => api<{ runs: { threadId: string; status: string; mode: string; startedAt: number }[] }>('/api/chat/runs')
 
 export const getCapabilities = () => api<ChatCapabilities>('/api/chat/capabilities')

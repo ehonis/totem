@@ -30,7 +30,7 @@ or an auth proxy in front of it, and its defaults reflect that. Formerly named V
 - **Confirm-only inbox.** Anything inferred (journal action items, meeting notes, commands
   or agent runs proposed by an MCP client) is staged for a yes/no, with the finished work
   prepared before the question is asked.
-- **MCP both ways.** An outbound gateway (`mcp-gateway.mjs`) puts every configured MCP server
+- **MCP both ways.** An outbound gateway (`mcp-gateway.ts`) puts every configured MCP server
   plus Totem's own tasks, goals, lists and Strava tools behind one entry that is synced into
   each CLI's config. An inbound MCP server (`POST /mcp`) lets ChatGPT or Claude read Totem and
   stage work, authenticated by bearer token or a Cloudflare Access JWT, with time-boxed
@@ -57,29 +57,29 @@ or an auth proxy in front of it, and its defaults reflect that. Formerly named V
 iPhone Shortcut / mobile app            Web dashboard (React, served by the bridge)
         │  POST /ask, Bearer secret             │  session cookie
         ▼                                       ▼
-bridge.mjs  (one Node process, port 8787)
+bridge.ts  (one Node process, port 8787)
   ├── /api/*      direct reads and writes: tasks, goals, habits, calendar, notes, usage
   ├── /mcp        inbound MCP server for ChatGPT / Claude
   ├── scheduler   jobs and notification queue (one 30-second tick)
   └── runAgent()  spawns the selected agent CLI per request
          codex exec / claude -p / opencode run / cursor-agent -p
-           └── mcp-gateway.mjs → Totem tools + every MCP server in the manifest
+           └── mcp-gateway.ts → Totem tools + every MCP server in the manifest
 ```
 
 | Path | What it is |
 |---|---|
-| `bridge.mjs` | HTTP server, API, prompts, agent backends, scheduler, OAuth clients |
+| `bridge.ts` | HTTP server, API, prompts, agent backends, scheduler, OAuth clients |
 | `auth/` | Owner sign-in: setup token, scrypt password, signed session cookies |
 | `ai/` | Settings stored outside `.env` (AI keys, integration credentials) |
 | `todos/`, `goals/`, `lists/` | Local task, goal and list services over SQLite, with HTTP and MCP surfaces |
 | `journal/`, `notify/`, `jobs/`, `skills/`, `logs/` | Voice journal, notifications and web push, job store, prompt skills, action log and approvals |
 | `strava/`, `whoop/`, `camera/`, `apple/`, `ai-usage/`, `providers/`, `terminal/` | Integrations (including Messages, Contacts and Photos on a Mac), quota polling, CLI account registry, web terminal |
-| `mcp-gateway.mjs` | The stdio MCP aggregator each agent CLI registers |
+| `mcp-gateway.ts` | The stdio MCP aggregator each agent CLI registers |
 | `web/` | Vite + React + TypeScript + Tailwind dashboard (PWA) |
 | `brain.example/` | Starter layout for the private notes repo kept at `data/brain` |
 | `examples/` | Optional personalised skills, never installed automatically |
 
-Stack: Node 22 (built-in `node:sqlite`, no framework), three runtime npm dependencies (`ws`,
+Stack: Node 22.18+ (TypeScript run by its type stripping, built-in `node:sqlite`, no framework), three runtime npm dependencies (`ws`,
 `ffmpeg-static`, optional `node-pty`), React 18, Vite, Tailwind 4, Vitest. Runtime state lives
 in `data/` and OAuth tokens in `secrets/`; both are gitignored.
 
@@ -87,7 +87,7 @@ There are no screenshots in the repository yet.
 
 ## Quick start
 
-Requirements: Linux or macOS, Node.js 22.16 or newer, pnpm, and git. For AI, at least one of the
+Requirements: Linux or macOS, Node.js 22.18 or newer, pnpm, and git. For AI, at least one of the
 Codex, Claude Code, OpenCode or Cursor CLIs on the same machine, signed in or given an API key.
 
 1. Clone and install with [pnpm](https://pnpm.io). `corepack enable pnpm` once gives you the

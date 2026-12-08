@@ -14,13 +14,14 @@ import type { LucideIcon } from 'lucide-react'
 import LayoutDashboard from 'lucide-react/icons/layout-dashboard'
 import Search from 'lucide-react/icons/search'
 import MessagesSquare from 'lucide-react/icons/messages-square'
-import CalendarCheck from 'lucide-react/icons/calendar-check'
+import ListTodo from 'lucide-react/icons/list-todo'
 import Inbox from 'lucide-react/icons/inbox'
 import CodeXml from 'lucide-react/icons/code-xml'
 import Server from 'lucide-react/icons/server'
 import MessageCircle from 'lucide-react/icons/message-circle'
 import Monitor from 'lucide-react/icons/monitor'
 import KeyRound from 'lucide-react/icons/key-round'
+import House from 'lucide-react/icons/house'
 import Settings from 'lucide-react/icons/settings'
 
 type NavIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>
@@ -50,12 +51,13 @@ export const NAV_ICONS = {
   overview: nav(LayoutDashboard, 'Overview'),
   search: nav(Search, 'Search'),
   chat: nav(MessagesSquare, 'Chat'),
-  productivity: nav(CalendarCheck, 'Productivity'),
+  productivity: nav(ListTodo, 'Productivity'),
   inbox: nav(Inbox, 'Inbox'),
   dev: nav(CodeXml, 'Dev'),
   fleet: nav(Server, 'Fleet'),
   messages: nav(MessageCircle, 'Messages'),
   screen: nav(Monitor, 'Screen'),
+  home: nav(House, 'Home'),
   cliproxy: nav(KeyRound, 'CLIProxy'),
   settings: nav(Settings, 'Settings'),
 } satisfies Record<string, NavIcon>

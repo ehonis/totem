@@ -45,6 +45,8 @@ jobs:
       # --ignore-scripts: skip the web postinstall (the job above covers web) and
       # the optional node-pty build; no bridge test needs either.
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # tsc --noEmit over the server's .ts files (tsconfig.json); Node runs them as they are.
+      - run: pnpm run typecheck
       - run: pnpm test
 
   mobile:
@@ -61,3 +63,5 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      # app.config.ts and scripts/ run under Node, so they are checked with Node's types (tsconfig.node.json).
+      - run: npx tsc --noEmit -p tsconfig.node.json

@@ -88,7 +88,7 @@ const MEASURE_WORDS: Record<string, string> = {
   elevationFt: 'elevation in feet', count: 'the number of activities',
 }
 
-/** The `sourceConfig` a draft means, in the shape `goals/sources.mjs` normalizes. */
+/** The `sourceConfig` a draft means, in the shape `goals/sources.ts` normalizes. */
 export const sourceConfigOf = (metric: MetricDraft): Record<string, unknown> | undefined => {
   if (metric.sourceKind === 'strava_distance') {
     return { sport: metric.sport || undefined, measure: measureFor(metric.unit) }
@@ -216,7 +216,7 @@ export default function MetricFields({ metric, legend, units, mirrorTitle, feeds
               {groupUnits.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
             </optgroup>
           ))}
-          {/* The unit list is suggestions, not an enum — goals/units.mjs accepts
+          {/* The unit list is suggestions, not an enum — goals/units.ts accepts
               anything — so the form must not be the thing that makes it one. */}
           <option value="__other">Something else…</option>
         </select>

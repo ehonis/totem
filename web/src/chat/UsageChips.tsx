@@ -20,7 +20,7 @@ import {
 import { ProviderLogo } from './ui'
 
 // The chat header's quota glance: one pill per provider. Its number is what the
-// next request can get (the best usable account's headroom, ai-usage/pools.mjs),
+// next request can get (the best usable account's headroom, ai-usage/pools.ts),
 // or how long until one is back when none can serve. With several accounts behind
 // CLIProxy, a dot per account under the number says how many are fine, low, spent
 // or off, so "two accounts, one dead" reads without a pill each. Live: it rides the
@@ -34,6 +34,9 @@ import { ProviderLogo } from './ui'
 //
 // On desktop the same pills also stand in the rail, stacked above Settings, on
 // every page but the chat (whose header has them). There the panel opens to the right.
+// In the Mac app they sit in the title strip instead, on every page, and neither
+// the header nor the rail shows them (components/TitleStrip.tsx); the panel hangs
+// down from the strip's right end.
 
 function agoLabel(ts?: number) {
   if (!ts) return 'Not updated yet'
@@ -122,7 +125,7 @@ export function useUsageSummary(): { text: string; tone: string; label: string }
   return { text: pillText(lead, now), tone: toneOf(lead), label: groups.map((g) => poolSentence(g, now)).join('. ') }
 }
 
-export default function UsageChips({ rail = false, onManage, foldInto }: { rail?: boolean; onManage?: () => void; foldInto?: string }) {
+export default function UsageChips({ rail = false, strip = false, onManage, foldInto }: { rail?: boolean; strip?: boolean; onManage?: () => void; foldInto?: string }) {
   const live = useAiUsageLive() as any
   const groups = providerGroups(live?.data)
   const proxy = live?.data?.proxy
@@ -229,7 +232,7 @@ export default function UsageChips({ rail = false, onManage, foldInto }: { rail?
   if (!groups.length && proxyDown) {
     const why = proxy?.code === 'bad_key' ? 'CLIProxy refused the management key' : 'CLIProxy is not answering'
     return (
-      <div className={`vc-usage-wrap ${rail ? 'rail' : ''}`} data-fold-into={foldInto}>
+      <div className={`vc-usage-wrap ${rail ? 'rail' : ''} ${strip ? 'strip' : ''}`} data-fold-into={foldInto}>
         <div className="vc-usage stale" role="button" tabIndex={0} title={why} aria-label={why} onClick={onManage}>
           <span className="vc-usage-chip crit"><span className="vc-usage-num"><span>!</span></span></span>
         </div>
@@ -243,7 +246,7 @@ export default function UsageChips({ rail = false, onManage, foldInto }: { rail?
 
   return (
     <div
-      className={`vc-usage-wrap ${rail ? 'rail' : ''} ${expanded ? 'expanded' : ''} ${phase === 'closing' ? 'closing' : ''}`}
+      className={`vc-usage-wrap ${rail ? 'rail' : ''} ${strip ? 'strip' : ''} ${expanded ? 'expanded' : ''} ${phase === 'closing' ? 'closing' : ''}`}
       data-fold-into={foldInto}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') open() }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') close() }}

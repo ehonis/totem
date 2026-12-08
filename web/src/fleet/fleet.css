@@ -22,6 +22,10 @@
 .fl-card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; cursor: pointer; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); transition: border-color 0.15s; }
 .fl-card:hover, .fl-card:focus-visible { border-color: var(--line-strong); }
 .fl-card.fl-down { opacity: 0.75; }
+/* The machine Totem runs on carries a Screen button over its card's head. */
+.fl-card-wrap { position: relative; display: grid; min-width: 0; }
+.fl-card-screen { position: absolute; top: 9px; right: 12px; }
+.fl-has-screen .fl-card-head { padding-right: 86px; }
 .fl-card-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .fl-name { font-weight: 600; font-size: 15px; }
 .fl-os { font-size: 12px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

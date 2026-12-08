@@ -1,4 +1,4 @@
-// The chat's shapes, mirroring chat/store.mjs on the bridge. The bridge owns
+// The chat's shapes, mirroring chat/store.ts on the bridge. The bridge owns
 // messages; the browser renders them and holds a cache.
 
 export interface Attachment {
@@ -34,7 +34,7 @@ export interface ToolPart {
   output?: string
   startedAt?: number
   endedAt?: number
-  /** Another agent this call started, and what it is doing (chat/subagents.mjs). */
+  /** Another agent this call started, and what it is doing (chat/subagents.ts). */
   agent?: AgentInfo
   /** Pictures the call returned (a screenshot, an image it read): the agent's looking, shown only when the card is opened. */
   images?: { uploadId: string; url?: string }[]
@@ -56,9 +56,9 @@ export interface AgentStep {
   endedAt?: number
 }
 export interface AgentInfo {
-  /** The CLI doing the work: claude, codex, cursor, opencode, gemini. */
+  /** The CLI doing the work: claude, codex, antigravity, cursor, opencode, gemini. */
   provider: string
-  /** `subagent`: the agent's own (Claude's Agent tool, Codex collab); `cli`: another CLI run from a shell. */
+  /** `subagent`: the agent's own (Claude's Agent tool, Codex collab, Antigravity invoke_subagent); `cli`: another CLI run from a shell. */
   via?: 'subagent' | 'cli'
   /** Claude's subagent_type (general-purpose, Explore…). */
   name?: string
@@ -92,7 +92,7 @@ export interface TotemProposalPart {
   instructions?: string
   status: 'pending' | 'accepted' | 'dismissed'
 }
-/** A pull request the change-totem flow opened (dev/change.mjs → prCard). The owner merges it on GitHub. */
+/** A pull request the change-totem flow opened (dev/change.ts → prCard). The owner merges it on GitHub. */
 export interface ChangePart {
   type: 'change-pr'
   id: string
@@ -109,7 +109,7 @@ export interface ChangePart {
 /** Something the owner sent while the reply was still running. `live`: taken into the running turn; `restart`: the agent was interrupted and resumed with it. */
 export interface SteerPart { type: 'steer'; id: string; text: string; via: 'live' | 'restart'; createdAt: number; attachments?: Attachment[] }
 
-/** A message waiting for the running reply to finish (chat/queue.mjs on the bridge). */
+/** A message waiting for the running reply to finish (chat/queue.ts on the bridge). */
 export interface QueuedMessage {
   id: string
   text: string
@@ -118,7 +118,7 @@ export interface QueuedMessage {
   provider?: string
   modelSettings?: Partial<ModelSettings>
 }
-/** One question the agent asked (chat/questions.mjs on the bridge). */
+/** One question the agent asked (chat/questions.ts on the bridge). */
 export interface Question {
   id: string
   header: string
@@ -142,7 +142,7 @@ export interface QuestionsPart {
   answeredAt?: number
 }
 /**
- * A tool call Claude Code's permission mode asked about (chat/approvals.mjs on
+ * A tool call Claude Code's permission mode asked about (chat/approvals.ts on
  * the bridge). `pending` until the owner decides; `expired` when the run that
  * asked ended first.
  */
@@ -169,7 +169,7 @@ export interface ApprovalPart {
   decidedAt?: number
 }
 /**
- * An inbox proposal this reply staged (chat/inbox-outcome.mjs on the bridge): the
+ * An inbox proposal this reply staged (chat/inbox-outcome.ts on the bridge): the
  * approval card. It outlives the run; the owner decides it here or in the Inbox,
  * and the outcome comes back to the chat as his message (`ChatMessage.inbox`).
  */
@@ -186,13 +186,13 @@ export interface InboxPart {
   decidedAt?: number
 }
 /**
- * A page the agent rendered inline with `html_render` (chat/visuals.mjs on the
+ * A page the agent rendered inline with `html_render` (chat/visuals.ts on the
  * bridge): a chart or visual saved as an upload. `url` is the signed address the
  * bridge adds on the way out; it serves the page sandboxed.
  */
 export interface VisualPart { type: 'visual'; id: string; uploadId: string; title: string; height: number; url?: string }
 /**
- * The context was compacted here (chat/context.mjs on the bridge): the CLI's own
+ * The context was compacted here (chat/context.ts on the bridge): the CLI's own
  * compaction mid-reply (`auto`), a `/compact` the owner sent (`manual`), or one
  * Totem ran for an idle chat (`onReturn`, `beforeCacheExpires`). A divider.
  */
@@ -210,7 +210,7 @@ export interface CompactionPart {
 export type Part = TextPart | ImagePart | ToolPart | FilePart | TotemProposalPart | ChangePart | SteerPart | QuestionsPart | ApprovalPart | InboxPart | VisualPart | CompactionPart
 
 /**
- * How full the context window was after a reply's last request (chat/context.mjs):
+ * How full the context window was after a reply's last request (chat/context.ts):
  * the request's prompt plus its output, never the reply's billed total.
  * `max` is absent when the window is unknown; `autoCompactAt` only when Claude's
  * compaction point is set below the window; `cacheExpiresAt` when Claude said
@@ -239,11 +239,18 @@ export interface ChatMessage {
   status?: 'streaming' | 'done' | 'error' | 'stopped'
   error?: string
   provider?: string
+  /** The other computer it ran on (docs/agent-hosts.md), and that computer's name then. */
+  host?: string
+  hostName?: string
   model?: string
   durationMs?: number
   /** Older messages: the composer's retired Task mode / Use this computer toggles. */
   mode?: 'task' | 'computer'
   voice?: boolean
+  /** A voice hand-off's first message: his words as Home Assistant heard them (home/voice/). */
+  handoff?: 'voice'
+  /** On a Voice chat answer: the chat its hand-off started. */
+  handoffThreadId?: string
   /** Older replies: the lane the retired Auto/Instant/Thinking presets chose. */
   route?: 'instant' | 'thinking'
   level?: number
@@ -251,9 +258,9 @@ export interface ChatMessage {
   power?: number
   /** The reasoning effort it ran at (Cursor's is inside `model`). */
   effort?: string
-  /** What the CLI reported for this reply (chat/stats.mjs); absent = not reported. */
+  /** What the CLI reported for this reply (chat/stats.ts); absent = not reported. */
   stats?: TurnStatsData
-  /** How full the context window is after this reply (chat/context.mjs). */
+  /** How full the context window is after this reply (chat/context.ts). */
   context?: ContextUsage
   /** A user message that is `/compact`: the turn is drawn as its divider, never as a message. */
   command?: 'compact'
@@ -261,6 +268,8 @@ export interface ChatMessage {
   run?: { trigger: string; status: string; notified: boolean }
   /** The owner's decision on, or reply about, an inbox proposal (the bridge wrote this message). */
   inbox?: { id: string; status: InboxCardStatus }
+  /** The message a finished wait posted to wake the chat (chat/waits.ts): drawn as a notice, not as his words. */
+  wake?: { id: string; label: string; outcome: 'met' | 'timeout' | 'failed' | 'lost' | 'owner' }
   /** A message the bridge never received (offline, dropped connection). Kept locally with Retry. */
   unsent?: boolean
   sendError?: string
@@ -291,14 +300,45 @@ export interface ModelSettings {
 
 export type Access = 'supervised' | 'edits' | 'auto' | 'full'
 
+/**
+ * Something the chat's agent is waiting for (chat/waits.ts on the bridge): Totem checks it
+ * without AI and wakes the chat with a message when it happens. Added to the chat on every read.
+ */
+export interface ChatWait {
+  id: string
+  threadId: string
+  kind: 'time' | 'tool' | 'command' | 'url' | 'git'
+  /** What it waits for, in the agent's words for the owner. */
+  label: string
+  /** What is checked and how often, in a few words. */
+  describe: string
+  createdAt: number
+  /** When it gives up and wakes the chat anyway. */
+  deadline?: number
+  nextCheckAt?: number
+  lastCheckedAt?: number
+  checks: number
+  failures?: number
+  lastError?: string
+  /** A command it runs is still running. */
+  running?: boolean
+  /** It is over, and wakes the chat once its reply ends. */
+  waking?: boolean
+}
+
 export interface ChatThread {
   id: string
-  kind: 'regular' | 'temporary'
+  /** `voice` is the one Voice chat (spoken transcripts, written only by the bridge). */
+  kind: 'regular' | 'temporary' | 'voice'
+  /** A chat a voice hand-off started: Supervised for good, run on Claude (docs/home.md → Voice). */
+  origin?: 'voice'
   title?: string
-  /** A chat/thread-icons.mjs name the title model picked. */
+  /** A chat/thread-icons.ts name the title model picked. */
   icon?: string
   provider?: string
   modelSettings?: Partial<ModelSettings>
+  /** The other computer its agent runs on (docs/agent-hosts.md); none = Totem's server. Set by the bridge. */
+  host?: string
   pinned?: boolean
   /** The project this chat belongs to; none = Home. */
   projectId?: string
@@ -331,6 +371,8 @@ export interface ChatThread {
    * the bridge on every read and never stored: reopening the task takes it away. See settle.ts taskDoneSince.
    */
   taskDoneAt?: number
+  /** What its agent is waiting for, then wakes it (chat/waits.ts); added by the bridge on every read, never stored. */
+  waits?: ChatWait[]
   /** When he last wrote in it (the bridge's reading of the whole chat, which a summary or window may cut short of). */
   lastOwnerAt?: number
   messages: ChatMessage[]
@@ -369,7 +411,7 @@ export interface ProjectFile {
   url?: string
 }
 
-/** A chat project (chat/projects.mjs): shared default model, instructions, memory and files. */
+/** A chat project (chat/projects.ts): shared default model, instructions, memory and files. */
 export interface Project {
   id: string
   name: string

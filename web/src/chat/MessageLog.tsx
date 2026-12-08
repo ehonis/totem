@@ -3,6 +3,7 @@ import { UserMessage, AssistantMessage } from './Message'
 import HandoffMark from './HandoffMark'
 import { providerSwitches } from './handoff'
 import { isCompactionTurn } from './context'
+import WakeMark from './WakeMark'
 import { discardUnsent, editAndResend, providerById, regenerate, retryUnsent } from './store'
 import type { Attachment, ChatMessage, ModelRow, ProviderRow } from './types'
 
@@ -29,16 +30,18 @@ interface Props {
   onDiscarded: (text: string, attachments?: Attachment[], refusedIn?: string) => void
   /** Older messages the bridge has (history.ts): offer them, say they are coming, or that they failed. */
   earlier?: 'more' | 'loading' | 'error'
+  /** The Voice chat: written only by the bridge, so nothing in it is edited or regenerated. */
+  readOnly?: boolean
   /** Read the page before the first message here. Stable, so the log stays memoized. */
   onLoadEarlier?: () => void
 }
 
-const UserRow = React.memo(function UserRow({ threadId, m, busy, onDiscarded }: { threadId: string | null; m: ChatMessage; busy: boolean; onDiscarded: (text: string, attachments?: Attachment[], refusedIn?: string) => void }) {
+const UserRow = React.memo(function UserRow({ threadId, m, busy, onDiscarded, readOnly = false }: { threadId: string | null; m: ChatMessage; busy: boolean; onDiscarded: (text: string, attachments?: Attachment[], refusedIn?: string) => void; readOnly?: boolean }) {
   const unsent = !!(m.unsent && threadId && !busy)
   return (
     <UserMessage
       m={m}
-      canEdit={!busy && !m.id.startsWith('local-')}
+      canEdit={!readOnly && !busy && !m.id.startsWith('local-')}
       onEdit={(text) => { if (threadId) editAndResend(threadId, m.id, text) }}
       onRetry={unsent ? () => retryUnsent(threadId!, () => onDiscarded(m.content, m.attachments, threadId!)) : undefined}
       onDiscard={unsent ? () => { const text = discardUnsent(threadId!); if (text || m.attachments?.length) onDiscarded(text, m.attachments) } : undefined}
@@ -80,7 +83,7 @@ function EarlierControl({ state, onLoad }: { state: 'more' | 'loading' | 'error'
   )
 }
 
-export default React.memo(function MessageLog({ threadId, messages, busy, activity, provider, providers, models, onDiscarded, earlier, onLoadEarlier }: Props) {
+export default React.memo(function MessageLog({ threadId, messages, busy, activity, provider, providers, models, onDiscarded, earlier, onLoadEarlier, readOnly = false }: Props) {
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
   // The chat moving to another account (chat/handoff.ts): a divider where each move happened.
   const switches = providerSwitches(messages)
@@ -96,8 +99,10 @@ export default React.memo(function MessageLog({ threadId, messages, busy, activi
         return (
           <React.Fragment key={m.id}>
             {switches.has(m.id) && <HandoffMark s={switches.get(m.id)!} />}
-            {m.role === 'user'
-              ? <UserRow threadId={threadId} m={m} busy={busy} onDiscarded={onDiscarded} />
+            {m.role === 'user' && m.wake
+              ? <WakeMark m={m} />
+              : m.role === 'user'
+              ? <UserRow threadId={threadId} m={m} busy={busy} onDiscarded={onDiscarded} readOnly={readOnly} />
               : <AssistantRow
                   threadId={threadId}
                   m={m}
@@ -106,7 +111,7 @@ export default React.memo(function MessageLog({ threadId, messages, busy, activi
                   provider={providerById(m.provider || provider) || providers.find((p) => p.driver === m.provider)}
                   modelName={modelName(models, m.provider, m.model)}
                   isLast={isLast}
-                  canRegenerate={isLast && !busy && !!threadId && !compaction}
+                  canRegenerate={!readOnly && isLast && !busy && !!threadId && !compaction}
                 />}
           </React.Fragment>
         )

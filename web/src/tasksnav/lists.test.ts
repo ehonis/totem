@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { playByTask, scopedTasks, snoozedTasks, taskActivity, taskSections } from './lists'
+import { playByTask, scopedTasks, snoozedTasks, t3InPlay, taskActivity, taskSections, withT3 } from './lists'
 import type { WorkTask } from '../work/groups'
 import type { ChatThread } from '../chat/types'
+import type { Todo, TodoT3Thread } from '../todos/types'
 
 // Tuesday 24 November 2026, mid-afternoon.
 const NOW = new Date(2026, 10, 24, 15, 0)
@@ -10,7 +11,7 @@ const task = (ref: string, f: Partial<WorkTask> = {}): WorkTask => ({
 })
 
 describe('taskSections', () => {
-  it('puts open tasks under when they are due, in due order, and leaves the rest out', () => {
+  it('puts open tasks under when they are due, Today first as on the Tasks page, in due order, and leaves the rest out', () => {
     const sections = taskSections([
       task('later', { dueDate: '2026-12-20' }),
       task('undated'),
@@ -22,7 +23,7 @@ describe('taskSections', () => {
       task('snoozed', { dueDate: '2026-11-24', hidden: true }),
     ], NOW)
     expect(sections.map((s) => [s.label, s.tasks.map((t) => t.ref)])).toEqual([
-      ['Overdue', ['overdue']], ['Today', ['today']], ['Next 7 days', ['tomorrow', 'friday']], ['Later', ['later']], ['No date', ['undated']],
+      ['Today', ['today']], ['Overdue', ['overdue']], ['Next 7 days', ['tomorrow', 'friday']], ['Later', ['later']], ['No date', ['undated']],
     ])
   })
 
@@ -81,5 +82,41 @@ describe('scopedTasks', () => {
     expect(scopedTasks(tasks, 'p', projects).map((t) => t.ref)).toEqual(['inP', 'inF'])
     expect(scopedTasks(tasks, 'home', projects).map((t) => t.ref)).toEqual(['home'])
     expect(scopedTasks(tasks, 'all', projects)).toHaveLength(4)
+  })
+})
+
+describe('T3 Code threads in the panel', () => {
+  const t3 = (id: string, linkedAt: string): TodoT3Thread => ({
+    id, environmentId: 'env', threadId: `thread-${id}`, title: id, appUrl: `t3code://threads/env/thread-${id}`, webUrl: `https://app.t3.codes/threads/env/thread-${id}`, linkedAt,
+  })
+  const withThreads = (ref: string, threads: TodoT3Thread[], f: Partial<WorkTask> = {}) => task(ref, { todo: { t3Threads: threads } as Todo, ...f })
+  const at = (iso: string) => Date.parse(iso)
+  const chat = (id: string, writtenAt: number, taskId?: string) => ({ id, taskId, lastOwnerAt: writtenAt, messages: [{}] } as unknown as ChatThread)
+  const projects = [{ id: 'p', name: 'P' }, { id: 'q', name: 'Q' }] as any
+
+  it('lists the threads on open tasks in the scope, the latest linked first', () => {
+    const tasks = [
+      withThreads('a', [t3('old', '2026-11-20T10:00:00Z'), t3('new', '2026-11-23T10:00:00Z')], { folderId: 'p' }),
+      withThreads('b', [t3('mid', '2026-11-22T10:00:00Z')]),
+      withThreads('done', [t3('gone', '2026-11-24T10:00:00Z')], { done: true }),
+      withThreads('snoozed', [t3('away', '2026-11-24T10:00:00Z')], { hidden: true }),
+    ]
+    expect(t3InPlay(tasks, 'all', projects).map((r) => r.thread.id)).toEqual(['new', 'mid', 'old'])
+    expect(t3InPlay(tasks, 'p', projects).map((r) => r.thread.id)).toEqual(['new', 'old'])
+    expect(t3InPlay(tasks, 'home', projects).map((r) => r.thread.id)).toEqual(['mid'])
+  })
+
+  it('puts each thread among the chats where the time it was linked falls', () => {
+    const rows = t3InPlay([withThreads('a', [t3('x', '2026-11-23T10:00:00Z'), t3('y', '2026-11-01T10:00:00Z')])], 'all', projects)
+    const items = withT3([chat('1', at('2026-11-24T10:00:00Z')), chat('2', at('2026-11-22T10:00:00Z'))], rows, NOW.getTime())
+    expect(items.map((i) => (i.kind === 'chat' ? i.chat.id : i.row.thread.id))).toEqual(['1', 'x', '2', 'y'])
+  })
+
+  it('gathers a task\u2019s threads under it with its chats, and lists a task whose only work is in T3 Code', () => {
+    const tasks = [withThreads('a', [t3('x', '2026-11-23T10:00:00Z')]), withThreads('b', [t3('y', '2026-11-21T10:00:00Z')])]
+    const rows = t3InPlay(tasks, 'all', projects)
+    const items = playByTask([chat('1', at('2026-11-24T10:00:00Z'), 'a'), chat('2', at('2026-11-22T10:00:00Z'))], tasks, rows, NOW.getTime())
+    expect(items.map((i) => (i.kind === 'task' ? `${i.group.task.ref}:${i.group.chats.map((c) => c.id).join('+')}|${i.group.t3.map((r) => r.thread.id).join('+')}` : i.chat.id)))
+      .toEqual(['a:1|x', '2', 'b:|y'])
   })
 })

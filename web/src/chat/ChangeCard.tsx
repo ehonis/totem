@@ -20,7 +20,7 @@ export function ciLine(checks: ChangePart['checks']): string {
 }
 
 /**
- * The pull request a chat's change-totem flow opened (dev/change.mjs). Links
+ * The pull request a chat's change-totem flow opened (dev/change.ts). Links
  * only: merging is the owner's, on GitHub, and merging deploys.
  */
 export default function ChangeCard({ part }: { part: ChangePart }) {

@@ -21,7 +21,7 @@ One small JSON file, `data/away.json` (`AWAY_FILE`), mode 0600:
 - `source` is `owner` for a span added in the dashboard, or `inbox P12` for one an agent
   proposed and the owner accepted.
 
-`away/store.mjs` keeps the spans in memory, because the date block is built synchronously
+`away/store.ts` keeps the spans in memory, because the date block is built synchronously
 for every prompt, and checks the file's mtime and size on every read: a hand edit takes
 effect without a restart, and a write is applied on top of it rather than over it. Each row
 read from disk is validated like a new one (real dates from 1970 to 2199, end on or after
@@ -38,7 +38,7 @@ propose.
 
 - **The owner**, from the Overview: the schedule card's band (or "Add time away") opens an
   editor (`web/src/components/AwayEditor.tsx`; the app's `features/overview/AwaySheet.tsx`).
-  It calls `GET/POST /api/away` and `GET/PATCH/DELETE /api/away/:id` (`away/http.mjs`), behind
+  It calls `GET/POST /api/away` and `GET/PATCH/DELETE /api/away/:id` (`away/http.ts`), behind
   the usual auth gate. `GET /api/away` leaves out spans that already ended unless it gets
   `?all=1` or `?from=YYYY-MM-DD`.
 - **Agents only propose.** `totem_away_list` reads; `totem_away_propose` stages an `away`
@@ -57,7 +57,7 @@ propose.
 
 ## In every prompt
 
-`away/grounding.mjs` builds the date-grounding block (`temporalContext()` in `bridge.mjs`).
+`away/grounding.ts` builds the date-grounding block (`temporalContext()` in `bridge.ts`).
 Each row of the 14-day table that falls in a span is marked `(AWAY: <label>)`, the label cut
 to 30 characters. An `AWAY:` paragraph follows: which span the owner is in today (with "day N
 of M") and what starts within 60 days, at most five spans with labels cut to 40 characters and
@@ -74,7 +74,7 @@ to an instant. The old way skipped a day on the night clocks spring forward.
 ## Notifications
 
 Every notification category says what happens on an away day, in its `away` column in
-`notify/categories.mjs`: `'send'` or `'hold'`. It is stated per row, not derived from the
+`notify/categories.ts`: `'send'` or `'hold'`. It is stated per row, not derived from the
 quiet-hours column, so a new category has to decide. `'send'`: reminders the owner set, task
 reminders, calendar alerts, Shortcut receipts and answers, birthdays, approvals, chat
 answers and questions, job failures, outside alerts, a machine going offline, a failed
@@ -83,7 +83,7 @@ proposals, recommendations to decide again, a journal ingested. An entry queued 
 its category says, and a category with no `away` column is sent.
 
 On an away day (the owner's local day, so it starts and ends at local midnight) a held
-entry waits. The bridge registers `createAwayHold` (`away/hold.mjs`) with the dedupe gate's
+entry waits. The bridge registers `createAwayHold` (`away/hold.ts`) with the dedupe gate's
 `gate.addHold`. The gate puts a held entry back to pending, without spending an attempt,
 until the next local morning (the end of quiet hours, 07:00 by default, or midnight when
 quiet hours are off), and tags it `heldBy: 'away'`. That morning the gate asks again: still
@@ -99,7 +99,7 @@ the gate's windows run from when the first copy was sent (48 hours for a story, 
 key), and a trip outlasts them. Copies held side by side still meet the gate on release, and
 only the first goes out.
 
-A tagged entry skips the queue's missed-delivery cutoff (`claimDue` in `notify/store.mjs`):
+A tagged entry skips the queue's missed-delivery cutoff (`claimDue` in `notify/store.ts`):
 every held nudge comes due at the same 07:00, and a bridge that is down then must not lose
 the whole backlog. Its own `expiresAt` still bounds it, so nudges that only mean something on
 their own day (a task due, usage, news) lapse while they wait. `claimDue` takes entries that

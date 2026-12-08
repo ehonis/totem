@@ -4,7 +4,7 @@
 // and the list lifting with the keyboard only while it is at the end (ChatGPT's
 // behaviour; scrolled up to read, it stays put). While a reply streams the list
 // stays pinned to the end, until a finger scrolls it away.
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard'
@@ -12,13 +12,6 @@ import { LinearGradient } from 'expo-linear-gradient'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { useIsFocused } from 'expo-router'
 import { setToastFloor } from '../../ui/toastFloor'
-import { anchorAt } from '../../lib/chat/scrollMemory'
-
-/** Where a chat opens: its end (following it), a message it was left on, or its top. */
-export type OpenAt = { mode: 'end' } | { mode: 'anchor'; index: number; offset: number } | { mode: 'top' }
-
-/** Where the owner is in the chat, as scrollMemory keeps it. */
-export interface ChatPosition { atEnd: boolean; anchorId?: string; offset?: number }
 
 // The dock's height as last measured: a chat opens with its end above the
 // composer at once rather than a guessed 120 pt corrected a frame later.
@@ -53,27 +46,21 @@ export interface ChatFrameProps<T> {
    * the log would pull it back down from the message (the web's chat/follow.ts).
    */
   followEnd?: boolean
-  /** Where to open (scrollMemory's restorePlan). Read once per `listKey`. */
-  openAt?: OpenAt
   /** Above the first message: "Load earlier messages". */
   header?: React.ReactElement | null
-  /** The owner moved (throttled): where he is now. */
-  onPosition?: (p: ChatPosition) => void
 }
 
-function Frame<T>({ listKey, data, keyExtractor, renderItem, extraData, empty, dock, dockBottom, onAtEndChange, followEnd = true, openAt, header, onPosition }: ChatFrameProps<T>, ref: React.Ref<ChatFrameHandle>) {
+function Frame<T>({ listKey, data, keyExtractor, renderItem, extraData, empty, dock, dockBottom, onAtEndChange, followEnd = true, header }: ChatFrameProps<T>, ref: React.Ref<ChatFrameHandle>) {
   const listRef = useRef<LegendListRef>(null)
-  // Where this chat opened, fixed for the list's life: a new listKey remounts it,
+  // Every chat opens at its end, following it: a new listKey remounts the list,
   // and so does the list taking over from the greeting or the loading state.
   const listShown = !empty
-  const opened = useMemo<OpenAt>(() => openAt || { mode: 'end' }, [listKey, listShown]) // eslint-disable-line react-hooks/exhaustive-deps
-  const atEnd = useRef(opened.mode === 'end')
-  // Opened up in the chat: the end isn't held until he scrolls back down to it.
-  const [holdEnd, setHoldEnd] = useState(opened.mode === 'end')
-  useEffect(() => { setHoldEnd(opened.mode === 'end'); atEnd.current = opened.mode === 'end' }, [opened])
+  const atEnd = useRef(true)
+  // Scrolled up to read, the end isn't held until he scrolls back down to it.
+  const [holdEnd, setHoldEnd] = useState(true)
   const mountedAt = useRef(Date.now())
   const dragged = useRef(false)
-  useEffect(() => { mountedAt.current = Date.now(); dragged.current = false }, [listKey, listShown])
+  useEffect(() => { mountedAt.current = Date.now(); dragged.current = false; atEnd.current = true; setHoldEnd(true) }, [listKey, listShown])
   const [dockHeight, setDockHeight] = useState(lastDockHeight)
   useImperativeHandle(ref, () => ({
     scrollToEnd: (animated = true) => { listRef.current?.scrollToEnd({ animated }).catch?.(() => {}) },
@@ -87,17 +74,6 @@ function Frame<T>({ listKey, data, keyExtractor, renderItem, extraData, empty, d
     return () => setToastFloor({ dock: 0, lift: 0 })
   }, [focused, dockHeight, dockBottom])
 
-  const lastSaved = useRef(0)
-  const report = (force = false) => {
-    if (!onPosition || (!force && Date.now() - lastSaved.current < 250)) return
-    lastSaved.current = Date.now()
-    if (atEnd.current) { onPosition({ atEnd: true }); return }
-    const ls = listRef.current?.getState?.()
-    if (!ls) return
-    const ids = data.map(keyExtractor)
-    const a = anchorAt(ids, ls.start, ls.scroll, ls.positionAtIndex)
-    if (a) onPosition({ atEnd: false, ...a })
-  }
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement, contentInset } = e.nativeEvent
     const distance = contentSize.height + (contentInset?.bottom || 0) - (contentOffset.y + layoutMeasurement.height)
@@ -106,23 +82,14 @@ function Frame<T>({ listKey, data, keyExtractor, renderItem, extraData, empty, d
       atEnd.current = next
       onAtEndChange?.(next)
       // Back at the end: follow it again, as a chat opened there does.
-      if (next) { setHoldEnd(true); report(true); return }
+      if (next) setHoldEnd(true)
     }
-    if (dragged.current) report()
   }
   // A row measured: while the chat is still settling at its end, stay there.
   const onItemSizeChanged = () => {
-    if (opened.mode !== 'end' || dragged.current || !followEnd || Date.now() - mountedAt.current > SETTLE_MS) return
+    if (dragged.current || !followEnd || Date.now() - mountedAt.current > SETTLE_MS) return
     listRef.current?.scrollToEnd({ animated: false })?.catch?.(() => {})
   }
-  // Opened on a message: once the real heights are in, put it back where it was.
-  useEffect(() => {
-    if (opened.mode !== 'anchor') return
-    const again = () => { if (!dragged.current) listRef.current?.scrollToIndex({ index: opened.index, viewOffset: -opened.offset, animated: false })?.catch?.(() => {}) }
-    const timers = [setTimeout(again, 120), setTimeout(again, 450), setTimeout(again, 1000)]
-    return () => timers.forEach(clearTimeout)
-  }, [opened])
-
   // One tree for both states, so the composer (and the keyboard) survive the first send.
   return (
     <View style={{ flex: 1 }}>
@@ -144,16 +111,13 @@ function Frame<T>({ listKey, data, keyExtractor, renderItem, extraData, empty, d
           estimatedItemSize={160}
           drawDistance={600}
           alignItemsAtEnd
-          initialScrollAtEnd={opened.mode === 'end'}
-          initialScrollIndex={opened.mode === 'anchor' ? { index: opened.index, viewOffset: -opened.offset } : undefined}
+          initialScrollAtEnd
           maintainScrollAtEnd={followEnd && holdEnd ? MAINTAIN_END : false}
           // "Load earlier" puts older messages in front: the one on screen stays put.
           maintainVisibleContentPosition={KEEP_IN_PLACE}
           ListHeaderComponent={header || undefined}
           onItemSizeChanged={onItemSizeChanged}
           onScrollBeginDrag={() => { dragged.current = true }}
-          onMomentumScrollEnd={() => report(true)}
-          onScrollEndDrag={() => report(true)}
           keyboardLiftBehavior="whenAtEnd"
           // The composer floats over the list, so the list ends in room for it: the
           // last message stops just above the composer. (The library's composer

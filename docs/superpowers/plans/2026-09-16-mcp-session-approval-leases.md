@@ -4,7 +4,7 @@
 
 **Goal:** Replace single-use MCP proposal approvals with revocable conversation leases that remain active until one hour of inactivity.
 
-**Architecture:** `logs/approvals.mjs` remains the persistence and concurrency boundary but stores versioned reusable leases and exposes request/approve/authorize/revoke operations. `bridge.mjs` carries the explicit random lease identifier through MCP tools, dashboard routes, instructions, metadata, and audit rows; the Logs UI distinguishes pending leases from active leases and can revoke them.
+**Architecture:** `logs/approvals.ts` remains the persistence and concurrency boundary but stores versioned reusable leases and exposes request/approve/authorize/revoke operations. `bridge.ts` carries the explicit random lease identifier through MCP tools, dashboard routes, instructions, metadata, and audit rows; the Logs UI distinguishes pending leases from active leases and can revoke them.
 
 **Tech Stack:** Node.js ESM, `node:test`, JSON persistence, MCP Streamable HTTP tool schemas, React/TypeScript, Node's TypeScript test runner.
 
@@ -19,15 +19,15 @@
 - Existing command refusal rules remain authoritative.
 - Legacy single-use rows stay readable as audit history but cannot authorize new actions.
 - Ordinary immediate MCP writes remain outside this gate.
-- Preserve all pre-existing staged and unstaged worktree changes. Because `bridge.mjs`, `AGENTS.md`, and web files are already dirty, do not create implementation commits that would absorb unrelated work; use focused diffs and tests as checkpoints.
+- Preserve all pre-existing staged and unstaged worktree changes. Because `bridge.ts`, `AGENTS.md`, and web files are already dirty, do not create implementation commits that would absorb unrelated work; use focused diffs and tests as checkpoints.
 
 ---
 
 ### Task 1: Reusable approval lease store
 
 **Files:**
-- Modify: `logs/approvals.test.mjs`
-- Modify: `logs/approvals.mjs`
+- Modify: `logs/approvals.test.ts`
+- Modify: `logs/approvals.ts`
 
 **Interfaces:**
 - Produces: `request({ explanation, why, requestedBy }) -> PublicLease`
@@ -62,7 +62,7 @@ Add separate tests proving pending requests are inert, codes stay private, code-
 
 - [x] **Step 2: Run the store tests and verify RED**
 
-Run: `node --test logs/approvals.test.mjs`
+Run: `node --test logs/approvals.test.ts`
 
 Expected: failures because `approvalSessionId`, `authorize()`, and `revoke()` do not exist and current grants become `used` after one consume.
 
@@ -94,22 +94,22 @@ Store new rows with this shape:
 
 - [x] **Step 4: Run the store tests and verify GREEN**
 
-Run: `node --test logs/approvals.test.mjs`
+Run: `node --test logs/approvals.test.ts`
 
 Expected: all approval tests pass with no warnings.
 
 - [x] **Step 5: Inspect the focused diff without committing unrelated work**
 
-Run: `git diff --check -- logs/approvals.mjs logs/approvals.test.mjs && git diff -- logs/approvals.mjs logs/approvals.test.mjs`
+Run: `git diff --check -- logs/approvals.ts logs/approvals.test.ts && git diff -- logs/approvals.ts logs/approvals.test.ts`
 
 Expected: only the new lease state machine and its tests.
 
 ### Task 2: MCP and authenticated HTTP contract
 
 **Files:**
-- Create: `logs/approval-controller.mjs`
-- Create: `logs/approval-controller.test.mjs`
-- Modify: `bridge.mjs`
+- Create: `logs/approval-controller.ts`
+- Create: `logs/approval-controller.test.ts`
+- Modify: `bridge.ts`
 
 **Interfaces:**
 - Consumes: the Task 1 store API.
@@ -139,7 +139,7 @@ assert.equal((await store.status({ approvalSessionId: lease.approvalSessionId })
 
 - [x] **Step 2: Run the contract tests and verify RED**
 
-Run: `node --test logs/approval-controller.test.mjs`
+Run: `node --test logs/approval-controller.test.ts`
 
 Expected: module-not-found failure because the controller does not exist.
 
@@ -147,7 +147,7 @@ Expected: module-not-found failure because the controller does not exist.
 
 The controller owns request/check/resolve plus dashboard approve/deny/revoke orchestration and audit logging. It delegates state transitions to the store, reads an inbox item only to enrich the request/result, authorizes before calling `resolveInboxItem`, and returns structured blocked results instead of throwing authorization failures.
 
-Run: `node --test logs/approval-controller.test.mjs`
+Run: `node --test logs/approval-controller.test.ts`
 
 Expected: all controller tests pass with no warnings.
 
@@ -161,13 +161,13 @@ The route accepts `{ approvalSessionId, reason }` and calls the controller's rev
 
 - [x] **Step 6: Verify the bridge contract GREEN**
 
-Run: `node --test logs/approvals.test.mjs logs/approval-controller.test.mjs && node --check bridge.mjs`
+Run: `node --test logs/approvals.test.ts logs/approval-controller.test.ts && node --check bridge.ts`
 
 Expected: approval tests pass and the bridge parses successfully.
 
 - [x] **Step 7: Inspect the focused diff without committing unrelated work**
 
-Run: `git diff --check -- logs/approval-controller.mjs logs/approval-controller.test.mjs bridge.mjs && git diff -- logs/approval-controller.mjs logs/approval-controller.test.mjs bridge.mjs`
+Run: `git diff --check -- logs/approval-controller.ts logs/approval-controller.test.ts bridge.ts && git diff -- logs/approval-controller.ts logs/approval-controller.test.ts bridge.ts`
 
 Expected: approval-related hunks coexist cleanly with the user's prior bridge changes.
 
@@ -244,19 +244,19 @@ Replace every description of single-use, target-pinned, 15-minute approvals with
 
 - [x] **Step 2: Search for stale claims**
 
-Run: `rg -n "single-use|single use|15 minutes|15-minute|pinned to one|exact id|same target|grant used|status.*used" AGENTS.md docs/logs.md docs/totem-mcp-server.md bridge.mjs web/src/components/LogsView.tsx logs/approvals.mjs`
+Run: `rg -n "single-use|single use|15 minutes|15-minute|pinned to one|exact id|same target|grant used|status.*used" AGENTS.md docs/logs.md docs/totem-mcp-server.md bridge.ts web/src/components/LogsView.tsx logs/approvals.ts`
 
 Expected: no stale approval claims; unrelated uses such as single-use approval codes must be contextually correct.
 
 - [x] **Step 3: Run focused and repository verification**
 
-Run: `node --test logs/approvals.test.mjs`
+Run: `node --test logs/approvals.test.ts`
 
 Run: `npm test`
 
 Run: `cd web && npm test && npm run build`
 
-Run: `node --check bridge.mjs && git diff --check`
+Run: `node --check bridge.ts && git diff --check`
 
 Expected: all suites pass, the web build succeeds, bridge syntax is valid, and no whitespace errors are introduced.
 

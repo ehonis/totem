@@ -27,8 +27,8 @@ merges; merging deploys it. Nothing is ever edited in the checkout Totem runs fr
    .npmrc, pnpm-workspace.yaml, .gitattributes and other package-manager or git config, the node_modules lines in
    .gitignore, anything under auth/,
    logs/approval* and .github/, the rule-enforcing files it names, the approval, sign-in and
-   agent-reach wiring in bridge.mjs, any secret or token, and the change flow itself
-   (dev/change.mjs, this skill). If the request needs them, tell the owner it needs a normal
+   agent-reach wiring in bridge.ts, any secret or token, and the change flow itself
+   (dev/change.ts, this skill). If the request needs them, tell the owner it needs a normal
    dev session instead.
 6. Run the tests you touched while you work (node --test <file>, or cd web && npm test). The
    checks must not write tracked files: change_finish refuses a push when they do.

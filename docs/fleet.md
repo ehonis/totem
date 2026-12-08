@@ -9,15 +9,16 @@ Off on a fresh install. Switch it on from the tab.
 
 ## How readings arrive
 
-- **The machine Totem runs on** is read by the bridge itself (`fleet/collect.mjs`), every 3 s
+- **The machine Totem runs on** is read by the bridge itself (`fleet/collect.ts`), every 3 s
   while someone has the tab open and every 15 s otherwise. Only the bridge that runs the
   scheduler collects (`BRIDGE_NO_SCHEDULER=1` turns it off).
-- **Every other machine** runs `fleet/agent.mjs`, which POSTs a reading to
+- **Every other machine** runs `fleet/agent.ts`, which POSTs a reading to
   `/api/fleet/report` with the Fleet token as a bearer. The tab's Settings → "Add a machine"
-  shows the install command with the token. On Linux:
+  shows the install command with the token. On Linux, with Node 22.18 or later (the agent is
+  TypeScript, which older Node cannot run; an agent installed before #407 keeps its own .mjs copy):
 
   ```sh
-  node fleet/agent.mjs --install --url http://<totem-host>:8787 --token <token> [--name "Desk PC"]
+  node fleet/agent.ts --install --url http://<totem-host>:8787 --token <token> [--name "Desk PC"]
   ```
 
   This copies the agent to `~/.local/share/totem-fleet`, keeps the URL and token in
@@ -46,7 +47,7 @@ used (400 days). Uptime is reconstructed rather than only observed:
 
 ## Power
 
-Each reading carries the parts its sensors can see; `wallWatts` in `fleet/power.mjs` adds what
+Each reading carries the parts its sensors can see; `wallWatts` in `fleet/power.ts` adds what
 none can see (`baseWatts`) and divides by the power supply's efficiency. Each machine's page
 shows the sum and whether it is measured, partly measured or estimated.
 
@@ -60,7 +61,7 @@ adds nothing at 90% (macmon's system figure already covers the board). Both can 
 machine under "Adjust the estimate". A plug-in power meter's idle reading is the best way to set
 the baseline.
 
-RAPL's energy counter is root-only by default. `node fleet/agent.mjs --rapl-rule` prints a
+RAPL's energy counter is root-only by default. `node fleet/agent.ts --rapl-rule` prints a
 systemd-tmpfiles rule that makes it readable by the user's group, kept across reboots. It needs
 `sudo` once. A failed `nvidia-smi` ("Driver/library version mismatch") usually means a driver
 update is waiting for a reboot; the agent retries every five minutes.
@@ -69,7 +70,7 @@ update is waiting for a reboot; the agent retries every five minutes.
 
 Watt-hours × the price of a kWh. The price comes from, in order: a ¢/kWh typed into Settings
 (from a bill), or the state average residential price for the ZIP code's state, or the US
-average. State prices are EIA Electric Power Monthly table 5.6.A (`fleet/pricing.mjs`, with the
+average. State prices are EIA Electric Power Monthly table 5.6.A (`fleet/pricing.ts`, with the
 month they are from); refresh them from the URL in that file. They average delivery charges in,
 but not a utility's tiers or time-of-use rates.
 

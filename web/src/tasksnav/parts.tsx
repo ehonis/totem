@@ -4,7 +4,9 @@
 // it, and the Recent / By task switch.
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useChat } from '../chat/store'
+import { useLiveIds } from '../chat/liveIds'
 import { ThreadItem } from '../chat/ThreadList'
+import T3ThreadItem from '../work/T3ThreadItem'
 import type { SidebarScope } from '../chat/sidebar'
 import ProjectIcon from '../chat/ProjectIcon'
 import { TI } from '../chat/ui'
@@ -13,9 +15,10 @@ import { SnoozeMenu } from '../todos/TaskMenus'
 import { wakeLabel } from '../todos/board'
 import { chatsByTask, dueLabel, folderOf, snoozeSubject, type WorkTask } from '../work/groups'
 import { completeTask, loadWork, snoozeTask, useWork } from '../work/state'
+import { useTaskContextMenu } from './TaskContextMenu'
 import { PERSONAL } from '../todos/folders'
 import { scopedTasks, snoozedTasks, taskActivity, taskSections, wakeOf, type TaskGroup, type TaskSectionId } from './lists'
-import type { Project } from '../chat/types'
+import type { ChatThread, Project } from '../chat/types'
 import '../work/work.css'
 import './tasksnav.css'
 
@@ -23,17 +26,36 @@ export function useTaskData(scope: SidebarScope, now: number) {
   const tasks = useWork((s) => s.tasks)
   const loaded = useWork((s) => s.loaded)
   const error = useWork((s) => s.error)
-  const threads = useChat((s) => s.threads)
+  // Only the chats with a task: a word streamed into any other chat changes nothing here.
+  const linked = useSameItems(useChat((s) => s.threads).filter(hasTask))
   const projects = useChat((s) => s.projects)
-  const runs = useChat((s) => s.runs)
+  const running = useLiveIds()
   const draftTaskId = useChat((s) => (!s.activeId ? s.draftTaskId : null))
-  const live = useCallback((id: string) => !!runs[id], [runs])
+  const live = useCallback((id: string) => running.has(id), [running])
   const scoped = useMemo(() => scopedTasks(tasks, scope, projects), [tasks, scope, projects])
   const sections = useMemo(() => taskSections(scoped, new Date(now)), [scoped, now])
   const snoozed = useMemo(() => snoozedTasks(scoped, now), [scoped, now])
-  const byTask = useMemo(() => chatsByTask(threads, tasks), [threads, tasks])
+  const byTask = useMemo(() => chatsByTask(linked, tasks), [linked, tasks])
   const open = sections.reduce((n, s) => n + s.tasks.length, 0)
-  return { now, tasks, projects, runs, live, loaded, error, draftTaskId, sections, snoozed, byTask, open }
+  return useMemo(
+    () => ({ now, tasks, projects, live, loaded, error, draftTaskId, sections, snoozed, byTask, open }),
+    [now, tasks, projects, live, loaded, error, draftTaskId, sections, snoozed, byTask, open],
+  )
+}
+
+const hasTask = (t: ChatThread) => !!t.taskId && !!t.messages?.length
+
+/**
+ * The same array as last time while it holds the same items in the same order. It writes a
+ * ref during render, which is safe here: the write is idempotent (it only ever holds an array
+ * equal item for item to what this render returns), so a render React throws away leaves
+ * nothing a later render could read wrongly.
+ */
+function useSameItems<T>(items: T[]): T[] {
+  const ref = useRef(items)
+  const prev = ref.current
+  if (prev !== items && (prev.length !== items.length || items.some((x, i) => x !== prev[i]))) ref.current = items
+  return ref.current
 }
 
 export type TaskData = ReturnType<typeof useTaskData>
@@ -106,9 +128,10 @@ export function SnoozeButton({ task, now, onOpenChange }: { task: WorkTask; now:
 
 /**
  * One task: its check, its title with the folder and due day under it, and on hover
- * Snooze and New chat. A click on the row starts a chat for it.
+ * Snooze and New chat. A click on the row starts a chat for it. Memoised, like the chat
+ * rows: `d` (useTaskData) and `pick` stay the same objects while a reply streams.
  */
-export function TaskLine({ task, d, pick, compact = false, head = false }: {
+export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = false, head = false }: {
   task: WorkTask; d: TaskData; pick: PickTask; compact?: boolean
   /** The head of a group, with its chats listed under it: no chat count. */
   head?: boolean
@@ -121,6 +144,7 @@ export function TaskLine({ task, d, pick, compact = false, head = false }: {
   const start = () => pick(task.ref)
   // The row picked for the chat being written stays in view (the list is long).
   const ref = useRef<HTMLDivElement>(null)
+  const context = useTaskContextMenu(task, ref, start)
   // Only when it becomes the pick, never on arrival, which would scroll the composer away.
   const was = useRef(selected)
   React.useEffect(() => {
@@ -128,9 +152,12 @@ export function TaskLine({ task, d, pick, compact = false, head = false }: {
     was.current = selected
   }, [selected])
   return (
-    <div ref={ref} className={`st-task ${compact ? 'compact' : ''} ${head ? 'head' : ''} ${selected ? 'on' : ''} ${menu ? 'menu-open' : ''}`}>
+    <div
+      ref={ref} className={`st-task ${compact ? 'compact' : ''} ${head ? 'head' : ''} ${selected ? 'on' : ''} ${menu || context.open ? 'menu-open' : ''} ${context.renaming ? 'renaming' : ''}`}
+      onContextMenu={context.onContextMenu}
+    >
       <TaskCheck task={task} />
-      <button type="button" className="st-task-main" onClick={start} title={`${task.title}: start a chat for it`}>
+      {context.field ?? <button type="button" className="st-task-main" onClick={start} title={`${task.title}: start a chat for it`}>
         <span className="st-task-title">
           <span className="st-task-name">{task.title}</span>
           {activity === 'live' ? <span className="vc-live-dot" aria-label="A chat is answering" /> : activity === 'waiting' ? <span className="vc-reply-dot" aria-label="A chat is waiting on you" /> : null}
@@ -139,7 +166,7 @@ export function TaskLine({ task, d, pick, compact = false, head = false }: {
           <FolderTag task={task} projects={d.projects} />
           {chats?.length && !head ? <span className="st-count">{chats.length} chat{chats.length === 1 ? '' : 's'}</span> : null}
         </span>
-      </button>
+      </button>}
       <DueTag task={task} now={now} />
       <div className="st-task-acts">
         <SnoozeButton task={task} now={now} onOpenChange={setMenu} />
@@ -147,34 +174,42 @@ export function TaskLine({ task, d, pick, compact = false, head = false }: {
           <TI icon={IconMessagePlus} size={15} />
         </button>
       </div>
+      {context.menu}
     </div>
   )
-}
+})
+
 
 /** A snoozed task: when it is back, and Wake now. */
-export function SnoozedLine({ task, d }: { task: WorkTask; d: TaskData }) {
+export function SnoozedLine({ task, d, pick }: { task: WorkTask; d: TaskData; pick: PickTask }) {
   const wake = wakeOf(task)
+  const ref = useRef<HTMLDivElement>(null)
+  const context = useTaskContextMenu(task, ref, () => pick(task.ref))
   return (
-    <div className="st-task snoozed">
+    <div
+      ref={ref} className={`st-task snoozed ${context.open ? 'menu-open' : ''} ${context.renaming ? 'renaming' : ''}`}
+      onContextMenu={context.onContextMenu}
+    >
       <TI icon={IconZzz} size={14} className="st-snoozed-glyph" />
-      <span className="st-task-main static">
+      {context.field ?? <span className="st-task-main static">
         <span className="st-task-title"><span className="st-task-name">{task.title}</span></span>
         <span className="st-task-sub">
           <FolderTag task={task} projects={d.projects} />
           {wake && <span className="st-wake">Back {wakeLabel(new Date(wake), new Date(d.now))}</span>}
         </span>
-      </span>
+      </span>}
       <div className="st-task-acts">
         <button type="button" className="vc-thread-act" onClick={() => void snoozeTask(task.ref, null)} aria-label={`Wake “${task.title}” now`} title="Wake now">
           <TI icon={IconAlarmOff} size={15} />
         </button>
       </div>
+      {context.menu}
     </div>
   )
 }
 
 /** "Snoozed tasks (n)": a folding heading like the due sections', over the snoozed tasks (Wake now on each). */
-export function SnoozedShelf({ d }: { d: TaskData }) {
+export function SnoozedShelf({ d, pick }: { d: TaskData; pick: PickTask }) {
   const [open, setOpen] = useState(false)
   if (!d.snoozed.length) return null
   return (
@@ -186,27 +221,28 @@ export function SnoozedShelf({ d }: { d: TaskData }) {
         <span className="vc-shelf-rule" aria-hidden />
         <TI icon={open ? IconChevronUp : IconChevronDown} size={13} />
       </button>
-      {open && d.snoozed.map((t) => <SnoozedLine key={t.ref} task={t} d={d} />)}
+      {open && d.snoozed.map((t) => <SnoozedLine key={t.ref} task={t} d={d} pick={pick} />)}
     </div>
   )
 }
 
-/** A task with its chats in play under it: the task's row, then each chat as a slim row. */
-export function TaskGroupRows({ group, d, pick, activeId, onOpen }: { group: TaskGroup; d: TaskData; pick: PickTask; activeId: string | null; onOpen: (id: string) => void }) {
+/** A task with its chats in play under it: the task's row, then each chat as a slim row, then its T3 Code threads. */
+export const TaskGroupRows = React.memo(function TaskGroupRows({ group, d, pick, activeId, onOpen }: { group: TaskGroup; d: TaskData; pick: PickTask; activeId: string | null; onOpen: (id: string) => void }) {
   return (
     <div className="tn-group">
       <TaskLine task={group.task} d={d} pick={pick} compact head />
       <div className="tn-group-chats">
-        {group.chats.map((t) => <ThreadItem key={t.id} t={t} now={d.now} active={t.id === activeId} live={!!d.runs[t.id]} onOpen={onOpen} />)}
+        {group.chats.map((t) => <ThreadItem key={t.id} t={t} now={d.now} active={t.id === activeId} live={d.live(t.id)} onOpen={onOpen} />)}
+        {group.t3.map((r) => <T3ThreadItem key={r.key} row={r} />)}
       </div>
     </div>
   )
-}
+})
 
 const FOLDED_KEY = 'totem.nav.folded'
 const readFolded = (): TaskSectionId[] => { try { const v = JSON.parse(localStorage.getItem(FOLDED_KEY) || 'null'); return Array.isArray(v) ? v : ['later', 'undated'] } catch { return ['later', 'undated'] } }
 
-/** Overdue, Today, Next 7 days, Later, No date: folding heads (Later and No date start folded), each over its tasks. */
+/** Today, Overdue, Next 7 days, Later, No date: folding heads (Later and No date start folded), each over its tasks. */
 export function TaskSections({ d, pick, skip }: { d: TaskData; pick: PickTask; skip?: ReadonlySet<string> }) {
   const [folded, setFolded] = useState(readFolded)
   const toggle = (id: TaskSectionId) => setFolded((cur) => {

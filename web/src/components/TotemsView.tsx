@@ -13,13 +13,17 @@ import { TotemIcon, isBuiltIn, openTotemChat, setTotemEnabled, totemBrief, useTo
 import Builder, { MIN_DESCRIPTION } from '../totems/Builder'
 import Detail from '../totems/Detail'
 import TotemsIcon from './TotemsIcon'
+import { GroupPicker } from '../totems/GroupPicker'
 import '../todos/todos.css'
 import './settings/settings.css'
 import './totems.css'
 
+// The chat draws it too, without this page (totems/GroupPicker.tsx).
+export { GroupPicker }
+
 // Totems: standing agents that wake on a schedule or when something they watch
 // changes, remember between runs, and tell the owner only what matters
-// (totems/core.mjs and jobs/triggers.mjs on the bridge). Every scheduled job is
+// (totems/core.ts and jobs/triggers.ts on the bridge). Every scheduled job is
 // one. This page is the list, laid out like a project's page: a composer to
 // describe a new one, then drafts, group chats, the totems (his own and every
 // built-in that is on) and, folded, the built-ins that are off. A row opens the totem's chat (its runs are posted
@@ -158,40 +162,6 @@ function MemberStack({ ids, jobs }: { ids: string[]; jobs: any[] }) {
   )
 }
 
-/** Pick totems for a group chat. Only agent totems can talk. */
-export function GroupPicker({ jobs, initial = [], title: heading = 'New group chat', action = 'Start group chat', named = false, allowEmpty = false, onCancel, onDone }: { jobs: any[]; initial?: string[]; title?: string; action?: string; named?: boolean; allowEmpty?: boolean; onCancel: () => void; onDone: (ids: string[], name: string) => Promise<void> | void }) {
-  const askable = jobs.filter((j) => !j.runner && !j.skillId && String(j.prompt || '').trim())
-  const [picked, setPicked] = useState<string[]>(initial)
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
-  return (
-    <div className="tm-group-pick">
-      <div className="tm-group-pick-head">
-        <strong>{heading}</strong>
-        <span>The chat’s agent hosts it: it asks the totems you pick and pulls their answers together. Say “@name” to talk to one directly.</span>
-      </div>
-      {!askable.length && <p className="tm-empty-line">No agent totems yet. Make one first; built-in jobs can’t talk.</p>}
-      {askable.length > 0 && (
-        <div className="tm-group-list">
-          {askable.map((j) => (
-            <label key={j.id} className={`tm-group-opt${picked.includes(j.id) ? ' on' : ''}`}>
-              <input type="checkbox" checked={picked.includes(j.id)} onChange={() => toggle(j.id)} />
-              <span className="tm-icon sm"><TotemIcon name={j.iconName} size={14} /></span>
-              <span className="tm-group-opt-text"><span>{j.name}</span>{j.description && <span>{j.description}</span>}</span>
-            </label>
-          ))}
-        </div>
-      )}
-      {named && askable.length > 0 && <input className="tm-group-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional), e.g. Weekly planning" aria-label="Group chat name" />}
-      <div className="tm-group-actions">
-        <button type="button" className="btn compact ghost" onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn compact primary" disabled={(!picked.length && !allowEmpty) || busy} onClick={async () => { setBusy(true); try { await onDone(picked, name.trim()) } finally { setBusy(false) } }}>{busy ? 'Working…' : action}</button>
-      </div>
-    </div>
-  )
-}
-
 /** Make a group chat and open it. */
 export async function startGroupChat(ids: string[], title: string, onOpenChat: () => void) {
   try {
@@ -252,11 +222,16 @@ export default function TotemsView({ onAuthError, onOpenChat }: { onAuthError: (
       .catch((e) => { if (e instanceof AuthError) onAuthError(); else setLoadError(e.message) })
     loadDrafts()
   }, [onAuthError, loadDrafts])
+  // The chats themselves come from the chat store's own 30-second sync; this reads the
+  // totems. Not while hidden: a refresh skipped there is read when the page shows.
   useEffect(() => {
     load()
     syncThreads()
-    const t = setInterval(() => { load(); syncThreads() }, 30_000)
-    return () => clearInterval(t)
+    let missed = false
+    const t = setInterval(() => { if (document.hidden) missed = true; else load() }, 30_000)
+    const onShow = () => { if (!document.hidden && missed) { missed = false; load() } }
+    document.addEventListener('visibilitychange', onShow)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow) }
   }, [load])
 
   const replace = (job: any) => setJobs((list) => (list || []).map((j) => (j.id === job.id ? job : j)))

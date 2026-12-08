@@ -11,16 +11,18 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 const rows = new Map<Element, string>()
 const seen = new Set<Element>()
 const viewing: Record<string, string | null> = {}
+/** Surfaces showing at all, with a chat open or not (the main view on a new chat's page). */
+const shown: Record<string, boolean> = {}
 const subs = new Set<() => void>()
 let page: string | null = null
-let snapshot: { rows: Set<string>; open: Set<string>; page: string | null } = { rows: new Set(), open: new Set(), page: null }
+let snapshot: { rows: Set<string>; open: Set<string>; page: string | null; main: boolean } = { rows: new Set(), open: new Set(), page: null, main: false }
 
 function emit() {
   const open = new Set(Object.values(viewing).filter((id): id is string => !!id))
-  const shown = new Set<string>()
-  for (const el of seen) { const id = rows.get(el); if (id) shown.add(id) }
-  for (const id of open) shown.add(id)
-  snapshot = { rows: shown, open, page }
+  const seenRows = new Set<string>()
+  for (const el of seen) { const id = rows.get(el); if (id) seenRows.add(id) }
+  for (const id of open) seenRows.add(id)
+  snapshot = { rows: seenRows, open, page, main: !!shown.main }
   subs.forEach((fn) => fn())
 }
 
@@ -49,13 +51,14 @@ export function useRowOnScreen(id: string) {
   }, [])
 }
 
-/** A surface showing one chat in full ('main' is the chat view). */
-export function useViewing(source: string, id: string | null) {
+/** A surface showing one chat in full ('main' is the chat view). `showing`: the surface is on screen, with a chat open or not (`main` in the snapshot: the chat page). */
+export function useViewing(source: string, id: string | null, showing = id != null) {
   useEffect(() => {
     viewing[source] = id
+    shown[source] = showing
     emit()
-    return () => { viewing[source] = null; emit() }
-  }, [source, id])
+    return () => { viewing[source] = null; shown[source] = false; emit() }
+  }, [source, id, showing])
 }
 
 /** A project or folder page (ProjectHome) is showing, listing that place's chats. */

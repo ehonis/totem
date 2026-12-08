@@ -1,6 +1,6 @@
 // The list's optimistic card actions (web/src/todos/TodoBoard.tsx move, reorder,
 // snooze, reschedule, notDoing, setPriority, remove), over an API and a store handed in
-// (boardActions.ts hands in the real ones; list.test.mjs hands in fakes). Each one
+// (boardActions.ts hands in the real ones; list.test.ts hands in fakes). Each one
 // changes the card first and puts it back if the bridge refuses, and resolves true once
 // the bridge kept it, so the page can offer Undo. The undos (putBack, wake, restore) go
 // through the same routes in reverse. A move never changes a card's position (the

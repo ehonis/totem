@@ -68,7 +68,7 @@ export function isOpenTodo(t: Todo, now: Date): boolean {
 // A sheet row's id is "sheet:<gid>:<row>:<hash of its title>": a row inserted or
 // deleted above it changes the id. A stored ref (a chat's taskId, a filing) finds
 // its row again by tab and title when exactly one row still matches. The bridge's
-// findSheetItem (chat/task-link.mjs) reads stored refs the same way.
+// findSheetItem (chat/task-link.ts) reads stored refs the same way.
 const SHEET_REF = /^sheet:([^:]+):\d+:([^:]+)$/
 
 /** The ref a stored one names now; unchanged when it is current or cannot be matched. */
@@ -96,9 +96,13 @@ export function chatsByTask(threads: readonly ChatThread[], tasks: readonly Work
 
 const dueKey = (d: string | null) => (d ? d.slice(0, 16) : '\uffff')
 
-/** Due day first (undated last), then the most urgent, then by title: the order a task picker lists them in. */
+// A local task's part of the due day, as the Tasks page orders a day (todos/board.ts).
+const WHEN_RANK: Record<string, number> = { morning: 0, midday: 1, night: 2 }
+const whenRank = (t: WorkTask) => WHEN_RANK[t.todo?.dueWhen ?? ''] ?? 3
+
+/** Due day first (undated last), then its part of the day, then the most urgent, then by title: the order a task picker lists them in. */
 export function byDue(a: WorkTask, b: WorkTask): number {
-  return dueKey(a.dueDate).localeCompare(dueKey(b.dueDate)) || b.priority - a.priority || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+  return dueKey(a.dueDate).localeCompare(dueKey(b.dueDate)) || whenRank(a) - whenRank(b) || b.priority - a.priority || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
 }
 
 /** Projects in the panel's order, each followed by its folders. */
@@ -119,6 +123,20 @@ export function todayKey(now: Date): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
 }
 
+// `toLocaleDateString(undefined, options)` builds a formatter each call, and every task
+// row asks on every render, so the two formatters are kept. They name a calendar day in
+// UTC (the day built with Date.UTC), which reads the same in any zone, so a window left
+// open across a time-zone change still names the right day; a new locale builds new ones.
+const DAY_WORDS = { weekday: { weekday: 'short' }, date: { month: 'short', day: 'numeric' } } as const
+const formats = new Map<string, Intl.DateTimeFormat>()
+function dayWords(y: number, m: number, d: number, kind: keyof typeof DAY_WORDS): string {
+  // The default locale, as toLocaleDateString(undefined) takes it; the language only keys the cache.
+  const key = `${typeof navigator !== 'undefined' ? navigator.language || '' : ''}\u0000${kind}`
+  let format = formats.get(key)
+  if (!format) { format = new Intl.DateTimeFormat(undefined, { ...DAY_WORDS[kind], timeZone: 'UTC' }); formats.set(key, format) }
+  return format.format(new Date(Date.UTC(y, m - 1, d)))
+}
+
 /** "Overdue", "Today", "Tomorrow", "Fri", "Nov 28": short enough for a sidebar row. */
 export function dueLabel(due: string | null, now: Date): { text: string; tone: 'overdue' | 'today' | 'soon' | 'later' } | null {
   if (!due) return null
@@ -131,6 +149,6 @@ export function dueLabel(due: string | null, now: Date): { text: string; tone: '
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const days = Math.round((date.getTime() - start.getTime()) / 86_400_000)
   if (days === 1) return { text: 'Tomorrow', tone: 'soon' }
-  if (days < 7) return { text: date.toLocaleDateString(undefined, { weekday: 'short' }), tone: 'soon' }
-  return { text: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), tone: 'later' }
+  if (days < 7) return { text: dayWords(y, m, d, 'weekday'), tone: 'soon' }
+  return { text: dayWords(y, m, d, 'date'), tone: 'later' }
 }

@@ -1,4 +1,4 @@
-// The icon the owner picked for each connection (connections/icons.mjs on the
+// The icon the owner picked for each connection (connections/icons.ts on the
 // bridge): a chat icon, an uploaded picture or a website's icon, worn in place of
 // the brand logo wherever the Connections pane draws that connection.
 import { useEffect, useSyncExternalStore } from 'react'

@@ -59,7 +59,7 @@ worst of the three outcomes: the caller is told it worked and the total quietly 
 
 **A contribution is counted exactly once.** A metric's stored `current_value` is its *own*
 contribution. What gets displayed is that plus the values of everything feeding it, worked
-out at read time in `goals/progress.mjs`. The rejected design was writing the total onto
+out at read time in `goals/progress.ts`. The rejected design was writing the total onto
 the parent whenever a child changed — the same fact in two rows, which is two rows that
 can disagree.
 
@@ -69,7 +69,7 @@ of a goal is noticing you finished it, and a row that ticks itself is a row you 
 at again.
 
 **"Not doing this" is a third state, on goals *and* on steps.** `abandoned_at`
-(`todos/migrations/005-goal-abandoned.mjs`, set through `updateGoal`'s `abandoned` field,
+(`todos/migrations/005-goal-abandoned.ts`, set through `updateGoal`'s `abandoned` field,
 reversible) records a decision made out loud, as against `postponed_count`, which records
 what was quietly dropped. It is its own column rather than an outcome on `completed_at`
 because "2 of 5 done" is the number read on a Sunday, and filing a decision under
@@ -98,7 +98,7 @@ thing in the database that says "you have quietly decided not to do this".
 ## Metrics that read themselves
 
 A metric is `manual` by default. It can instead name a source, the same split habits
-already run (`HABIT_METRIC_SOURCES` in `bridge.mjs`):
+already run (`HABIT_METRIC_SOURCES` in `bridge.ts`):
 
 | `source_kind` | Reads | Bounded by the goal's period? |
 |---|---|---|
@@ -114,7 +114,7 @@ week" and "20 rides this quarter" differ by one string.
 `sport` is a **family**, not a single workout type. `run` counts `Run`, `TrailRun` and
 `VirtualRun`; `ride` counts the gravel ride, the trainer session and the e-bike. An exact
 `sport_type` is accepted too and resolves to the same family — `matchesSport` in
-`strava/shape.mjs` owns the map, and `/api/goals/options` publishes it as `sportFamilies`
+`strava/shape.ts` owns the map, and `/api/goals/options` publishes it as `sportFamilies`
 so the web picker can show a metric stored as `"Run"` under Running rather than as "Any
 sport". If a workout looks like it did not count, the filter is rarely the reason; the
 cache usually is, which is why every sourced value carries the cache's `updatedAt` as its
@@ -143,10 +143,10 @@ count the same miles twice.
 Weeks run **Monday to Sunday in `MORNING_BRIEFING_TZ`**. They used to run Sunday to
 Saturday; Monday-start weeks match how weekly plans are usually written and how the
 optional Bushido app counts its quotas. Everything
-on this box that has a week moved with it: `notify/signals.mjs` (weekly habit targets),
-the habit grid, and `strava/shape.mjs` (mileage buckets). Two week-starts in one app is a
+on this box that has a week moved with it: `notify/signals.ts` (weekly habit targets),
+the habit grid, and `strava/shape.ts` (mileage buckets). Two week-starts in one app is a
 bug that only shows up on the first of a month, so they changed together.
-`todos/migrations/007-goal-week-monday.mjs` slid every stored Sunday-start week goal
+`todos/migrations/007-goal-week-monday.ts` slid every stored Sunday-start week goal
 forward one day onto the Monday-start week it overlaps; reads match a goal to its window
 by exact dates, so without that the old weeks would have belonged to no week at all.
 
@@ -191,7 +191,7 @@ still walk to any week there has ever been a goal in.
   The refresh button **syncs Strava first**, then reloads: re-reading a cache that is three
   hours old would redraw the identical number and look broken. That button is the only
   thing in the goals stack allowed to spend an API read, and only because a person pressed
-  it — `goals/sources.mjs` still never syncs on its own, so a dashboard left open cannot
+  it — `goals/sources.ts` still never syncs on its own, so a dashboard left open cannot
   burn a rate limit. A failed sync never blocks the reload; the cached numbers render and
   the reason appears beside them.
 - **HTTP** — `/api/goals*`, bearer-authed like everything else.
@@ -208,7 +208,7 @@ still walk to any week there has ever been a goal in.
   A metric's source can be changed after the fact (`totem_log_goal_metric` with `sourceKind`) —
   switching to a connector discards whatever was logged by hand and says so in `discardedValue`,
   and a number with steps feeding it refuses the switch rather than double-counting.
-- **CLI** — `node goals/cli.mjs list | review | find | add | log | complete | postpone`.
+- **CLI** — `node goals/cli.ts list | review | find | add | log | complete | postpone`.
 - **Agents** — `GOAL_RULES` in the system prompt. It tells them not to complete or
   postpone anything without asking, and that an unreadable metric is not zero.
 
@@ -222,13 +222,13 @@ about to expire, what already has, and anything moved three or more times — an
 **asks**. It is forbidden from completing or postponing anything, because both of those
 are decisions with a counter behind them.
 
-`notify/signals.mjs` also has a `goalFacts` collector wired into `COLLECTORS`, raising
+`notify/signals.ts` also has a `goalFacts` collector wired into `COLLECTORS`, raising
 `goal.nearcomplete` and `goal.slipping` facts for the push layer when it lands. A goal
 whose progress is unknown raises nothing: unknown is not behind.
 
 ## Deliberately not built
 
 A cross-goal progress bar (one bar averaging the week — the arithmetic is in
-`goals/progress.mjs` if it comes back), goal ↔ goal "related but separate" links, metric
+`goals/progress.ts` if it comes back), goal ↔ goal "related but separate" links, metric
 history, per-goal weighting, and any second level of nesting. Each was cut to see the
 structure work first.

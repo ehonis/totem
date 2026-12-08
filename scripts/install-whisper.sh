@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/install-whisper.sh — build whisper.cpp and fetch a model, without sudo.
 #
-# The voice journal transcribes on the box (journal/transcribe.mjs) so a recording
+# The voice journal transcribes on the box (journal/transcribe.ts) so a recording
 # never leaves it and no third-party speech API key can expire. This puts the
 # pieces in place:
 #

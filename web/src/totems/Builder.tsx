@@ -14,7 +14,7 @@ import { AutoText, BehaviourSection, IconRow, ModelSection, TextRow, WhenSection
 // describes the job on the Totems page; the builder designs it, asks what it
 // needs to know, and rewrites the draft on each reply while his own edits stay.
 // Nothing is created until he presses Create, and an unfinished one is a draft
-// (totems/drafts.mjs) the bridge keeps even if he leaves mid-turn.
+// (totems/drafts.ts) the bridge keeps even if he leaves mid-turn.
 
 // Not crypto.randomUUID: that needs a secure context, and the dashboard may be on plain http.
 const newDraftId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`

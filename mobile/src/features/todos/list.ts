@@ -1,6 +1,6 @@
 // The Tasks page's rows, as pure functions over the shared list (lib/todos/board.ts
 // buildList, the web's copy): open tasks and the task sheet's rows in one set of
-// groups (Overdue, Today, Upcoming, No date), ordered by due day, priority, tasks
+// groups (Today, Overdue, Upcoming, No date), ordered by due day, priority, tasks
 // before sheet rows, then manual position; and Completed folded into one row, which
 // also holds the sheet rows the owner marked done for the owner (the sheet unchanged).
 // A task is open or done. No React Native, so node's test runner loads it as is.

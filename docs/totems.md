@@ -3,12 +3,12 @@
 A totem is a standing agent: it wakes on a schedule, or when something it watches
 changes, to do one job, remembers what it saw between runs, and tells the owner
 only what matters. Totems replaced Studio. They live on the Totems page (`/totems`,
-on the rail after Chat since 1.1, with a badge for reports waiting), where one is
+opened from the rail's logo, with a badge for reports waiting), where one is
 built or edited, and in each totem's own chat (its gear opens its page). This is the spec; AGENTS.md has the summary.
 
 ## Every job is a totem
 
-Totems are not a second scheduler. They are the job store (`jobs/store.mjs`,
+Totems are not a second scheduler. They are the job store (`jobs/store.ts`,
 `docs/jobs.md`) with a few more fields, so every existing job became a totem with no
 migration: same schedule, same history, same settings. Studio's old links redirect:
 `/studio/workflows` → `/totems`, `/studio/skills` and `/studio/connections` →
@@ -16,7 +16,7 @@ Settings.
 
 | Kind | What it runs | What it gains as a totem |
 |---|---|---|
-| **Agent totem** (an inline `prompt`, which is what the builder makes) | `runAgentTotem` in `bridge.mjs` | Memory, the NOTIFY/QUIET protocol, runs posted to its chat, model recommendations, optional browser. |
+| **Agent totem** (an inline `prompt`, which is what the builder makes) | `runAgentTotem` in `bridge.ts` | Memory, the NOTIFY/QUIET protocol, runs posted to its chat, model recommendations, optional browser. |
 | **Built-in** (a `runner`) or **skill** job | Exactly what it ran before | A chat (runs that did something are posted to it) and the Totems UI. When it runs a skill (`skillId`), its instructions are edited in the totem's own settings (the skill's body, with preview, reset to the shipped version, and a note naming other totems that share it); a runner with no skill says there is nothing to edit. Nothing sends the owner to Settings → Skills. |
 
 Extra job fields: `taskType`, `browser`, `access`, `effort`, `threadId`, `recommendations`.
@@ -27,8 +27,8 @@ errors).
 
 | Thing | Location |
 |---|---|
-| Prompts, parsers, cost tiers (pure, tested) | `totems/core.mjs`, `totems/core.test.mjs` |
-| Engine and routes | `bridge.mjs`, the "Totems" block beside the job engine |
+| Prompts, parsers, cost tiers (pure, tested) | `totems/core.ts`, `totems/core.test.ts` |
+| Engine and routes | `bridge.ts`, the "Totems" block beside the job engine |
 | UI | `web/src/components/TotemsView.tsx` (the list and group picker), `web/src/totems/Builder.tsx`, `web/src/totems/Detail.tsx` (a totem's page), `web/src/totems/fields.tsx` (the settings sections both share), `totems.css`; `web/src/totems/shared.tsx`; a totem's answer in a chat `web/src/chat/totemReply.ts` + `Message.tsx`; proposal card `web/src/chat/TotemProposal.tsx`. iPhone: `mobile/src/features/totems/` (`TotemGroupSheet.tsx` picks a group's totems) |
 | Memory | `data/totems/<jobId>/memory.md` (`TOTEMS_DIR`) |
 | Chat | thread `totem-<jobId>`, carrying `totemId`; kept out of Recents. Group chats are regular chats with `members` (job ids) |
@@ -70,12 +70,12 @@ as before. **Full access** (`access: 'full'`, the switch beside Browser in the t
 settings and the builder's draft) runs it the way a Full access chat runs:
 `--permission-mode bypassPermissions` for Claude, `danger-full-access` for Codex. Claude's
 secret deny rules still hold. The store also accepts the chat's other modes
-(`supervised`, `edits`, `auto`; `normalizeTotemAccess` in `jobs/store.mjs`), but the UI
+(`supervised`, `edits`, `auto`; `normalizeTotemAccess` in `jobs/store.ts`), but the UI
 offers only Full or nothing, because "ask" means "refuse" in a run. The builder may
 propose Full (`access` in its draft) only for jobs that ssh, read system state or write
 outside the totem's folders; the owner sees the switch before creating it. A run that is
 not on Full is told which setting would unblock it (`totemReachLines` in
-`totems/core.mjs`), so a refused command ends as one notification naming the fix. Asks
+`totems/core.ts`), so a refused command ends as one notification naming the fix. Asks
 from a chat (`totems__ask`) run with the same access.
 
 Each run and ask may write its files folder, the totem chat's outputs folder
@@ -135,7 +135,7 @@ edits included, so a rename or rewritten instructions survive) and his message,
 and returns the whole draft revised. The form is locked while a turn runs.
 
 **Drafts.** A designed totem he has not created is a draft in
-`data/totem-drafts/<id>.json` (`totems/drafts.mjs`): description, draft, model
+`data/totem-drafts/<id>.json` (`totems/drafts.ts`): description, draft, model
 choice and conversation. The bridge writes each builder turn into the draft
 itself, with `pending` while it runs, so leaving the page mid-turn loses nothing;
 the page polls a pending draft until it finishes (a turn older than six minutes
@@ -187,17 +187,17 @@ until the run ends and its report lands in the chat (`TotemRunButton` in
 Group chats are listed above the totems, drafts between. There is no 3D lobby any
 more (it was removed in favour of the list).
 
-**On the rail, not in the chats panel.** Until 1.1 the web's chats panel had a
+**On the rail's logo, not in the chats panel.** Until 1.1 the web's chats panel had a
 Chats | Totems switch; since then the panel lists only the owner's chats (group chats
-included, a totem's own chat not), and Totems is a rail item after Chat whose badge
-counts totem chats with a report he hasn't read. The iPhone drawer is the same: its
+included, a totem's own chat not), and Totems is the rail's logo (a rail item after Chat until
+December 2026), whose badge counts totem chats with a report he hasn't read. The iPhone drawer is the same: its
 chats list leaves totems' chats out, and Totems is a drawer row under Overview with a dot
 for a report waiting.
 
 ## Group chats and totems in any chat
 
 Any chat can bring totems in. Its agent (the host) gets `totemsChatRule`
-(`totems/core.mjs`) and four gateway tools, `totems__*` (`totem_totems_*` on `/mcp`):
+(`totems/core.ts`) and four gateway tools, `totems__*` (`totem_totems_*` on `/mcp`):
 
 | Tool | Does |
 |---|---|
@@ -230,7 +230,7 @@ chat stays one-to-one and takes no members.
   `totemChatBlock`, so the agent answers as the totem from its memory and recent runs,
   and may write that memory ("also ignore Ollama stories"). The block names the memory
   file with a one-line summary and the agent reads it when the question depends on it;
-  it is not pasted into every turn of the resumed chat (`chat/memory-ref.mjs`).
+  it is not pasted into every turn of the resumed chat (`chat/memory-ref.ts`).
 - **Any chat** carries `totemsRule` (the totem list) when totems exist. The agent may
   end a reply with a fenced `totem-proposal` block; the bridge strips it into a
   `totem-proposal` part (`memoryNote` and/or new `instructions`). Nothing changes until

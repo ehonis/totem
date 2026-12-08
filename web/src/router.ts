@@ -3,7 +3,7 @@
  *
  * Every tab is a real URL — `/productivity/calendar`, `/settings/providers` —
  * rather than the `/?tab=…&app=…&stab=…` query soup this used to be. The bridge
- * already serves index.html for any unknown path (bridge.mjs ▸ serveStatic), so
+ * already serves index.html for any unknown path (bridge.ts ▸ serveStatic), so
  * a deep link and a refresh both land where you'd expect.
  *
  * Query params are kept only for things that aren't hierarchy: `?thread=<id>`
@@ -28,16 +28,19 @@ export interface Route {
 export type NavTarget = string | Partial<Route>
 
 export const TAB_IDS = [
-  'overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'cliproxy', 'inbox', 'logs', 'brain', 'settings',
+  'overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'home', 'cliproxy', 'inbox', 'logs', 'brain', 'settings',
 ]
 
 // Todos/Calendar/Habits are apps *inside* Productivity, but their ids still turn
 // up on their own in old links, the `landingTab` pref, and Overview's View buttons.
 export const PRODUCTIVITY_APPS = ['todos', 'calendar', 'habits', 'goals', 'lists', 'recs', 'journal']
-export const DEFAULT_PRODUCTIVITY_APP = 'calendar'
+export const DEFAULT_PRODUCTIVITY_APP = 'todos'
 
 const SUB_TABS: Record<string, readonly string[]> = {
   settings: SETTINGS_SECTIONS,
+  // Home's screens: /home/automations#<id> (the editor; `new` makes one),
+  // /home/alarms (the alarm editor's place) and /home/admin (HA's own settings).
+  home: ['automations', 'alarms', 'admin'],
 }
 
 export const productivityApp = (id?: string | null) =>

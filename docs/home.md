@@ -1,0 +1,893 @@
+# Totem Home: the Home Assistant connection
+
+How Totem talks to Home Assistant, what it exposes, and what it refuses. The design and its
+invariants are in [`home-design.md`](home-design.md); this file is how the built code works.
+Later Home pieces (the Home tab, admin) build on what is here; the voice lane and alarms are below.
+
+## Setting it up
+
+Two values, from Settings → Connections › Accounts › Home Assistant or the environment:
+
+| Setting | What |
+|---|---|
+| `HA_URL` | Home Assistant's base URL, e.g. `http://homeassistant.local:8123` |
+| `HA_TOKEN` | A long-lived access token (your HA profile → Security) |
+| `HOME_SATELLITE_ENTITY` | Optional. The voice satellite the health row watches; default the first `assist_satellite.*` |
+| `HOME_SPEAKER_ENTITY` | Optional. The speaker alarms ring on; default the media player on the satellite's device, else the first one |
+
+**Off unless `HA_URL` and `HA_TOKEN` are both set**: every `/api/home/*` route but status
+answers 404, and the agent tools are not listed. Values are read on every call; a save in
+Settings drops the connection and opens one with the new values, no restart.
+
+## The token stays in the server process
+
+`home/settings.ts` keeps these values in a store of their own, `data/home-tokens.json`
+(0600, always that path), whose values never enter the bridge's `process.env`, which every
+agent CLI inherits. An `HA_TOKEN` set in `.env` is read once at boot and deleted from
+`process.env`. The file's name matches `data/*-tokens.json`, so Claude's file tools are
+denied it and the change flow refuses a change that carries it (an `.env` token is handed
+to the change flow's scan separately).
+
+`HA_URL` must be an `http://` or `https://` URL or empty. **The token goes only to the URL it
+was saved with.** Anyone holding the bridge secret can
+save settings, so a save that moves `HA_URL` without a new `HA_TOKEN` clears the saved token
+(the answer carries a `notice`, the Settings row says so, and the owner gets a `home.settings`
+notification naming the new host); otherwise the next call would send the token to the new
+address. A token from `.env` needs its URL in `.env` too: Settings
+refuses to set or move the URL then.
+
+The token appears in no response, SSE event, tool result, error, log line or source-health
+record: `home/client.ts` scrubs every message that can carry text from HA or the network
+(the literal token, then `chat/redact.ts`'s shapes). `home/token.test.ts` makes HA echo the
+token in every error it can send and searches everything Totem wrote.
+
+## The client (`home/client.ts`)
+
+- REST: `/api/states`, `/api/services/<domain>/<service>`, `/api/config/automation/config/<id>`,
+  `/api/config/script/config/<id>`.
+- One shared WebSocket: `auth`, then `command(type, payload)` for anything (registries,
+  `get_states`, and the admin's registry writes, `assist_pipeline/*` and backups) and
+  `subscribe(eventType, handler)`. Subscriptions are kept and made again after every reconnect.
+- Reconnects with backoff (1 s doubling to 60 s). While a retry is scheduled a call fails at
+  once instead of dialling again. A ping every 30 s finds a dead socket.
+- A token HA refuses (`auth_invalid` or a 401, on the socket or over REST) is not sent
+  again, on either, until it changes or the settings are saved again: HA's `ip_ban` counts
+  failed logins.
+- Settings removed or changed while a handshake runs: the socket it opened is closed, not
+  kept with the old token.
+- A 200 that is not JSON (a proxy's page) is an error, not HA's answer. Errors are scrubbed
+  of every token this client has sent, not only the current one.
+- Source health: `home-assistant`, one run per connect attempt and one per failed call that
+  is HA's fault (unreachable, refused, timed out); a 400 or 404 for a bad request is not.
+- `fetch` and `WebSocket` are injected (browser-style WebSocket), defaulting to Node's.
+
+## The snapshot (`home/service.ts`)
+
+One snapshot every surface reads. Its TypeScript is `web/src/home/types.ts`, copied byte for
+byte to `mobile/src/lib/home/types.ts` (`mobile/src/lib/home/shared.test.ts`). States come
+from `get_states` and stay live through `state_changed`; the area, device and entity
+registries are read again when HA says one changed, and everything is read again after a
+reconnect. An entity's area is its own, else its device's. Hidden entities are left out.
+
+`attrs` holds only a per-domain allowlist of HA attributes (`DOMAIN_ATTRS`). A media player's
+`entity_picture` is never passed on: its URL carries an access token.
+
+Where people are never leaves the service (`isLocation`): every entity of a location
+integration by its registry platform (`LOCATION_PLATFORMS`: `mobile_app` (the Companion app),
+`owntracks`, `gpslogger`, `life360`, `google_maps`, `proximity`, `icloud`, `tile`, and the
+travel-time integrations `waze_travel_time`, `google_travel_time`, `here_travel_time`), the
+`person`, `device_tracker`, `zone` and `proximity` domains, and, as a narrow second layer,
+anything whose id, name, device class or attribute keys say location, latitude, longitude,
+coordinates, GPS, `distance_to`, direction of travel, SSID/BSSID or `wifi_connection`, or
+whose state is a coordinate pair. A Wi-Fi plug or a garage distance sensor stays visible. They
+are left out of the snapshot, its events, `list_entities`, `get_state` and a service call's
+`changed`. Nothing is sent as an event before the first full read, and while a registry
+reload is pending (HA said one changed) an entity missing from the registry stays hidden.
+
+Every committed write (a service call; an automation written, deleted, triggered, enabled or
+disabled) is audited once, in the service, as `home.call_service` or
+`home.automation.<upsert|delete|trigger|enable|disable>`, with the adapter's actor and
+channel: `/mcp` the calling client, HTTP the owner with how the caller signed in in
+`detail.auth` (the bearer reaches these routes too, as on `/api/recs`). A refusal by the
+allowlist is one line too, `status: 'denied'` with the reason.
+
+`restart()` (a settings save) and settings saves each run one at a time.
+
+`health`: `ha` is the connection; `satellite` is available; `speaker` is available and not
+muted. `nextAlarm` is the alarm engine's next ring (§ Alarms).
+
+## HTTP (`home/http.ts`)
+
+| Route | What |
+|---|---|
+| `GET /api/home/status` | `{ configured, connected, haVersion, error }`; answers when unconfigured |
+| `GET /api/home/snapshot` | The snapshot |
+| `GET /api/home/events` | SSE: `snapshot` once, then `entity` (an `HomeEntityDelta`: the entity plus its `media`, `scene` or `automation`), `health`; a `: ping` comment every 15 s |
+| `POST /api/home/call` | `{ domain, service, target, data }` through the allowlist |
+| `GET /api/home/automations` | `{ automations }` |
+| `GET/PUT/DELETE /api/home/automations/:id` | One automation's config; `PUT …/new` creates one with a `totem_` id. DELETE is in `APPROVAL_ROUTES` (low: a session or the code, never the bearer alone): agents create and edit, the owner deletes |
+| `POST /api/home/automations/:id/(trigger\|enable\|disable)` | By config id or entity id |
+
+Behind the API gate; none are in `ETAG_PATHS` (live state). `web/src/home/api.ts` wraps them,
+with `followHomeEvents` reading the SSE through `fetch` so a bearer-only browser can listen.
+
+## The allowlist (`home/allowlist.ts`)
+
+Allowed **per domain and per service** (`SERVICES`), never by scanning strings: `light` and
+`switch` turn on, off or toggle; `scene` only `turn_on` and `reload` (`scene.apply` and
+`scene.create` set any entity's state, a lock's included); `script` its own services or a
+script by name; `media_player`, `input_*`, `button.press`, `timer`, `automation` (`turn_on`,
+`turn_off`, `trigger`, `reload`), `music_assistant` (not `search`, below), `tts.speak` and `assist_satellite` their
+control services. Anything else (`homeassistant.restart`,
+`shell_command.*`, `hassio.*`) is a 400 before HA sees it.
+
+**Targets are canonical or refused** (`canonicalTargets`). HA folds what it is given: it
+lower-cases and trims entity ids, splits `"a,b"`, takes `ALL`, resolves an entity registry
+UUID and renders templates. So Totem reads a call's or step's targets exactly where HA does
+(`target`, `data`, and a step's own `entity_id`) and refuses anything not already canonical,
+never folding it: an entity id is lower-case `domain.object_id` or exactly `all` or `none`; an
+area, device, floor or label id is a plain lower-case id; no templates, no `data_template` or
+`service_template`, no string `data` or `target`, and a service step carries only HA's own
+service-step keys. Only the domain and service are trimmed and lower-cased, once, at the door,
+and every later check reads that. The body sent to HA is exactly the canonical lists that were
+checked. Every rule below reads only those lists, for `/call`, automation steps and tools.
+HA renders the **keys** of `data` and `target` as templates too, so a key holding `{{`, `{%`
+or `{#`, at any depth of a call's or a step's data or target, is refused
+(`refuseTemplateKeys`); template *values* (`brightness: '{{ 3 }}'`) are HA's to render.
+A service step may carry HA's `note`.
+
+**One fixed read outside it: the weather forecast.** `service.forecast(entityId, type)` sends
+`weather.get_forecasts` with `return_response` over the WebSocket, for exactly one canonical
+`weather.*` entity the snapshot shows (anything else is a 400 before HA, an unknown one a
+404) and `type` `daily` or `hourly`. It writes nothing and returns `{ entityId, type, forecast }`
+with only `datetime`, `condition`, `temperature`, `templow`, `precipitation_probability`,
+`precipitation`, `humidity`, `wind_speed` and `is_daytime`, at most 48 entries. It is not a way
+round the allowlist: `call_service` and `/call` still refuse every `weather` service
+(`home/forecast.test.ts`). 409 `not_configured` while HA is not set up. The voice lane's
+`weather` tool is its only caller.
+
+**A second: Music Assistant playlists.** `service.musicSearch(query)` (`GET
+/api/home/music/search?q=`, a signed-in read, not an approval route) finds the first loaded
+`music_assistant` config entry (`config_entries/get`) and sends `music_assistant.search` with
+`return_response`, `media_type: ['playlist']`, for a query of 1 to 100 characters (else a 400
+before HA). It writes nothing and returns `{ query, playlists: [{ name, uri }] }`, at most 20;
+no loaded entry is a 404. `search` is off the generic allowlist, so `call_service` and `/call`
+refuse `music_assistant.search` (`home/music-search.test.ts`). The alarm editor's playlist
+fields use it.
+
+Calling a script by its own name (`script.wake_up`) passes its data through these target
+rules, so a script whose fields are called `entity_id` or `area_id` is refused that way: call
+it with `script.turn_on`, its entity in `target` and its fields in `data.variables`.
+
+A target takes only `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id`, and an entity
+it names must be in the call's own domain (`media_player.*` for `music_assistant`). `all` only for
+`light`, `switch` and `media_player` on, off or toggle. Calls in `automation`, `script`,
+`input_text` and `button` must name their entities (no area, device, floor or label). Reserved
+entities are refused (`reserved`): an alarm automation (`automation.totem_alarm_*`, or any
+automation whose config id starts `totem_alarm_`), the alarm ring script
+(`script.totem_alarm_*`, also called by its own name), Totem's helpers (`input_text.totem_*`), and a button
+with an `entity_category` (configuration and diagnostic buttons are admin). What only HA's
+registry knows comes from the service as `entityRule`, which **fails closed**: until the
+cache has been read, and while a registry read is pending, every `automation`,
+`input_text` and `button` call waits for it (`registrySettled`, about 3 s), then answers 503
+`not_ready` (not a refusal; audited as `skipped`), so a create-then-enable works, and
+`runAutomation` waits before it looks the automation up. Waiters are let go only once the
+cache is loaded. Reads are ordered by when they started: a later read is applied even if a
+change arrived while it was out (after a reconnect it is still fresher than the registry from
+before the drop), but it clears pending only if no change came since it started. A failed read
+is retried with backoff. A read runs at the latest 2 s after a stream of changes begins
+(`registryMaxWaitMs`), but each change sets pending again, so registry-checked calls wait
+until the stream pauses (or answer `not_ready` after about 3 s).
+
+`service.checkCall(input)` runs the whole check without sending anything.
+
+**Known limit:** an automation an agent writes can copy location data into a helper the agent
+can then read (`state_attr('device_tracker.x', 'latitude')`, a person's state, a zone trigger).
+Agents may edit automations by design; blocking this would be another word list.
+
+An automation written through Totem passes the same rule, walked the way HA types each step
+(`checkStep`): a service step through the allowlist, written out plainly (no templates, no
+`service_template`); `choose`, `if`, `repeat`, `parallel` and `sequence` recursively; `delay`,
+`wait_template`, `wait_for_trigger`, `variables`, `stop`, condition steps and `scene: scene.x`
+pass, as do condition shorthand steps (`and`, `or`, `not`); a device action only when its
+domain and type are an allowed service (light and switch on, off, toggle; light brightness
+up, down and flash); a service step's targets pass the same entity rules, and an `automation`,
+`input_text` or `button` step names its entities plainly, not with a template; `event` steps (which can fire `call_service` or `homeassistant_stop`) and any
+step of an unknown type are refused, and a step has exactly one type. A condition never names
+a service or an event. Only known top-level keys, each in one spelling (`triggers` or
+`trigger`), no `use_blueprint`, and no webhook trigger (in any spelling, and inside a
+`triggers:` sublist, which HA unwraps). A field named `action` inside a step's
+`data` is data, not a step. HA checks the rest and its 400 comes back with HA's reason.
+
+An automation's `ownedByTotem` is true only for Totem's own: an alarm's (`totem_alarm_*`) or one
+Totem created, known by the id it gave it (`newAutomationId`: `totem_`, the creation time in base 36,
+four random characters; `totemOwned` in `home/service.ts`). A `totem_` prefix alone is not enough:
+totem-home's YAML packages ship `totem_stt_fallback`. Only agents read it (`list_automations`).
+
+Automation ids starting `totem_alarm_` belong to the alarm engine: `upsert`, `delete`,
+`trigger`, `enable` and `disable` refuse them (400 `reserved`), and a new automation's
+`totem_` id is never one.
+
+## The Home tab (web, `web/src/home/`)
+
+On the rail and in the phone drawer after Fleet, only while `/api/home/status` says
+`configured` (`useHomeStatus` and `withHomeTab` in `status.ts`, asked again after any
+Settings save); `/home` itself explains how to set HA up when it is not. Phone first, on the
+Productivity kit (`productivity/kit.css`) with `home.css` over it.
+
+- **The room**: rooms are HA's areas (chips; the last picked is remembered per browser,
+  else the one with the most lights). On a phone the next alarm and Now playing come
+  first, then the lights and scenes; every control there has a 44 px hit area. Lights,
+  plugs and `input_boolean`s switch on and off (`SWITCHABLE` in `state.ts`). **Every
+  domain the tab offers a control for must be one the bridge's allowlist takes for that
+  service** (`SERVICES` in `home/allowlist.ts`): `fan` is not, so fans are not shown,
+  and a new domain is added to the allowlist first. A light that
+  dims, takes a colour temperature or a colour opens sliders and swatches. Scenes are one
+  tap. Speakers in the room, or in no area, show in Now playing: play/pause, volume, mute,
+  where the sound comes from (Spotify, brown noise, …) and a button that starts the
+  brown-noise loop (`BROWN_NOISE_MEDIA`, the file the alarm engine rings with). Then the
+  next alarm (`snapshot.nextAlarm`, linking to `/home/alarms`, the alarm editor's place),
+  device health and every automation with enable/disable and Run. The next alarm reads on
+  HA's clock (`nextAlarmWords` in `state.ts`, from the summary's `timeZone`), as the Alarms page
+  does, with "On Home Assistant's clock (<zone>)" under it when the device is in another zone.
+- **Live**: `useHome` follows `/api/home/events`. Every control is optimistic
+  (`state.ts`: `optimisticEntity`, `optimisticMedia`, `optimisticAutomation`): the change
+  shows at once and is put back, with a toast, when HA refuses, unless a live event has
+  replaced it meanwhile; it is put back to the value HA last confirmed, so a second quick
+  change that also fails does not leave the first one's guess showing. While HA is
+  unreachable a banner says so, the last state stays on screen and the controls wait;
+  while the live stream is down (a clean end included) the header says Reconnecting, and
+  status is read again when it is back.
+- **Automations editor** (`/home/automations#<id>`, `#new` for a new one): a form for time,
+  sun, state and device triggers; time and state conditions; lights, scene, media,
+  announce and wait actions, and a raw JSON view for the rest. `automationModel.ts` writes a
+  row the owner did not touch back exactly as it was read, and a touched row as what was
+  read with only the edited keys set over it, so unknown keys, unknown steps and each
+  list's spelling survive a save. A row is a form row only when the form shows every key
+  it has: a state trigger with `for`, `attribute`, `not_to` or `match`, a disabled step, or
+  a light step with `rgb_color` is an "other" row, shown as its config and edited in Raw.
+  A removed step comes back with Undo. HA's `notify` is not on the control allowlist, so the
+  form's message action is `assist_satellite.announce`. Totem's alarms (`totem_alarm_*`,
+  and their `_sunrise` ramps) open that alarm in the alarm editor (`alarmIdOf`); this editor
+  refuses them, and `/home/automations#totem_alarm_<id>` lands in Alarms.
+- **Alarms** (`/home/alarms`, `web/src/home/alarms/`): what rings now first (Snooze, with the
+  snoozes left, and Dismiss; a snoozed alarm says when it rings again, and once the snooze is
+  over shows nothing until HA's next ringing event; Totem's backup ring has no snooze, only
+  Stop), then the list,
+  soonest first, each with its next ring in words in HA's zone ("Tomorrow at 6:30 AM · in
+  8 h 15 min"), an on/off switch and Skip next, whose Undo stays on the row until the day
+  passes. A quick add (time, days, Add alarm: three taps) heads an empty page and follows a
+  list. `#edit-<id>` is an alarm's editor and `#new` a new one's: label, repeat (days or
+  Once with a date) and, under More, sound (tone, a Spotify playlist URI or name for Music
+  Assistant, brown noise), the volume ramp and its max, escalation and its lights, sunrise
+  and its lights, snooze length and count, the dismiss actions (lights, weather, calendars,
+  a playlist), skip on away days and the phone alert (off by default). `#<id>` (the
+  `home.alarm` push) shows that alarm ringing. Alarm settings hold Test backup ring (an
+  approval route: a session or the code). The shared logic is `alarms/model.ts` and
+  `alarms/types.ts`, byte for byte in `mobile/src/lib/home/alarms/`: the spec checked with
+  `spec.ts`'s rules and messages (Save is offered only for what the bridge takes;
+  `mobile/src/lib/home/alarms.shared.test.ts` runs both on the same inputs), rings found by
+  stepping day keys in HA's zone, and the words. A refusal is shown beside the part of the
+  form it is about, in the owner's words (`problemWords`; the bridge's own in its title). An
+  edit sends only the fields that changed (`changedFields`), so a skip set meanwhile by voice
+  stays. The list is read again after every Snooze, Dismiss, skip or switch, when the live
+  stream comes back, and when the tab is shown again; a `nextAt` already passed is worked out
+  afresh. Whether an alarm rings comes from the
+  stream's `alarm` events (`rings` in `HomeState`, kept across `snapshot` and `health`
+  events; `alarms` events bump `alarmsChanged`, and the list is read again), the newest event
+  winning (this device's own Snooze or Dismiss included), the list's own `ring` (the engine's last event within the
+  hour, so a page opened mid-ring knows), the backup's `backupRinging`, or, opened from the
+  push with nothing else, its automation's `last_triggered` within the hour (`ringNow`).
+  A playlist field (`PlaylistField.tsx`) takes a typed Spotify URI or name as it is, and
+  words typed search Music Assistant (`GET /api/home/music/search`; never a URI,
+  `playlistQuery`: only a real scheme such as `spotify:playlist:` or `library://` is a URI, so
+  "Chill: lofi" searches; past 8 s it says Music Assistant did not answer); "Search by the
+  playing track's name" searches the playing speaker's title, since HA
+  does not say which playlist a speaker plays.
+
+## Home in the iPhone app (`mobile/src/features/home/`)
+
+The web tab's main screen and automations, native. It is opened from the Overview's app
+row, after Fleet, only while `/api/home/status` says `configured` (the last answer is kept
+in `totem.home.configured`, so the row does not jump in on a cold start; `withHomeApp` in
+`logic.ts`); `/home` explains how to set HA up when it is not. JS only: nothing here needs a
+new build.
+
+- **Shared logic**: `web/src/home/types.ts`, `state.ts` and `automationModel.ts` are copied
+  byte for byte to `mobile/src/lib/home/` (`mobile/src/lib/home/shared.test.ts`): change
+  them on the web and copy them. `mobile/src/lib/home/api.ts` is the web's `api.ts` with the
+  same names, its stream read through `bridgeFetch` by `events.ts` (pure, tested in node:
+  parsing, backoff from 1 s to 30 s, a stream dropped after 45 s of silence since the bridge
+  pings every 15 s, and a 401 ending it), so a socket iOS froze reconnects.
+- **One store** (`homeStore.ts`, wired in `store.ts`): the web's `useHome` as a store the
+  page and its sheets share. The stream is open only while the Home page is in view
+  (`useFocusEffect`: the drawer keeps the page mounted on every other page) or one of its
+  sheets is open, and the app is in front; it outlives its last holder by 1.5 s, so moving
+  from the page to a sheet keeps one stream. Coming back to the foreground, or Retry, opens a
+  fresh stream and says Reconnecting until it answers, also when the status read fails. The
+  Overview listens only for `configured` (`useHomeConfigured`), not every light.
+  A failed change goes back to what HA last confirmed, which includes what an enable or
+  disable call answered (`confirmAutomation`), as on the web (`homeStore.test.ts`).
+- **The page**, in the web's phone order: the room's head (rooms as chips, the pick kept
+  under the web's `totem.home.room`; Live, Reconnecting or Offline), next alarm (opens
+  Alarms), now playing, lights, scenes, devices, automations. Every
+  target is at least 44 pt; switches give a haptic. A light that dims, warms or colours
+  opens its sheet (`LightSheet.tsx`, `/home/light?id=`), with sliders that are SwiftUI's
+  own (`Level.ios.tsx`, `@expo/ui`, already in the build) and send once the finger lifts.
+- **The editor** is a sheet (`/home/automation?id=`, `new` for a new one) over the same
+  model: the form with the platform's time picker, segmented choices, native menus for short
+  fixed lists, and a sheet with a filter field for entities and scenes (`PickSheet.tsx`),
+  "other" steps shown as their config, and a read-only Config view; the raw edit is the
+  web's. Unsaved edits ask before the sheet closes; a removed step has an inline Undo that names it
+  (`describeRow`) and puts it back after the step it followed (`removeRow`/`restoreRow`), dropped when the
+  form is left for the config view or saved.
+  Delete is an approval route, so the phone sends its approval code with it
+  (`mobile/src/lib/approvalRoutes.ts`, checked against `auth/approval-routes.ts`).
+- **Alarms** (`features/home/alarms/`): the web's alarms screen as a pushed page
+  (`/home/alarms`, `focus` = the alarm a push names) and one alarm's editor as a full-height
+  sheet (`/home/alarm?id=`, `new`). The time is SwiftUI's wheel (`TimeWheel.ios.tsx`; a typed
+  `HH:MM` off iOS), a one-off's day the calendar's `DateField`, lights, weather and calendars
+  chips picked in `PickSheet`, levels the Home sliders. A long press on an alarm holds Edit,
+  Skip next or Undo skip, and Delete. The model is the web's (`lib/home/alarms/`, byte for
+  byte), so the phone refuses what the bridge refuses in its words. Test backup ring sends
+  this phone's approval code (`approvalRoutes.ts`). An alarm automation's row opens its alarm.
+  `/home/alarms#<id>` (the `home.alarm` push) opens the alarms page on that alarm, ringing
+  (`destination.ts` kind `alarms`); any other `/home` link opens this page. Not set up, the page
+  says to set Home Assistant up on the dashboard and pulls to refresh; an error's own words
+  sit behind Details, not in the headline.
+
+## Agent tools (`home/mcp.ts`)
+
+`totem_home_*` on `/mcp`, `home__*` in the gateway (the `home` built-in slice):
+`get_state`, `list_entities`, `call_service`, `list_automations` (`withConfig` adds each
+editable automation's config), `upsert_automation` (no id creates a `totem_` one),
+`set_automation_enabled`. No admin tools (design invariant 6). Listed only while HA is set up
+(`mcpToolOffered` in `bridge.ts`); a call while it is off is "Unknown tool". Writes are
+audited as `home.call_service`, `home.automation.upsert` and `home.automation.enable`.
+
+## Voice (`home/voice/`)
+
+Totem as Home Assistant's conversation agent (design §5). HA's pipeline hears "Hey Totem",
+turns speech into text, tries its own intents, and sends the rest to Totem through the
+`totem_conversation` integration. Audio never reaches Totem: only text.
+
+### Setting it up
+
+| Setting | What |
+|---|---|
+| `HOME_VOICE_TOKEN` | The token HA's integration sends. Its own token, never `BRIDGE_SECRET`. `/api/home/converse` is a 404 while it is unset |
+| `HOME_VOICE_LLM_URL` | An OpenAI-compatible API, e.g. CLIProxy's `http://<proxy>:8317/v1` (or a full `…/chat/completions` URL) |
+| `HOME_VOICE_LLM_KEY` | Its API key (a CLIProxy API key, not the management key) |
+| `HOME_VOICE_MODEL` | Default `claude-haiku-5-5`: small, fast, good with tools, and served by the proxy (about 0.37 s to the first byte when measured) |
+| `HOME_WEATHER_ENTITY` | Optional. Default the first `weather.*` |
+| `HOME_VOICE_TIMER_ENTITY` | Optional. The timer helper "set a timer" starts and "cancel the timer" stops; the only timer the lane touches. Unset, a timer is a push to the phone |
+
+Settings → Connections › Home Assistant or `.env`, in the `home` group. Both secrets are
+kept in `data/home-tokens.json` and out of the bridge's environment like `HA_TOKEN`, and the
+key goes only to the URL it was saved with: a save that moves `HOME_VOICE_LLM_URL` without a
+new key clears it (the answer's `notice` says so). Without a URL, Totem answers "My voice
+model isn't set up in Totem yet."
+
+### The route
+
+`POST /api/home/converse`, matched **before the auth gate** (like `/api/fleet/report`),
+with `Authorization: Bearer <HOME_VOICE_TOKEN>`:
+
+```
+request   { text, conversationId, language, deviceId, satelliteId }
+response  { speech, continueConversation }
+```
+
+The token is compared in constant time (SHA-256 of both sides, then `timingSafeEqual`).
+A body over 16 KB is a 413 and the connection is closed, since the rest was never read.
+Failures are counted per client, keyed on the **socket's address**, never on a forwarded
+header (which the caller writes): ten inside 15 minutes and that client gets 429s, right
+token or not, until the oldest ages out. So HA should call Totem directly (LAN or tailnet),
+not through a proxy or tunnel it shares with other callers: behind one, every caller has the
+proxy's address, and someone else's wrong guesses would lock HA out for 15 minutes. Neither
+the token nor the model key appears in a response, a log line or the Voice chat.
+
+### The fast lane
+
+One direct streaming call to the model (`home/voice/model.ts`), never an agent CLI: a CLI's
+start-up alone is longer than a spoken answer may take. The prompt carries what most
+questions need without a tool: the date block every prompt carries, the devices Totem can
+switch (light, switch, scene, script, media player) with their states, the weather now, and
+the room the satellite is in.
+
+Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process:
+
+| Tool | Over |
+|---|---|
+| `home_control` | The home service's `callService`, after a narrower voice rule (`VOICE_CONTROL`, below), so the allowlist, the reservations and the audit apply too (actor `agent`, channel `voice`) |
+| `weather` | The weather entity's current conditions, and for today, tomorrow or the week its daily forecast through `service.forecast` |
+| `calendar` | Today's or tomorrow's events, from the calendar the dashboard reads |
+| `tasks`, `add_task` | The task service: open tasks due today and overdue, or all; a new task (audited with channel `voice`) |
+| `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
+| `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
+| `memory` | The keyword search over notes, project and totem memory (read only) |
+| `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
+
+**Voice controls are narrower than an agent's** (`VOICE_CONTROL` in `home/voice/tools.ts`):
+light and switch `turn_on`/`turn_off`/`toggle`, `scene.turn_on`, `script.turn_on` of a named
+script, media player play/pause/stop/play-pause/next/previous/volume; each on named entities
+of the call's own domain that HA has, and only the data fields listed for that service
+(brightness, colour temperature, volume…). No timer (that is `set_timer`/`cancel_timer`, so a
+duration is always bounded), announce, `tts`, automation, `input_*` or button, and no `all`.
+The allowlist still applies after it.
+
+The loop: at most four model calls. A round whose calls were all device commands that
+worked, with no words, is answered "Okay." without asking the model again; a hand-off
+answers at once. Everything runs under one **7 s cap** so HA's own 8 s never fires first.
+The cap's signal goes into every tool, and a tool that would act (a device command, a task,
+a reminder, a timer, a hand-off) checks it first: one asked after the cap does nothing, so
+a retry does it once. Past the cap the answer depends on what is under way: "Okay, I've
+sent it to your phone." once a hand-off began, "Still working on that." while a command
+runs, "Okay." when one finished, and only otherwise "Sorry, that's taking me too long. Try
+asking again." A model that fails is a spoken apology, its error scrubbed.
+
+**Reply style**: a device command gets "Okay." or nothing, a fact one sentence, an open
+question two or three sentences at most. Markdown, links and lists are stripped before it
+is spoken, and a long answer is cut at a sentence. An answer ending in a question keeps the
+mic open (`continueConversation`).
+
+**Real work** is the model's call, made with `hand_off`, whose description names what this
+lane cannot do: the web, research, writing or sending anything, email, code, several steps,
+a long answer. Totem says "On it, I'll send it to your phone." and starts a normal chat
+through `startChatTurn` (its internal `handoff` option, which no request body can set),
+which pushes to the phone when it finishes. The rules, because anyone in the room (or a TV)
+can speak and the model's own text is not his:
+
+- **The chat opens with his literal words**, as HA heard them, marked `handoff: 'voice'`;
+  his earlier words in the same conversation go along as context, each one quoted line with
+  its whitespace collapsed, so none can pass for a header. The model gives only the title. Its
+  words never become an owner message.
+- **Nothing is pre-approved, for the chat's whole life.** The chat is marked
+  `origin: 'voice'` (set only by `startChatTurn`'s `handoff`, dropped from any client's
+  thread write), and every run of it, whoever starts it (the hand-off, the owner typing, an
+  inbox card's outcome, the queue), is Supervised whatever access a later turn asks for, with
+  no connector, browser or path (memory, outputs) allow rule: on Claude every such call is an
+  approval card, with the usual push while it waits. "Always allow" rules the owner grants in
+  that chat still apply.
+- **It runs on a Claude account**, the CLI that asks before every connector, browser and web
+  call: a healthy one (signed in, and not out of usage in the last poll), the chosen account
+  first (`home/voice/handoff-provider.ts`). With no healthy Claude account, Codex runs it,
+  isolated, since `codex exec` cannot ask: read-only, every server Codex would load switched
+  off (`-c mcp_servers.<name>.enabled=false`), apps, plugins and computer use disabled
+  (`--disable apps --disable plugins --disable computer_use`), web search off
+  (`-c web_search="disabled"`), and only `ask_questions` and `mark_chat_done` approved on
+  Totem's own endpoint. **It fails closed**: the account's `config.toml` is read with a real
+  TOML parser (`smol-toml`, loaded only then, so inline tables, quoted names and trailing
+  comments count), then Codex itself is asked (`codex <flags> mcp list --json`, with the
+  account's environment, in `AGENT_CWD`), which also finds a trusted project's
+  `.codex/config.toml`, `/etc/codex/config.toml` and a `CODEX_HOME` set in the environment;
+  any server it still lists as enabled is switched off and Codex is asked again. A config
+  that does not parse, a server name a `-c` flag cannot write, servers in a profile, a list
+  that fails, a server that stays on, or a missing parser refuse the hand-off. With neither,
+  an unwell Claude account runs it. Cursor and OpenCode never do: a hand-off with only them, or a Codex that cannot be
+  isolated, is refused before any chat is made, and the speaker says "I can't hand that off
+  right now." Nobody gets computer use.
+- **The exception: the CLI accounts' own settings.** A Claude account's
+  `~/.claude/settings.json` `permissions.allow` or its launch args, or a Codex account's
+  launch args, can still pre-approve a tool or switch something back on, since the CLI reads
+  them on every run and Totem does not override them. Check them before relying on this (a
+  release step).
+- **No skill command** is expanded on the hand-off turn: "goals" said aloud is a request,
+  not `/goals`.
+- Within one request an identical tool call (same tool, same arguments) runs once and shares
+  its result, so a model that repeats itself cannot act twice. A call that failed is not
+  "under way": with only failures, the cap's answer is the timeout line.
+- The hand-off's log line is `(voice hand-off, N chars)`, never the words.
+- It is not pruned with the Voice chat.
+
+**Conversations** continue by HA's `conversationId` for 5 minutes after the last exchange
+(the last six exchanges, in memory only).
+
+Measured against a fake model that sends its first token after 360 ms (what the proxy's
+`claude-haiku-5-5` took) and the rest 60 ms later: a fact from the prompt or a device
+command answers in about 0.42 s, a fact needing one tool in about 0.85 s. The lane itself
+adds about 3 ms.
+
+### The Voice chat
+
+Every exchange is appended to one chat, `kind: 'voice'`, id `voice`, title Voice
+(`chat/voice-chat.ts`): his words as a voice message, Totem's spoken answer as the reply,
+and on a hand-off's answer the chat it started (`handoffThreadId`). It never waits on the
+owner, and an exchange does not move it to the top of the chats list (`updatedAt` is left
+alone; it is listed by when it was made). **It is written only by the bridge**: a client's
+turn, queued message, steer, delete or title regeneration is refused (403, `isVoiceChat` in
+`bridge.ts`), a client cannot change its kind, file it in a project or make another, nor
+create the id `voice` before the first exchange (and plant messages in it), and a rename is
+fine. Every check compares the id lower-cased: the deploy host's filesystem (APFS) is
+case-insensitive, so `Voice` is the same file; a client write under another spelling is
+refused.
+Once a day, on the job tick, messages older than 30 days are dropped; nothing else in the
+chat is touched.
+
+**No agent tool returns it.** The transcripts stay in the Voice chat for 30 days:
+`totem_threads_list` leaves it out, `totem_threads_read`, `totem_totems_ask` and
+`totem_totems_invite` answer "no chat with id voice", and the search index skips it (so
+`search__everything` never returns it; the owner still opens the chat itself). That is a
+limit on the tools, not a boundary: an agent holds the bridge secret and runs as the
+bridge's user, so it could read the chat's file or `GET /api/threads/voice` (AGENTS.md →
+"Agents can read what the bridge's user can read").
+
+## Voice test (desktop app, `home/voice-test.ts`)
+
+The whole voice experience from the Mac before a satellite is on the nightstand: talk, hear
+the answer the way the speaker would play it, and see how long each stage took. **Desktop
+app only**: the Devices card on the Home tab has a Voice test button when the page runs in
+the desktop app (`desktopChrome()`), shown while HA is down too so the overlay can say so.
+It takes over the window (not macOS full screen); Esc or × closes it.
+
+**The real pipeline, not a mock.** The overlay captures the Mac's microphone (the app's one
+shared mic, `chat/recorder.ts`, with echo cancellation, noise suppression and gain on),
+resamples it to 16 kHz mono 16-bit PCM (`web/src/home/voiceTest/pcm.ts`) and streams it in
+50 ms chunks over one WebSocket, `/api/home/voice-test/ws` (`home/voice-test-http.ts`).
+The bridge runs `assist_pipeline/run` over the HA client's one socket (`client.stream()`:
+events on the command's own id, `sendBinary` for audio frames prefixed with HA's
+`stt_binary_handler_id`; an empty frame ends the audio), from `stt` (or `wake_word`) to
+`tts`, on the pipeline picked: **Totem** by default, any other HA has (Local only…).
+Audio sent before HA names its handler is held (5 s at most) and sent after it; a run is
+capped at a minute.
+
+- **Hold to talk** (Space or the orb): asks HA to leave its VAD off (`no_vad`), so only the
+  release ends the words. An HA whose schema refuses `no_vad` for a run starting at `stt`
+  is asked again without it, once per bridge process (its VAD then runs too).
+- **Tap to talk**: one press; HA's own end of speech (`stt-vad-end`) ends the turn. A reply
+  that asks a follow-up (`continue_conversation`) opens the mic again with the same
+  conversation, as the satellite does.
+- **Hey Totem**: offered only when the picked pipeline has a wake word engine in HA itself
+  (`wake_word_entity` naming a live `wake_word.*`). A Voice PE wakes on the device, so this
+  is usually hidden. Totem builds no wake word model. A listening window nobody spoke into
+  (HA's `wake-word-timeout`) is not a turn: nothing is kept or shown as failed, and it listens
+  again at once (`wakeTimedOut` in `turn.ts`).
+
+Space talks unless a text field has focus; a checkbox, slider or select never swallows it.
+Leaving the window with Space held counts as letting go. Every turn has the overlay's own id,
+which the bridge echoes on everything about it, so a stopped run's last word never lands on
+the next turn.
+
+**What reaches the browser.** Each HA event is cut down to the fields the overlay draws
+(`publicEvent`), every text scrubbed of the tokens the client knows. The answer's audio is
+given an id of Totem's own (kept 10 minutes, at most 40) and fetched through
+`GET /api/home/voice-test/audio/<id>`; HA's `tts_proxy` address, and anything that is not one
+on HA itself, never leaves the bridge. The HA token is in nothing the browser receives.
+
+**Hearing it.** "Output sounds like" runs the answer (and the room noise) through WebAudio
+filters, labelled as approximations (`web/src/home/voiceTest/sound.ts`): Raw; Voice PE
+built-in speaker (two high-passes at 250 Hz, low-pass at 7 kHz, +3 dB at 1.8 kHz); Creative
+Pebble V2 (gentle high-pass at 90 Hz, low-pass at 16 kHz). **Room noise** plays the
+brown-noise loop the alarms use (`DEFAULT_BROWN_MEDIA`, resolved through HA's
+`media_source/resolve_media` and fetched by the bridge from `/media/local/…`,
+`GET /api/home/voice-test/noise`, read from HA each time and never kept by the bridge; the
+overlay keeps its copy for the session) quietly under the session, ducked to a
+quarter while an answer plays. **Play on <speaker>** (only while `HOME_SATELLITE_ENTITY` is set)
+sends the answer to the speaker alarms ring on (`alarmTargets()`) as `media_player.play_media`
+of HA's own `media-source://tts/…` id, through the home service's `callService`
+(`POST /api/home/voice-test/speaker`), so the allowlist and the audit apply.
+
+**What happened, and how fast.** A strip of stages from HA's events: wake word, listening
+(to his release or HA's end of speech), speech to text, thinking (the conversation agent),
+text to speech, then Response (end of his words to the answer's audio ready) and Heard back
+(end of his words to the first sound here, or to the speaker being told). Stage times are
+HA's own timestamps, moved onto the bridge's clock by the smallest receive delay seen, so a
+release lines up with them (`timeline` in `home/voice-test.ts`). It names who answered:
+**Home Assistant (local intent)** (`processed_locally`), **Totem voice lane** (an agent whose id
+or name says Totem), Home Assistant's own agent, or another by name. The session's turns are
+kept in the overlay (30), each opening to its stages and a Play again while HA keeps the file.
+
+A denied microphone ("Allow it in System Settings → Privacy & Security → Microphone"), an HA
+that does not answer, a dropped socket and a pipeline error are each said in words, with Try
+again where that helps.
+
+**Who may talk.** The socket opens for what `/api/home/*` takes (a signed-in session from this
+host, or the bearer subprotocol), but **starting a run takes a session or the approval code**
+(`totem.approval.<b64>` in the subprotocol list), never the bearer alone, as driving the chat's
+browser does. Assist acts on whatever HA exposes to it, which can be more than
+`home/allowlist.ts` lets through (a lock, a cover, a thermostat), so the bearer every agent
+holds must not be able to speak to it. The socket says so up front (`ready`), and the overlay
+explains it, with Check again (a new socket, a new answer); a refusal later in the session,
+once a code is replaced or a session ends, turns the overlay back to that card (headed
+"Update the approval code" when the code is the problem). A cookie session is checked again on
+every message. An HA pipeline's own refusals (kebab-case codes such as `wake-engine-missing`)
+are the request's problem, not HA's health, so they never count against the `home-assistant`
+source.
+
+## Alarms (`home/alarms/`)
+
+Alarms ring from Home Assistant alone (design invariant 1). Totem edits them, keeps the mirror,
+and backs HA up. Nothing about a ring waits on Totem: if the Totem host is off, HA still rings.
+
+**The spec** (`home/alarms/spec.ts`): `time` (`HH:MM`, on HA's clock), either `days` (`mon`…`sun`) or a
+one-off `date`, `label` (≤ 60 chars, spoken), `sound` (`tone`, `brown`, or `spotify` with a Music
+Assistant `playlist`), `volume` (`start`, `max`, `rampMinutes`), `escalate` (`afterMinutes`,
+`lights`), `sunrise` (`minutes` before, `lights`), `snooze` (`minutes`, `max`), `dismiss` (`lights`,
+`weather`, `calendars`, `playlist`), `skipAway` (default on), `phoneAlert` (default off),
+`skipNext`. Only known fields; entity ids canonical and in their own domain; no text HA could read
+as a template (no braces, `%` or `#` in a label or playlist). Raw HA config is never accepted.
+An id may not end in `_sunrise`, `escalate.afterMinutes` is at most 45, and a one-off whose date
+and time have passed is refused rather than armed to never ring.
+
+**Time zone**: alarms ring on HA's clock, so every ring time is read in HA's own `time_zone`
+(`/api/config`, read on each sync). If Totem's zone differs, `GET /api/home/alarms` says so in
+`timeZone.note` and the bedtime check names it.
+
+**Compiled** (`home/alarms/compile.ts`, pure and deterministic; HA stores and returns it
+unchanged, so a re-sync compares byte for byte): each enabled alarm is the automation
+`totem_alarm_<id>` (alias `Totem alarm <id>`, so HA names it `automation.totem_alarm_<id>`) with
+one trigger, the ring, then the day or date condition, `skipNext`, the away-day check and
+`script.turn_on` of the shared ring script with the alarm's options as variables. A one-off turns
+its own automation off when it fires, in HA. The sunrise ramp is its own automation,
+`totem_alarm_<id>_sunrise`, triggered at the ring's own instant less the ramp
+(`as_timestamp(today_at('HH:MM') [+ 1 day]) - minutes*60`, so a spring-forward night never starts
+it at the ring itself; a ramp that starts the evening before checks the alarm's day, not the
+trigger's), so the ring automation's `last_triggered` is HA's record of the ring alone. Every
+automation has `initial_state: true`: HA restores on/off by entity id, so an alarm re-created
+under the id of a one-off that turned itself off would otherwise stay off.
+
+**The trigger rings once on DST nights.** HA's plain time trigger skips or doubles a time a DST
+night skips or repeats, so the trigger is a template,
+`{% set t = as_timestamp(today_at('HH:MM')) %}{{ t <= as_timestamp(now()) < t + 3600 }}`, which
+turns true once a day and fires then. `today_at` resolves a skipped time past the gap (02:30 on a
+spring-forward night rings at 03:30) and a repeated one to its first occurrence, the way
+`instantOn` does, so the backup expects the ring when HA makes it. Compared as instants, so the
+spring-forward hour is never empty. A trigger set up while its template is already true (HA
+restarting, an automation rewritten at 06:42 for 06:30) does not fire: a late ring is the
+backup's to make. `spec.test.ts` steps both nights and midnight minute by minute.
+
+**The ring script** `script.totem_alarm_ring` (Totem installs it and puts it back whole if it
+differs, `RING_SCRIPT_VERSION`): fires `totem_alarm_ringing`; starts the sound; ramps the volume
+every 10 s; after `escalate.afterMinutes` plays the harsher escalation tone
+(`media-source://media_source/local/totem/alarm-tone-escalate.flac`, which the infra stack ships
+beside the tone; the ordinary tone if it does not start) at full volume and turns the
+escalation lights to 100%; waits for `totem_alarm_command` (`{ action: 'snooze' | 'dismiss',
+alarm_id? }`, no id meaning whichever rings); a snooze (up to `snooze.max`, then ignored) stops the
+sound, fires `totem_alarm_snoozed` and rings again after `snooze.minutes`; a dismiss (or 60 minutes
+of ringing) fires `totem_alarm_dismissed` and, on a dismiss, runs the dismiss actions: lights,
+"Good morning" with the weather and today's calendar spoken through the satellite (Piper), and a
+playlist. **An alarm never depends on Music Assistant**: a Spotify alarm plays through Music
+Assistant only when its player is available and gets 8 s to start; otherwise, or for `tone` and
+`brown`, a file from HA's media folder plays straight on the speaker (`HOME_ALARM_TONE_MEDIA`,
+default `media-source://media_source/local/totem/alarm-tone.flac`; brown noise is
+`/media/brown-noise/brown-noise-loop.flac`), with 5 s to start; if nothing plays, the satellite
+announces the alarm out loud every step (HA's chime and Piper, no media at all). Every step checks
+the sound is still playing: a file that ended or a player that dropped out is started again, and
+if it stays silent Music Assistant falls to the local file and the file to the announce. While
+nothing plays and there is a speaker, each step tries the local file again before announcing. Voice snooze and
+dismiss are HA intents that fire `totem_alarm_command` (infra repo). "Skip tomorrow's alarm"
+fires it with `action: 'skip_next'`: Totem skips the next ring of the named alarm, or, with
+several alarms, only the first of them to ring, but only a ring due before the end of tomorrow on
+HA's clock (on a Friday evening
+it never skips Monday's); an unknown alarm id is refused, not redirected; a one-off is disarmed
+rather than skipped. Each outcome, including "No alarm tomorrow to skip", is a `home.alarm-skip`
+push saying which ring it skipped (and, when the alarm already had a skip for another day, that
+this replaces it and that day rings again; a repeat says it was already skipped), and is audited as `home.alarm.skip_next` by `home-assistant`.
+It re-compiles HA's automation, so it needs Totem up to take effect.
+
+**The narrow write path**: the generic Home paths refuse `automation.totem_alarm_*`,
+`script.totem_alarm_*` (by entity, by its own name, and in an automation; `script` calls must
+name their entities) and `input_text.totem_*` (above). The engine writes them itself, only config
+it compiled from a stored, checked spec. A re-sync (on every change, every connect and reconnect)
+writes what differs, re-enables an enabled alarm whose automation is off, and deletes only
+automations Totem created (the mirror's `installed`, recorded before each write) for alarms
+deleted or disabled. Any other `totem_alarm_*` automation is left alone: a new alarm whose id
+would land on one is refused (409), and a mirrored one is reported in `sync.conflicts`, never
+overwritten. A one-off HA fired and turned off while Totem was away is disarmed in the mirror.
+Hourly, the next alarm's automation and the ring script are checked; if either is missing,
+switched off or unavailable in HA they are put back (audited `home.alarm.repair`), looked at again,
+and the owner is told (outside quiet hours) whether that worked. A sync HA refused is tried again
+on the next tick while HA is connected. A subscription HA refuses on a live socket drops the
+socket, so the reconnect subscribes everything again (`reconnected`).
+
+**The mirror** is `data/home-alarms.json` (atomic writes, 0600): the specs, `installed`, the last
+away days written, the last bedtime check, and per alarm when it was armed, the last ring HA
+reported and the backup's attempts and ring. A file that does not parse is left alone and writes
+refuse until it is fixed.
+
+**Away days**: the next 14 away day keys (`away/`) go to `input_text.totem_away_days`,
+comma-separated, on the job tick, only when they differ from what HA holds. An alarm with
+`skipAway` does not ring on a day listed there; a stale or empty helper fails toward ringing. The
+engine creates the helper (HA's `input_text/create`, `max: 255`, audited `home.alarm.away_helper`)
+when it is missing and widens one it created; one defined in HA's YAML with a smaller `max` is
+reported in `away.reason`.
+
+**Backup** (`home/esphome.ts`): Totem trusts HA's own record of a ring, never its own model of
+HA's schedule. HA rang an occurrence when Totem heard its `totem_alarm_ringing`. While Totem's
+event stream was up across the ring time, nothing else counts: an automation that fired into a
+missing or broken ring script made no sound, and its `last_triggered` must not hide that. Across a
+gap in the stream (Totem or the connection was down, or the socket has gone quiet past a ping and
+its timeout, which may be a dead socket nobody noticed), HA rang when the ring automation fired
+from 30 s before the ring time (clock skew; HA is never early) to 3 minutes after **and** the ring
+script ran (its `last_triggered` since then, or a start in HA's logbook). The automation's firing is its
+`last_triggered`, read fresh from HA, or, when that was lost (HA killed before saving its restored
+state, which it does only on a clean stop or every 15 minutes), the trigger in HA's logbook,
+which its recorder commits within seconds. **HA restarting mid-ring** kills the ring script:
+back within an hour of a ring with no `totem_alarm_dismissed` heard and the script off, HA's
+logbook decides by order. The recorder setup Totem Home ships keeps `script.totem_alarm_ring`'s
+entries: the script going `off` before HA's first `stopped` or `started` since the script started
+means the ring ended in HA (dismissed, or stopped by hand), and it is marked ended and never
+revisited, so a later restart cannot bring back an alarm the owner dismissed while Totem could not
+hear; a `stopped` or `started` first means HA went down with it ringing, and the backup rings it
+once (pushed as "stopped: Home Assistant restarted while it rang"); if it was snoozed then, it
+rings when the snooze ends (from the `seconds` of `totem_alarm_snoozed`; an older script's
+rounded `minutes` otherwise). Neither yet (HA still starting: a slow integration holds its
+`started` back) is asked again next tick, as is a logbook read that fails. A recorder that keeps
+nothing of the script falls back to "HA stopped or started since the ring", and believes its
+absence only once `/api/config` has said `RUNNING` on two ticks in a row. This keeps a gap on
+Totem's side alone, when the owner may have dismissed it in HA meanwhile, from ringing twice. 60 s after an armed alarm's time with neither, Totem rings the
+satellite directly over the ESPHome native API: full volume, its built-in tone as an
+announcement, again every 30 s for up to 15 minutes or until snoozed or dismissed, from Totem or
+from HA (`totem_alarm_command` or `totem_alarm_dismissed` naming the alarm or none). If HA is
+unreachable at that check, Totem waits for it until 3 minutes after the ring time, reads its
+record once it is back, and rings only if HA still has not. A ring time before the alarm was
+armed (created at 06:42 for 06:30, an edit that changed when it rings or whether it skips away
+days, or today becoming or ceasing to be an away day; a new label does not count) is not a missed
+ring. A test ring still playing is stopped so the real one starts at full
+volume. Each attempt is
+counted before it rings and only a ring that was sent ends them, at most three, so a second tick
+or a restart never rings the same alarm twice; it pushes `home.alarm-missed` once (on the ring,
+or after the third failure) and audits each attempt as `home.alarm.backup`. Rings are found by
+stepping day keys and resolving each day's wall-clock time once in HA's zone, the same instants
+the trigger fires at. `POST /api/home/alarms/test-backup` rings the satellite for 15 s (an
+approval route, low: a session or the code).
+The tone is a WAV Totem generates and serves itself at
+`/api/home/alarms/ringer-tone.wav`, before the auth gate, only on a 30-minute signature made in
+this process, at `HOME_RINGER_URL` or else this machine's address on the route to the satellite.
+The ESPHome protocol is `@2colors/esphome-native-api` (pinned), loaded only when the backup rings:
+it implements the Noise handshake and the post-2025.8 auth rules against real devices, which a
+hand-written client could only be tested against a fake for. The key is a Noise pre-shared key:
+it never crosses the network, stays out of `process.env` like the HA token, and is scrubbed from
+errors.
+
+**Bedtime check**: at `HOME_BEDTIME_CHECK` (within 30 minutes after it, once a day, remembered in
+the mirror), when an alarm is armed for the next 18 hours, Totem checks that HA is connected, the
+satellite is available and the speaker is available, not muted and not at zero volume, that the
+backup is set up, reaches the satellite and can fetch its tone from this machine, and that HA and
+Totem agree on the time zone. Only if something is wrong does it
+speak a warning on the satellite and push `home.bedtime` (deduplicated per night), and never during quiet hours (design
+invariant 4): set the check before they start.
+
+**Phone alert** (`phoneAlert`, off by default): a `home.alarm` push when the alarm first rings, not
+on snooze rounds, opening `/home/alarms#<id>`. `home.alarm` and `home.alarm-missed` override quiet
+hours and are sent as time-sensitive on the iPhone (`timeSensitive` in `notify/categories.ts`,
+`interruption-level` in the APNs payload; the app needs the Time Sensitive Notifications
+capability to break through a Focus).
+
+| Route | What |
+|---|---|
+| `GET /api/home/alarms` | `{ alarms, nextAlarm, sync, away, timeZone, backup }`; each alarm with `summary`, `nextAt`, `backupRinging`, and `ring` (`{ state, at, snoozes }`, its last `alarm` event within 60 minutes, kept in memory; else null) |
+| `POST /api/home/alarms` | Create (409 when the id exists) |
+| `GET/PUT/DELETE /api/home/alarms/:id` | One alarm; PUT edits, keeping fields it does not name |
+| `POST /api/home/alarms/:id/(snooze\|dismiss)` | Sent to the ring script as `totem_alarm_command`; stops a backup ring |
+| `POST /api/home/alarms/:id/skip-next` | `{ skip }`: skip only the coming ring, cleared once its day passes |
+| `POST /api/home/alarms/test-backup` | Ring the backup on the satellite for 15 s (`APPROVAL_ROUTES`, low) |
+
+The SSE stream carries `alarm` events (`{ alarm: { id, state, at, snoozes } }`; `ringing`,
+`snoozed`, `dismissed`, `backup`, `missed`) and `alarms` after an edit. The snapshot's `nextAlarm`
+is `{ id, label, at, timeZone }` (`timeZone`: the zone it rings in, HA's). Agents get `totem_home_list_alarms`, `totem_home_set_alarm` (a spec, never
+config) and `totem_home_delete_alarm` (`home__*` in the gateway). Writes are audited once as
+`home.alarm.set|delete|skip_next|snooze|dismiss|backup`; a refused spec is one `denied` line.
+
+| Setting | What |
+|---|---|
+| `HOME_MA_PLAYER_ENTITY` | The Music Assistant player Spotify alarms use; unset, Spotify alarms play the local tone |
+| `HOME_ALARM_TONE_MEDIA` | The tone in HA's media folder (default above) |
+| `HOME_BEDTIME_CHECK` | `HH:MM`; unset, no bedtime check |
+| `HOME_SATELLITE_HOST` | The satellite's host name or address for the backup ringer; unset, no backup ring (the missed push still goes out) |
+| `HOME_SATELLITE_KEY` | The satellite's API encryption key (base64, from its ESPHome `api: encryption: key`) |
+| `HOME_RINGER_URL` | Optional: Totem's base URL as the satellite reaches it, when the route-picked address is wrong |
+
+**HA restarting**: a clean stop is what saves the restored state alarms rely on (each
+automation's `last_triggered` and on/off). The infra stack gives HA `stop_grace_period: 2m`, so
+Docker does not kill it at its default 10 s; Totem does nothing special when HA stops.
+
+**Taking alarms out**: the alarms live in HA, so reverting or uninstalling Totem leaves them
+ringing. To remove them, delete every alarm in Totem first (it deletes its automations), or in
+HA: Settings → Automations, delete each `Totem alarm …` automation (`totem_alarm_*`, including
+the `… sunrise` ones); Settings → Scripts, delete `Totem alarm ring`; Settings → Helpers, delete
+`Totem away days`. Totem never deletes them on its own once it is gone.
+
+## Admin (`home/admin.ts`, `/home/admin`)
+
+Home Assistant's own settings, from the Home tab (the wrench in the room's head) and from the
+iPhone app's Home (the same wrench; `home/admin` and `home/integration` sheets). The design is
+§6 and invariant 6: **only the owner**. Every write is in `APPROVAL_ROUTES` (low: a signed-in
+session, or the approval code with the bearer, never the bearer alone), `home/admin-http.ts`
+refuses any write the table does not gate (so a route added there and forgotten in the table
+fails shut), every write is audited once (`home.admin.*`, with the field names of a flow step
+but never their values), and no gateway or `/mcp` tool reaches any of it. `/api/home/call` still
+refuses the `zha`, `backup` and config domains.
+
+| Route | What |
+|---|---|
+| `GET /api/home/admin/registry` | Areas, devices and entities to place and name: no location (the snapshot's rules), no service devices (Sun, Backup), no config or diagnostic entities |
+| `GET /api/home/admin/zigbee` · `POST …/zigbee/permit` `{ duration }` | HA's `zha.permit` **service** over REST for 0–254 s (0 stops; HA has no `zha/permit` command, and its `zha/devices/permit` is per device); `until` and `secondsLeft` (the bridge's count, so no clock skew) for the countdown; the devices ZHA added since (`device_registry_updated` creates, a minute's grace for a slow interview), only ZHA's, each dropped once named or placed or five minutes after its own window closed, a new window or not (pairing several in a row); the duration must be a number; `zha` says `loaded`, `not_loaded` (with why) or `missing` |
+| `GET /api/home/admin/integrations` | What HA can add (`flow_handlers`, which lists only core integrations, plus every custom (HACS) integration `integration/descriptions` lists with a config flow, helpers excepted; named from `integration/descriptions`, a brand's integrations flattened), what is configured (`needsReauth` when HA waits on a sign-in for it, a reauth flow, which is finished in HA), and `discovered`: flows HA started itself from a discovery source (`config_entries/flow/progress` with a source like `usb`, `zeroconf`, `dhcp`, `bluetooth`; never `reauth`, `import` or `user`) to continue |
+| `POST …/flows` `{ handler }` · `GET/POST …/flows/:id` `{ input }` · `POST …/flows/:id/abort` | HA's config flow (REST in HA: `/api/config/config_entries/flow`), each step with HA's English strings for it (`frontend/get_translations`, config and selector, the handler's and `homeassistant`'s). **The GET is an approval route too**: HA answers it by running the step again (`async_configure`), which can move a flow on, so both clients send the code with it. A `serial_port` field comes with the ports HA sees (`usb/list_serial_ports`) as `choices` |
+| `POST …/areas` `{ name }` · `POST …/areas/:id` `{ name }` · `POST …/areas/:id/delete` | Create, rename; delete only when nothing is in it, hidden things included (409 `not_empty`); each area carries `count` and `hidden`, so the screens show "1 hidden item" and offer Delete exactly when the bridge allows it |
+| `POST …/devices/:id` · `POST …/entities/:id` `{ name?, areaId? }` | `name_by_user` / `name` (empty puts HA's own back) and the area (an entity's `null` follows its device) |
+| `GET …/voice` · `GET …/voice/voices?engine=&language=` · `POST …/voice/:id` | The assist pipelines with their choices (conversation agents, STT and TTS engines, a TTS engine's voices); a change is merged onto the pipeline and written whole. **The name never changes** (the STT fallback in totem-home's voice runbook finds `Totem` and `Local only` by name), nor the wake word. **Those two are protected** (`role` `main`/`local`): speech to text never set to none on either, `Local only` keeps HA's own agent (`conversation.home_assistant`; the screens show it with why, not a picker), and any other engine change on them is refused with 409 `confirm_fallback` (naming the other pipeline) until the request carries `confirm: true`, which the screens send after asking. A speech-to-text, conversation or text-to-speech language the engine does not list is refused on every pipeline (`unknown_language`, naming the engine); a new engine that lists the same language under another spelling of its base (`en` → `en-US`) takes that spelling |
+| `GET …/system` · `POST …/backup` | HA, Music Assistant and the voice satellites' versions with "update available" (their `update.*` entities), every other update HA offers, the last backup's time and size; back up now with HA's automatic-backup settings when it has them, else one local backup. The screens call it done when HA's backup manager is idle again **and** its newest backup is another one (never the count, which retention keeps level), failed when HA is idle again with none after being seen busy or its last job (`lastEvent`) newly says failed ("The backup didn't finish: see Home Assistant's backups page"), stop looking once the page is left, and hold the button while HA is backing up |
+
+Errors from these routes are `{ error: { message, code, details? } }`, the shape the clients' `api()`
+reads. A registry write HA refuses as invalid (`invalid_info`/`invalid_format`: an area name taken, an
+area on an entity that takes its device's name) is a `400 invalid_input` with HA's own words, never a 502. HA 2026.11 refuses a step's input with a 400 whose body is `{ errors: { <field>: "…" } }` or
+`{ errors: { base: ["… at '<path>'"] } }` (recorded: `web/src/home/admin/fixtures/errors.json`); the
+bridge passes it on as a `400 invalid_input` with `details.errors`, and `flowErrors` puts
+each on the field it names (a path's deepest field), the rest as one line ("Home Assistant didn't
+accept that: …"), never as raw JSON. Voluptuous's commonest words become the owner's ("expected int"
+→ "Enter a whole number", `ownerWords`); anything else stays as HA wrote it. A field's error is an
+alert, and on the web focus moves to the first refused field; the app reads them out. The flow stays where it was, and what was typed stays.
+
+**Decisions from review (#329, round 2):**
+- *A flow Home Assistant started itself is never aborted by Totem*, as HA's own frontend leaves it:
+  leaving it, or its button (Close, not Cancel), leaves it waiting in HA. A flow Totem started is
+  aborted when left any way but finishing it (Back, another page, the app's sheet swiped away,
+  and on the web closing or reloading the page: on `pagehide` a keepalive POST to the same abort
+  route, with the same bearer and approval code, best effort);
+  the app's admin screen reads the integrations again however the sheet closes.
+- *Found by Home Assistant means a discovery source only*: a reauth flow marks its integration
+  "Needs signing in again" instead, and is finished in HA.
+- *Just joined keeps an unnamed device for its five minutes even when a new window opens*; a
+  named or placed one leaves at once.
+- *Custom integrations can be added from Totem* (round 3): HA's `flow_handlers` leaves them out, so
+  the bridge adds those `integration/descriptions` lists under `custom` with a config flow. **Helpers (Template, Group, …) stay in HA's own UI for v1**: `flow_handlers` is read
+with `type=integration`, so they are not offered; the Template steps in the fixtures are there only
+because they exercise the renderer (a menu, sections, unknown selectors).
+
+**The renderer.** Every config-flow step is drawn by one model, `web/src/home/admin/flowModel.ts`
+(byte for byte at `mobile/src/lib/home/admin/`, `mobile/src/lib/home/adminShared.test.ts`):
+HA's serialized voluptuous `data_schema` (string, integer and float with their range, boolean,
+select, multi-select, constant, and `expandable` sections) and the selectors integrations use
+(`text` with its types and password, `number`, `boolean`, `select` with translated options,
+`entity`, `area`, `device` with their filters, `duration`, `location`, and `serial_port` as a pick
+list of the bridge's `choices` with a typed path as the fallback) become fields; any other
+selector is a text field with a note saying so. A multi-select with custom values and nothing to
+pick from is typed one per line. When HA shows the same form again with an error, what was typed
+stays (`carryValues`); HA's 400 for malformed input (`@ data['x']`) lands on that field
+(`errorField`). HA's `inline code` is drawn in a monospace face (`inlineParts`). A string field whose name says password is one,
+as HA's own frontend does. Field errors, the base error, `description_placeholders`, and the
+`form`, `menu`, `external`/`external_done` (open the URL; the web looks again when the tab is
+back in focus, the app when it is; "I've finished" asks), `progress` (asked again every 2 s),
+`create_entry` and `abort` steps (`missing_credentials` says to add application credentials in
+HA). An `external` URL that is not http(s) is dropped on the bridge. The web draws it with
+`FlowForm.tsx`, the app with `features/home/admin/FlowForm.tsx` (choices in the picker sheet).
+Its tests run against steps recorded from a throwaway HA 2026.11 (`web/src/home/admin/fixtures/
+flows.json`: Met.no, Spotify, Govee, Philips Hue, ZHA, Template), so a new HA shape shows up as
+a failing fixture, not in the owner's hands.
+
+**Owner steps**: none to switch it on. Installing an update still happens in HA or on its host;
+Totem only says one is out. An OAuth integration (Spotify) needs its application credentials in
+HA first, and its sign-in redirects through `my.home-assistant.io` to HA, so finish it on a
+device that reaches HA.
+
+## Testing
+
+`home/testing/fake-ha.ts` is an in-process Home Assistant (a real HTTP server and WebSocket
+on 127.0.0.1, HA 2026.10 shapes) with a bedroom of lights, a scene, a Voice PE satellite and
+speaker, and two automations. Add entities with `addEntity`, change them with `setState`
+(fires `state_changed`), fire any event with `fireEvent`, script a WebSocket command with
+`onCommand(type, fn)` or a service with `onService('domain.service', fn)`, and drop every
+socket with `dropConnections()`. `calls`, `requests` and `commands` record what Totem asked.
+It answers only WebSocket commands HA 2026.11 has (`home/testing/ha-ws-commands.json`, grepped
+from the HA image as its `_about` says; the fake refuses any other at runtime, scripted ones too, and
+`home/admin.test.ts` checks `home/admin.ts` against it, since the fake once answered a `zha/permit`
+HA never had; remake it the same way when moving to a newer HA).
+`adminHome()` adds what the admin screens read (Music Assistant, a phone whose entities are
+location, firmware updates); the fake answers the registries' writes, the `zha.permit` service
+(`permitted`, `joinDevice()`), `config_entries/flow/progress` (`discovered`), `usb/list_serial_ports`
+(`serialPorts`), config flows over REST (`onFlow(handler, ({ input, n }) => step)`),
+the pipelines and the backups. `home/admin.test.ts` runs the admin against it.
+It also runs `assist_pipeline/run` (`voiceScript` sets what the next runs hear, answer and how
+slowly; `audioFrames` records every binary frame; `refuseNoVad` plays an HA whose `stt` input
+takes only `sample_rate`), serves the answer at `/api/tts_proxy/<token>` and the brown noise at
+`/media/local/…` with an `authSig`; `home/voice-test.test.ts` runs the Voice test against it.
+Tests never reach the network. `home/bridge.test.ts` boots a real bridge and the real
+gateway against it. `home/voice/voice.test.ts` drives the voice lane with a fake model (an
+injected `fetch` streaming scripted SSE); `home/voice/voice-bridge.test.ts` boots a bridge
+with a fake model server and a fake `claude` to check the token, the Voice chat and the
+hand-off chat.
+
+A shadow-checkout bridge test names its `HOME` directory `user-home`: `home/` is this module,
+already symlinked into the checkout.

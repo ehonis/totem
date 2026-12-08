@@ -10,15 +10,18 @@ import { Hi, ChevronLeftIcon, ClipboardDocumentIcon, WarnIcon } from '../icons'
 import './fleet.css'
 import ChatAbout from '../chat/about/ChatAbout'
 import { fleetDeviceContext } from '../chat/about/context'
+import { NAV_ICONS } from '../navIcons'
 
 // The Fleet tab: the owner's machines as a health page — up or down, how long,
 // what they are doing, what they draw and what that costs. The machine Totem runs
-// on reports itself; others run fleet/agent.mjs. A machine's detail (/fleet#<id>)
+// on reports itself; others run fleet/agent.ts. A machine's detail (/fleet#<id>)
 // is btop in a browser: cores, memory, disks, network and the process list, which
 // the machine only sends while the page is open. docs/fleet.md.
 
 const LIST_MS = 5000
 const DETAIL_MS = 3000
+/** While the window is not focused (another app in front), every poll here slows to this. */
+const UNFOCUSED_MS = 15_000
 
 const HEALTH_LABEL: Record<Health, string> = { ok: 'Healthy', warn: 'Needs a look', bad: 'Trouble', down: 'Offline' }
 
@@ -26,14 +29,21 @@ function usePoll(fn: () => Promise<void>, ms: number, key: unknown) {
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
+    // The armed wait is the unfocused one: focus coming back reads at once instead.
+    let slow = false
     const tick = async () => {
+      slow = false
       if (!document.hidden) await fn().catch(() => {})
-      if (!stopped) timer = setTimeout(tick, ms)
+      if (stopped) return
+      slow = !document.hasFocus() && ms < UNFOCUSED_MS
+      timer = setTimeout(tick, slow ? UNFOCUSED_MS : ms)
     }
     tick()
     const onShow = () => { if (!document.hidden) fn().catch(() => {}) }
+    const onFocus = () => { if (slow && !stopped) { clearTimeout(timer); slow = false; timer = setTimeout(tick, 0) } }
     document.addEventListener('visibilitychange', onShow)
-    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onShow) }
+    window.addEventListener('focus', onFocus)
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onShow); window.removeEventListener('focus', onFocus) }
   }, [ms, key]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -70,10 +80,12 @@ function rateLabel(s: FleetStatus) {
   return `${r.centsPerKwh.toFixed(2)}¢/kWh, ${where}`
 }
 
-export default function FleetView({ onAuthError, deviceId, onOpen }: {
+export default function FleetView({ onAuthError, deviceId, onOpen, onOpenScreen }: {
   onAuthError: () => void
   deviceId: string | null
   onOpen: (id: string | null) => void
+  /** Opens the Screen page (this machine's desktop); absent when the screen is off or on a phone. */
+  onOpenScreen?: () => void
 }) {
   const [status, setStatus] = useState<FleetStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -89,7 +101,7 @@ export default function FleetView({ onAuthError, deviceId, onOpen }: {
   }, [fail])
   usePoll(load, LIST_MS, deviceId ? 'detail' : 'list')
 
-  if (deviceId) return <DeviceView id={deviceId} status={status} onBack={() => onOpen(null)} onAuthError={onAuthError} onChanged={load} />
+  if (deviceId) return <DeviceView id={deviceId} status={status} onBack={() => onOpen(null)} onAuthError={onAuthError} onChanged={load} onOpenScreen={onOpenScreen} />
 
   const shown = status?.devices.filter((d) => !d.hidden) || []
   const hidden = status?.devices.filter((d) => d.hidden) || []
@@ -124,7 +136,7 @@ export default function FleetView({ onAuthError, deviceId, onOpen }: {
               </section>
               {shown.length === 0 && <div className="muted dev-none">No readings yet. This machine reports within a few seconds.</div>}
               <div className="fl-grid">
-                {shown.map((d) => <DeviceCard key={d.id} d={d} onOpen={() => onOpen(d.id)} />)}
+                {shown.map((d) => <DeviceCard key={d.id} d={d} onOpen={() => onOpen(d.id)} onOpenScreen={d.local ? onOpenScreen : undefined} />)}
               </div>
               {hidden.length > 0 && (
                 <div className="muted fl-hidden">
@@ -141,11 +153,33 @@ export default function FleetView({ onAuthError, deviceId, onOpen }: {
   )
 }
 
-function DeviceCard({ d, onOpen }: { d: FleetDevice; onOpen: () => void }) {
+// The Screen page (the desktop of the machine Totem runs on) is opened from that
+// machine's card and page, not the rail.
+function ScreenButton({ onOpen, className = '' }: { onOpen: () => void; className?: string }) {
+  return (
+    <button type="button" className={`btn ${className}`.trim()} onClick={onOpen} title="Remote desktop of this machine">
+      <Hi icon={NAV_ICONS.screen} size={15} /> Screen
+    </button>
+  )
+}
+
+function DeviceCard({ d, onOpen, onOpenScreen }: { d: FleetDevice; onOpen: () => void; onOpenScreen?: () => void }) {
+  const card = <DeviceCardBody d={d} onOpen={onOpen} screen={!!onOpenScreen} />
+  if (!onOpenScreen) return card
+  // A sibling over the card's head, not inside it: a button can't hold a button.
+  return (
+    <div className="fl-card-wrap">
+      {card}
+      <ScreenButton onOpen={onOpenScreen} className="compact fl-card-screen" />
+    </div>
+  )
+}
+
+function DeviceCardBody({ d, onOpen, screen }: { d: FleetDevice; onOpen: () => void; screen: boolean }) {
   const n = d.now
   const memPct = n?.mem.total ? (n.mem.used / n.mem.total) * 100 : 0
   return (
-    <button type="button" className={`card fl-card fl-${d.health.level}`} onClick={onOpen}>
+    <button type="button" className={`card fl-card fl-${d.health.level}${screen ? ' fl-has-screen' : ''}`} onClick={onOpen}>
       <div className="fl-card-head">
         <Dot level={d.health.level} />
         <span className="fl-name">{d.name}</span>
@@ -200,7 +234,7 @@ function FleetSettings({ status, onStatus, onError }: { status: FleetStatus; onS
     if (!window.confirm('Make a new token? Machines using the old one stop reporting until reinstalled.')) return
     try { setAgent(await rotateFleetToken()) } catch (e) { onError(e) }
   }
-  const command = agent ? `node fleet/agent.mjs --install --url ${url} --token ${agent.token}` : ''
+  const command = agent ? `node fleet/agent.ts --install --url ${url} --token ${agent.token}` : ''
   const copy = async () => {
     try { await navigator.clipboard.writeText(command); pushToast('Copied.', 'success', { duration: 2000 }) } catch { pushToast('Could not copy; select the line instead.') }
   }
@@ -238,7 +272,7 @@ function FleetSettings({ status, onStatus, onError }: { status: FleetStatus; onS
         <button className="btn compact" onClick={showAgent}>Show install command</button>
       ) : (
         <>
-          <p className="muted">On the other machine (Linux, node 20+), from a Totem checkout. It installs a systemd user service that reports here.</p>
+          <p className="muted">On the other machine (Linux, Node 22.18 or later: the agent is TypeScript that older Node cannot run), from a Totem checkout. It installs a systemd user service that reports here.</p>
           <div className="fl-form">
             <label>Address it reaches Totem at
               <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -259,12 +293,13 @@ function FleetSettings({ status, onStatus, onError }: { status: FleetStatus; onS
 
 type SortKey = 'cpu' | 'mem' | 'pid' | 'name'
 
-function DeviceView({ id, status, onBack, onAuthError, onChanged }: {
+function DeviceView({ id, status, onBack, onAuthError, onChanged, onOpenScreen }: {
   id: string
   status: FleetStatus | null
   onBack: () => void
   onAuthError: () => void
   onChanged: () => void
+  onOpenScreen?: () => void
 }) {
   const [d, setD] = useState<FleetDeviceDetail | null>(null)
   const [missing, setMissing] = useState(false)
@@ -284,6 +319,7 @@ function DeviceView({ id, status, onBack, onAuthError, onChanged }: {
           {d && <><Dot level={d.health.level} /><h1>{d.name}</h1></>}
         </div>
         {d && <span className="muted fl-sub">{d.os} · {d.cpuModel} · {d.cores} cores</span>}
+        {d?.local && onOpenScreen && <ScreenButton onOpen={onOpenScreen} />}
         {d && <ChatAbout of={() => fleetDeviceContext(d)} host=".fl-detail" />}
       </div>
       {missing ? <div className="muted">No machine called {id}.</div> : !d ? <div className="spinner">Reading {id}…</div> : (

@@ -48,6 +48,10 @@ function go(dest: Destination) {
       return
     case 'productivity': return navigateTo({ tab: 'productivity', app: dest.app })
     case 'settings': return navigateTo({ tab: 'settings', sub: dest.pane, hash: dest.row })
+    case 'alarms':
+      navigateTo('home')
+      router.push({ pathname: '/home/alarms', params: dest.focus ? { focus: dest.focus } : {} })
+      return
   }
 }
 
