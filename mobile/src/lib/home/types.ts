@@ -30,6 +30,10 @@ export type HomeMedia = {
   volume?: number
   muted?: boolean
   source?: 'spotify' | 'local' | 'other'
+  /** The player can repeat one item (HA's REPEAT_SET), so a loop it plays keeps going. */
+  canRepeat?: boolean
+  /** The player keeps a queue (HA's MEDIA_ENQUEUE, Music Assistant's players), which play_media can replace. */
+  canEnqueue?: boolean
 }
 
 export type HomeHealth = { ha: Health; satellite: Health; speaker: Health }

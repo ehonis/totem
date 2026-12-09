@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native'
 import { alpha, colors } from '../../theme'
 import { Hi } from '../../lib/icons'
 import { callHomeService } from '../../lib/home/api'
-import { BROWN_NOISE_MEDIA, combine, isActive, isPlaying, optimisticEntity, optimisticMedia, nextAlarmWords, sourceLabel } from '../../lib/home/state'
+import { brownNoiseCalls, combine, isActive, isPlaying, optimisticEntity, optimisticMedia, nextAlarmWords, sourceLabel } from '../../lib/home/state'
 import type { AlarmSummary, HomeHealth, HomeMedia } from '../../lib/home/types'
 import { T } from '../../ui/Text'
 import { Btn, IconBtn, Press } from '../../ui/kit'
@@ -65,7 +65,13 @@ const Speaker = memo(function Speaker({ media, disabled }: { media: HomeMedia; d
     setStarting(true)
     await homeStore.change(
       (s) => optimisticMedia(s, media.id, { state: 'playing', title: 'Brown noise', artist: undefined, source: 'local' }),
-      call('play_media', { media_content_id: BROWN_NOISE_MEDIA, media_content_type: 'music' }),
+      // The file must start; repeat is best effort, as in totem-home's script (it then plays once).
+      async () => {
+        const [play, ...after] = brownNoiseCalls(media)
+        const result = await call(play.service, play.data)()
+        for (const c of after) await call(c.service, c.data)().catch(() => {})
+        return result
+      },
       `Couldn't start brown noise on ${media.name}`,
     )
     setStarting(false)

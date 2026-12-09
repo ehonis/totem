@@ -3,7 +3,7 @@ import React, { memo, useState } from 'react'
 import { Hi } from '../icons'
 import { callHomeService } from './api'
 import { BellIcon, ChevronRightIcon, Level, MicrophoneIcon, MusicalNoteIcon, PauseIcon, PlayIcon, SpeakerWaveIcon, SpeakerXMarkIcon } from './controls'
-import { BROWN_NOISE_MEDIA, combine, isActive, isPlaying, optimisticEntity, optimisticMedia, nextAlarmWords, sourceLabel } from './state'
+import { brownNoiseCalls, combine, isActive, isPlaying, optimisticEntity, optimisticMedia, nextAlarmWords, sourceLabel } from './state'
 import type { AlarmSummary, HomeHealth, HomeMedia } from './types'
 import type { HomeControl } from './useHome'
 
@@ -57,7 +57,13 @@ const Speaker = memo(function Speaker({ media, change, disabled }: { media: Home
     setStarting(true)
     await change(
       (s) => optimisticMedia(s, media.id, { state: 'playing', title: 'Brown noise', artist: undefined, source: 'local' }),
-      call('play_media', { media_content_id: BROWN_NOISE_MEDIA, media_content_type: 'music' }),
+      // The file must start; repeat is best effort, as in totem-home's script (it then plays once).
+      async () => {
+        const [play, ...after] = brownNoiseCalls(media)
+        const result = await call(play.service, play.data)()
+        for (const c of after) await call(c.service, c.data)().catch(() => {})
+        return result
+      },
       `Couldn't start brown noise on ${media.name}`,
     )
     setStarting(false)

@@ -92,8 +92,14 @@ test('state_changed updates the snapshot and emits one entity delta with its der
     fake.removeEntity('light.hall')
     await waitFor(() => events.some((e) => e.type === 'entity' && e.removed && e.entity.id === 'light.hall'), { what: 'removal' })
     assert.equal(await service.getState('light.hall'), null)
+    // A player with a queue and repeat (a Music Assistant one) says so; the brown-noise button reads it.
+    fake.setState('media_player.voice_pe', 'idle', { supported_features: 262144 | 2097152 | 512 })
+    await waitFor(() => events.some((e) => e.type === 'entity' && e.media?.canRepeat), { what: 'features' })
+    const features = (await service.snapshot()).media.find((m) => m.id === 'media_player.voice_pe')
+    assert.equal(features.canRepeat, true)
+    assert.equal(features.canEnqueue, true)
   } finally {
-    fake.setState('media_player.voice_pe', 'idle', { media_title: null, media_content_id: null, app_name: null })
+    fake.setState('media_player.voice_pe', 'idle', { media_title: null, media_content_id: null, app_name: null, supported_features: null })
     fake.setState('light.kitchen', 'off')
     await service.stop()
   }

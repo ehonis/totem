@@ -657,8 +657,17 @@ test('play: brown noise through its script, music through Music Assistant, stop 
   let out = await run({ what: 'brown_noise' })
   assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }])
   assert.equal(out.r.speech, 'Okay.', 'a control is answered without a second model call')
+  out = await run({ what: 'music', query: 'brown noise', kind: 'track' })
+  assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }])
   out = await run({ what: 'music', query: 'Daft Punk', kind: 'artist' })
   assert.deepEqual(out.calls, [{ domain: 'music_assistant', service: 'play_media', data: { entity_id: 'media_player.voice_pe', media_id: 'Daft Punk', media_type: 'artist', enqueue: 'replace' } }])
+  out = await run({ what: 'music', query: 'White Noise', kind: 'track' })
+  assert.equal(out.calls[0].data.media_id, 'White Noise', 'a song is a song')
+  // The loop left repeat-one on, which Music Assistant keeps for the next queue: it is turned off.
+  fake.setState('media_player.voice_pe', 'playing', { repeat: 'one' })
+  for (let i = 0; i < 100 && (await home.getState('media_player.voice_pe'))?.attrs?.repeat !== 'one'; i++) await new Promise((r) => setTimeout(r, 10))
+  out = await run({ what: 'music', query: 'Daft Punk', kind: 'artist' })
+  assert.deepEqual(out.calls.map((c) => `${c.domain}.${c.service} ${c.data.repeat ?? ''}`.trim()), ['music_assistant.play_media', 'media_player.repeat_set off'])
   out = await run({ what: 'stop' })
   assert.deepEqual(out.calls.map((c) => `${c.domain}.${c.service}`).sort(), ['media_player.media_stop', 'script.turn_on'])
   // No player for the room: said plainly, nothing sent.

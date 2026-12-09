@@ -199,14 +199,27 @@ export function roomView(snap: HomeSnapshot, room: string | null): RoomView {
 /** The brown-noise loop the alarm engine rings with (home/alarms, DEFAULT_BROWN_MEDIA). */
 export const BROWN_NOISE_MEDIA = 'media-source://media_source/local/brown-noise/brown-noise-loop.flac'
 
+/**
+ * The media_player calls that start the loop on a speaker, in order: the file (replacing
+ * a queue, so nothing queued after it, a Spotify track, plays when it ends), then repeat
+ * one where the player can, as totem-home's brown-noise script does.
+ */
+export function brownNoiseCalls(m: HomeMedia): { service: string; data: Record<string, unknown> }[] {
+  return [
+    { service: 'play_media', data: { media_content_id: BROWN_NOISE_MEDIA, media_content_type: 'music', ...(m.canEnqueue ? { enqueue: 'replace' } : {}) } },
+    ...(m.canRepeat ? [{ service: 'repeat_set', data: { repeat: 'one' } }] : []),
+  ]
+}
+
 export const isPlaying = (m: HomeMedia) => m.state === 'playing' || m.state === 'buffering'
 export const isActive = (m: HomeMedia) => isPlaying(m) || m.state === 'paused'
 
 /** "Spotify", "Brown noise", … for what a speaker is playing; null when it is not. */
 export function sourceLabel(m: HomeMedia): string | null {
   if (!isActive(m)) return null
-  if (/brown.?noise/i.test(`${m.title ?? ''}`)) return 'Brown noise'
+  // Spotify first: a streamed "Brown Noise" track is Spotify, not the loop.
   if (m.source === 'spotify') return 'Spotify'
+  if (/brown.?noise/i.test(`${m.title ?? ''}`)) return 'Brown noise'
   if (m.source === 'local') return 'From Home Assistant'
   return 'Playing'
 }

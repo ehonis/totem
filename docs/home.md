@@ -224,8 +224,11 @@ Productivity kit (`productivity/kit.css`) with `home.css` over it.
   and a new domain is added to the allowlist first. A light that
   dims, takes a colour temperature or a colour opens sliders and swatches. Scenes are one
   tap. Speakers in the room, or in no area, show in Now playing: play/pause, volume, mute,
-  where the sound comes from (Spotify, brown noise, …) and a button that starts the
-  brown-noise loop (`BROWN_NOISE_MEDIA`, the file the alarm engine rings with). Then the
+  where the sound comes from (Spotify, brown noise, …; a streamed "Brown Noise" track reads
+  Spotify) and a button that starts the brown-noise loop (`BROWN_NOISE_MEDIA`, the file the
+  alarm engine rings with) on that speaker: `brownNoiseCalls` replaces a player's queue
+  (`canEnqueue`, so nothing queued after it plays) and sets repeat one where it can
+  (`canRepeat`), as totem-home's script does; a player with neither plays it once. Then the
   next alarm (`snapshot.nextAlarm`, linking to `/home/alarms`, the alarm editor's place),
   device health and every automation with enable/disable and Run. The next alarm reads on
   HA's clock (`nextAlarmWords` in `state.ts`, from the summary's `timeZone`), as the Alarms page
@@ -341,9 +344,33 @@ new build.
 `totem_home_*` on `/mcp`, `home__*` in the gateway (the `home` built-in slice):
 `get_state`, `list_entities`, `call_service`, `list_automations` (`withConfig` adds each
 editable automation's config), `upsert_automation` (no id creates a `totem_` one),
-`set_automation_enabled`. No admin tools (design invariant 6). Listed only while HA is set up
+`set_automation_enabled`, `brown_noise` (`start`/`stop`: totem-home's two scripts). No admin
+tools (design invariant 6). Listed only while HA is set up
 (`mcpToolOffered` in `bridge.ts`); a call while it is off is "Unknown tool". Writes are
 audited as `home.call_service`, `home.automation.upsert` and `home.automation.enable`.
+
+### Brown noise is the local loop (`home/brown-noise.ts`)
+
+Every way Totem starts brown noise plays the loop totem-home generates
+(`/media/brown-noise/brown-noise-loop.flac`), never a music service: the voice lane's `play`
+and `brown_noise` turn on `script.totem_brown_noise_on`, the Home tab plays the file on its
+speaker, and a `brown` alarm rings the file. A Music Assistant search for it instead streams
+a track through the owner's Spotify (into his history, and taking Spotify over on his other
+devices), which is what an agent with only `call_service` once did all night. So the allowlist
+refuses, in a call and in an automation step, a `play_media` that searches for brown noise
+by name ("brown noise", "Brown_Noise", "brownian noise"; not "White Noise", which is a song;
+`isNoiseRequest` over `BROWN_NOISE_NAME` in `home/alarms/spec.ts`): Music Assistant's
+`media_id`, `artist` and `album` (and the artist or album with the name), or a player's
+`media_content_id` in either of HA's forms (flat, or nested under `media`), unless it is a
+file in HA's media folder. The refusal is a 400 `local_brown_noise` that names the script and
+the tool. A name an automation's template fills in at run time is not seen. An alarm refuses
+a Spotify or dismiss playlist that names brown noise and points at the `brown` sound, and the
+editor's playlist search (`musicSearch`) leaves such playlists out. The voice lane turns
+`play` music with such a query into brown noise before it gets there. Music Assistant keeps a
+player's repeat mode across a new queue and the loop leaves it on one, so the voice lane's
+music and an alarm's Spotify and dismiss playlists turn repeat off after they start. The agents' `brown_noise` answers `started` with the script it
+turned on: HA does not wait for a script, so that is not proof of sound, and `stop` stops the
+satellite's speaker whatever it plays.
 
 ## Voice (`home/voice/`)
 
@@ -412,7 +439,7 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
-| `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
+| `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it; music asked for by a noise name is brown noise too), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
 | `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads through the `t3code` connection (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
 | `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, I'll scope that and read it back to you." It launches and sends nothing itself |

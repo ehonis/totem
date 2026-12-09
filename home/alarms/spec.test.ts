@@ -196,6 +196,8 @@ test('the ring script falls back to a local file and then the satellite’s anno
   // Music Assistant only when its player is up, with a few seconds to start playing.
   assert.match(text, /kind == 'spotify' and ma_player != '' and states\(ma_player\) not in \['unavailable', 'unknown'\]/)
   assert.match(text, /music_assistant\.play_media/)
+  // The brown-noise loop leaves Music Assistant's player on repeat-one, which a new queue keeps.
+  assert.ok(text.indexOf('"action":"media_player.repeat_set","target":{"entity_id":"{{ ma_player }}"},"data":{"repeat":"off"}') > text.indexOf('music_assistant.play_media'))
   assert.match(text, /"wait_template":"\{\{ is_state\(ma_player, 'playing'\) \}\}","timeout":\{"seconds":8\}/)
   // Otherwise a file from HA's media folder straight on the speaker…
   assert.match(text, /playing_on == '' and speaker != ''/)

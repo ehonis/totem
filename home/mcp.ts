@@ -5,6 +5,7 @@
 // calls go through the same allowlist as the dashboard's (home/allowlist.ts),
 // and so do the service calls inside an automation an agent writes. The bridge
 // lists these only while HA_URL and HA_TOKEN are set.
+import { BROWN_NOISE_ON, brownNoise } from './brown-noise.ts'
 
 const READ = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false })
 // Turning a light on twice leaves it on, but a toggle or a script is not idempotent,
@@ -70,7 +71,8 @@ export const HOME_MCP_TOOL_DEFINITIONS = Object.freeze([
     description: 'Call a Home Assistant service to control a device: light.turn_on (data: brightness_pct, color_temp_kelvin), switch.toggle, scene.turn_on, media_player.volume_set, script.turn_on, input_text.set_value, tts.speak and so on. '
       + 'Only these domains are allowed: light, switch, scene, script, media_player, input_boolean, input_number, input_select, input_text, input_datetime, button, timer, automation (turn_on, turn_off, trigger, reload only), music_assistant, tts, assist_satellite. '
       + 'Anything else (homeassistant.*, shell_command.*, config changes) is refused, and so are the alarm engine\'s automations and helpers (totem_alarm_*, input_text.totem_*) and configuration buttons. '
-      + 'Automation, input_text and button calls must name their entities in entity_id.',
+      + 'Automation, input_text and button calls must name their entities in entity_id. '
+      + 'Brown noise is totem_home_brown_noise, never music_assistant.play_media: a search for it is refused, because it would stream through the owner\'s Spotify.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84,6 +86,16 @@ export const HOME_MCP_TOOL_DEFINITIONS = Object.freeze([
     },
     annotations: CONTROL,
     outputSchema: output({ ok: B, domain: S, service: S, changed: { type: 'array', items: ENTITY, description: 'The entities HA says changed.' } }, ['ok']),
+  },
+  {
+    name: 'totem_home_brown_noise',
+    title: 'Play or stop brown noise',
+    description: `Start or stop brown noise on the voice satellite's speaker: the local loop Home Assistant plays on repeat (${BROWN_NOISE_ON}), with no internet and no music service. `
+      + 'Use it whenever brown noise is asked for; never search Music Assistant or Spotify for it. stop stops that speaker, whatever it is playing. '
+      + '`started` names the script Home Assistant started; it does not wait for the sound. To change the volume, use totem_home_call_service media_player.volume_set on the speaker.',
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['start', 'stop'] } }, required: ['action'], additionalProperties: false },
+    annotations: CONTROL,
+    outputSchema: output({ ok: B, started: S, error: S }, ['ok']),
   },
   {
     name: 'totem_home_list_automations',
@@ -169,6 +181,10 @@ export function createHomeMcpTools({ service, alarms = null }) {
     totem_home_get_state: async ({ entityId }: { entityId?: string } = {}) => stamp({ entity: await service.getState(entityId) }),
     totem_home_list_entities: async (args = {}) => stamp(await service.listEntities(args)),
     totem_home_call_service: async ({ domain, service: name, target, data }: Record<string, any> = {}, ctx?) => stamp(await service.callService({ domain, service: name, target, data }, ctx)),
+    totem_home_brown_noise: async ({ action }: Record<string, any> = {}, ctx?) => {
+      if (action !== 'start' && action !== 'stop') throw new Error('action must be start or stop')
+      return stamp(await brownNoise(service, { on: action === 'start' }, ctx))
+    },
     totem_home_list_automations: async ({ withConfig = false } = {}) => {
       const automations = await service.listAutomations()
       if (withConfig) {

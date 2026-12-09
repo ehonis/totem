@@ -22,9 +22,9 @@ after(async () => {
   await fake.close()
 })
 
-test('the nine tools, each fully described, and no admin tool', () => {
+test('the ten tools, each fully described, and no admin tool', () => {
   assert.deepEqual(HOME_MCP_TOOL_DEFINITIONS.map((d) => d.name), [
-    'totem_home_get_state', 'totem_home_list_entities', 'totem_home_call_service',
+    'totem_home_get_state', 'totem_home_list_entities', 'totem_home_call_service', 'totem_home_brown_noise',
     'totem_home_list_automations', 'totem_home_upsert_automation', 'totem_home_set_automation_enabled',
     'totem_home_list_alarms', 'totem_home_set_alarm', 'totem_home_delete_alarm',
   ])
@@ -71,4 +71,35 @@ test('automations: list with config, upsert, enable and disable', async () => {
   await assert.rejects(tools.totem_home_set_automation_enabled({ id: made.id }), /true or false/)
   await assert.rejects(tools.totem_home_upsert_automation({ config: { alias: 'Bad', triggers: [{ trigger: 'time', at: '01:00' }], actions: [{ action: 'shell_command.x' }] } }), /may not call/)
   await service.deleteAutomation(made.id)
+})
+
+test('brown noise: the local loop through its scripts, and a Music Assistant search for it refused', async () => {
+  const before = fake.calls.length
+  const missing = await tools.totem_home_brown_noise({ action: 'start' })
+  assert.equal(missing.ok, false)
+  assert.match(missing.error, /totem_brown_noise_on is missing/)
+  assert.equal(fake.calls.length, before, 'nothing sent without the script')
+  fake.addEntity({ entity_id: 'script.totem_brown_noise_on', state: 'off' })
+  fake.addEntity({ entity_id: 'script.totem_brown_noise_off', state: 'off' })
+  fake.addEntity({ entity_id: 'media_player.bedroom', state: 'idle' })
+  await waitFor(async () => Boolean(await service.getState('script.totem_brown_noise_off')))
+  const on = await tools.totem_home_brown_noise({ action: 'start' })
+  assert.equal(on.ok, true)
+  assert.equal(on.started, 'script.totem_brown_noise_on')
+  assert.equal((await tools.totem_home_brown_noise({ action: 'stop' })).started, 'script.totem_brown_noise_off')
+  assert.deepEqual(fake.calls.slice(before).map((c) => `${c.domain}.${c.service} ${c.data.entity_id}`), ['script.turn_on script.totem_brown_noise_on', 'script.turn_on script.totem_brown_noise_off'])
+  await assert.rejects(tools.totem_home_brown_noise({ action: 'louder' }), /start or stop/)
+  const sent = fake.calls.length
+  await assert.rejects(
+    tools.totem_home_call_service({ domain: 'music_assistant', service: 'play_media', target: { entity_id: 'media_player.bedroom' }, data: { media_id: 'Brown Noise', media_type: 'track' } }),
+    (e: any) => e.code === 'local_brown_noise' && /totem_home_brown_noise/.test(e.message),
+  )
+  await assert.rejects(
+    tools.totem_home_call_service({ domain: 'media_player', service: 'play_media', target: { entity_id: 'media_player.bedroom' }, data: { media: { media_content_id: 'brown noise', media_content_type: 'music' } } }),
+    (e: any) => e.code === 'local_brown_noise',
+  )
+  assert.equal(fake.calls.length, sent, 'neither reached Home Assistant')
+  fake.onService('media_player.play_media', () => [])
+  await tools.totem_home_call_service({ domain: 'media_player', service: 'play_media', target: { entity_id: 'media_player.bedroom' }, data: { media_content_id: 'media-source://media_source/local/brown-noise/brown-noise-loop.flac', media_content_type: 'music' } })
+  assert.equal(fake.calls.length, sent + 1)
 })
