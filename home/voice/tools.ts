@@ -12,6 +12,7 @@
 // cost the whole answer.
 import { addDays, todayKey } from '../../goals/periods.ts'
 import { zonedToUtc } from '../../jobs/schedule.ts'
+import { BROWN_NOISE_OFF, BROWN_NOISE_ON, isNoiseRequest } from '../brown-noise.ts'
 
 // What the voice lane can switch, as the prompt lists it (names to ids). Voice
 // controls are narrower than an agent's (docs/home.md → Voice): these services, with
@@ -32,9 +33,6 @@ export const CONTROL_DOMAINS = ['light', 'switch', 'scene', 'script', 'media_pla
 // The satellite's own parts the lane never lists or switches: its LED ring is a light and
 // its mute is a switch, and "turn on the lights" must not light the ring (home.satelliteParts).
 export const SATELLITE_PART_DOMAINS = ['light', 'switch']
-// Brown noise is two scripts totem-home installs (stack/homeassistant/packages/totem_brown_noise.yaml).
-export const BROWN_NOISE_ON = 'script.totem_brown_noise_on'
-export const BROWN_NOISE_OFF = 'script.totem_brown_noise_off'
 export const MEDIA_KINDS = ['artist', 'playlist', 'track', 'album']
 const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/
 const MAX_LIST = 12
@@ -71,7 +69,7 @@ export const VOICE_TOOLS = Object.freeze([
   }, ['minutes']),
   fn('cancel_timer', 'Cancel the running countdown timer ("cancel the timer", "stop the timer").'),
   fn('memory', 'Search the owner\'s notes and memory for a fact (a name, a number, something he wrote down).', { query: S('A few keywords.') }, ['query']),
-  fn('play', 'Play something on the speaker, or stop it: brown noise, or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing.', {
+  fn('play', 'Play something on the speaker, or stop it: brown noise (the local loop, never music), or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing.', {
     what: { type: 'string', enum: ['brown_noise', 'music', 'stop'] },
     query: S('For music: what to play, as he said it ("Daft Punk", "Discover Weekly").'),
     kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
@@ -280,6 +278,7 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
     // Through the home service like home_control, so the allowlist and the audit apply.
     async play({ what, query, kind }, { signal, began, satellite }) {
       if (!homeReady()) return { error: 'Home Assistant is not set up' }
+      if (what === 'music' && isNoiseRequest(query)) what = 'brown_noise'
       if (what === 'brown_noise') {
         if (!await home.getState(BROWN_NOISE_ON)) return { error: 'Brown noise is not set up in Home Assistant (totem-home installs it).' }
         if (signal?.aborted) return TOO_LATE
@@ -302,7 +301,8 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
       if (what !== 'music') return { error: 'what is brown_noise, music or stop' }
       const name = String(query || '').trim().slice(0, 200)
       if (!name) return { error: 'say what to play' }
-      if (!player || !await home.getState(player)) return { error: 'No Music Assistant player is set up.' }
+      const current = player && await home.getState(player)
+      if (!current) return { error: 'No Music Assistant player is set up.' }
       if (signal?.aborted) return TOO_LATE
       began('play')
       const type = MEDIA_KINDS.includes(kind) ? kind : 'artist'
@@ -311,6 +311,8 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
       } catch {
         return { error: `Music Assistant could not play ${name}.` }
       }
+      // Music Assistant keeps repeat-one (the loop's) across a new queue, so it would repeat the first track.
+      if (current.attrs?.repeat === 'one') await home.callService({ domain: 'media_player', service: 'repeat_set', target: { entity_id: [player] }, data: { repeat: 'off' } }, ctx).catch(() => {})
       return { ok: true, playing: name, kind: type }
     },
 

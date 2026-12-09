@@ -1078,7 +1078,8 @@ export class Gateway {
               'home__* (when present) are the owner\'s Home Assistant: home__list_entities and home__get_state read ' +
               'lights, switches, speakers and sensors, home__call_service controls them (only device domains; ' +
               'nothing that administers Home Assistant), and home__list_automations, home__upsert_automation and ' +
-              'home__set_automation_enabled edit automations. ' +
+              'home__set_automation_enabled edit automations. Brown noise is home__brown_noise, the local loop; ' +
+              'never search Music Assistant or Spotify for it. ' +
               'linkedin__* (when present) read the owner\'s LinkedIn notifications, messages, feed and profiles; ' +
               'they cannot like, comment, reply, message or connect. linkedin__propose_action only stages a card in his ' +
               'inbox with the link and a draft, and he does it himself. ' +

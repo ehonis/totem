@@ -23,6 +23,8 @@ const ID = /^[a-z0-9][a-z0-9_]{0,39}$/
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/
 const LABEL = /^[\p{L}\p{N} .,:;!?'’()&+\-/]{0,60}$/u
 const PLAYLIST = /^[\p{L}\p{N} .,:;!?'’()&+\-/_=@]{1,200}$/u
+// A playlist named for brown noise is a streamed track; brown noise is the `brown` sound, the local loop.
+const BROWN_NOISE_NAME = /(?<![\p{L}\p{N}])brown(?:ian)?(?:[\s\p{Pd}_+.]|%20){0,10}noises?(?![\p{L}\p{N}])/iu
 const entityOf = (domain: string) => new RegExp(`^${domain}\\.[a-z0-9_]{1,120}$`)
 const LIGHT = entityOf('light')
 const WEATHER = entityOf('weather')
@@ -115,6 +117,8 @@ export function problemWords(message: string, draft?: Pick<AlarmSpec, 'sound' | 
     const bad = refusedChars(draft?.label?.trim() ?? '', LABEL_CHAR)
     return { place: 'label', text: bad.length ? `Remove ${quoteChars(bad)}: a label takes ${LABEL_TAKES}.` : `A label is at most 60 characters of ${LABEL_TAKES}.` }
   }
+  if (m.startsWith('sound.playlist names brown noise')) return { place: 'sound', text: 'Brown noise is its own sound: pick Brown noise rather than a playlist.' }
+  if (m.startsWith('dismiss.playlist names brown noise')) return { place: 'dismiss', text: 'Brown noise isn\'t a playlist: leave this empty, or pick music.' }
   if (m.startsWith('sound.playlist')) {
     const typed = draft?.sound.playlist?.trim() ?? ''
     const bad = refusedChars(typed, PLAYLIST_CHAR)
@@ -180,6 +184,7 @@ export function normalizeAlarm(input: unknown, { previous = null, now = new Date
   if (kind === 'spotify') {
     playlist = String(s.playlist ?? '').trim()
     if (!PLAYLIST.test(playlist)) bad('sound.playlist must be a Music Assistant URI or name (letters, digits and : / . _ - only)')
+    if (BROWN_NOISE_NAME.test(playlist)) bad('sound.playlist names brown noise: use sound kind "brown", the local loop, not a music service')
   } else if (s.playlist != null) bad('sound.playlist is only for a spotify sound')
 
   const v = obj(src.volume, 'volume')
@@ -218,6 +223,7 @@ export function normalizeAlarm(input: unknown, { previous = null, now = new Date
   if (d.playlist != null && d.playlist !== '') {
     dismiss.playlist = String(d.playlist).trim()
     if (!PLAYLIST.test(dismiss.playlist)) bad('dismiss.playlist must be a Music Assistant URI or name')
+    if (BROWN_NOISE_NAME.test(dismiss.playlist)) bad('dismiss.playlist names brown noise, which plays from the local loop, not a music service')
   }
 
   let skipNext = (src.skipNext ?? null) as string | null

@@ -16,6 +16,7 @@
 // audited here once it is done, with the actor and channel the adapter passes.
 import { HomeError } from './client.ts'
 import { ALARM_ID_PREFIX, AUTOMATION_ID, checkAutomationConfig, checkServiceCall } from './allowlist.ts'
+import { BROWN_NOISE_NAME } from './alarms/spec.ts'
 
 // Domains whose rules read HA's registry and states (entityRule).
 const REGISTRY_CHECKED = new Set(['automation', 'input_text', 'button'])
@@ -82,6 +83,10 @@ function pickAttrs(domain, attrs = {}) {
   }
   return out
 }
+
+// HA's MediaPlayerEntityFeature bits the Home tab's brown-noise button reads.
+const REPEAT_SET = 262144
+const MEDIA_ENQUEUE = 2097152
 
 /** Where a media player's sound comes from, as the Home tab shows it. */
 export function mediaSource(state, attrs: Record<string, any> = {}) {
@@ -415,6 +420,9 @@ export function createHomeService({
     if (typeof a.is_volume_muted === 'boolean') out.muted = a.is_volume_muted
     const source = mediaSource(s.state, a)
     if (source) out.source = source
+    const features = typeof a.supported_features === 'number' ? a.supported_features : 0
+    if (features & REPEAT_SET) out.canRepeat = true
+    if (features & MEDIA_ENQUEUE) out.canEnqueue = true
     return out
   }
 
@@ -612,6 +620,8 @@ export function createHomeService({
     const list = out?.response?.playlists
     const playlists = (Array.isArray(list) ? list : [])
       .filter((p) => typeof p?.uri === 'string' && typeof p?.name === 'string' && p.uri && p.name)
+      // An alarm's brown noise is the `brown` sound; a playlist of it would stream from Spotify.
+      .filter((p) => !BROWN_NOISE_NAME.test(p.name))
       .slice(0, max)
       .map((p) => ({ name: p.name.slice(0, 200), uri: p.uri.slice(0, 300) }))
     return { query: name, playlists }

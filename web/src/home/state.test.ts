@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextAlarmWords, roomView, SWITCHABLE, whenWords } from './state'
+import { BROWN_NOISE_MEDIA, brownNoiseCalls, nextAlarmWords, roomView, sourceLabel, SWITCHABLE, whenWords } from './state'
 import type { HomeSnapshot } from './types'
 
 const ok = { ok: true, detail: '' }
@@ -49,5 +49,22 @@ describe('the Home card\'s next alarm', () => {
   it('steps whole days in the zone, not 24-hour spans', () => {
     // 23:30 UTC on Saturday is "Sat" from Thursday morning in UTC, though under 72 hours away.
     expect(whenWords('2026-11-28T23:30:00Z', new Date('2026-11-26T08:00:00Z'), 'UTC')).toMatch(/^Sat /)
+  })
+})
+
+describe('brown noise', () => {
+  const speaker = { id: 'media_player.bedroom', name: 'Bedroom', state: 'idle' }
+  it('replaces a Music Assistant queue and repeats the loop, as totem-home\'s script does', () => {
+    expect(brownNoiseCalls({ ...speaker, canEnqueue: true, canRepeat: true })).toEqual([
+      { service: 'play_media', data: { media_content_id: BROWN_NOISE_MEDIA, media_content_type: 'music', enqueue: 'replace' } },
+      { service: 'repeat_set', data: { repeat: 'one' } },
+    ])
+  })
+  it('plays the file once on a player that has no queue or repeat', () => {
+    expect(brownNoiseCalls(speaker)).toEqual([{ service: 'play_media', data: { media_content_id: BROWN_NOISE_MEDIA, media_content_type: 'music' } }])
+  })
+  it('calls a streamed brown-noise track Spotify, not the loop', () => {
+    expect(sourceLabel({ ...speaker, state: 'playing', title: 'Brown Noise Loop (No Fade)', source: 'spotify' })).toBe('Spotify')
+    expect(sourceLabel({ ...speaker, state: 'playing', title: 'Brown noise (loop)', source: 'local' })).toBe('Brown noise')
   })
 })

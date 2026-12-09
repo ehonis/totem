@@ -164,13 +164,13 @@ test('off until Home Assistant is set up, then on, and the token never comes bac
 
   listed = (await mcp('tools/list')).tools.map((t) => t.name)
   assert.deepEqual(listed.filter((n) => n.startsWith('totem_home_')).sort(), [
-    'totem_home_call_service', 'totem_home_delete_alarm', 'totem_home_get_state', 'totem_home_list_alarms', 'totem_home_list_automations',
+    'totem_home_brown_noise', 'totem_home_call_service', 'totem_home_delete_alarm', 'totem_home_get_state', 'totem_home_list_alarms', 'totem_home_list_automations',
     'totem_home_list_entities', 'totem_home_set_alarm', 'totem_home_set_automation_enabled', 'totem_home_upsert_automation',
   ])
   const state = await mcp('tools/call', { name: 'totem_home_get_state', arguments: { entityId: 'light.desk_lamp' } })
   assert.equal(state.structuredContent.entity.state, 'on')
   assert.deepEqual((await gatewayTools()).filter((n) => n.startsWith('home__')).sort(), [
-    'home__call_service', 'home__delete_alarm', 'home__get_state', 'home__list_alarms', 'home__list_automations',
+    'home__brown_noise', 'home__call_service', 'home__delete_alarm', 'home__get_state', 'home__list_alarms', 'home__list_automations',
     'home__list_entities', 'home__set_alarm', 'home__set_automation_enabled', 'home__upsert_automation',
   ])
   // Alarms: the routes, compiled into HA, and the backup's tone answers only a signed URL, before the gate.

@@ -190,6 +190,8 @@ const startSound = (media) => [
     then: [
       { action: 'media_player.volume_set', target: { entity_id: '{{ ma_player }}' }, data: { volume_level: '{{ start_volume }}' }, continue_on_error: true },
       { action: 'music_assistant.play_media', target: { entity_id: '{{ ma_player }}' }, data: { media_id: '{{ playlist }}', enqueue: 'replace' }, continue_on_error: true },
+      // Music Assistant keeps the player's repeat mode, and the brown-noise loop leaves it on one.
+      { action: 'media_player.repeat_set', target: { entity_id: '{{ ma_player }}' }, data: { repeat: 'off' }, continue_on_error: true },
       { wait_template: playing('ma_player'), timeout: { seconds: MA_START }, continue_on_timeout: true },
       { variables: { playing_on: "{{ ma_player if wait.completed else '' }}" } },
     ],
@@ -356,7 +358,10 @@ export function ringScript() {
     },
     {
       if: [tmpl("{{ dismiss_playlist != '' and ma_player != '' and states(ma_player) not in ['unavailable', 'unknown'] }}")],
-      then: [{ action: 'music_assistant.play_media', target: { entity_id: '{{ ma_player }}' }, data: { media_id: '{{ dismiss_playlist }}', enqueue: 'replace' }, continue_on_error: true }],
+      then: [
+        { action: 'music_assistant.play_media', target: { entity_id: '{{ ma_player }}' }, data: { media_id: '{{ dismiss_playlist }}', enqueue: 'replace' }, continue_on_error: true },
+        { action: 'media_player.repeat_set', target: { entity_id: '{{ ma_player }}' }, data: { repeat: 'off' }, continue_on_error: true },
+      ],
     },
   ]
 

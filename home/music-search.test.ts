@@ -28,7 +28,7 @@ before(async () => {
   fake.onService('music_assistant.search', (data) => ({
     artists: [{ media_type: 'artist', uri: 'spotify://artist/a1', name: 'Not a playlist' }],
     tracks: [{ media_type: 'track', uri: 'spotify://track/t1', name: 'Not a playlist either' }],
-    playlists: data.name === 'none' ? [] : [{ media_type: 'playlist', uri: 'spotify://playlist/abc', name: 'Wake up gently', image: 'x' }, { name: 'no uri' }, ...many],
+    playlists: data.name === 'none' ? [] : data.name === 'brown' ? [{ uri: 'spotify://playlist/b1', name: 'Brown Noise 10 Hours' }, { uri: 'spotify://playlist/b2', name: 'Brown Eyed Soul' }] : [{ media_type: 'playlist', uri: 'spotify://playlist/abc', name: 'Wake up gently', image: 'x' }, { name: 'no uri' }, ...many],
   }))
   client = createHomeClient({ url: () => fake.url, token: () => fake.token, backoff: { min: 20, max: 80 }, pingEveryMs: 0 })
   service = createHomeService({ client, registryDebounceMs: 10 })
@@ -53,6 +53,8 @@ test('playlists only, name and URI, at most 20, from the loaded Music Assistant 
     service_data: { config_entry_id: 'ma01', name: 'wake', media_type: ['playlist'], limit: 20 }, return_response: true,
   })
   assert.deepEqual((await service.musicSearch('none')).playlists, [])
+  // An alarm's brown noise is the `brown` sound, never a streamed playlist of it.
+  assert.deepEqual((await service.musicSearch('brown')).playlists.map((p) => p.name), ['Brown Eyed Soul'])
 })
 
 test('an empty or long query is refused before Home Assistant', async () => {

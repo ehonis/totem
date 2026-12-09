@@ -115,6 +115,7 @@ test('the model refuses what the bridge refuses, with the bridge\'s words', () =
     { id: 'x', time: '07:00' }, { ...base, date: '2026-12-01' }, { ...base, days: [] }, { ...base, days: ['monday'] }, { ...base, days: 'mon' },
     { id: 'x', time: '07:00', date: '2026-02-30' }, { id: 'x', time: '07:00', date: '2026-11-27' }, { id: 'x', time: '09:00', date: '2026-11-26' },
     { ...base, sound: { kind: 'radio' } }, { ...base, sound: { kind: 'spotify' } }, { ...base, sound: { kind: 'spotify', playlist: '{{x}}' } },
+    { ...base, sound: { kind: 'spotify', playlist: 'Brown Noise' } }, { ...base, dismiss: { playlist: 'deep brown_noise' } }, { ...base, sound: { kind: 'spotify', playlist: 'brown      noise' } },
     { ...base, sound: { kind: 'tone', playlist: 'x' } }, { ...base, sound: { kind: 'tone', media: 'x' } }, { ...base, sound: 'tone' },
     { ...base, volume: { start: 0 } }, { ...base, volume: { max: 0.01 } }, { ...base, volume: { rampMinutes: 31 } }, { ...base, volume: { start: 0.9, max: 0.5 } },
     { ...base, volume: { start: 'loud' } }, { ...base, volume: { gain: 1 } },

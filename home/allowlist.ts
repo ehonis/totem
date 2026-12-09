@@ -15,6 +15,7 @@
 // blueprints are refused too: one opens the automation to the network, the other
 // runs actions this walk never sees.
 import { HomeError } from './client.ts'
+import { noiseSearchRefusal } from './brown-noise.ts'
 
 const TOGGLE = ['turn_on', 'turn_off', 'toggle']
 /** domain -> the services Totem may call in it. `script` also takes a script's own name (`script.wake_up`). */
@@ -191,6 +192,8 @@ export function checkServiceCall({ domain, service, target, data }: Record<strin
   for (const key of Object.keys(target || {})) if (!TARGET_KEYS.includes(key)) refuse(`target takes only ${TARGET_KEYS.join(', ')}`, 'bad_request')
   const targets = canonicalTargets(domain, [data || {}, target || {}])
   checkEntities(domain, service, targets, entityRule)
+  const noise = noiseSearchRefusal(domain, service, data)
+  if (noise) refuse(noise, 'local_brown_noise')
   // HA's REST API takes the targets in the body: exactly the canonical lists checked.
   const body = { ...(data || {}) }
   for (const [key, list] of Object.entries(LIST_OF)) {
@@ -274,6 +277,8 @@ function serviceStep(step, entityRule) {
   const own = 'entity_id' in step ? { entity_id: step.entity_id } : {}
   const targets = canonicalTargets(domain, [own, step.data || {}, step.target || {}])
   checkEntities(domain, service, targets, entityRule)
+  const noise = noiseSearchRefusal(domain, service, step.data)
+  if (noise) refuse(noise, 'local_brown_noise')
 }
 
 /** One action step, by the type HA would give it (homeassistant.helpers.config_validation.determine_script_action). */
