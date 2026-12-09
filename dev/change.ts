@@ -105,8 +105,10 @@ const PROTECTED_FILES = {
   'google/accounts.ts': 'the Google sign-in callbacks (their state check)',
   'drive/index.ts': 'the never-share rule for Drive',
   'home/voice/outward.ts': 'the never-send rule for chats started by voice',
+  'apple/draft.ts': 'the arguments of every run with no tools (TOOLLESS_CLAUDE_ARGS)',
   'chat/waits.ts': 'which tools only read (unattended waits, chats started by voice)',
   'home/voice/t3-threads.ts': 'T3 Code threads by voice: scoped first, launched or sent only on a spoken yes',
+  'home/voice/small-merge.ts': 'the one merge Totem makes: a small fix he approved by voice, within fixed limits',
   // LinkedIn is read, never acted on: the GET-only page policy, the tools (none acts),
   // the reader (pages only through it) and the once-per-target card rules.
   'browser/read-only.ts': 'the GET-only policy of a read-only page load',
@@ -140,12 +142,12 @@ export const PACKAGE_FILES = ['package.json', 'web/package.json', 'mobile/packag
 // among everything else, so it is checked by line: a changed line that names
 // one of these is refused. A tripwire, not a proof; the owner's review is the
 // boundary.
-const GUARDED_LINE = new RegExp([
+export const GUARDED_LINE = new RegExp([
   '/api/approvals', 'approvalController', 'createApproval', 'approvedVia', 'doResolveInboxItem', 'actionInboxItem', 'logs/approval',
   'auth/(owner|http|guard)', 'createOwnerAuth', 'ownerAuth', 'authHttpHandler', 'guardRequest', 'upgradeOriginAllowed', 'TOTEM_AUTH',
   'dev/change\\.(?:ts|mjs)', 'changeFlow', 'changeTools', 'CHANGE_FLOW_ENABLED', 'CHANGE_WORKTREES_DIR', 'CHANGE_RECORDS_FILE', 'changeSecrets',
   'CHANGE_TOOL', 'change_start', 'change_finish', 'changeDenyRules', 'claudeSecretDenyRules', 'AGENT_SECRET_PATHS',
-  'handleAgentMcp', 'grantChatAccess', 'agentBrowserAccess', 'limitReach', 'VOICE_RUN_ENV', 'voiceRunEnv', 'strict-mcp-config', 'READ_TOOLS_CLAUDE_ARGS', 'voiceScopeProvider', 'voiceScopeAccounts', 'readTools', 'exactModel',
+  'handleAgentMcp', 'grantChatAccess', 'agentBrowserAccess', 'limitReach', 'VOICE_RUN_ENV', 'voiceRunEnv', 'strict-mcp-config', 'READ_TOOLS_CLAUDE_ARGS', 'TOOLLESS_CLAUDE_ARGS', 'voiceScopeProvider', 'voiceScopeAccounts', 'createVoiceMerges', 'homeVoiceMerges', 'voiceMergeReview', 'voice-merges', 'readTools', 'exactModel',
   'api/chat/approvals', 'chat/approvals', 'approvalWaits', 'askApproval', 'permissionResult', 'sessionRules', 'mergeAllowedTools',
   'allowedTools', 'permission-prompt-tool', 'claudePermissionMode', 'codexSandbox', 'normalizeAccess', 'claudeToolRules',
   // What is served before the sign-in check.
@@ -157,7 +159,7 @@ const GUARDED_LINE = new RegExp([
 
 // The same rule names anywhere else: not refused (a new feature may well call
 // them), but flagged on the card and in the PR body.
-const SENSITIVE_LINE = /approvedVia|doResolveInboxItem|actionInboxItem|limitReach|claudeSecretDenyRules|AGENT_SECRET_PATHS|guardRequest|ownerAuth|BRIDGE_SECRET|permissionResult|allowedTools|chat\/approvals/
+export const SENSITIVE_LINE = /approvedVia|doResolveInboxItem|actionInboxItem|limitReach|claudeSecretDenyRules|AGENT_SECRET_PATHS|guardRequest|ownerAuth|BRIDGE_SECRET|permissionResult|allowedTools|chat\/approvals|TOOLLESS_CLAUDE_ARGS/
 
 // Docs that tell every future agent what the rules are. A feature has to update
 // them (AGENTS.md says so), so they are flagged rather than refused.

@@ -512,10 +512,11 @@ export function mergeExecFields(known, entry: any = {}) {
 
 // Files under the Totem checkout an agent has no reason to read: the owner's
 // password hash and session-signing key, stored API keys and OAuth credentials,
-// and the environment file. Claude Code takes these as permission deny rules
+// the environment file, and the small-fix merges he approved by voice (a record
+// written there could get a pull request merged). Claude Code takes these as permission deny rules
 // (`Read(//abs/path)`); the other CLIs have no equivalent switch — see AGENTS.md.
 export const AGENT_SECRET_PATHS = Object.freeze([
-  'data/auth.json', 'data/approval-code.json', 'data/ai-settings.json', 'data/integrations.json', 'data/*-tokens.json',
+  'data/auth.json', 'data/approval-code.json', 'data/ai-settings.json', 'data/integrations.json', 'data/*-tokens.json', 'data/voice-merges.json',
   '.env', 'secrets/**',
 ])
 
