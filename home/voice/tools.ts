@@ -77,7 +77,7 @@ export const VOICE_TOOLS = Object.freeze([
     kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
   }, ['what']),
   fn('dev_status', 'Read only: what is going on with his T3 Code threads (running, waiting on him) and his pull requests (open, waiting on him to merge), and orchestrated runs that need him. Use for "check on my threads", "any PRs waiting on me". It starts or changes nothing; starting or steering a thread is t3_thread.'),
-  fn('t3_thread', 'Start a new T3 Code thread for a coding task he asks for ("start a thread to fix the login page"), or send a message to one of his threads to steer it ("tell the habits thread to use the new colours"). A stronger model scopes it first and this speaker reads it back and waits for his yes; nothing starts or is sent without it. Only start and steer: merging, deploying, stopping, restarting or deleting a thread, or running a command, is not done by voice.', {
+  fn('t3_thread', 'Start a new T3 Code thread for a coding task he asks for ("start a thread to fix the login page"), or send a message to one of his threads to steer it ("tell the habits thread to use the new colours"). A stronger model scopes it first and this speaker reads it back and waits for his yes; nothing starts or is sent without it. Only start and steer: merging, deploying, stopping, restarting or deleting a thread, or running a command, is not done by voice. When he asks for a fix that may be merged if it stays small, start it anyway: Totem offers that merge itself when it reads the plan back.', {
     action: { type: 'string', enum: ['start', 'steer'] },
     thread: S('For steer: the thread as he named it (its title or what it is about).'),
   }, ['action']),

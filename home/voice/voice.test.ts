@@ -946,9 +946,22 @@ test('voice scoping runs Claude with read tools only, none of the account\'s lau
   assert.match(src, /if \(!readTools\) args\.push\(\.\.\.splitLaunchArgs\(account\.config\.launchArgs\)\)/)
   assert.match(src, /if \(options\.readTools && \(res\.timedOut \|\| res\.code !== 0\)\) throw/)
   assert.match(src, /if \(options\.exactModel && choice\.model && bareModelId\(choice\.model\) !== bareModelId\(opts\.model\)\)/)
-  const scope = src.match(/scope: async \(prompt\) => runAgent\(prompt, 'revise', \{([^}]*)\}\)/)
+  const scope = src.match(/const voiceScope = async \(prompt\) => runAgent\(prompt, 'revise', \{([^}]*)\}\)/)
   assert.ok(scope, 'the scoping call is where it was')
+  assert.match(src, /scope: voiceScope,/)
   for (const flag of ['model: SCOPE_MODEL', "effort: 'high'", 'readOnly: true', 'readTools: true', 'noFallback: true', 'exactModel: true']) assert.ok(scope[1].includes(flag), flag)
+  // A small fix's review: the same runner with no tools at all (the diff is in the prompt).
+  const review = src.match(/const voiceMergeReview = async \(prompt\) => runAgent\(prompt, 'revise', \{([^}]*)\}\)/)
+  assert.ok(review, 'the review call is where it was')
+  assert.match(src, /review: voiceMergeReview,/)
+  for (const flag of ['model: SCOPE_MODEL', 'readOnly: true', 'readTools: true', 'toolless: true', 'noFallback: true', 'exactModel: true']) assert.ok(review[1].includes(flag), flag)
+  // toolless wins over read tools, and the clean-finish rule still holds.
+  assert.match(src, /if \(toolless\) args\.push\(\.\.\.TOOLLESS_CLAUDE_ARGS\)\n\s*else if \(readTools\)/)
+  // …and keeps their hooks off and their session unsaved.
+  assert.match(src, /if \(toolless && readTools\) args\.push\('--no-session-persistence', '--settings', '\{"disableAllHooks":true\}'\)/)
+  // A fixed path, so the deny rule on it always covers it.
+  assert.match(src, /file: join\(HERE, 'data', 'voice-merges\.json'\),/)
+  assert.doesNotMatch(src, /HOME_VOICE_MERGES_FILE/)
 })
 
 test('the lane hands a T3 Code thread to the scoped flow and says so; it never starts one itself', async () => {
@@ -976,6 +989,11 @@ test('the lane hands a T3 Code thread to the scoped flow and says so; it never s
   assert.equal((await merged.lane.converse({ text: 'merge the habits PR' })).speech, 'Merging is not done by voice.')
   assert.equal(begun.length, 1, 'a merge never reaches the flow')
   assert.ok(VOICE_TOOLS.every((t) => !/merge|deploy|interrupt|launch|send/.test(t.function.name)))
+  // The lane's own prompt and the tool agree: a fix that may be merged if small is still started.
+  const system = merged.model.requests[0].body.messages[0].content
+  assert.match(system, /Merging, deploying, stopping, restarting or deleting a thread, or running a command through T3 Code, is not done by voice/)
+  assert.match(system, /when he asks for a fix that may be merged if it stays small, start it with t3_thread anyway/)
+  assert.match(t3.function.description, /may be merged if it stays small, start it anyway/)
 })
 
 test('the home service names a satellite\'s own parts', async () => {

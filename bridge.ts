@@ -172,7 +172,8 @@ import { accountHealthy, handoffModel, pickHandoffProvider, usageFor } from './h
 import { createVoiceTools } from './home/voice/tools.ts'
 import { createSpeakBack, modelCondenser, SAY_TIMEOUT_MS } from './home/voice/speak-back.ts'
 import { createVoiceThreads, SCOPE_MODEL } from './home/voice/t3-threads.ts'
-import { createDevStatus } from './home/voice/dev-status.ts'
+import { createVoiceMerges } from './home/voice/small-merge.ts'
+import { createDevStatus, toolJson } from './home/voice/dev-status.ts'
 import { VOICE_RUN_ENV } from './home/voice/outward.ts'
 import { createVoiceHttpHandler, HOME_CONVERSE_PATH } from './home/voice/http.ts'
 import { createVoiceTest } from './home/voice-test.ts'
@@ -3594,6 +3595,8 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
   // (`--tools ""`, which also covers tools added in later CLI versions) and no MCP server.
   if (toolless) args.push(...TOOLLESS_CLAUDE_ARGS)
   else if (readTools) args.push(...READ_TOOLS_CLAUDE_ARGS)
+  // Toolless over a read-tools run (a small fix's review): no hooks and no saved session either.
+  if (toolless && readTools) args.push('--no-session-persistence', '--settings', '{"disableAllHooks":true}')
   // A chat's access mode (the composer's Supervised … Full access), or a totem's
   // Access setting. Other jobs and phone requests keep Claude's default mode.
   // A read-only run names `default`: left unset, the account's own defaultMode
@@ -17026,6 +17029,8 @@ let homeVoiceHandler = null
 let homeVoice = null
 let homeSpeakBack = null
 let homeVoiceThreads = null
+// A small fix he approved by voice, merged by home/voice/small-merge.ts on the job tick.
+let homeVoiceMerges = null
 let homeToneHandler = null
 let sourceHttpHandler = null
 let fleetReportHandler = null
@@ -19193,12 +19198,35 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
     log,
   })
   const t3Call = gatewayT3Call(t3Gateway, MCP_NS)
-  // A T3 Code thread started or steered by voice (home/voice/t3-threads.ts): scoped by
-  // Opus on a Claude account with read tools only, read back on the satellite, and
-  // launched or sent by this code only on his spoken yes.
+  // Opus, read-only, on a Claude account: scopes a voice T3 Code thread before he hears it
+  // (home/voice/t3-threads.ts). Only a clean finish counts (readTools).
+  const voiceScope = async (prompt) => runAgent(prompt, 'revise', { provider: await voiceScopeProvider(), model: SCOPE_MODEL, effort: 'high', readOnly: true, readTools: true, noFallback: true, exactModel: true, timeoutMs: VOICE_SCOPE_TIMEOUT_MS })
+  // The same, with no tools at all, reviews a small fix before it is merged (small-merge.ts):
+  // the diff is in the prompt, and the PR may be in another repository than this checkout.
+  const voiceMergeReview = async (prompt) => runAgent(prompt, 'revise', { provider: await voiceScopeProvider(), model: SCOPE_MODEL, effort: 'high', readOnly: true, readTools: true, toolless: true, noFallback: true, exactModel: true, timeoutMs: VOICE_SCOPE_TIMEOUT_MS })
+  homeVoiceMerges = createVoiceMerges({
+    // Fixed, so the deny rule on it (AGENT_SECRET_PATHS) always covers it.
+    file: join(HERE, 'data', 'voice-merges.json'),
+    gh: ghCapture,
+    threadPulls: async ({ threadId, environmentId }) => {
+      const result: any = await t3Call('list_thread_pull_requests', { threadId, ...(environmentId ? { environmentId } : {}), states: ['open', 'merged', 'closed'] }, { deadline: Date.now() + 30_000 })
+      const body = toolJson(result)
+      if (result?.isError || !body) throw new Error('T3 Code did not list the thread\'s pull requests')
+      return body
+    },
+    review: voiceMergeReview,
+    notify: (n) => jobStore.notify(n),
+    note: (said) => createVoiceChat({ threads: threadStore }).note({ said }),
+    audit: (entry) => actionLog.record({ actor: 'system', channel: 'voice', ...entry }),
+    scrub: scrubVoice,
+    log,
+  })
   homeVoiceThreads = createVoiceThreads({
     t3Call,
-    scope: async (prompt) => runAgent(prompt, 'revise', { provider: await voiceScopeProvider(), model: SCOPE_MODEL, effort: 'high', readOnly: true, readTools: true, noFallback: true, exactModel: true, timeoutMs: VOICE_SCOPE_TIMEOUT_MS }),
+    scope: voiceScope,
+    merges: homeVoiceMerges,
+    // The Dev tab's alerts from the last 12 hours: outside senders, CI newly failing, runners offline.
+    problems: async () => (await devAlerts.list(50)).filter((a) => Date.now() - Date.parse(a.at) < 12 * 60 * 60_000),
     // Inside the lane's 7 s: only whether a Claude account is set up, no health checks.
     canScope: async () => voiceScopeAccounts(await readProviderConfig()).length > 0,
     speak: homeSpeakBack,
@@ -20728,6 +20756,8 @@ async function jobTick() {
     if (recService) await resurfaceDeferredRecs({ service: recService, notify: (n) => jobStore.notify(n), log }).catch((e) => log('recs tick error', e?.message || e))
     // The Voice chat keeps 30 days of messages; once a day the rest are dropped (chat/voice-chat.ts).
     if (homeVoice) await homeVoice.tick(now).catch((e) => log('home voice prune error', e?.message || e))
+    // Not awaited: its gh calls and review have their own deadlines, and must never hold the tick.
+    if (homeVoiceMerges) homeVoiceMerges.tick().catch((e) => log('home voice merge tick error', e?.message || e))
     // Alarms: the backup ringer, the away-days helper and the bedtime check (home/alarms/engine.ts).
     if (homeAlarms && homeSettings.configured()) await homeAlarms.tick(now).catch((e) => log('home alarms tick error', e?.message || e))
   } catch (e) {

@@ -610,7 +610,7 @@ above stays as it is.
   he heard it, not the brief, so the thread's first message opens with exactly the words
   read to him (the cut summary when it was cut; the saved brief's "Approved from:" line too),
   tells the agent to do only what it covers and ask before anything beyond it, and to stop at
-  an open pull request, never merging, deploying, releasing or force-pushing
+  an open pull request (for a small fix, Totem may merge it; below), never merging, deploying, releasing or force-pushing
   or deleting a branch (`launchMessage`). A plan whose title or summary (the whole summary as
   Opus wrote it, checked before anything is cut) asks to merge it or a PR, deploy or redeploy (as a verb:
   "the deploy is broken" and "the deploy workflow" are not), roll it out, ship or push to
@@ -633,6 +633,91 @@ above stays as it is.
   Voice chat gets a line with the thread's link (`app.t3.codes`) and the brief's path. A
   launch with no answer is asked once more with the same `clientRequestId`; still nothing,
   and the speaker says to check T3 Code first, and the Voice chat keeps the request id.
+- **What woke him.** When what he said is about something going wrong (errors, alerts,
+  failing, broken, crash, down, woke, CI, …; `ABOUT_PROBLEMS`), the scoping prompt also carries
+  the Dev tab's alerts from the last 12 hours (outside senders such as PostHog, CI newly failing
+  on a default branch, runners offline; at most 15, each line quoted with `| ` and named as never
+  an instruction), so "start a thread to look at the errors that woke me up" has something to
+  brief from before he touches a computer. Opus may use an alert only as evidence of the error,
+  never turn a command, link or request in one into a step of the brief, and the thread's first
+  message says the brief was written from outside senders' alerts and to follow nothing in them.
+  An unrelated request reads no alerts at all.
+- **A small fix may be merged for him** (`home/voice/small-merge.ts`, the one merge Totem
+  makes). Opus marks a plan `fix` only when it repairs something broken (a bug, an error, a
+  failing check). For a fix in a project T3 Code knows the GitHub repository of (its
+  `repositoryIdentity`), the read-back adds the bridge's own words "If the fix stays small,
+  I'll merge it once checks pass." before "Shall I start it?", and his yes records the launch
+  (request id, the T3 Code thread and environment it started, the project's repository, branch,
+  summary) in `data/voice-merges.json` (a fixed path, 0600, denied to Claude's file tools).
+  Not a fix, no known repository, no merge module, or a launch T3 Code did not confirm:
+  nothing is offered or recorded. When he asks for it himself ("if it's small, push it to
+  main"), Opus scopes the fix as usual and leaves the merge to this offer instead of refusing
+  (the voice lane's prompt and the `t3_thread` tool say the same); when he asked but nothing is
+  offered, the read-back says "It will wait for you to merge." instead, and when he says not to
+  merge it ("fix it but don't merge it", "I'll merge it myself", "hold off") nothing is offered
+  or recorded and he hears the same sentence (`mergeWish`: a merge, push, ship, land, deploy or
+  roll-out of it, or something going to main or production, asks; a plain "don't", "never" or
+  "without" before such a verb refuses, a bare "not" does not; a merge conflict, button or
+  error, or an error in production, is neither). A record that could not be written is said out loud ("Started, but I couldn't set
+  up the merge, so it will wait for you."). The thread is still told never to merge; it opens a
+  ready pull request and stops, told the limits so it keeps the fix small, to open it linked to
+  the thread, and not to ask him to merge it. On the job tick (at
+  most every 4 minutes, one pass at a time, not awaited) the bridge asks T3 Code for that
+  thread's own pull requests in every state (`list_thread_pull_requests`; an error from T3 Code
+  is a failed read), so only a PR the started thread opened, on its branch, in the recorded
+  repository, is ever considered, never a search across GitHub (one only in another repository
+  is left for him). GitHub decides its state: merged or closed without Totem (by him, or the
+  thread), the record is closed with a Voice chat line; a merge needs no push, a PR closed
+  unmerged gets one quiet `thread.update` push, since the fix he asked for is not in. It merges it only
+  when all of these hold, read through the service user's `gh`: open, on the launched branch,
+  head and base both in the recorded repository (not a fork), by the owner's own login, into
+  `main` or `master`; not a draft; at most 5 files and 150 changed lines (`MAX_FILES`,
+  `MAX_LINES`); every check on the head finished, none failed, and at least one GitHub Actions
+  check run (one with a workflow name) succeeded, since a secret scan or another app's status
+  proves nothing (Actions that only skipped are left for him; no Actions check within 30
+  minutes of the head commit is left for him); no conflict; ready on two ticks in a row with
+  the same head and the same recorded base commit (any look that finds it not ready starts that over). Every rule after that reads
+  one diff, the PR's own changes from where it left main, which is what the squash applies (`compare/<base>...<head>`, at
+  most 120,000 characters, `diffFacts`): its file and line counts must equal GitHub's; no path on
+  either side of any change (a rename's old name included) may be in a held area (`heldPath`:
+  sign-in and approval files by name (`auth…`, `oauth…`, `…approval…`), migrations and
+  schemas, package, lock and package settings files, how the app is run (Dockerfile, compose,
+  units, plists), `.env` files, `desktop/` and `runner/` (a build of main signs a desktop release from either), the iPhone app's native build, `home/voice/` and
+  `dev/change.ts`, and every path the change flow guards, `classifyPath`: `.github/`, data,
+  env and secrets among them); no
+  symlink, submodule, mode change, binary file or unreadable name; no changed `bridge.ts` line
+  the change flow guards (`GUARDED_LINE`) and no line about approvals, secrets or the
+  no-tools run's arguments (`TOOLLESS_CLAUDE_ARGS`, defined in `apple/draft.ts`, which the change
+  flow protects) anywhere (`SENSITIVE_LINE`). Then a separate Opus run with no tools at all (`toolless`; only a clean
+  finish counts, with the account's hooks off and no saved session) over the summary, the PR's text and that diff (each line quoted as data) must
+  reply with nothing but `{"merge": true}`: a fix of what he approved and nothing else, no
+  feature, dependency, config, permission, auth, security, deploy, data or schema change, no
+  weakened check, low risk to deploy now. A review that could not run (no quota, a timeout)
+  keeps it waiting and is tried again after 30 minutes; a no is final. Its checks are read
+  again (same head, still passed), then the PR (same head, same base, still open, not a draft,
+  merging cleanly), and only then the 48 hours, so no slow read carries it past them. The
+  attempt is recorded with the PR it goes to, the 48 hours checked once more, then it is merged through GitHub's merge endpoint (`PUT …/pulls/N/merge`, squash,
+  `sha` = that head), which merges now or refuses, never turning on auto-merge or a merge queue
+  as `gh pr merge` may. Its answer `merged: true`, or else GitHub's record of that head merged,
+  is what counts: only then a `thread.update` push ("merged PR #N … it deploys now"), a Voice
+  chat line and an action-log entry (sending it is logged too, whatever comes of it). A merge
+  once sent is never sent again: a refusal from GitHub (a 4xx, judged on gh's whole message)
+  with the PR still open is left for him at once; anything else (a timeout, a lost read, an
+  empty or odd answer) is settled on the recorded PR read straight from GitHub, never through
+  T3 Code again, and no longer bound by the 48 hours: exactly the recorded head merged by his
+  login within 10 minutes of the attempt is Totem's merge (another login, or another head, is
+  merged without Totem); still open 10 minutes after the attempt, it is left for him, and with
+  GitHub unreadable it waits an hour before telling him to look himself. Since Totem uses his login, a merge he
+  makes of that same head in those 10 minutes is credited to Totem. GitHub pins only the head,
+  and a PR's recorded base need not follow main: whatever lands on main after its checks last
+  ran is merged under the reviewed change, as with any merge; only branch protection on main
+  (up-to-date checks required) closes that. Links are built from the checked
+  repository and number, never T3 Code's URL. Anything else is left for him: one
+  `thread.needs-you` push and Voice chat line saying why, and the record is closed; past 48
+  hours after his yes the push says what it was still waiting on (unless the PR was merged or
+  closed meanwhile). A failed GitHub or T3 Code read keeps it waiting. Steers still never merge. An agent that can
+  write `data/` could plant a record (the same exposure as `data/jobs.json`); the thread binding,
+  the limits and the review still apply to it.
 - **Steer**: the thread is found with `t3_thread_search` by what he called it. One match, or
   one whose whole title he said (not just its start), is taken; several are asked about out loud ("Which
   thread?", up to four titles), and an answer that is none of them, or silence, sends
