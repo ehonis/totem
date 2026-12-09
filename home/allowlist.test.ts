@@ -209,8 +209,19 @@ test('brown noise by name is never a music search: the local loop only, in a cal
   assert.throws(() => checkServiceCall(player({ media: { media_content_id: 'Brown Noise', media_content_type: 'music' } })), refused, 'HA\'s nested media form')
   assert.throws(() => checkAutomationConfig(auto([{ action: 'music_assistant.play_media', target: { entity_id: 'media_player.bedroom' }, data: { media_id: 'brown noise' } }])), refused)
   assert.throws(() => checkAutomationConfig(auto([{ action: 'media_player.play_media', target: { entity_id: 'media_player.bedroom' }, data: { media: { media_content_id: 'brown noise', media_content_type: 'music' } } }])), refused)
-  // Music, songs with other noises in the name, and the loop by its file still play.
-  for (const name of ['Daft Punk', 'Brownstone', 'spotify:playlist:abc', 'Noise Pop', 'White Noise', 'pink noise', 'Brown Eyed Girl']) assert.equal(checkServiceCall(ma(name)).body.media_id, name)
+  // A name that is only another sleep noise is the loop too: there is one noise here.
+  for (const name of ['White Noise', 'pink noise', 'background noise', 'Airplane Noise', 'sleep sounds', 'the noise machine', 'white noise for sleep', 'spotify:search:white%20noise', 'White Noise 10 Hours', 'white noise for 8 hours', 'loud white noise', 'airplane cabin noise', "'white noise'", 'I\u2019d like white noise']) {
+    assert.throws(() => checkServiceCall(ma(name)), refused, name)
+  }
+  assert.throws(() => checkServiceCall(player({ media_content_id: 'background noise', media_content_type: 'music' })), refused)
+  // Rain and the ocean have loops of their own, named in the refusal.
+  for (const [name, script] of [['rain sounds', 'totem_rain_on'], ['Rain Sounds 10 Hours', 'totem_rain_on'], ['ocean waves', 'totem_ocean_on'], ['calming ocean sounds for sleep', 'totem_ocean_on']]) {
+    assert.throws(() => checkServiceCall(ma(name)), (e: any) => e.code === 'local_brown_noise' && e.message.includes(`script.${script}`), name)
+  }
+  for (const name of ['Rain', 'Purple Rain', 'November Rain', 'Ocean Eyes', 'Waves']) assert.equal(checkServiceCall(ma(name)).body.media_id, name)
+  assert.equal(checkServiceCall(ma('Rain Sounds', { artist: 'Nature Sounds' })).body.artist, 'Nature Sounds')
+  // Music, songs with other noises in the name, a noise asked for with its artist, and the loop by its file still play.
+  for (const name of ['Daft Punk', 'Brownstone', 'spotify:playlist:abc', 'Noise Pop', 'Make Some Noise', 'Noises Off', 'Sleep', 'Brown Eyed Girl']) assert.equal(checkServiceCall(ma(name)).body.media_id, name)
   assert.equal(checkServiceCall(ma('White Noise', { artist: 'Disclosure' })).body.artist, 'Disclosure')
   const loop = 'media-source://media_source/local/brown-noise/brown-noise-loop.flac'
   assert.equal(checkServiceCall(player({ media_content_id: loop, media_content_type: 'music' })).body.media_content_id, loop)

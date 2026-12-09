@@ -38,6 +38,8 @@ before(async () => {
   fake.addEntity({ entity_id: 'light.voice_pe_led_ring', state: 'off', device_id: 'dev_voice_pe', attributes: { friendly_name: 'Voice PE LED ring' } })
   fake.addEntity({ entity_id: 'script.totem_brown_noise_on', state: 'off', attributes: { friendly_name: 'Brown noise on' } })
   fake.addEntity({ entity_id: 'script.totem_brown_noise_off', state: 'off', attributes: { friendly_name: 'Brown noise off' } })
+  fake.addEntity({ entity_id: 'script.totem_rain_on', state: 'off', attributes: { friendly_name: 'Rain sounds on' } })
+  fake.addEntity({ entity_id: 'script.totem_ocean_on', state: 'off', attributes: { friendly_name: 'Ocean sounds on' } })
   fake.onService('weather.get_forecasts', () => ({
     'weather.home': { forecast: [
       { datetime: '2026-11-26T12:00:00+00:00', condition: 'cloudy', temperature: 55, templow: 41 },
@@ -661,8 +663,19 @@ test('play: brown noise through its script, music through Music Assistant, stop 
   assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }])
   out = await run({ what: 'music', query: 'Daft Punk', kind: 'artist' })
   assert.deepEqual(out.calls, [{ domain: 'music_assistant', service: 'play_media', data: { entity_id: 'media_player.voice_pe', media_id: 'Daft Punk', media_type: 'artist', enqueue: 'replace' } }])
-  out = await run({ what: 'music', query: 'White Noise', kind: 'track' })
-  assert.equal(out.calls[0].data.media_id, 'White Noise', 'a song is a song')
+  for (const query of ['background noise', 'white noise', 'airplane noise', 'sleep sounds']) {
+    out = await run({ what: 'music', query, kind: 'track' })
+    assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }], query)
+  }
+  for (const [args, script] of [[{ what: 'rain' }, 'script.totem_rain_on'], [{ what: 'ocean' }, 'script.totem_ocean_on'],
+    [{ what: 'music', query: 'rain sounds', kind: 'track' }, 'script.totem_rain_on'], [{ what: 'music', query: 'ocean waves', kind: 'playlist' }, 'script.totem_ocean_on']] as const) {
+    out = await run(args)
+    assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: script } }], JSON.stringify(args))
+  }
+  out = await run({ what: 'music', query: 'Purple Rain', kind: 'track' })
+  assert.equal(out.calls[0].data.media_id, 'Purple Rain', 'a song is a song')
+  out = await run({ what: 'music', query: 'Make Some Noise', kind: 'track' })
+  assert.equal(out.calls[0].data.media_id, 'Make Some Noise', 'a song is a song')
   // The loop left repeat-one on, which Music Assistant keeps for the next queue: it is turned off.
   fake.setState('media_player.voice_pe', 'playing', { repeat: 'one' })
   for (let i = 0; i < 100 && (await home.getState('media_player.voice_pe'))?.attrs?.repeat !== 'one'; i++) await new Promise((r) => setTimeout(r, 10))

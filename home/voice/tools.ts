@@ -12,7 +12,7 @@
 // cost the whole answer.
 import { addDays, todayKey } from '../../goals/periods.ts'
 import { zonedToUtc } from '../../jobs/schedule.ts'
-import { BROWN_NOISE_OFF, BROWN_NOISE_ON, isNoiseRequest } from '../brown-noise.ts'
+import { BROWN_NOISE_OFF, SLEEP_SOUNDS, sleepSoundOf } from '../brown-noise.ts'
 
 // What the voice lane can switch, as the prompt lists it (names to ids). Voice
 // controls are narrower than an agent's (docs/home.md → Voice): these services, with
@@ -69,8 +69,8 @@ export const VOICE_TOOLS = Object.freeze([
   }, ['minutes']),
   fn('cancel_timer', 'Cancel the running countdown timer ("cancel the timer", "stop the timer").'),
   fn('memory', 'Search the owner\'s notes and memory for a fact (a name, a number, something he wrote down).', { query: S('A few keywords.') }, ['query']),
-  fn('play', 'Play something on the speaker, or stop it: brown noise (the local loop, never music), or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing.', {
-    what: { type: 'string', enum: ['brown_noise', 'music', 'stop'] },
+  fn('play', 'Play something on the speaker, or stop it: brown noise (the local loop, never music; use it for any sleep or background noise he asks for: white, pink, fan, airplane or cabin noise, sleep sounds, "some noise"), rain or ocean sounds (local loops of their own, never music), or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing.', {
+    what: { type: 'string', enum: ['brown_noise', 'rain', 'ocean', 'music', 'stop'] },
     query: S('For music: what to play, as he said it ("Daft Punk", "Discover Weekly").'),
     kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
   }, ['what']),
@@ -278,13 +278,17 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
     // Through the home service like home_control, so the allowlist and the audit apply.
     async play({ what, query, kind }, { signal, began, satellite }) {
       if (!homeReady()) return { error: 'Home Assistant is not set up' }
-      if (what === 'music' && isNoiseRequest(query)) what = 'brown_noise'
-      if (what === 'brown_noise') {
-        if (!await home.getState(BROWN_NOISE_ON)) return { error: 'Brown noise is not set up in Home Assistant (totem-home installs it).' }
+      const asked = what === 'music' ? sleepSoundOf(query) : null
+      if (asked) what = asked === 'brown' ? 'brown_noise' : asked
+      const sound = what === 'brown_noise' ? 'brown' : what === 'rain' || what === 'ocean' ? what : null
+      if (sound) {
+        const script = SLEEP_SOUNDS[sound]
+        const named = { brown: 'brown noise', rain: 'rain', ocean: 'ocean sounds' }[sound]
+        if (!await home.getState(script)) return { error: `The ${named} loop is not set up in Home Assistant (totem-home installs it).` }
         if (signal?.aborted) return TOO_LATE
         began('play')
-        await home.callService({ domain: 'script', service: 'turn_on', target: { entity_id: [BROWN_NOISE_ON] } }, ctx)
-        return { ok: true, playing: 'brown noise' }
+        await home.callService({ domain: 'script', service: 'turn_on', target: { entity_id: [script] } }, ctx)
+        return { ok: true, playing: named }
       }
       const player = String(musicPlayer(satellite) || '')
       if (what === 'stop') {
@@ -298,7 +302,7 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
         const done = await Promise.allSettled(stops)
         return done.some((d) => d.status === 'fulfilled') ? { ok: true, stopped: true } : { error: 'It could not be stopped.' }
       }
-      if (what !== 'music') return { error: 'what is brown_noise, music or stop' }
+      if (what !== 'music') return { error: 'what is brown_noise, rain, ocean, music or stop' }
       const name = String(query || '').trim().slice(0, 200)
       if (!name) return { error: 'say what to play' }
       const current = player && await home.getState(player)

@@ -358,19 +358,33 @@ speaker, and a `brown` alarm rings the file. A Music Assistant search for it ins
 a track through the owner's Spotify (into his history, and taking Spotify over on his other
 devices), which is what an agent with only `call_service` once did all night. So the allowlist
 refuses, in a call and in an automation step, a `play_media` that searches for brown noise
-by name ("brown noise", "Brown_Noise", "brownian noise"; not "White Noise", which is a song;
-`isNoiseRequest` over `BROWN_NOISE_NAME` in `home/alarms/spec.ts`): Music Assistant's
+by name ("brown noise", "Brown_Noise", "brownian noise", anywhere in the name;
+`BROWN_NOISE_NAME` in `home/alarms/spec.ts`) or is only a request for another sleep noise
+("background noise", "white noise for sleep", "the noise machine", "airplane noise", "sleep
+sounds"; `onlyNoise`, counted only when it is the whole name with no artist or album beside it,
+so "Make Some Noise" and "White Noise" by Disclosure are still songs): there is one noise here,
+the loop, and it answers all of them (`isNoiseRequest`). Music Assistant's
 `media_id`, `artist` and `album` (and the artist or album with the name), or a player's
 `media_content_id` in either of HA's forms (flat, or nested under `media`), unless it is a
 file in HA's media folder. The refusal is a 400 `local_brown_noise` that names the script and
 the tool. A name an automation's template fills in at run time is not seen. An alarm refuses
 a Spotify or dismiss playlist that names brown noise and points at the `brown` sound, and the
-editor's playlist search (`musicSearch`) leaves such playlists out. The voice lane turns
-`play` music with such a query into brown noise before it gets there. Music Assistant keeps a
+editor's playlist search (`musicSearch`) leaves such playlists out (both by
+`BROWN_NOISE_NAME` alone). The voice lane turns `play` music with any such query into the
+loop before it gets there, and its tool tells the model every sleep noise is `brown_noise`. Music Assistant keeps a
 player's repeat mode across a new queue and the loop leaves it on one, so the voice lane's
 music and an alarm's Spotify and dismiss playlists turn repeat off after they start. The agents' `brown_noise` answers `started` with the script it
 turned on: HA does not wait for a script, so that is not proof of sound, and `stop` stops the
 satellite's speaker whatever it plays.
+
+Rain and ocean sounds are loops of their own that totem-home generates beside the brown noise
+(`scripts/sleep-sounds.sh`: soft steady rain with a patter of drops; waves on 9 and 16 second
+swells) and plays through `script.totem_rain_on` and `script.totem_ocean_on` the same way
+(`SLEEP_SOUNDS`). The agents' tool takes `sound: brown | rain | ocean` (default brown), the voice
+lane's `play` takes `rain` and `ocean`, and a request that is only one of them ("rain sounds",
+"ocean waves", "the sound of the rain"; `sleepSoundOf`) is that loop in the voice lane and a
+refusal naming its script in the allowlist. A bare "rain", "ocean" or "waves" stays music (a
+song called "Rain"); Home Assistant's own sentences take "play some rain" locally first.
 
 ## Voice (`home/voice/`)
 
@@ -439,7 +453,7 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
-| `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it; music asked for by a noise name is brown noise too), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
+| `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it; music asked for by a noise name, or as only a sleep noise such as "white noise" or "background noise", is brown noise too; `rain` and `ocean` play their own loops, `script.totem_rain_on` and `script.totem_ocean_on`), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
 | `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads through the `t3code` connection (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
 | `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, I'll scope that and read it back to you." It launches and sends nothing itself |

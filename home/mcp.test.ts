@@ -89,6 +89,15 @@ test('brown noise: the local loop through its scripts, and a Music Assistant sea
   assert.equal((await tools.totem_home_brown_noise({ action: 'stop' })).started, 'script.totem_brown_noise_off')
   assert.deepEqual(fake.calls.slice(before).map((c) => `${c.domain}.${c.service} ${c.data.entity_id}`), ['script.turn_on script.totem_brown_noise_on', 'script.turn_on script.totem_brown_noise_off'])
   await assert.rejects(tools.totem_home_brown_noise({ action: 'louder' }), /start or stop/)
+  await assert.rejects(tools.totem_home_brown_noise({ action: 'start', sound: 'thunder' }), /brown, rain or ocean/)
+  assert.match((await tools.totem_home_brown_noise({ action: 'start', sound: 'rain' })).error, /Rain is not set up.*totem_rain_on is missing/)
+  fake.addEntity({ entity_id: 'script.totem_rain_on', state: 'off' })
+  fake.addEntity({ entity_id: 'script.totem_ocean_on', state: 'off' })
+  await waitFor(async () => Boolean(await service.getState('script.totem_ocean_on')))
+  const rainBefore = fake.calls.length
+  assert.equal((await tools.totem_home_brown_noise({ action: 'start', sound: 'rain' })).started, 'script.totem_rain_on')
+  assert.equal((await tools.totem_home_brown_noise({ action: 'start', sound: 'ocean' })).started, 'script.totem_ocean_on')
+  assert.deepEqual(fake.calls.slice(rainBefore).map((c) => c.data.entity_id), ['script.totem_rain_on', 'script.totem_ocean_on'])
   const sent = fake.calls.length
   await assert.rejects(
     tools.totem_home_call_service({ domain: 'music_assistant', service: 'play_media', target: { entity_id: 'media_player.bedroom' }, data: { media_id: 'Brown Noise', media_type: 'track' } }),
