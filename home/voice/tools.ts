@@ -3,8 +3,9 @@
 // Each one reuses a service Totem already has, in-process: Home Assistant through
 // the home service and its allowlist (home/allowlist.ts; nothing here calls HA's
 // client directly), the calendar the dashboard reads, the task service, the
-// notification queue, and the keyword search over memory. No new way around a
-// rule: a refused service call is refused here too, and audited by the service.
+// notification queue, the keyword search over memory, and the Dev tab's sources for
+// T3 Code and pull-request status. No new way around a rule: a refused service call
+// is refused here too, and audited by the service.
 //
 // Every tool answers a short JSON object the model reads back; an error is
 // `{ error }` with a scrubbed message, never a throw, so one failed tool does not
@@ -28,6 +29,13 @@ export const VOICE_CONTROL = Object.freeze({
   },
 })
 export const CONTROL_DOMAINS = ['light', 'switch', 'scene', 'script', 'media_player']
+// The satellite's own parts the lane never lists or switches: its LED ring is a light and
+// its mute is a switch, and "turn on the lights" must not light the ring (home.satelliteParts).
+export const SATELLITE_PART_DOMAINS = ['light', 'switch']
+// Brown noise is two scripts totem-home installs (stack/homeassistant/packages/totem_brown_noise.yaml).
+export const BROWN_NOISE_ON = 'script.totem_brown_noise_on'
+export const BROWN_NOISE_OFF = 'script.totem_brown_noise_off'
+export const MEDIA_KINDS = ['artist', 'playlist', 'track', 'album']
 const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/
 const MAX_LIST = 12
 export const TIMER_MAX_MINUTES = 24 * 60
@@ -63,7 +71,13 @@ export const VOICE_TOOLS = Object.freeze([
   }, ['minutes']),
   fn('cancel_timer', 'Cancel the running countdown timer ("cancel the timer", "stop the timer").'),
   fn('memory', 'Search the owner\'s notes and memory for a fact (a name, a number, something he wrote down).', { query: S('A few keywords.') }, ['query']),
-  fn('hand_off', 'Hand what he said to a full Totem chat, which answers on his phone. Use for anything these tools cannot do: research, the web, writing or sending anything, email, code, multi-step work, or a long answer. His own words go to the chat; you give it only a title.', {
+  fn('play', 'Play something on the speaker, or stop it: brown noise, or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing.', {
+    what: { type: 'string', enum: ['brown_noise', 'music', 'stop'] },
+    query: S('For music: what to play, as he said it ("Daft Punk", "Discover Weekly").'),
+    kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
+  }, ['what']),
+  fn('dev_status', 'Read only: what is going on with his T3 Code threads (running, waiting on him) and his pull requests (open, waiting on him to merge), and orchestrated runs that need him. Use for "check on my threads", "any PRs waiting on me". It starts or changes nothing; starting or steering a thread is done from Totem, not by voice.'),
+  fn('hand_off', 'Hand what he said to a full Totem chat, a stronger model with the tools Totem has (it cannot send, post or start a T3 Code thread; it stages those for him), whose answer is spoken back on this speaker when it is done. Use it when your own tools cannot answer, or you are not sure you would answer correctly: research, the web, writing or sending anything, email, code, multi-step work. Never guess instead. His own words go to the chat; you give it only a title.', {
     title: S('A short title for the chat, a few words.'),
   }, ['title']),
 ])
@@ -101,10 +115,12 @@ const TOO_LATE = Object.freeze({ error: 'too late: the answer was already given'
  *  tasks: { list(query), create(input, ctx) }
  *  remind({ title, at }): queues a push at `at` (ms) and audits it
  *  memory(query) -> { results: [{ title, snippet }] }
- *  handoff({ heard, earlier, title, signal }) -> { threadId }
+ *  handoff({ heard, earlier, title, satellite, signal }) -> { threadId, speakBack }
+ *  musicPlayer(satellite): the Music Assistant player to play on, '' for none
+ *  devStatus({ signal }) -> { threads, pullRequests, runs, unreadable } (read only)
  *  ctx: the audit context ({ actor, channel })
  */
-export function createVoiceTools({ home, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', calendar, tasks, remind, memory, handoff, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }) {
+export function createVoiceTools({ home, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, handoff, devStatus = null, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
   const today = () => todayKey(new Date(now()), tz)
   const fail = (e) => ({ error: scrub(e?.message || e).slice(0, 200) })
 
@@ -114,14 +130,19 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
     return entities[0]?.id || ''
   }
 
+  async function satelliteParts() {
+    try { return new Set(await home.satelliteParts?.() || []) } catch { return new Set() }
+  }
+
   /** The narrower voice rule (VOICE_CONTROL), before the home service's allowlist. Returns an error or null. */
   async function voiceRule(domain, service, ids, data) {
     const services = Object.hasOwn(VOICE_CONTROL, domain) ? VOICE_CONTROL[domain] : null
     if (!services || !Object.hasOwn(services, service)) return `${domain}.${service} is not something the voice lane does`
     if (!ids.length) return 'name the devices by entity id'
+    const parts = SATELLITE_PART_DOMAINS.includes(domain) ? await satelliteParts() : null
     for (const id of ids) {
       if (!ENTITY_ID.test(id) || id.split('.')[0] !== domain) return `${id} is not a ${domain} from the device list`
-      if (!await home.getState(id)) return `${id} is not in the device list`
+      if (parts?.has(id) || !await home.getState(id)) return `${id} is not in the device list`
     }
     const extra = Object.keys(data || {}).filter((k) => !services[service].includes(k))
     if (extra.length) return `${domain}.${service} takes no ${extra.join(', ')}`
@@ -250,32 +271,83 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
       return { ok: true }
     },
 
+    // Through the home service like home_control, so the allowlist and the audit apply.
+    async play({ what, query, kind }, { signal, began, satellite }) {
+      if (!homeReady()) return { error: 'Home Assistant is not set up' }
+      if (what === 'brown_noise') {
+        if (!await home.getState(BROWN_NOISE_ON)) return { error: 'Brown noise is not set up in Home Assistant (totem-home installs it).' }
+        if (signal?.aborted) return TOO_LATE
+        began('play')
+        await home.callService({ domain: 'script', service: 'turn_on', target: { entity_id: [BROWN_NOISE_ON] } }, ctx)
+        return { ok: true, playing: 'brown noise' }
+      }
+      const player = String(musicPlayer(satellite) || '')
+      if (what === 'stop') {
+        const calls = []
+        if (await home.getState(BROWN_NOISE_OFF)) calls.push({ domain: 'script', service: 'turn_on', target: { entity_id: [BROWN_NOISE_OFF] } })
+        if (player && await home.getState(player)) calls.push({ domain: 'media_player', service: 'media_stop', target: { entity_id: [player] } })
+        if (!calls.length) return { error: 'Nothing here can be stopped.' }
+        if (signal?.aborted) return TOO_LATE
+        began('play')
+        const stops = calls.map((c) => home.callService(c, ctx))
+        const done = await Promise.allSettled(stops)
+        return done.some((d) => d.status === 'fulfilled') ? { ok: true, stopped: true } : { error: 'It could not be stopped.' }
+      }
+      if (what !== 'music') return { error: 'what is brown_noise, music or stop' }
+      const name = String(query || '').trim().slice(0, 200)
+      if (!name) return { error: 'say what to play' }
+      if (!player || !await home.getState(player)) return { error: 'No Music Assistant player is set up.' }
+      if (signal?.aborted) return TOO_LATE
+      began('play')
+      const type = MEDIA_KINDS.includes(kind) ? kind : 'artist'
+      try {
+        await home.callService({ domain: 'music_assistant', service: 'play_media', target: { entity_id: [player] }, data: { media_id: name, media_type: type, enqueue: 'replace' } }, ctx)
+      } catch {
+        return { error: `Music Assistant could not play ${name}.` }
+      }
+      return { ok: true, playing: name, kind: type }
+    },
+
+    async dev_status(_args, { signal }) {
+      if (!devStatus) return { error: 'Status is not available here.' }
+      const s = await devStatus({ signal })
+      const short = (list) => (Array.isArray(list) ? list : []).slice(0, MAX_LIST)
+      return {
+        threads: short(s.threads),
+        pullRequests: short(s.pullRequests),
+        runs: short(s.runs),
+        counts: { threads: s.threads?.length || 0, pullRequests: s.pullRequests?.length || 0, runs: s.runs?.length || 0 },
+        ...(s.unreadable?.length ? { unreadable: s.unreadable } : {}),
+      }
+    },
+
     async memory({ query }) {
       const { results = [] } = await memory(String(query || '').slice(0, 200))
       return { results: results.slice(0, 4).map((r) => ({ title: r.title, text: String(r.snippet || '').slice(0, 300) })) }
     },
 
     // His words, never the model's: the chat opens with what Home Assistant heard.
-    async hand_off({ title }, { signal, began, heard, earlier }) {
+    async hand_off({ title }, { signal, began, heard, earlier, satellite }) {
       if (!String(heard || '').trim()) return { error: 'nothing was heard to hand off' }
       if (signal?.aborted) return TOO_LATE
       began('hand_off')
-      const { threadId } = await handoff({ heard: String(heard), earlier: Array.isArray(earlier) ? earlier : [], title: String(title || '').trim().slice(0, 80), signal })
-      return { ok: true, threadId }
+      const { threadId, speakBack = false } = await handoff({ heard: String(heard), earlier: Array.isArray(earlier) ? earlier : [], title: String(title || '').trim().slice(0, 80), satellite: satellite || null, signal })
+      return { ok: true, threadId, speakBack }
     },
   }
 
   /**
    * Runs one tool call `{ name, arguments }` (arguments a JSON string). Never throws.
-   * `turn`: { signal (the answer's cap), heard and earlier (what he said), began(name)
-   * (called just before a side effect starts) }.
+   * `turn`: { signal (the answer's cap), heard and earlier (what he said), satellite (the
+   * assist satellite that heard him, or null), began(name) (called just before a side
+   * effect starts) }.
    */
-  async function call({ name, arguments: raw }, turn: { signal?: AbortSignal; heard?: string; earlier?: any; began?: (name: string) => void } = {}) {
+  async function call({ name, arguments: raw }, turn: { signal?: AbortSignal; heard?: string; earlier?: any; satellite?: string | null; began?: (name: string) => void } = {}) {
     if (!Object.hasOwn(run, name)) return { error: `no tool ${String(name).slice(0, 40)}` }
     let args = {}
     try { args = raw ? JSON.parse(raw) : {} } catch { return { error: 'arguments were not JSON' } }
     if (!args || typeof args !== 'object' || Array.isArray(args)) args = {}
-    const t = { signal: turn.signal, heard: turn.heard, earlier: turn.earlier, began: turn.began || (() => {}) }
+    const t = { signal: turn.signal, heard: turn.heard, earlier: turn.earlier, satellite: turn.satellite || null, began: turn.began || (() => {}) }
     try { return await run[name](args, t) } catch (e) { return fail(e) }
   }
 

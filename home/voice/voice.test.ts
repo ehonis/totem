@@ -11,13 +11,17 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { createHomeClient } from '../client.ts'
 import { createHomeService } from '../service.ts'
-import { startFakeHa } from '../testing/fake-ha.ts'
+import { fakeError, startFakeHa } from '../testing/fake-ha.ts'
 import { createThreadStore } from '../../chat/store.ts'
 import { createVoiceChat, pruneVoiceMessages, VOICE_THREAD_ID } from '../../chat/voice-chat.ts'
 import { createVoiceLane, SPEECH, VOICE_CAP_MS, speakable } from './lane.ts'
 import { createVoiceTools, localTimeToMs, timerDuration, VOICE_TOOLS } from './tools.ts'
 import { createVoiceHttpHandler, FAILURE_WINDOW_MS, MAX_FAILURES, sameToken } from './http.ts'
 import { completionsUrl, streamCompletion } from './model.ts'
+import { createSpeakBack, DETAILS, firstSentences, LONG_RUN_MS, matchOption, matchOptions, plainSpeech, questionSpeech, spokenAnswer } from './speak-back.ts'
+import { voiceRefusal } from './outward.ts'
+import { createDevStatus } from './dev-status.ts'
+import { HANDOFF_FALLBACK_MODEL, HANDOFF_MODEL, handoffModel, opusSpent } from './handoff-provider.ts'
 
 const DAY = 86_400_000
 let fake
@@ -30,6 +34,10 @@ before(async () => {
   fake = await startFakeHa()
   fake.addEntity({ entity_id: 'weather.home', state: 'cloudy', attributes: { friendly_name: 'Home', temperature: 54, temperature_unit: '°F', humidity: 70 } })
   fake.addEntity({ entity_id: 'timer.kitchen', state: 'idle', attributes: { friendly_name: 'Kitchen timer', duration: '0:00:00' } })
+  // The satellite's own LED ring: a light on the satellite's device, not a room light.
+  fake.addEntity({ entity_id: 'light.voice_pe_led_ring', state: 'off', device_id: 'dev_voice_pe', attributes: { friendly_name: 'Voice PE LED ring' } })
+  fake.addEntity({ entity_id: 'script.totem_brown_noise_on', state: 'off', attributes: { friendly_name: 'Brown noise on' } })
+  fake.addEntity({ entity_id: 'script.totem_brown_noise_off', state: 'off', attributes: { friendly_name: 'Brown noise off' } })
   fake.onService('weather.get_forecasts', () => ({
     'weather.home': { forecast: [
       { datetime: '2026-11-26T12:00:00+00:00', condition: 'cloudy', temperature: 55, templow: 41 },
@@ -86,7 +94,7 @@ function fakeModel(script) {
   return { fetch, requests }
 }
 
-function laneWith(script, { tools: overrides = {}, capMs, now, threads }: { tools?: Record<string, any>; capMs?: number; now?: () => number; threads?: any } = {}) {
+function laneWith(script, { tools: overrides = {}, capMs, now, threads, continueChat }: { tools?: Record<string, any>; capMs?: number; now?: () => number; threads?: any; continueChat?: any } = {}) {
   const model = fakeModel(script)
   const store = threads || createThreadStore({ dir: tempDir() } as any)
   const handoffs = []
@@ -102,7 +110,8 @@ function laneWith(script, { tools: overrides = {}, capMs, now, threads }: { tool
     },
     remind: async (r) => { reminders.push(r) },
     memory: async () => ({ results: [{ title: 'Wifi', snippet: 'The guest network password is on the fridge.' }] }),
-    handoff: async ({ heard, earlier, title }) => { handoffs.push({ heard, earlier, title }); return { threadId: 'chat-1' } },
+    // A satellite that can speak the answer back, as the bridge's speak-back says.
+    handoff: async ({ heard, earlier, title }) => { handoffs.push({ heard, earlier, title }); return { threadId: 'chat-1', speakBack: true } },
     tz: 'UTC',
     now: now || (() => Date.parse('2026-11-26T12:00:00Z')),
     ...overrides,
@@ -117,6 +126,7 @@ function laneWith(script, { tools: overrides = {}, capMs, now, threads }: { tool
     fetch: model.fetch,
     ...(capMs ? { capMs } : {}),
     ...(now ? { now } : {}),
+    ...(continueChat ? { continueChat } : {}),
   })
   return { lane, model, handoffs, reminders, created, store }
 }
@@ -558,4 +568,315 @@ test('a chat summary carries the hand-off fields the clients draw', async () => 
   const h = threadSummary({ id: 'h', kind: 'regular', origin: 'voice', createdAt: 1, updatedAt: 1, messages: [{ id: 'u2', role: 'user', content: 'x', createdAt: 1, handoff: 'voice' }] })
   assert.equal(h.origin, 'voice')
   assert.equal(h.messages[0].handoff, 'voice')
+})
+
+// ---- answering on the speaker -------------------------------------------------
+
+test('a hand-off says "On it." when the speaker will answer, and the phone line only when it cannot', async () => {
+  const spoken = laneWith(() => callTools(['hand_off', { title: 'x' }]))
+  assert.equal((await spoken.lane.converse({ text: 'research x', satelliteId: 'assist_satellite.voice_pe' })).speech, 'On it.')
+  assert.doesNotMatch(SPEECH.handoff, /phone/)
+  const phone = laneWith(() => callTools(['hand_off', { title: 'x' }]), { tools: { handoff: async () => ({ threadId: 'chat-2', speakBack: false }) } })
+  assert.equal((await phone.lane.converse({ text: 'research x' })).speech, SPEECH.handoffPhone)
+})
+
+test('the hand-off tool is the last resort, and its answer is spoken here', () => {
+  const handOff = VOICE_TOOLS.find((t) => t.function.name === 'hand_off')
+  assert.match(handOff.function.description, /spoken back on this speaker/)
+  assert.match(handOff.function.description, /not sure/)
+  assert.doesNotMatch(handOff.function.description, /phone/)
+})
+
+test('a follow-up from the same satellite goes to the same chat, once, before it expires', async () => {
+  let clock = Date.parse('2026-11-26T12:00:00Z')
+  const continued = []
+  const { lane, model } = laneWith(() => say('It is a quiet evening.'), {
+    now: () => clock,
+    continueChat: async (input) => { continued.push(input) },
+  })
+  lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-7' })
+  // Another satellite is a new request.
+  assert.equal((await lane.converse({ text: 'hello', satelliteId: 'assist_satellite.kitchen' })).speech, 'It is a quiet evening.')
+  assert.deepEqual(continued, [])
+  const r = await lane.converse({ text: 'brown noise', satelliteId: 'assist_satellite.voice_pe' })
+  assert.deepEqual(r, { speech: SPEECH.handoff, continueConversation: false })
+  assert.deepEqual(continued, [{ threadId: 'chat-7', heard: 'brown noise', satellite: 'assist_satellite.voice_pe' }])
+  const asked = model.requests.length
+  // Used once: the next words are a new request.
+  await lane.converse({ text: 'hello again', satelliteId: 'assist_satellite.voice_pe' })
+  assert.equal(continued.length, 1)
+  assert.equal(model.requests.length, asked + 1)
+  // Expired: a new request too.
+  lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-8' })
+  clock += 60_000
+  await lane.converse({ text: 'hello', satelliteId: 'assist_satellite.voice_pe' })
+  assert.equal(continued.length, 1, 'too late to be his answer')
+  // Armed while the question is said, then refreshed once it ends; a refresh for
+  // another chat changes nothing, and a question never said is dropped.
+  lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-10', ttlMs: 120_000 })
+  clock += 100_000
+  lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-11', ttlMs: 15_000, refresh: true })
+  lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-10', ttlMs: 15_000, refresh: true })
+  clock += 10_000
+  await lane.converse({ text: 'yes', satelliteId: 'assist_satellite.voice_pe' })
+  assert.deepEqual(continued.at(-1), { threadId: 'chat-10', heard: 'yes', satellite: 'assist_satellite.voice_pe' })
+  assert.equal(lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-12', ttlMs: 120_000 }), true)
+  assert.equal(lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-13', ttlMs: 120_000 }), false, 'another chat\'s question holds the satellite')
+  assert.equal(lane.heldByOther({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-13' }), true, 'chat 13 asks nothing out loud there')
+  assert.equal(lane.heldByOther({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-12' }), false)
+  lane.cancelFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-12' })
+  await lane.converse({ text: 'hello', satelliteId: 'assist_satellite.voice_pe' })
+  assert.equal(continued.length, 2, 'a question never said takes no follow-up')
+})
+
+test('a follow-up that cannot reach its chat is answered by the lane as a new request', async () => {
+  const { lane } = laneWith(() => say('It is a quiet evening.'), { continueChat: async () => { throw new Error('busy') } })
+  lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-9' })
+  assert.equal((await lane.converse({ text: 'hello', satelliteId: 'assist_satellite.voice_pe' })).speech, 'It is a quiet evening.')
+})
+
+test('the satellite\'s own LED ring is not a room light: left out of the prompt and refused', async () => {
+  const before = fake.calls.length
+  const { lane, model } = laneWith((body, n) => (n === 0 ? callTools(['home_control', { domain: 'light', service: 'turn_on', entity_id: ['light.voice_pe_led_ring'] }]) : say('No.')))
+  await lane.converse({ text: 'turn on the lights', satelliteId: 'assist_satellite.voice_pe' })
+  assert.doesNotMatch(model.requests[0].body.messages[0].content, /led_ring/)
+  assert.match(model.requests[0].body.messages[0].content, /light\.desk_lamp/, 'room lights still listed')
+  assert.match(JSON.parse(model.requests[1].body.messages.find((m) => m.role === 'tool').content).error, /not in the device list/)
+  assert.equal(fake.calls.length, before)
+})
+
+test('play: brown noise through its script, music through Music Assistant, stop both', async () => {
+  const tools = { musicPlayer: () => 'media_player.voice_pe' }
+  const run = async (args) => {
+    const before = fake.calls.length
+    const { lane, model } = laneWith((body, n) => (n === 0 ? callTools(['play', args]) : say('Okay.')), { tools })
+    const r = await lane.converse({ text: 'play', satelliteId: 'assist_satellite.voice_pe' })
+    const tool = model.requests[1] ? JSON.parse(model.requests[1].body.messages.find((m) => m.role === 'tool').content) : null
+    return { r, calls: fake.calls.slice(before), tool }
+  }
+  let out = await run({ what: 'brown_noise' })
+  assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }])
+  assert.equal(out.r.speech, 'Okay.', 'a control is answered without a second model call')
+  out = await run({ what: 'music', query: 'Daft Punk', kind: 'artist' })
+  assert.deepEqual(out.calls, [{ domain: 'music_assistant', service: 'play_media', data: { entity_id: 'media_player.voice_pe', media_id: 'Daft Punk', media_type: 'artist', enqueue: 'replace' } }])
+  out = await run({ what: 'stop' })
+  assert.deepEqual(out.calls.map((c) => `${c.domain}.${c.service}`).sort(), ['media_player.media_stop', 'script.turn_on'])
+  // No player for the room: said plainly, nothing sent.
+  const before = fake.calls.length
+  const none = laneWith((body, n) => (n === 0 ? callTools(['play', { what: 'music', query: 'jazz' }]) : say('No player.')))
+  await none.lane.converse({ text: 'play jazz' })
+  assert.match(JSON.parse(none.model.requests[1].body.messages.find((m) => m.role === 'tool').content).error, /No Music Assistant player/)
+  assert.equal(fake.calls.length, before)
+  // Stop past the deadline: the state reads happen, the calls do not.
+  const late = createVoiceTools({ home, musicPlayer: () => 'media_player.voice_pe' })
+  const ac = new AbortController()
+  ac.abort()
+  const r: any = await late.call({ name: 'play', arguments: JSON.stringify({ what: 'stop' }) }, { signal: ac.signal })
+  assert.equal(r.late, true, JSON.stringify(r))
+  assert.equal(fake.calls.length, before)
+})
+
+test('dev_status answers from T3 Code, the Dev tab and runs, with no hand-off', async () => {
+  const devStatus = createDevStatus({
+    t3Call: async () => ({ content: [{ type: 'text', text: JSON.stringify({ threads: [
+      { title: 'Voice speak back', status: 'running', settled: false, openPullRequestCount: 1 },
+      { title: 'Fix the deploy', status: 'waiting', settled: false },
+      { title: 'Old one', status: 'running', settled: true },
+    ] }) }] }),
+    runs: async () => [{ title: 'ORCH tasks', waitingOnEthan: ['merge #12'] }, { title: 'done', archived: true, waitingOnEthan: ['x'] }],
+    pulls: async () => ({ repos: [{ repo: 'owner/app', prs: [{ title: 'Add play', checks: 'passing' }, { title: 'WIP', draft: true }] }] }),
+  })
+  const { lane, model, handoffs } = laneWith((body, n) => (n === 0 ? callTools(['dev_status', {}]) : say('Two threads, one waiting on you.')), { tools: { devStatus } })
+  assert.equal((await lane.converse({ text: 'check on my threads' })).speech, 'Two threads, one waiting on you.')
+  assert.deepEqual(handoffs, [])
+  const tool = JSON.parse(model.requests[1].body.messages.find((m) => m.role === 'tool').content)
+  assert.deepEqual(tool.threads, [{ title: 'Fix the deploy', state: 'waiting on you' }, { title: 'Voice speak back', state: 'running', openPullRequests: 1 }])
+  assert.deepEqual(tool.pullRequests, [{ repo: 'app', title: 'Add play', checks: 'passing' }])
+  assert.deepEqual(tool.runs, [{ run: 'ORCH tasks', needs: ['merge #12'] }])
+  assert.equal(tool.unreadable, undefined)
+})
+
+test('dev_status: a slow or missing source costs only its own part', async () => {
+  const status = createDevStatus({ t3Call: () => new Promise(() => {}), pulls: async () => { throw new Error('gh signed out') }, timeoutMs: 50 })
+  const started = Date.now()
+  const s: any = await status()
+  assert.ok(Date.now() - started < 1000)
+  assert.deepEqual(s.unreadable.sort(), ['T3 Code', 'pull requests'])
+  assert.deepEqual(s.runs, [])
+  assert.deepEqual((await createDevStatus({})()).unreadable, ['T3 Code'])
+  const partial: any = await createDevStatus({ pulls: async () => ({ repos: [{ repo: 'owner/app', prs: [] }, { repo: 'owner/site', prs: [], error: 'gh: HTTP 502' }] }) })()
+  assert.ok(partial.unreadable.includes('pull requests in site'), 'a repo the Dev tab could not read is not "no pull requests"')
+  // An already-stopped request asks nothing and waits for nothing.
+  const ac = new AbortController()
+  ac.abort()
+  let asked = 0
+  const stopped: any = await createDevStatus({ t3Call: () => new Promise(() => { asked += 1 }), timeoutMs: 10_000 })({ signal: ac.signal })
+  assert.ok(stopped.unreadable.includes('T3 Code'), 'answered at once, not after the 10 s deadline')
+  assert.ok(asked <= 1)
+})
+
+test('hand-offs run on Opus, on Sonnet once Opus is spent, and Codex on its own model', () => {
+  assert.equal(HANDOFF_MODEL, 'claude-opus-5-5')
+  assert.equal(handoffModel({ driver: 'claude', usage: null }), HANDOFF_MODEL)
+  const spent = { meters: [{ key: 'seven_day_opus', label: '7-day Opus', usedPct: 100, remainingPct: 0 }] }
+  assert.equal(opusSpent(spent), true)
+  assert.equal(handoffModel({ driver: 'claude', usage: spent }), HANDOFF_FALLBACK_MODEL)
+  assert.equal(opusSpent({ meters: [{ key: 'seven_day_opus', label: '7-day Opus', usedPct: 100 }] }), true, 'no remaining figure: read from used')
+  assert.equal(opusSpent({ meters: [{ key: 'seven_day_opus', label: '7-day Opus', usedPct: 60, remainingPct: 40 }] }), false)
+  assert.equal(opusSpent({ meters: [{ key: 'five_hour', label: '5-hour', remainingPct: 0 }] }), false, 'only an Opus meter says Opus is spent')
+  assert.equal(handoffModel({ driver: 'codex', usage: spent }), null)
+  // CLIProxy logins carry no home, so the account has no row of its own: the pool decides.
+  const login = (left, more = {}) => ({ backend: 'claude', source: 'cliproxy', state: 'ok', meters: [{ key: 'seven_day_opus', label: '7-day Opus', remainingPct: left }], ...more })
+  assert.equal(handoffModel({ driver: 'claude', accounts: [login(0), login(0), { backend: 'codex', meters: [] }] }), HANDOFF_FALLBACK_MODEL)
+  assert.equal(handoffModel({ driver: 'claude', accounts: [login(0), login(30)] }), HANDOFF_MODEL, 'one login with Opus left')
+  assert.equal(handoffModel({ driver: 'claude', accounts: [login(0), login(80, { state: 'disabled' })] }), HANDOFF_FALLBACK_MODEL, 'a login the proxy cannot route to does not count')
+  assert.equal(handoffModel({ driver: 'claude', accounts: [login(0), login(80, { source: 'local' })] }), HANDOFF_FALLBACK_MODEL, 'nor does a local account')
+  assert.equal(handoffModel({ driver: 'claude', accounts: [{ backend: 'claude', source: 'cliproxy', meters: [] }] }), HANDOFF_MODEL, 'no Opus meter anywhere: Opus')
+})
+
+test('Markdown is spoken as plain sentences', () => {
+  assert.equal(plainSpeech('## Top pick\n\n- **Midea Cube**, 50 pints\n- [Frigidaire](https://x.y/z) `FFAP5033W1`\n\n```js\nx()\n```'), 'Top pick. Midea Cube, 50 pints. Frigidaire FFAP5033W1.')
+  assert.equal(plainSpeech('| Model | dB |\n|---|---|\n| Midea | 42 |'), 'Model, dB. Midea, 42.')
+  assert.equal(plainSpeech('Run `snake_case` here.\n\n```sh\nnever closed'), 'Run snake case here.')
+  assert.equal(firstSentences('It costs 3.5 dollars. It is quiet. It is cheap.', 30), 'It costs 3.5 dollars.')
+})
+
+test('a short reply is said as it is; a long one condensed, or cut with "The details are in Totem."', async () => {
+  assert.equal(await spokenAnswer('The kettle is the **Fellow Stagg**.'), 'The kettle is the Fellow Stagg.')
+  const long = `## Findings\n\n${Array.from({ length: 12 }, (_, i) => `- Option ${i + 1} is a reasonable choice for the bedroom.`).join('\n')}`
+  const condensed = await spokenAnswer(long, { condense: async () => 'The Midea Cube is the quietest at 42 decibels.' })
+  assert.equal(condensed, `The Midea Cube is the quietest at 42 decibels. ${DETAILS}`)
+  const asked = await spokenAnswer(long, { condense: async () => 'Do you want the cheaper one or the quieter one?' })
+  assert.equal(asked, 'Do you want the cheaper one or the quieter one?', 'a question keeps its question mark')
+  const cut = await spokenAnswer(long, { condense: async () => { throw new Error('model down') } })
+  assert.ok(cut.endsWith(DETAILS) && cut.length < 500, cut)
+  assert.doesNotMatch(cut, /[#*]/)
+})
+
+test('his spoken answer picks an option by name, most of its words, or its place', () => {
+  const options = [{ label: 'Spotify' }, { label: 'Brown noise' }, { label: 'Nothing for now' }]
+  assert.equal(matchOption('brown noise please', options), 1)
+  assert.equal(matchOption('play spotify', options), 0)
+  assert.equal(matchOption('the second one', options), 1)
+  assert.equal(matchOption('the last one', options), 2)
+  assert.equal(matchOption('nothing', options), 2)
+  assert.equal(matchOption('something else entirely', options), -1)
+  assert.equal(matchOption("don't play brown noise", options), -1, 'a negation never picks the option it names')
+  assert.equal(matchOption('not spotify', options), -1)
+  assert.deepEqual(matchOptions('spotify and brown noise', options), [0, 1])
+  assert.deepEqual(matchOptions('brown noise', [{ label: 'Noise' }, { label: 'Brown noise' }]), [1], 'a longer label is not also the shorter one inside it')
+  assert.deepEqual(matchOptions('not spotify', options), [])
+  const tokyo = [{ label: 'Tokyo' }, { label: 'Tokyo 東京' }]
+  assert.deepEqual(matchOptions('Tokyo 東京', tokyo, 1), [1], 'HA\'s exact match takes its words; nothing else is read into them')
+  assert.deepEqual(matchOptions('Tokyo 東京', tokyo), [1], 'letters outside English count as words')
+  assert.deepEqual(matchOptions('spotify and brown noise', options, 1), [0, 1], 'HA matched one; the rest of what he said names another')
+  assert.equal(questionSpeech({ question: 'What should I play?', options }), 'What should I play: Spotify, Brown noise or Nothing for now?')
+})
+
+test('speak-back: announce, listen on a question, and fall back on failure, silence or quiet hours', async () => {
+  let quiet = false
+  const sb = createSpeakBack({ home, homeReady: () => true, quiet: () => quiet })
+  let before = fake.calls.length
+  let r: any = await sb.answer({ satellite: 'assist_satellite.voice_pe', text: 'Here is **what** I found.' })
+  assert.equal(r.spoken, true)
+  assert.deepEqual(fake.calls.slice(before), [{ domain: 'assist_satellite', service: 'announce', data: { entity_id: 'assist_satellite.voice_pe', message: 'Here is what I found.', preannounce: false } }])
+  // A question: the follow-up is armed before it is said and settled after.
+  const marks = []
+  const followUp = { arm: (id) => { marks.push(`arm ${id}`) }, done: (id, ok) => { marks.push(`done ${id} ${ok}`) } }
+  r = await sb.answer({ satellite: 'assist_satellite.voice_pe', text: 'Spotify or brown noise?', followUp })
+  assert.deepEqual([r.spoken, r.listening, r.satellite], [true, true, 'assist_satellite.voice_pe'])
+  assert.equal(fake.calls.at(-1).service, 'start_conversation')
+  assert.deepEqual(marks, ['arm assist_satellite.voice_pe', 'done assist_satellite.voice_pe true'])
+  // The satellite held by another chat's question: this one goes to the phone, unsaid.
+  before = fake.calls.length
+  r = await sb.answer({ satellite: 'assist_satellite.voice_pe', text: 'Which one?', followUp: { arm: () => false, done: () => {} } })
+  assert.deepEqual([r.spoken, r.reason], [false, 'busy'])
+  assert.equal(fake.calls.length, before)
+  // No satellite named (typed in the Assist app): nothing is said anywhere.
+  before = fake.calls.length
+  assert.equal((await sb.answer({ text: 'Done.' })).reason, 'no_satellite')
+  assert.equal(fake.calls.length, before)
+  fake.onService('assist_satellite.start_conversation', () => { throw fakeError('home_assistant_error', 'offline') })
+  try {
+    marks.length = 0
+    r = await sb.answer({ satellite: 'assist_satellite.voice_pe', text: 'Which one?', followUp })
+    assert.deepEqual([r.spoken, r.reason], [false, 'speak_failed'])
+    assert.deepEqual(marks, ['arm assist_satellite.voice_pe', 'done assist_satellite.voice_pe false'], 'a question never said drops its follow-up')
+  } finally {
+    fake.onService('assist_satellite.start_conversation', null)
+  }
+  quiet = true
+  assert.deepEqual(await sb.answer({ satellite: 'assist_satellite.voice_pe', text: 'Done.', ranMs: LONG_RUN_MS + 1 }), { spoken: false, reason: 'quiet' })
+  assert.equal((await sb.answer({ satellite: 'assist_satellite.voice_pe', text: 'Done.', ranMs: 1000 })).spoken, true, 'a quick answer is said even in quiet hours')
+  assert.equal(await sb.available(null), false)
+  assert.equal(await sb.available('media_player.voice_pe'), false, 'only a satellite')
+  assert.equal(await sb.available('assist_satellite.voice_pe'), true)
+  assert.equal((await createSpeakBack({ home, homeReady: () => false }).answer({ satellite: 'assist_satellite.voice_pe', text: 'x' })).spoken, false)
+})
+
+test('a chat question is asked out loud, asked again once, and left to the phone after two silences', async () => {
+  const sb = createSpeakBack({ home, homeReady: () => true })
+  const q = [{ id: 'q1', question: 'What should I play?', options: [{ label: 'Spotify' }, { label: 'Brown noise' }] }]
+  const before = fake.calls.length
+  fake.heard.push({ id: '1', sentence: 'brown noise' })
+  assert.deepEqual(await sb.askQuestions('assist_satellite.voice_pe', q), { q1: ['Brown noise'] })
+  const asked = fake.calls.slice(before)
+  assert.equal(asked.length, 1)
+  assert.equal(asked[0].service, 'ask_question')
+  assert.equal(asked[0].data.question, 'What should I play: Spotify or Brown noise?')
+  assert.deepEqual(asked[0].data.answers, [{ id: '0', sentences: ['Spotify'] }, { id: '1', sentences: ['Brown noise'] }])
+  // Nothing heard, then his answer in his own words: matched to the option.
+  fake.heard.push('', 'the first one')
+  assert.deepEqual(await sb.askQuestions('assist_satellite.voice_pe', q), { q1: ['Spotify'] })
+  assert.match(fake.calls.at(-1).data.question, /^Sorry, I didn't catch that\./)
+  // An answer that is none of the options goes to the chat as he said it.
+  fake.heard.push('surprise me')
+  assert.deepEqual(await sb.askQuestions('assist_satellite.voice_pe', q), { q1: ['surprise me'] })
+  // Two silences: null, so the bridge pushes the question to the phone.
+  fake.heard.push('', '')
+  assert.equal(await sb.askQuestions('assist_satellite.voice_pe', q), null)
+  // HA's no_answer is silence too: asked again, not given up.
+  fake.heard.push(null, 'spotify')
+  assert.deepEqual(await sb.askQuestions('assist_satellite.voice_pe', q), { q1: ['Spotify'] })
+  // Several choices at once.
+  fake.heard.push('spotify and brown noise')
+  assert.deepEqual(await sb.askQuestions('assist_satellite.voice_pe', [{ ...q[0], multiSelect: true }]), { q1: ['Spotify', 'Brown noise'] })
+  // Stopped (answered on screen meanwhile): nothing more is asked.
+  const ac = new AbortController()
+  ac.abort()
+  const n = fake.calls.length
+  assert.equal(await sb.askQuestions('assist_satellite.voice_pe', q, { signal: ac.signal }), null)
+  assert.equal(fake.calls.length, n)
+  fake.heard.length = 0
+  // Only a satellite can be asked.
+  await assert.rejects(home.askQuestion('media_player.voice_pe', 'x?'), (e: any) => e.status === 400)
+})
+
+test('the home service names a satellite\'s own parts', async () => {
+  const parts = await home.satelliteParts()
+  assert.ok(parts.includes('light.voice_pe_led_ring'))
+  assert.ok(!parts.includes('assist_satellite.voice_pe'))
+  assert.ok(!parts.includes('light.desk_lamp'))
+})
+
+test('a voice chat\'s tools: Totem\'s own and reads; nothing that sends, posts, changes another service or starts an agent', () => {
+  const ok = (namespaced, builtin, tool = null, args = {}) => voiceRefusal({ namespaced, builtin, tool, args }) === null
+  // Totem's own servers, writes included: that is the point of a hand-off.
+  for (const n of ['tasks__create_task', 'goals__log_goal_metric', 'home__call_service', 'gmail__propose_email', 'apple__propose_message', 'search__everything', 'threads__list']) assert.ok(ok(n, true), n)
+  assert.ok(ok('threads__create', true, null, { message: 'note' }), 'a chat with no run is only a note')
+  // ...less what starts another agent or posts publicly.
+  assert.ok(!ok('threads__create', true, null, { message: 'x', start: 'email Bob' }))
+  for (const n of ['totems__ask', 'totems__invite', 'strava__create_activity']) assert.ok(!ok(n, true), n)
+  // Any other server: reads (annotation, else a read verb) and propose_* only.
+  assert.ok(ok('github__list_issues', false))
+  assert.ok(ok('t3code__t3_thread_list', false, { annotations: { readOnlyHint: true } }))
+  assert.ok(!ok('t3code__t3_thread_list', false), 'a name it cannot read as a read, with no annotation: refused')
+  assert.ok(!ok('resend__send-email', false, { annotations: { readOnlyHint: true } }), 'a readOnlyHint does not clear a name that says it sends')
+  assert.ok(ok('t3code__t3_thread_read', false, { annotations: { readOnlyHint: true } }), 'a readOnlyHint clears a name that says nothing either way')
+  for (const n of ['resend__send-email', 'github__create_or_update_file', 'github__merge_pull_request', 'github__issue_write', 't3code__t3_thread_launch', 't3code__delegate_task', 't3code__schedule_task', 'ncentral__run_agent_script', 'neon__run_sql', 'microsoft_365__outlook_create_event', 'thread__add_ticket_note']) {
+    assert.ok(!ok(n, false), n)
+  }
+  assert.ok(!ok('github__get_file_contents', false, { annotations: { readOnlyHint: false } }), 'a tool that says it writes, whatever its name')
+  assert.ok(!ok('mail__propose_send', false), 'only Totem\'s own propose_* tools stage; another server\'s may do anything')
+  assert.match(voiceRefusal({ namespaced: 'resend__send-email', builtin: false }), /propose_email/)
 })

@@ -71,6 +71,7 @@ export const DOMAIN_ATTRS = Object.freeze({
 const domainOf = (entityId) => String(entityId).split('.')[0]
 // The forecast read (forecast()): one canonical weather entity, and only these fields.
 const WEATHER_ENTITY = /^weather\.[a-z0-9_]{1,200}$/
+const SATELLITE_ENTITY = /^assist_satellite\.[a-z0-9_]{1,200}$/
 const FORECAST_TYPES = new Set(['daily', 'hourly'])
 const FORECAST_FIELDS = ['datetime', 'condition', 'temperature', 'templow', 'precipitation_probability', 'precipitation', 'humidity', 'wind_speed', 'is_daytime']
 
@@ -548,6 +549,46 @@ export function createHomeService({
   }
 
   /**
+   * Ask the owner something out loud on a voice satellite and listen for his answer:
+   * the third fixed call outside the generic path, `assist_satellite.ask_question` with
+   * its response (the generic path drops responses). The satellite speaks `question`,
+   * listens once, and HA returns what it heard, matched to one of `answers` when they
+   * are given ({ id, sentences }). Answers `{ id, sentence }`, the sentence '' when
+   * nothing was heard. Audited like a service call (home.ask_question).
+   */
+  async function askQuestion(entityId, question, { answers = [], timeoutMs = 60_000, ctx = {} }: { answers?: { id: string; sentences: string[] }[]; timeoutMs?: number; ctx?: Record<string, any> } = {}) {
+    if (!client.status().configured) throw new HomeError('Home Assistant is not set up', { status: 409, code: 'not_configured' })
+    const id = typeof entityId === 'string' ? entityId : ''
+    if (!SATELLITE_ENTITY.test(id)) throw new HomeError('a question is asked on one assist satellite, by its id', { status: 400, code: 'bad_request' })
+    const text = typeof question === 'string' ? question.replace(/\s+/g, ' ').trim().slice(0, 400) : ''
+    if (!text) throw new HomeError('a question needs words', { status: 400, code: 'bad_request' })
+    await ready()
+    const s = states.get(id)
+    if (!s || !shown(s)) throw new HomeError(`No voice satellite ${id} in Home Assistant`, { status: 404, code: 'not_found' })
+    const choices = (Array.isArray(answers) ? answers : []).slice(0, 10)
+      .map((a) => ({ id: String(a?.id || '').slice(0, 40), sentences: (Array.isArray(a?.sentences) ? a.sentences : []).map((x) => String(x).slice(0, 120)).filter(Boolean).slice(0, 8) }))
+      .filter((a) => a.id && a.sentences.length)
+    const out = await client.command('call_service', {
+      domain: 'assist_satellite', service: 'ask_question', target: { entity_id: id },
+      service_data: { question: text, preannounce: false, ...(choices.length ? { answers: choices } : {}) },
+      return_response: true,
+    }, { timeoutMs })
+    record('home.ask_question', id, { answers: choices.length }, ctx)
+    const r = out?.response?.[id] || out?.response || {}
+    return { id: typeof r.id === 'string' ? r.id : null, sentence: typeof r.sentence === 'string' ? r.sentence.trim().slice(0, 500) : '' }
+  }
+
+  /**
+   * The entities on a voice satellite's own device other than the satellite (its LED
+   * ring, its mute switch, its speaker): the voice lane never takes the ring for a room light.
+   */
+  async function satelliteParts() {
+    await ready()
+    const sats = new Set([...registry.entries()].filter(([eid, r]) => eid.startsWith('assist_satellite.') && r?.device_id).map(([, r]) => r.device_id))
+    return [...registry.entries()].filter(([eid, r]) => r?.device_id && sats.has(r.device_id) && !eid.startsWith('assist_satellite.')).map(([eid]) => eid)
+  }
+
+  /**
    * Music Assistant playlists by name, for the alarm editor: the second fixed read
    * outside the allowlist, `music_assistant.search` with its response, playlists only,
    * name and URI, at most 20, a query of at most 100 characters. Nothing is written,
@@ -621,9 +662,9 @@ export function createHomeService({
   /** A call as Totem would send it, checked against the allowlist and the cache, without sending it. */
   const checkCall = (input) => checkServiceCall(input, { entityRule })
 
-  async function doCall(input) {
+  async function doCall(input, opts = {}) {
     const { domain, service, body, targets } = checkCall(input)
-    const changed = await client.callService(domain, service, body)
+    const changed = await client.callService(domain, service, body, opts)
     for (const s of Array.isArray(changed) ? changed : []) if (s?.entity_id) states.set(s.entity_id, s)
     return { domain, service, body, targets, changed: (Array.isArray(changed) ? changed : []).filter((s) => s?.entity_id && shown(s)).map(entityView) }
   }
@@ -632,15 +673,18 @@ export function createHomeService({
     try { audit({ action, target, summary: `${action} ${target}`.trim(), detail, ...outcome }, ctx || {}) } catch (e) { log(`home audit failed: ${client.scrub(e?.message || e)}`) }
   }
 
-  /** One service call through the allowlist. Returns the entities HA says changed. */
-  async function callService(input: Record<string, any> = {}, ctx = {}) {
+  /**
+   * One service call through the allowlist. Returns the entities HA says changed.
+   * `timeoutMs`: for a call HA holds open on purpose (a satellite speaking).
+   */
+  async function callService(input: Record<string, any> = {}, ctx = {}, { timeoutMs }: { timeoutMs?: number } = {}) {
     // Entity rules need the cache for these domains; the domain as the allowlist will read it.
     const domain = typeof input?.domain === 'string' ? input.domain.trim().toLowerCase() : ''
     if (REGISTRY_CHECKED.has(domain)) {
       await ready()
       await registrySettled() // a create-then-enable waits out the registry read it caused
     }
-    const called = await doCall(input)
+    const called = await doCall(input, timeoutMs ? { timeoutMs } : {})
       .catch((e) => refused('home.call_service', `${String(input?.domain ?? '').slice(0, 40)}.${String(input?.service ?? '').slice(0, 40)}`, e, ctx))
     const { targets: t, changed } = called
     const targets = [...t.entityIds, ...t.areaIds, ...t.deviceIds, ...t.floorIds, ...t.labelIds]
@@ -738,7 +782,7 @@ export function createHomeService({
     start, stop, restart, ready, onEvent, status, alarmTargets,
     // Another Home module's event on the same stream (the alarm engine's `alarm` events).
     publish: (event) => emit(event),
-    snapshot: getSnapshot, getState, forecast, musicSearch, listEntities, callService, checkCall,
+    snapshot: getSnapshot, getState, forecast, musicSearch, askQuestion, satelliteParts, listEntities, callService, checkCall,
     listAutomations, getAutomation, upsertAutomation, deleteAutomation, runAutomation,
   }
 }

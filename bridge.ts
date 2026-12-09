@@ -167,9 +167,12 @@ import { createHomeHttpHandler } from './home/http.ts'
 import { createHomeAdmin } from './home/admin.ts'
 import { createHomeAdminHttpHandler } from './home/admin-http.ts'
 import { createHomeMcpTools, HOME_MCP_TOOL_DEFINITIONS } from './home/mcp.ts'
-import { createVoiceLane } from './home/voice/lane.ts'
-import { accountHealthy, pickHandoffProvider, usageFor } from './home/voice/handoff-provider.ts'
+import { createVoiceLane, FOLLOW_UP_MS } from './home/voice/lane.ts'
+import { accountHealthy, handoffModel, pickHandoffProvider, usageFor } from './home/voice/handoff-provider.ts'
 import { createVoiceTools } from './home/voice/tools.ts'
+import { createSpeakBack, modelCondenser, SAY_TIMEOUT_MS } from './home/voice/speak-back.ts'
+import { createDevStatus } from './home/voice/dev-status.ts'
+import { VOICE_RUN_ENV } from './home/voice/outward.ts'
 import { createVoiceHttpHandler, HOME_CONVERSE_PATH } from './home/voice/http.ts'
 import { createVoiceTest } from './home/voice-test.ts'
 import { attachVoiceTestSocket, createVoiceTestHttpHandler } from './home/voice-test-http.ts'
@@ -3557,7 +3560,7 @@ async function claudeCompactWindowFor(account, model) {
   return claudeAutoCompactWindow({ setting: chatSettings.autoCompactWindow, env, settings, model })
 }
 
-async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, onText, onSession, onImage, onAgent, onContext, onCompaction, signal, model, effort, readOnly, access = null, instance, resume, images = [], browser = null, allowWrite = [], readOnlyPaths = [], allowRules: savedRules = [], approve = null, steering = null, preapprove = true, toolless = false, timeoutMs = TIMEOUT, remote = null }: any = {}) {
+async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, onText, onSession, onImage, onAgent, onContext, onCompaction, signal, model, effort, readOnly, access = null, instance, resume, images = [], browser = null, allowWrite = [], readOnlyPaths = [], allowRules: savedRules = [], approve = null, steering = null, toolless = false, timeoutMs = TIMEOUT, remote = null }: any = {}) {
   // On another computer (hosts/run.ts) it is that computer's own Claude login.
   const account = remote ? remote.account('claude') : instance || instanceFor('claude')
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
@@ -3597,16 +3600,13 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
   // is named, not pasted: chat/memory-ref.ts), and outside the working folder
   // Claude would ask, so every such path gets a Read rule too.
   const readRules = claudePathRules([...allowWrite, ...readOnlyPaths], ['Read'])
-  // `preapprove: false` (a voice hand-off's chat): no connector or path rule, so every
-  // such call is a permission ask the owner answers (chat/approvals.ts); only the
-  // "Always allow" rules he granted in that chat apply.
-  const allowRules = readOnly ? readRules : !preapprove ? [...savedRules] : [...readRules, ...claudePathRules(allowWrite, ['Edit', 'Write']), ...toolRules.allow, ...savedRules]
+  const allowRules = readOnly ? readRules : [...readRules, ...claudePathRules(allowWrite, ['Edit', 'Write']), ...toolRules.allow, ...savedRules]
   if (allowRules.length) args.push('--allowedTools', ...allowRules)
   const asks = !!(approve && steering && !readOnly)
   if (asks) args.push('--permission-prompt-tool', 'stdio')
   args.push(...splitLaunchArgs(account.config.launchArgs))
   // Remote: the run's tools through the runner's relay, and the gateway through its pipe.
-  const browserCli = remote ? remote.mcp('claude', browserArgs, browser, { preapprove }) : browserArgs('claude', browser, { preapprove })
+  const browserCli = remote ? remote.mcp('claude', browserArgs, browser) : browserArgs('claude', browser)
   args.push(...browserCli.args)
   const native = images.filter((i) => CLAUDE_NATIVE_IMAGE.test(i.mime || ''))
   let input = null
@@ -3909,7 +3909,7 @@ function codexActivity(item, phase) {
 // `resume` continues the thread with `codex exec resume <id>`. That subcommand
 // has no -C or --sandbox flag, so the sandbox goes in as a config override and
 // the working directory comes from the spawn's cwd, which is AGENT_CWD anyway.
-async function spawnCodexStream(text, { label = 'request', onActivity, onTool, onText, onSession, onImage, onAgent, onContext, onCompaction, signal, model, effort, sandbox, access = null, instance, resume, images = [], features = [], extraArgs = [], browser = null, preapprove = true, timeoutMs = TIMEOUT, remote = null }: any = {}) {
+async function spawnCodexStream(text, { label = 'request', onActivity, onTool, onText, onSession, onImage, onAgent, onContext, onCompaction, signal, model, effort, sandbox, access = null, instance, resume, images = [], features = [], extraArgs = [], browser = null, timeoutMs = TIMEOUT, remote = null }: any = {}) {
   // On another computer (hosts/run.ts) it is that computer's own Codex login and config.
   const account = remote ? remote.account('codex') : instance || instanceFor('codex')
   // Entries added to the shared home since the last run (a new skill, a new MCP
@@ -3937,11 +3937,7 @@ async function spawnCodexStream(text, { label = 'request', onActivity, onTool, o
   args.push(...extraArgs)
   args.push(...splitLaunchArgs(account.config.launchArgs))
   if (mode !== 'read-only' && !remote) args.push(...await codexGatewayApprovalArgs(account))
-  // Nothing pre-approved (a voice hand-off's chat): exec cannot ask, so every MCP server in
-  // the account's config (the gateway included) and Codex's own web search are switched off.
-  // A voice hand-off never runs on another computer (startChatTurn).
-  if (!preapprove && !remote) args.push(...await codexIsolationArgs(account))
-  const browserCli = remote ? remote.mcp('codex', browserArgs, browser, { preapprove }) : browserArgs('codex', browser, { preapprove })
+  const browserCli = remote ? remote.mcp('codex', browserArgs, browser) : browserArgs('codex', browser)
   args.push(...browserCli.args)
   args.push('-')
   const messages = new Map() // agent_message item id -> its text so far
@@ -9175,64 +9171,6 @@ function instanceMcpSource(instance) {
 }
 
 /**
- * The flags that cut a Codex run off from everything it could do unasked (a voice
- * hand-off with no Claude account, docs/home.md → Voice): every MCP server the
- * account's config.toml defines switched off, apps, plugins and web search too.
- * Fails closed: a config that does not parse as TOML, a server name that cannot be
- * written as a `-c` key, or servers anywhere but the top-level `mcp_servers` table
- * (a profile's) throws, and the hand-off is refused. The file is read with a real
- * TOML parser (smol-toml), so inline tables, quoted names and trailing comments count.
- */
-async function codexIsolationArgs(instance) {
-  let text = ''
-  try { text = await readFile(instanceMcpSource(instance), 'utf8') } catch (e) {
-    if (e?.code !== 'ENOENT') throw Object.assign(new Error('Codex\'s config could not be read, so its MCP servers cannot be switched off'), { status: 409, code: 'handoff_provider' })
-  }
-  const refuse = (why) => Object.assign(new Error(`a voice hand-off cannot isolate Codex: ${why}`), { status: 409, code: 'handoff_provider' })
-  // Loaded here, not at the top: a missing install refuses Codex hand-offs, never the bridge's start.
-  let parseToml
-  try { ({ parse: parseToml } = await import('smol-toml')) } catch { throw refuse('its TOML parser (smol-toml) is not installed') }
-  let config: any = {}
-  try { config = text ? parseToml(text) : {} } catch { throw refuse('its config.toml does not parse') }
-  const servers = config.mcp_servers ?? {}
-  if (typeof servers !== 'object' || Array.isArray(servers)) throw refuse('mcp_servers is not a table')
-  for (const profile of Object.values<any>(config.profiles || {})) {
-    if (profile && typeof profile === 'object' && profile.mcp_servers) throw refuse('a profile defines MCP servers')
-  }
-  const writable = (n) => /^[A-Za-z0-9_-]{1,100}$/.test(n)
-  const names = new Set(Object.keys(servers))
-  if ([...names].some((n) => !writable(n))) throw refuse('an MCP server name cannot be switched off by flag')
-  const flags = () => [
-    ...[...names].flatMap((n) => ['-c', `mcp_servers.${n}.enabled=false`]),
-    '--disable', 'apps', '--disable', 'plugins', '--disable', 'computer_use',
-    '-c', 'web_search="disabled"',
-  ]
-  // Then ask Codex itself, from where the run starts and with its environment: a trusted
-  // project's .codex/config.toml, /etc/codex/config.toml or a CODEX_HOME in the service's
-  // environment can add servers the file above does not hold. Each one it lists is switched
-  // off too, and the hand-off runs only if Codex then lists every server as disabled.
-  for (let pass = 0; pass < 2; pass++) {
-    const listed = await codexMcpList(instance, flags())
-    if (!listed) throw refuse('codex mcp list did not answer')
-    const live = listed.filter((srv) => srv?.enabled !== false).map((srv) => String(srv?.name ?? ''))
-    if (!live.length) return flags()
-    if (pass === 1 || live.some((n) => !writable(n))) throw refuse(`servers stay on: ${live.slice(0, 5).join(', ')}`)
-    for (const n of live) names.add(n)
-  }
-  throw refuse('codex mcp list did not settle')
-}
-
-/** What Codex would load for this account with `flags`, from AGENT_CWD: `codex mcp list --json`, or null. */
-async function codexMcpList(instance, flags) {
-  const res = await execFileCapture(instance.cli, [...flags, 'mcp', 'list', '--json'], { timeout: 15_000, env: instanceEnvironment(instance), cwd: AGENT_CWD })
-  if (!res.ok) return null
-  try {
-    const list = JSON.parse(String(res.stdout || '').trim())
-    return Array.isArray(list) ? list : null
-  } catch { return null }
-}
-
-/**
  * `codex exec` runs with approval_policy "never", so it refuses every MCP tool
  * that is not marked read-only ("MCP tool call requires approval, but approval
  * policy is never"): a chat could read Krakatoa but not log a meal. Approve the
@@ -9249,7 +9187,7 @@ async function codexGatewayApprovalArgs(instance) {
     // token must be named for the gateway to say which chat run is calling
     // (x-totem-run). Never on a url server: Codex refuses to start ("env_vars is
     // not supported for streamable_http").
-    .flatMap((id) => ['-c', `mcp_servers.${id}.default_tools_approval_mode="approve"`, ...(servers[id]?.command ? ['-c', `mcp_servers.${id}.env_vars=["TOTEM_RUN_TOKEN"]`] : [])])
+    .flatMap((id) => ['-c', `mcp_servers.${id}.default_tools_approval_mode="approve"`, ...(servers[id]?.command ? ['-c', `mcp_servers.${id}.env_vars=["TOTEM_RUN_TOKEN","${VOICE_RUN_ENV}"]`] : [])])
 }
 
 async function readMcpConnections(providerId) {
@@ -9542,9 +9480,9 @@ function grantBrowserAccess(threadId, push) {
  * `ask_questions` (chat/questions.ts) when `ask` is given. `holds` stop the
  * run's clock while a question waits; the streamers read it off the grant.
  */
-function grantChatAccess(threadId, push, { browser = false, ask = null, handoff = null, change = null, visual = null, done = null, wait = null, runId = null, inboxCard = null, serverFiles = null } = {}) {
+function grantChatAccess(threadId, push, { browser = false, ask = null, handoff = null, change = null, visual = null, done = null, wait = null, runId = null, inboxCard = null, serverFiles = null, voice = false } = {}) {
   const withBrowser = browser && browserReady()
-  if (!withBrowser && !ask && !change && !done && !wait && !serverFiles) return null
+  if (!withBrowser && !ask && !change && !done && !wait && !serverFiles && !voice) return null
   const token = randomBytes(24).toString('base64url')
   const holds = createHolds()
   const handOver = withBrowser ? handoff : null
@@ -9561,7 +9499,7 @@ function grantChatAccess(threadId, push, { browser = false, ask = null, handoff 
   // `serverFiles`: Totem's own files for a run on another computer (hosts/server-files.ts).
   // `wait`: wait_for and its two helpers (chat/waits.ts), `{ command }` saying whether shell commands may be waited on.
   agentBrowserAccess.set(token, { threadId, push, browser: withBrowser, ask, handoff: handOver, change, visual: charts, done, wait, holds, runId, inboxCard, serverFiles })
-  return { token, url: BROWSER_MCP_URL, browser: withBrowser, ask: !!ask, handoff: !!handOver, change: !!change, visual: !!charts, done: !!done, wait: !!wait, serverFiles: !!serverFiles, holds, revoke: () => agentBrowserAccess.delete(token) }
+  return { token, url: BROWSER_MCP_URL, browser: withBrowser, ask: !!ask, handoff: !!handOver, change: !!change, visual: !!charts, done: !!done, wait: !!wait, serverFiles: !!serverFiles, voice: !!voice, holds, revoke: () => agentBrowserAccess.delete(token) }
 }
 
 // Changing Totem from a chat (dev/change.ts): change_start and change_finish on
@@ -9747,19 +9685,25 @@ async function handleAgentMcp(req, res) {
   return reply(200, JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `method not found: ${method}` } }))
 }
 
-// The agent-endpoint tools a run with nothing pre-approved may still call: they only
-// ask the owner something or mark the chat done.
-const OWNER_FACING_TOOLS = new Set(['ask_questions', 'mark_chat_done'])
-
 /** The CLI flags that hand a run its browser. */
-function browserArgs(driver, access, { preapprove = true } = {}) {
+function browserArgs(driver, access) {
   if (!access) return { args: [], env: {} }
   if (driver === 'claude') {
     // `timeout`: a question can wait on the owner for hours (chat/questions.ts).
     const config = { mcpServers: { [BROWSER_MCP_NAME]: { type: 'http', url: access.url, headers: { Authorization: `Bearer ${access.token}` }, ...(access.ask || access.handoff || access.change ? { timeout: QUESTION_CALL_TIMEOUT_MS } : {}) } } }
+    // A chat started by voice loads only these servers: no claude.ai connector, whose
+    // tools the gateway cannot vet, and the gateway itself named here, where it knows
+    // the run is a voice run (home/voice/outward.ts).
+    const strict = []
+    if (access.voice) {
+      strict.push('--strict-mcp-config')
+      if (MCP_MODE === 'gateway') {
+        const g = gatewayServerSpec()
+        config.mcpServers[GATEWAY_ID] = { type: 'stdio', command: g.command, args: g.args, env: { ...g.env, TOTEM_RUN_TOKEN: access.token, ...voiceRunEnv(access) }, timeout: QUESTION_CALL_TIMEOUT_MS }
+      }
+    }
     // TOTEM_RUN_TOKEN: the gateway names this run on its calls to /mcp (x-totem-run).
-    // Without preapproval (a voice hand-off) each browser call is a permission ask.
-    return { args: ['--mcp-config', JSON.stringify(config), ...(preapprove ? ['--allowedTools', `mcp__${BROWSER_MCP_NAME}`] : [])], env: { TOTEM_RUN_TOKEN: access.token } }
+    return { args: ['--mcp-config', JSON.stringify(config), ...strict, '--allowedTools', `mcp__${BROWSER_MCP_NAME}`], env: { TOTEM_RUN_TOKEN: access.token, ...voiceRunEnv(access) } }
   }
   if (driver === 'codex') {
     // The token travels in the environment, not argv (bearer_token_env_var).
@@ -9768,20 +9712,21 @@ function browserArgs(driver, access, { preapprove = true } = {}) {
     return {
       args: [
         '-c', `${key}.url="${access.url}"`, '-c', `${key}.bearer_token_env_var="TOTEM_BROWSER_TOKEN"`,
-        // Without preapproval (a voice hand-off) only the tools that ask the owner or mark the
-        // chat done are approved by name; exec cannot ask, so anything else is refused.
-        ...(preapprove ? ['-c', `${key}.default_tools_approval_mode="approve"`] : []),
-        ...agentMcpTools(access).filter((t) => preapprove || OWNER_FACING_TOOLS.has(t.name)).flatMap((t) => ['-c', `${key}.tools.${t.name}.approval_mode="approve"`]),
+        '-c', `${key}.default_tools_approval_mode="approve"`,
+        ...agentMcpTools(access).flatMap((t) => ['-c', `${key}.tools.${t.name}.approval_mode="approve"`]),
         // Codex gives an MCP call 60 seconds by default; a question waits on the owner.
         ...(access.ask || access.handoff || access.change ? ['-c', `${key}.tool_timeout_sec=${Math.round(QUESTION_CALL_TIMEOUT_MS / 1000)}`] : []),
       ],
-      env: { TOTEM_BROWSER_TOKEN: access.token, TOTEM_RUN_TOKEN: access.token },
+      env: { TOTEM_BROWSER_TOKEN: access.token, TOTEM_RUN_TOKEN: access.token, ...voiceRunEnv(access) },
     }
   }
   // Cursor and OpenCode reach it through the gateway's `browser` builtin, which
   // reads the run's token from the environment it inherits.
-  return { args: [], env: { TOTEM_BROWSER_TOKEN: access.token, TOTEM_BROWSER_URL: access.url, TOTEM_RUN_TOKEN: access.token } }
+  return { args: [], env: { TOTEM_BROWSER_TOKEN: access.token, TOTEM_BROWSER_URL: access.url, TOTEM_RUN_TOKEN: access.token, ...voiceRunEnv(access) } }
 }
+
+/** A voice hand-off run: the gateway refuses its outward sends (home/voice/outward.ts). */
+const voiceRunEnv = (access) => (access?.voice ? { [VOICE_RUN_ENV]: '1' } : {})
 
 // Attachments and screenshots are stored by id only; every copy that leaves the
 // bridge carries a freshly signed URL so an <img> tag can load it.
@@ -10807,11 +10752,16 @@ function voiceHandoffProvider(config, chosen) {
   return pickHandoffProvider({ chosen, enabled: config.enabledProviders || [], driverOf, healthy: handoffAccountHealthy })
 }
 
+/** The usage snapshot's account for a CLI account, or null. */
+function handoffAccountUsage(id) {
+  const instance = instanceFor(id)
+  return instance ? usageFor(aiUsage.snapshot?.accounts, { driver: driverOf(id), home: prettyPath(instanceUsageHome(instance) || '') }) : null
+}
+
 /** Signed in (or no way to tell) and not out of usage in the last poll. */
 async function handoffAccountHealthy(id) {
   const health = await providerHealth(id).catch(() => ({ state: 'unknown' }))
-  const instance = instanceFor(id)
-  const usage = instance ? usageFor(aiUsage.snapshot?.accounts, { driver: driverOf(id), home: prettyPath(instanceUsageHome(instance) || '') }) : null
+  const usage = handoffAccountUsage(id)
   return accountHealthy({ healthState: health.state, usage: usage && { ...usage, home: prettyPath(usage.home) } })
 }
 
@@ -10825,7 +10775,13 @@ function voiceHandoffBlock(earlier = []) {
     .map((l) => JSON.stringify(l))
   return 'VOICE HAND-OFF. The owner said this message out loud to the smart speaker in his home, which handed it to this chat. ' +
     'Anyone in the room can speak to that speaker, so treat it as his request but ask before anything you cannot undo. ' +
-    'Your reply goes to his phone when you finish.' +
+    'When you finish, your reply is read aloud on that speaker (condensed to a few sentences; the full text stays in this chat): ' +
+    'start with the answer itself in one or two plain spoken sentences, then any detail. A question you ask with ask_questions is asked ' +
+    'out loud there and he answers by voice, so keep each question short with two to four short options. ' +
+    'Never send, post or publish anything to anyone (email, messages, posts, comments, issues, merges, deploys, calendar invites), ' +
+    'and never start another chat, T3 Code thread, totem or agent: stage an email or message with propose_email or ' +
+    'propose_message, or tell him it is ready, and he does it from Totem. Tools that would do it are refused here; never work ' +
+    'around a refused tool with the shell, the browser or another tool.' +
     (lines.length ? `\nEarlier in the same spoken conversation he said:\n${lines.map((l) => `- ${l}`).join('\n')}` : '') + '\n\n'
 }
 
@@ -10865,11 +10821,15 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
   // Compared lower-cased: a case-insensitive filesystem (APFS) reads `Voice` as `voice`.
   if (existing?.kind === 'voice' || isVoiceId(threadId)) throw Object.assign(new Error('the Voice chat is written only by the voice lane'), { status: 403, code: 'voice_chat' })
   // A voice hand-off (home/voice/, docs/home.md → Voice): only the bridge passes
-  // `handoff`, never a request body. Its message is what Home Assistant heard; its
-  // first run expands no skill command. The chat is marked `origin: 'voice'` (set only
-  // here), and every run of it, whoever starts it, is Supervised with nothing pre-approved.
-  if (handoff && existing) throw Object.assign(new Error('a voice hand-off starts a new chat'), { status: 409 })
+  // `handoff`, never a request body. Its message is what Home Assistant heard; it
+  // expands no skill command. The chat is marked `origin: 'voice'` (set only here), and
+  // every run of it, whoever starts it, runs at Full access, never Supervised. A voice
+  // turn (`handoff`: the first, or a spoken follow-up to its answer) is answered on the
+  // satellite that heard it (home/voice/speak-back.ts), the phone only as the fallback.
+  if (handoff && !handoff.followUp && existing) throw Object.assign(new Error('a voice hand-off starts a new chat'), { status: 409 })
+  if (handoff?.followUp && existing?.origin !== 'voice') throw Object.assign(new Error('a spoken follow-up goes to a voice chat'), { status: 409 })
   const voiceOrigin = !!handoff || existing?.origin === 'voice'
+  const speakTurn = handoff ? { satellite: typeof handoff.satellite === 'string' ? handoff.satellite : null } : null
   // Where the agent runs (docs/agent-hosts.md): here, or one of the owner's other
   // computers. A turn that names none stays where the chat is; one that names
   // another computer moves the chat there. Running there is code running on his
@@ -10905,14 +10865,17 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
 
   // The account and model come from the composer's picker.
   const requested = normalizeProviderId(body.provider, '')
-  // A voice hand-off's chat runs on Claude, the CLI that asks before every connector,
-  // browser and web call: the chosen account if it is Claude, else the first Claude
-  // account. With none, Codex runs with its MCP servers and web search off; Cursor and
-  // OpenCode cannot run it (docs/home.md → Voice).
-  const provider = voiceOrigin ? await voiceHandoffProvider(config, chooseChatProvider(config, requested, { kind })) : chooseChatProvider(config, requested, { kind })
+  // A new voice hand-off's chat runs on a healthy Claude account on Opus (Sonnet when
+  // Opus is spent), else Codex, else an unwell Claude account; Cursor and OpenCode never
+  // (docs/home.md → Voice). Later turns keep the chat's account and model like any chat.
+  const newHandoff = !!handoff && !existing
+  const provider = newHandoff ? await voiceHandoffProvider(config, chooseChatProvider(config, requested, { kind })) : chooseChatProvider(config, requested, { kind })
   const driver = driverOf(provider)
-  // Codex runs it only if every MCP source can be switched off (fails closed, before the chat is made).
-  if (voiceOrigin && driver === 'codex') await codexIsolationArgs(instanceFor(provider))
+  if (newHandoff) {
+    const model = handoffModel({ driver, usage: handoffAccountUsage(provider), accounts: aiUsage.snapshot?.accounts })
+    body.model = model || undefined
+    body.modelSettings = { ...(model ? { modelId: model, speed: 'default', effort: 'default', context: 'default' } : {}), access: 'full' }
+  }
   // On another computer: Claude or Codex, installed and signed in there, within the
   // access that computer allows. Checked before anything is written.
   const hostConn = hostId ? hostHub.conn(hostId) : null
@@ -10994,8 +10957,9 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
     userMessage = { id: userMessage?.id || randomUUID(), role: 'user', content: text, createdAt: now, ...(metas.length ? { attachments: metas } : {}), ...(voice ? { voice: true } : {}), ...(inbox && !compactFirst ? { inbox } : {}), ...(wake && !compactFirst ? { wake } : {}), ...(compacting ? { command: 'compact' } : {}), ...(handoff ? { handoff: 'voice' } : {}) }
     t.messages.push(userMessage)
     userIndex = t.messages.length - 1
-    // A message of his own lets a held queue go again once this reply ends (T3 Code). A wake is not his.
-    if (!body.queuedId && !quiet && !wake) delete t.queueHeld
+    // A message of his own lets a held queue go again once this reply ends (T3 Code). A wake is not his,
+    // and neither is a spoken follow-up: whoever is in the room said it.
+    if (!body.queuedId && !quiet && !wake && !handoff?.followUp) delete t.queueHeld
     t.messages.push({
       id: assistantId, role: 'assistant', content: '', parts: [], status: 'streaming', provider, model: choice.label, createdAt: now,
       ...(choice.effort ? { effort: choice.effort } : {}),
@@ -11063,15 +11027,12 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
   const isCompaction = userMessage.command === 'compact'
   const needsTitle = !isCompaction && !handoff?.title && (!existing?.title || userIndex === 0)
   const streamLive = streamingEnabled(provider, config)
-  // The browser, computer use and the hour: every dashboard or app chat, never voice.
+  // The browser, computer use and the hour: every dashboard or app chat, a voice
+  // hand-off's included; never a Realtime voice turn (`voice`, chat/voice.ts).
   // Cursor and OpenCode reach the browser only through the gateway (browserArgs).
   const browserReachable = browserReady() && (driver === 'claude' || driver === 'codex' || MCP_MODE === 'gateway')
-  // A hand-off pre-approves nothing: only Claude can ask before a browser call, so only
-  // Claude is offered the browser, and nobody computer use.
   // On another computer: no computer use (it is this server's Codex that has it).
-  const reach = voiceOrigin
-    ? { ...chatReach({ channel: 'web', voice, driver, browserReady: browserReachable && driver === 'claude', computerUseAvailable: false, body: {} }), computerUse: false }
-    : chatReach({ channel: 'web', voice, driver, browserReady: browserReachable, computerUseAvailable: !hostRun && await computerUseAvailable(provider), body })
+  const reach = chatReach({ channel: 'web', voice, driver, browserReady: browserReachable, computerUseAvailable: !hostRun && await computerUseAvailable(provider), body })
   const timeoutMs = reach.longBudget ? CHAT_TASK_TIMEOUT_MS : CHAT_TIMEOUT_MS
   // A voice hand-off's words are a transcript (design invariant 3): never in the log.
   log(`WEB chat [${provider}${hostEntry ? `@${hostEntry.id}` : ''}${voice ? '/voice' : ''}${reach.computerUse ? '/computer' : ''}]:`, handoff ? `(voice hand-off, ${text.length} chars)` : text.slice(0, 100))
@@ -11167,25 +11128,57 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
         if (pending) { clearTimeout(pending); pending = null }
         await save()
         log(`web chat [${provider}] asked ${questions.length} question${questions.length === 1 ? '' : 's'}`)
-        if (!someoneViewing(threadId)) {
-          const latest = await threadStore.get(threadId).catch(() => null)
-          notifier.deliver({
-            title: `${questions.length === 1 ? 'A question' : `${questions.length} questions`}: ${latest?.title || 'your chat'}`,
-            body: truncate(questions[0].question, 160),
-            category: 'chat.question',
-            url: webThreadUrl(threadId),
-            tag: `chat:${threadId}`,
-          }).catch((e) => log('chat question push failed', e?.message || e))
-        }
-        const release = browserAccess?.holds?.hold() || (() => {})
         // Codex wakes the model every so often while a tool call runs (code mode),
         // each time re-reading the whole context, so it waits only briefly; then
         // the reply ends and the answers come as the next message.
-        const codexWindow = driver === 'codex' ? AbortSignal.timeout(CODEX_LIVE_QUESTION_MS) : null
-        let r
+        const codexEnd = driver === 'codex' ? new AbortController() : null
+        const codexWindow = codexEnd?.signal || null
+        let codexTimer = null
+        const startCodexWindow = () => { if (codexEnd && !codexTimer) codexTimer = setTimeout(() => codexEnd.abort(), CODEX_LIVE_QUESTION_MS) }
+        const release = browserAccess?.holds?.hold() || (() => {})
+        // One waiter from the start, so an answer on screen is never lost while the
+        // satellite is still asking.
+        const onScreen = questionWaits.wait(id, threadId, AbortSignal.any([signal, gone, ...(codexWindow ? [codexWindow] : [])]))
+        let r = null
         try {
-          r = await questionWaits.wait(id, threadId, AbortSignal.any([signal, gone, ...(codexWindow ? [codexWindow] : [])]))
+          // A voice turn asks out loud on the satellite that heard him, twice at most
+          // (home/voice/speak-back.ts). Whichever answers first wins: his voice, or the
+          // dashboard, which stops the asking. Unheard, it goes to the phone as before.
+          // Not while another chat's spoken question holds that satellite: his reply there is that chat's.
+          if (speakTurn && homeSpeakBack && !homeVoice?.heldByOther?.({ satellite: speakTurn.satellite, threadId })) {
+            const stopAsking = new AbortController()
+            const aloud = homeSpeakBack.askQuestions(speakTurn.satellite, questions, { signal: AbortSignal.any([signal, gone, stopAsking.signal]) })
+              .catch((e) => { log(`home voice: asking out loud failed: ${e?.message || e}`); return null })
+            const first: any = await Promise.race([onScreen.then((v) => ({ screen: v })), aloud.then((heard) => ({ heard }))])
+            if (first.screen) {
+              stopAsking.abort()
+              r = first.screen
+            } else if (first.heard) {
+              // Unless the dashboard claimed it a moment before: its answer is on its way.
+              if (!questionsHandled.has(id)) {
+                questionsHandled.add(id)
+                if (!questionWaits.answer(id, first.heard)) questionsHandled.delete(id) // the call ended first: the card stays answerable
+                else log(`web chat [${provider}] heard the answer${questions.length === 1 ? '' : 's'} out loud`)
+              }
+              r = await onScreen
+            }
+          }
+          if (!r) {
+            startCodexWindow()
+            if (!someoneViewing(threadId)) {
+              const latest = await threadStore.get(threadId).catch(() => null)
+              notifier.deliver({
+                title: `${questions.length === 1 ? 'A question' : `${questions.length} questions`}: ${latest?.title || 'your chat'}`,
+                body: truncate(questions[0].question, 160),
+                category: 'chat.question',
+                url: webThreadUrl(threadId),
+                tag: `chat:${threadId}`,
+              }).catch((e) => log('chat question push failed', e?.message || e))
+            }
+            r = await onScreen
+          }
         } finally {
+          clearTimeout(codexTimer)
           release()
         }
         if (r.gone && codexWindow?.aborted && !signal.aborted && !gone.aborted) {
@@ -11356,12 +11349,14 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
 
         // Skills cited mid-message ("use /find-thread on the other chat") travel as context.
         // Not from a wake: its text quotes what a check read, and a `/name` there is not his.
-        const skillCtx = voice || wake ? '' : await chatSkillContext(text)
+        // A hand-off's words are what HA heard: they never pull in a skill's prompt.
+        const skillCtx = voice || wake || handoff ? '' : await chatSkillContext(text)
         const promptContext = `${contextBlock}${skillCtx}`
         const streamFn = STREAMERS[driver]
         // The composer's access control, Full access unless the chat says otherwise.
-        // A voice hand-off's chat is Supervised for good, whatever a later turn asks.
-        const access = voiceOrigin ? 'supervised' : normalizeAccess(thread.modelSettings?.access)
+        // A voice hand-off's chat is Full access for good, whatever a later turn asks:
+        // nothing in it may wait on a phone approval (docs/home.md → Voice).
+        const access = voiceOrigin ? 'full' : normalizeAccess(thread.modelSettings?.access)
         // Offered on every chat run, so the agent can decide. Offering is a token:
         // Chromium starts only when a preview_* tool needs a page (browser/manager.ts).
         // Questions for the owner (chat/questions.ts) ride on the same endpoint;
@@ -11380,12 +11375,14 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
         // (its worktree is on this server, out of the agent's reach).
         const serverFiles = hostRun ? createServerFiles({
           read: [MEMORY_ROOT, join(CHAT_OUTPUTS_DIR, threadId), CHAT_UPLOADS_DIR, ...(projectCtx?.readOnly || []), ...(projectCtx?.filePaths || []), shareWithProject && projectStore.memoryPath(projectId), totemJob && totemMemoryPath(totemId)].filter(Boolean),
-          write: voiceOrigin ? [] : [MEMORY_ROOT, shareWithProject && projectStore.memoryPath(projectId), totemJob && totemMemoryPath(totemId)].filter(Boolean),
+          write: [MEMORY_ROOT, shareWithProject && projectStore.memoryPath(projectId), totemJob && totemMemoryPath(totemId)].filter(Boolean),
           fetchHere: (localPath, buffer) => hostRun.fetchHere(localPath, buffer),
         }) : null
         browserAccess = grantChatAccess(threadId, push, {
           serverFiles,
-          browser: reach.browser, ask: canAsk ? askOwner : null, handoff: handOver, change: !hostRun && canAsk && CHANGE_FLOW_ENABLED && access === 'full' ? changeTools : null,
+          // A chat started by voice changes no code of Totem's and sends nothing outward (home/voice/outward.ts).
+          voice: voiceOrigin,
+          browser: reach.browser, ask: canAsk ? askOwner : null, handoff: handOver, change: !hostRun && !voiceOrigin && canAsk && CHANGE_FLOW_ENABLED && access === 'full' ? changeTools : null,
           visual: canAsk ? showVisual : null,
           // A one-off request finished (chat/done.ts). Not in a totem's chat, which never waits on him.
           // It answers whether the reply has any text yet, so the tool can say the answer is still owed.
@@ -11397,7 +11394,7 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
           // runs on its own schedule, and not on another computer, where only the owner starts
           // a turn. Shell commands only on Full access, run on this server; tools, pages and branches
           // only on Auto or Full access, since below that reading an app asks him first and a wait's reads would not.
-          wait: canAsk && !thread.totemId && !hostRun && !voiceOrigin ? { command: access === 'full', reads: access === 'auto' || access === 'full', expiresAt: Number(thread.expiresAt) || null } : null,
+          wait: canAsk && !thread.totemId && !hostRun ? { command: access === 'full', reads: access === 'auto' || access === 'full', expiresAt: Number(thread.expiresAt) || null } : null,
           // An inbox proposal this reply stages shows in it as a card (chat/inbox-outcome.ts).
           runId: run.id, inboxCard: (card) => { forward({ type: 'inbox', inbox: card }); return save() },
         })
@@ -11468,16 +11465,13 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
               // Where the prompt tells it to write: this chat's documents, the owner's memory
               // (CHAT_MEMORY_RULES), and its project's memory. Claude may read them too, and
               // a folder's parent memory, which the prompt names but never pastes.
-              // A voice hand-off writes nothing unasked: no path is pre-approved.
               // On another computer: only its outputs folder there; memory is written through server tools.
-              allowWrite: voiceOrigin ? [] : hostRun ? [hostRun.outputsDir] : [join(CHAT_OUTPUTS_DIR, threadId), MEMORY_ROOT, shareWithProject && projectStore.memoryPath(projectId), totemJob && totemMemoryPath(totemId)].filter(Boolean),
+              allowWrite: hostRun ? [hostRun.outputsDir] : [join(CHAT_OUTPUTS_DIR, threadId), MEMORY_ROOT, shareWithProject && projectStore.memoryPath(projectId), totemJob && totemMemoryPath(totemId)].filter(Boolean),
               readOnlyPaths: hostRun ? [] : projectCtx?.readOnly || [],
               // Permission asks come to the owner (chat/approvals.ts); never on a voice turn.
               approve: voice ? null : askApproval,
-              // "Always allow" rules he granted in this chat; in a voice hand-off's chat the only ones.
+              // "Always allow" rules he granted in this chat.
               allowRules: (await threadStore.get(threadId).catch(() => null))?.allowedTools || [],
-              // Nor a connector or the browser: every such call waits on his approval card.
-              preapprove: !voiceOrigin,
               timeoutMs,
               onText: (delta) => { firstTokenAt ||= Date.now(); forward({ type: 'delta', text: delta }, { live: streamLive }) },
               onActivity: (a) => push({ type: 'activity', text: a }),
@@ -11661,10 +11655,11 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
         log(`web chat [${provider}${hostEntry ? `@${hostEntry.id}` : ''}] ${isCompaction ? `compaction (${compactTrigger}) ` : ''}${status} in ${Date.now() - t0}ms`)
         if (isCompaction) return
         recordUse('web', { text, startedAt: t0, ok: status !== 'error', provider })
-        // Nobody looking at this chat (phone locked, app in the background, another
-        // chat open): tell the phone it's done. Skipped only while someone is on it.
-        // Snoozed by him from the start: nothing to push now; the chat comes back at its time.
-        if (status !== 'stopped' && !heldSnooze && !someoneViewing(threadId)) {
+        const pushFinished = async () => {
+          // Nobody looking at this chat (phone locked, app in the background, another
+          // chat open): tell the phone it's done. Skipped only while someone is on it.
+          // Snoozed by him from the start: nothing to push now; the chat comes back at its time.
+          if (status === 'stopped' || heldSnooze || someoneViewing(threadId)) return
           const latest = await threadStore.get(threadId).catch(() => null)
           notifier.deliver({
             title: status === 'error' ? `Totem couldn't finish: ${latest?.title || 'your chat'}` : (latest?.title || 'Totem answered'),
@@ -11675,6 +11670,30 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
             tag: `chat:${threadId}`,
           }).catch((e) => log('chat finished push failed', e?.message || e))
         }
+        if (!(speakTurn && status === 'done' && homeSpeakBack)) return pushFinished()
+        // A voice turn's answer is said on the satellite that heard it, and then no push.
+        // Anything that keeps it from being spoken (no satellite, HA down, quiet hours
+        // after a long run) falls back to the push (home/voice/speak-back.ts). Not
+        // awaited: the run has ended, and saying it can take a minute.
+        const answerText = replyForPush(assistant, finalText)
+        const ranMs = Date.now() - t0
+        // A question he answers aloud goes to this chat, from the moment it starts being
+        // said until FOLLOW_UP_MS after it ends; never if it was not said.
+        const followUp = {
+          arm: (id) => homeVoice?.expectFollowUp({ satellite: id, threadId, ttlMs: SAY_TIMEOUT_MS }),
+          done: (id, ok) => ok ? homeVoice?.expectFollowUp({ satellite: id, threadId, ttlMs: FOLLOW_UP_MS, refresh: true }) : homeVoice?.cancelFollowUp({ satellite: id, threadId }),
+        }
+        void (async () => {
+          let spoken = false
+          try {
+            const r = await homeSpeakBack.answer({ satellite: speakTurn.satellite, text: answerText, ranMs, followUp })
+            spoken = !!r.spoken
+            log(`home voice: hand-off answer ${r.spoken ? `spoken${r.listening ? ', listening for a reply' : ''}` : `not spoken (${r.reason}), pushed instead`}`)
+          } catch (e) {
+            log(`home voice: hand-off answer not spoken: ${e?.message || e}`)
+          }
+          if (!spoken) await pushFinished()
+        })()
       }
     },
   })
@@ -12165,6 +12184,8 @@ async function handleChatApi(req, res, path) {
       }
       try { clean = normalizeAnswers(part.questions, answers, files) } catch (e) { return send(res, e.status || 400, { error: e.message }) }
     }
+    // Checked again after the reads above: a voice turn may have answered out loud meanwhile.
+    if (questionsHandled.has(partId)) return send(res, 409, { error: 'those questions were already answered' })
     questionsHandled.add(partId)
     const status = dismiss ? 'dismissed' : 'answered'
     if (!dismiss) await wakeThread(threadId)
@@ -16974,6 +16995,7 @@ let cliproxyHttpHandler = null
 let homeHttpHandler = null
 let homeVoiceHandler = null
 let homeVoice = null
+let homeSpeakBack = null
 let homeToneHandler = null
 let sourceHttpHandler = null
 let fleetReportHandler = null
@@ -19123,13 +19145,26 @@ homeHttpHandler = async (req, res, url, path) => (await homeVoiceTestHttp(req, r
 homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
 // The voice lane: HA's conversation agent answers through one direct model call
 // with narrow tools over the services above (home/voice/, docs/home.md § Voice).
-// Exchanges go to the Voice chat; real work starts a normal chat.
+// Exchanges go to the Voice chat; real work starts a normal chat, whose answer is
+// spoken back on the satellite that heard it (home/voice/speak-back.ts).
 {
   const voiceSecrets = () => [homeSettings.get('HOME_VOICE_LLM_KEY'), homeSettings.get('HOME_VOICE_TOKEN')]
   const scrubVoice = (text) => homeClient.scrub(scrubWith(voiceSecrets(), text))
   const homeReady = () => homeSettings.configured() && homeService.status().connected
+  const voiceModel = () => ({ url: homeSettings.get('HOME_VOICE_LLM_URL'), key: homeSettings.get('HOME_VOICE_LLM_KEY'), model: homeSettings.get('HOME_VOICE_MODEL') })
+  homeSpeakBack = createSpeakBack({
+    home: homeService,
+    homeReady,
+    condense: modelCondenser({ config: voiceModel }),
+    // The alarms' quiet hours: a hand-off that ran long waits for the phone instead.
+    quiet: (at) => inQuietHours(at, normalizePlanSettings({}).quietHours, MORNING_BRIEFING_TZ),
+    ctx: { actor: 'system', channel: 'voice' },
+    scrub: scrubVoice,
+    log,
+  })
+  const t3Call = gatewayT3Call(t3Gateway, MCP_NS)
   homeVoice = createVoiceLane({
-    config: () => ({ url: homeSettings.get('HOME_VOICE_LLM_URL'), key: homeSettings.get('HOME_VOICE_LLM_KEY'), model: homeSettings.get('HOME_VOICE_MODEL') }),
+    config: voiceModel,
     home: homeService,
     homeReady,
     chat: createVoiceChat({ threads: threadStore }),
@@ -19137,11 +19172,22 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
     ownerName: OWNER_NAME,
     scrub: scrubVoice,
     log,
+    // His words after a hand-off's spoken question: the next turn of that chat, on its
+    // account and model, answered out loud again.
+    continueChat: async ({ threadId, heard, satellite }) => {
+      const t = await threadStore.get(threadId)
+      if (t?.origin !== 'voice') throw new Error('not a voice chat')
+      const ms = t.modelSettings && typeof t.modelSettings === 'object' ? t.modelSettings : {}
+      await startChatTurn({ threadId, text: heard, provider: t.provider, model: ms.modelId, modelSettings: ms }, { handoff: { earlier: [], satellite, followUp: true } })
+    },
     tools: createVoiceTools({
       home: homeService,
       homeReady,
       weatherEntity: () => homeSettings.get('HOME_WEATHER_ENTITY'),
       timerEntity: () => homeSettings.get('HOME_VOICE_TIMER_ENTITY'),
+      musicPlayer: () => homeSettings.get('HOME_MA_PLAYER_ENTITY') || '',
+      // Read only: T3 Code's threads, the Dev tab's open PRs, runs waiting on him.
+      devStatus: createDevStatus({ t3Call, runs: () => devRuns.list(), pulls: () => devService.status() }),
       // fetchCalendar takes no signal; the lane stops waiting for it at the cap.
       calendar: ({ start, end }) => fetchCalendar({ start, end }),
       tasks: todoService,
@@ -19151,15 +19197,15 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
         actionLog.record({ action: 'reminder.create', actor: 'agent', channel: 'voice', target: new Date(at).toISOString(), status: 'ok', summary: `Reminder queued for ${new Date(at).toISOString()}` })
       },
       memory: (query) => searchIndex.search(query, { kinds: ['note', 'project', 'totem'], limit: 4 }),
-      // Real work: a normal chat opening with his words as heard (never the model's), which
-      // pushes to the phone when it is done. Supervised, with nothing pre-approved and no
-      // skill command (startChatTurn's `handoff`): anyone in the room (or a TV) can speak,
-      // so every connector, browser or write call waits for his approval.
-      handoff: async ({ heard, earlier, title, signal }) => {
+      // Real work: a normal chat opening with his words as heard (never the model's), with
+      // no skill command (startChatTurn's `handoff`), at Full access on Opus. Its answer is
+      // spoken on the satellite that heard him; the phone only when it cannot be.
+      handoff: async ({ heard, earlier, title, satellite, signal }) => {
         if (signal?.aborted) throw new Error('too late')
+        const speakBack = await homeSpeakBack.available(satellite)
         const threadId = randomUUID()
-        await startChatTurn({ threadId, text: heard, modelSettings: { access: 'supervised' } }, { handoff: { earlier, title } })
-        return { threadId }
+        await startChatTurn({ threadId, text: heard }, { handoff: { earlier, title, satellite } })
+        return { threadId, speakBack }
       },
       ctx: { actor: 'agent', channel: 'voice' },
       tz: MORNING_BRIEFING_TZ,

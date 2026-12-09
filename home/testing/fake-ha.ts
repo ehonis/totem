@@ -50,8 +50,8 @@ const HA_COMMANDS = new Set(JSON.parse(readFileSync(new URL('./ha-ws-commands.js
 
 export const FAKE_HA_VERSION = '2026.10.4'
 
-export function fakeError(code, message) {
-  return Object.assign(new Error(message), { haCode: code })
+export function fakeError(code, message, translationKey = null) {
+  return Object.assign(new Error(message), { haCode: code, ...(translationKey ? { translationKey } : {}) })
 }
 
 const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'unnamed'
@@ -209,6 +209,7 @@ export async function startFakeHa({
   fake.onCommand = (type, fn) => { commandHandlers.set(type, fn) }
   fake.offCommand = (type) => { commandHandlers.delete(type) }
   fake.onService = (name, fn) => { serviceHandlers.set(name, fn) }
+  fake.heard = []
 
   // ---- automations and scripts --------------------------------------------------
 
@@ -279,6 +280,18 @@ export async function startFakeHa({
       for (const id of ids) set(id, String(data.value ?? ''))
       return changed
     }
+    // A voice satellite speaks, or speaks and listens. ask_question answers what the next
+    // entry of `fake.heard` says (a sentence, or { id, sentence }); '' when it is empty,
+    // and null fails as HA does when it heard nothing (translation_key no_answer).
+    if (domain === 'assist_satellite' && (service === 'announce' || service === 'start_conversation')) return []
+    if (domain === 'assist_satellite' && service === 'ask_question') {
+      const next = fake.heard.length ? fake.heard.shift() : ''
+      // HA 2026.11 (websocket_api connection.py): a HomeAssistantError keeps its translation key.
+      if (next === null) throw fakeError('home_assistant_error', 'No answer was heard', 'no_answer')
+      const answer = typeof next === 'string' ? { id: null, sentence: next } : next
+      return Object.fromEntries(ids.map((id) => [id, { id: answer.id ?? null, sentence: answer.sentence ?? '', slots: {} }]))
+    }
+    if (domain === 'music_assistant' && service === 'play_media') return []
     if (domain === 'homeassistant' && service === 'restart') return []
     // ZHA's permit is a service (zha.permit), registered once the ZHA integration is set up
     // (async_setup); with no running gateway HA refuses the call ("No gateway object exists").
@@ -604,7 +617,7 @@ export async function startFakeHa({
       }
       fake.commands.push(msg)
       const result = (value) => ws.send(JSON.stringify({ id: msg.id, type: 'result', success: true, result: value ?? null }))
-      const failure = (code, message) => ws.send(JSON.stringify({ id: msg.id, type: 'result', success: false, error: { code, message } }))
+      const failure = (code, message, translationKey = null) => ws.send(JSON.stringify({ id: msg.id, type: 'result', success: false, error: { code, message, ...(translationKey ? { translation_key: translationKey, translation_domain: 'assist_satellite' } : {}) } }))
       try {
         if (msg.type !== 'ping' && !HA_COMMANDS.has(msg.type)) return failure('unknown_command', 'Unknown command.')
         if (commandHandlers.has(msg.type)) return result(await commandHandlers.get(msg.type)(msg, ws))
@@ -630,7 +643,7 @@ export async function startFakeHa({
         }
         return failure('unknown_command', 'Unknown command.')
       } catch (e) {
-        return failure(e.haCode || 'home_assistant_error', e.message)
+        return failure(e.haCode || 'home_assistant_error', e.message, e.translationKey || null)
       }
     })
   })

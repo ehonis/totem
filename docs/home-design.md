@@ -64,7 +64,9 @@ flowchart LR
 3. **Audio is never stored** by Totem or written to disk by the Wyoming whisper service.
    Voice transcripts live only in the Voice chat, which drops messages older than 30 days.
 4. **Totem speaks unprompted only for alarms, timers and reminders the owner set**, and
-   never during quiet hours except for an alarm.
+   never during quiet hours except for an alarm. The answer to a request he spoke (a
+   hand-off's reply, said on the satellite that heard him) is not unprompted; a run over
+   3 minutes that ends in quiet hours goes to the phone instead (`docs/home.md` → Spoken back).
 5. **Nothing personal is committed** (names, addresses, hostnames, IPs, tokens). The repo is
    published.
 6. **Agents get no admin power.** Pairing, adding or removing integrations, and changing HA
@@ -263,13 +265,16 @@ Gateway built-in `home` (`home__*`) and `/mcp` (`totem_home_*`), with full `MCP_
   entity), calendar, tasks, reminders, memory read, HA control. Reply style: a device command
   gets "Okay" or nothing; a fact gets one sentence; an open question gets a short
   conversational answer. Real work gets "On it, I'll send it to your phone" and starts a normal
-  Totem chat with the request, which notifies when done.
+  Totem chat with the request, which notifies when done. *(Superseded: the answer is now said
+  on the satellite that heard him, the phone only as the fallback; `docs/home.md` → Spoken back.)*
 - Transcripts go to one **Voice** chat (`thread.kind: 'voice'`), whose messages older than
   30 days are dropped on a daily job. Durable facts may go to memory like any chat.
 - **Decisions recorded at review (#326):**
   - A hand-off posts the owner's literal words (what HA heard, his earlier words in the
     conversation as context), never the model's text; the model gives only a title.
-  - A hand-off chat has nothing pre-approved for its whole life (`origin: 'voice'`, set only
+  - *(Superseded by the owner's decision: a hand-off chat runs at Full access for its whole
+    life, never Supervised, on Opus, Sonnet once Opus is spent, else Codex; outward sends stay
+    inbox proposals; `docs/home.md` → Voice.)* A hand-off chat has nothing pre-approved for its whole life (`origin: 'voice'`, set only
     by the bridge): every run of it, whoever starts it, is Supervised with no connector,
     browser, computer-use or path allow rule, so every such call goes through the approval
     card; "Always allow" rules the owner grants in it still apply. The hand-off turn expands
@@ -279,7 +284,7 @@ Gateway built-in `home` (`home__*`) and `/mcp` (`totem_home_*`), with full `MCP_
     Timers only through `set_timer` (1–1440 minutes) and `cancel_timer`, on the configured
     timer. No announce, `tts`, automation, `input_*` or button.
   - Voice chat ids compare lower-cased (APFS is case-insensitive).
-  - Hand-offs run on a healthy Claude account (signed in, not out of usage), the chosen
+  - *(Superseded with the line above.)* Hand-offs run on a healthy Claude account (signed in, not out of usage), the chosen
     one first; else on Codex, isolated (every server Codex would load off, as
     `codex mcp list` confirms, and apps, plugins, computer use and web search off), failing
     closed when that cannot be confirmed; else an

@@ -35,12 +35,14 @@ export class HomeError extends Error {
   declare code: string | null
   declare upstreamStatus: number | null
   declare body?: unknown
-  constructor(message, { status = 502, code = null, upstreamStatus = null }: { status?: number; code?: string | null; upstreamStatus?: number | null } = {}) {
+  declare translationKey: string | null
+  constructor(message, { status = 502, code = null, upstreamStatus = null, translationKey = null }: { status?: number; code?: string | null; upstreamStatus?: number | null; translationKey?: string | null } = {}) {
     super(message)
     this.name = 'HomeError'
     this.status = status
     this.code = code
     this.upstreamStatus = upstreamStatus
+    this.translationKey = translationKey
   }
 }
 
@@ -269,7 +271,7 @@ export function createHomeClient({
   const states = () => rest('GET', '/api/states')
   const haConfig = () => rest('GET', '/api/config')
   /** One service call. `data` already holds the target fields (entity_id, area_id, device_id). */
-  const callService = async (domain, service, data = {}) => rest('POST', `/api/services/${segment(domain, 'domain')}/${segment(service, 'service')}`, { json: data })
+  const callService = async (domain, service, data = {}, { timeoutMs }: { timeoutMs?: number } = {}) => rest('POST', `/api/services/${segment(domain, 'domain')}/${segment(service, 'service')}`, { json: data, ...(timeoutMs ? { timeoutMs } : {}) })
   const automationConfig = {
     get: async (id) => rest('GET', `/api/config/automation/config/${segment(id, 'automation id')}`),
     put: async (id, cfg) => rest('POST', `/api/config/automation/config/${segment(id, 'automation id')}`, { json: cfg }),
@@ -411,7 +413,8 @@ export function createHomeClient({
         // not HA's health, so they never count against the source.
         const pipelineRefusal = typeof code === 'string' && /^[a-z]+(-[a-z]+)+$/.test(code)
         const status = code === 'not_found' ? 404 : code === 'unauthorized' ? 403 : code === 'invalid_format' || code === 'invalid_info' || code === 'not_supported' || code === 'unknown_command' || pipelineRefusal ? 400 : code === 'home_assistant_error' ? 400 : 502
-        p.reject(new HomeError(`Home Assistant: ${detail}`, { status, code }))
+        const translationKey = typeof msg.error?.translation_key === 'string' ? msg.error.translation_key.slice(0, 80) : null
+        p.reject(new HomeError(`Home Assistant: ${detail}`, { status, code, translationKey }))
       }
     }
   }

@@ -266,14 +266,26 @@ export function readOnlyTool(tool) {
   const ann = tool.annotations || {}
   if (ann.readOnlyHint === true) return true
   if (ann.readOnlyHint === false || ann.destructiveHint === true) return false
-  const cut = tool.name.indexOf('__')
-  const server = cut >= 0 ? tool.name.slice(0, cut).toLowerCase() : ''
-  // Words split on every separator a name may use (., :, /, camelCase), so "get_x.delete"
-  // or "getTicketAndClose" reads as the words it is.
-  let bare = (cut >= 0 ? tool.name.slice(cut + 2) : tool.name)
+  const bare = bareToolName(tool.name)
+  return READ_LEAD.test(bare) && !WRITE_WORD.test(bare) && !COMPOUND.test(bare)
+}
+
+/** A write verb, or two things joined, anywhere in the tool's own name (`send_email`, `get_or_create`). */
+export function nameSaysWrite(name) {
+  const bare = bareToolName(String(name || ''))
+  return WRITE_WORD.test(bare) || COMPOUND.test(bare)
+}
+
+// The tool's own words: the server prefix and a repeat of the app's name dropped, split on
+// every separator a name may use (., :, /, camelCase), so "get_x.delete" or
+// "getTicketAndClose" reads as the words it is.
+function bareToolName(name) {
+  const cut = name.indexOf('__')
+  const server = cut >= 0 ? name.slice(0, cut).toLowerCase() : ''
+  let bare = (cut >= 0 ? name.slice(cut + 2) : name)
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
   if (server && bare.toLowerCase().startsWith(`${server.replace(/[^a-z0-9]+/g, '_')}_`)) bare = bare.slice(server.replace(/[^a-z0-9]+/g, '_').length + 1)
-  return READ_LEAD.test(bare) && !WRITE_WORD.test(bare) && !COMPOUND.test(bare)
+  return bare
 }
 
 /** The JSON keys whose values differ between two readings, for a refusal that names them. */
