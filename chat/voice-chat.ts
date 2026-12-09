@@ -8,10 +8,25 @@
 // once a day (`pruneVoiceMessages`), and nothing else in the chat is touched: not
 // its title, its sessions, or the chat itself (docs/home-design.md invariant 3).
 import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 export const VOICE_THREAD_ID = 'voice'
 export const VOICE_KEEP_DAYS = 30
 const DAY_MS = 86_400_000
+
+/**
+ * A T3 Code thread's brief, started by voice (home/voice/t3-threads.ts), saved in the
+ * Voice chat's outputs folder (0600). Its path.
+ */
+export async function saveVoiceBrief(outputsDir, { title, markdown }, now = new Date()) {
+  const dir = join(outputsDir, VOICE_THREAD_ID, 't3-briefs')
+  await mkdir(dir, { recursive: true })
+  const slug = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'brief'
+  const file = join(dir, `${now.toISOString().slice(0, 10)}-${slug}-${randomUUID().slice(0, 8)}.md`)
+  await writeFile(file, markdown, { mode: 0o600 })
+  return file
+}
 
 /** Drops, in place, the messages older than `days`; returns how many went. */
 export function pruneVoiceMessages(thread, now = Date.now(), days = VOICE_KEEP_DAYS) {
@@ -45,6 +60,20 @@ export function createVoiceChat({ threads, now = () => Date.now() }) {
     }, { create: create() })
   }
 
+  /**
+   * Totem's own line in the Voice chat with nothing heard before it: what became of a
+   * T3 Code thread started or steered by voice, its link in the Markdown (home/voice/t3-threads.ts).
+   */
+  async function note({ said, at = now() }: { said: string; at?: number }) {
+    return threads.update(VOICE_THREAD_ID, (t) => {
+      t.kind = 'voice'
+      if (!t.title) t.title = 'Voice'
+      t.messages.push({
+        id: randomUUID(), role: 'assistant', content: String(said), createdAt: at, status: 'done', provider: 'home-voice',
+      })
+    }, { create: create() })
+  }
+
   /** Drops messages past the 30 days. Returns how many went (0 when there is no Voice chat). */
   async function prune(at = now()) {
     const current = await threads.get(VOICE_THREAD_ID)
@@ -54,5 +83,5 @@ export function createVoiceChat({ threads, now = () => Date.now() }) {
     return dropped
   }
 
-  return { append, prune }
+  return { append, note, prune }
 }

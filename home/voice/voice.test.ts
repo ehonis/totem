@@ -5,7 +5,7 @@
 // service and allowlist. Nothing here reaches the network.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -852,6 +852,132 @@ test('a chat question is asked out loud, asked again once, and left to the phone
   await assert.rejects(home.askQuestion('media_player.voice_pe', 'x?'), (e: any) => e.status === 400)
 })
 
+test('a read-back with set answers: what HA heard, asked again once on silence, null when nothing came', async () => {
+  const sb = createSpeakBack({ home, homeReady: () => true })
+  const choices = [{ id: 'yes', sentences: ['yes'] }, { id: 'no', sentences: ['no'] }]
+  const before = fake.calls.length
+  fake.heard.push({ id: 'yes', sentence: 'yes' })
+  assert.deepEqual(await sb.hearAnswer('assist_satellite.voice_pe', 'Shall I start it?', choices), { id: 'yes', sentence: 'yes' })
+  const asked = fake.calls.slice(before)
+  assert.equal(asked[0].service, 'ask_question')
+  assert.deepEqual(asked[0].data.answers, choices)
+  fake.heard.push('', 'yes')
+  assert.equal((await sb.hearAnswer('assist_satellite.voice_pe', 'Shall I start it?', choices)).sentence, 'yes')
+  fake.heard.push('', '')
+  assert.equal(await sb.hearAnswer('assist_satellite.voice_pe', 'Shall I start it?', choices), null)
+  fake.heard.push(null, null)
+  assert.equal(await sb.hearAnswer('assist_satellite.voice_pe', 'Shall I start it?', choices), null)
+  assert.equal(await sb.hearAnswer(null, 'Shall I start it?', choices), null)
+  fake.heard.length = 0
+})
+
+test('one question at a time per speaker: a second ask, read-back or spoken follow-up waits its turn', async () => {
+  let answerIt
+  const asked = []
+  const services = []
+  const stub = {
+    getState: async (id) => ({ entity_id: id, state: 'idle' }),
+    askQuestion: (id, question) => { asked.push(question); return new Promise((resolve) => { answerIt = resolve }) },
+    callService: async (call) => { services.push(call.service); return {} },
+  }
+  const sb = createSpeakBack({ home: stub as any, homeReady: () => true })
+  const SAT = 'assist_satellite.voice_pe'
+  const choices = [{ id: 'yes', sentences: ['yes'] }]
+  const first = sb.hearAnswer(SAT, 'Shall I start it?', choices)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(sb.asking(SAT), true)
+  // A chat's questions, another read-back and a reply ending in a question are all refused meanwhile.
+  const busy = []
+  assert.equal(await sb.askQuestions(SAT, [{ id: 'q1', question: 'Which?', options: [] }], { onBusy: () => busy.push('ask') }), null)
+  assert.equal(await sb.hearAnswer(SAT, 'Send it?', choices, { onBusy: () => busy.push('hear') }), null)
+  assert.deepEqual(busy, ['ask', 'hear'], 'refused as busy, not as silence')
+  const marks = []
+  assert.deepEqual(await sb.answer({ satellite: SAT, text: 'Which one?', followUp: { arm: (id) => { marks.push(id) }, done: () => {} } }), { spoken: false, reason: 'busy' })
+  assert.deepEqual(marks, [], 'no follow-up armed')
+  assert.deepEqual(asked, ['Shall I start it?'], 'nothing else was asked on the speaker')
+  // A plain announcement is not a question and still goes out.
+  assert.equal((await sb.answer({ satellite: SAT, text: 'Done.' })).spoken, true)
+  // A flow's own announcement ("Started.") holds the speaker, so it waits too.
+  assert.equal(await sb.say(SAT, 'Started.', { exclusive: true }), false)
+  answerIt({ id: 'yes', sentence: 'yes' })
+  assert.deepEqual(await first, { id: 'yes', sentence: 'yes' })
+  assert.equal(sb.asking(SAT), false, 'released once answered')
+  const next = sb.hearAnswer(SAT, 'Again?', choices)
+  await new Promise((resolve) => setImmediate(resolve))
+  answerIt(null)  // silence: asked once more
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(sb.asking(SAT), true, 'still held while it asks again')
+  answerIt(null)
+  assert.equal(await next, null)
+  assert.equal(sb.asking(SAT), false, 'released after silence too')
+  // Each ask checks first: once the flow may no longer ask (quiet hours came), no retry goes out.
+  let may = true
+  const before = asked.length
+  const hushed = sb.hearAnswer(SAT, 'Shall I?', choices, { mayAsk: () => may })
+  await new Promise((resolve) => setImmediate(resolve))
+  may = false
+  answerIt(null)
+  assert.equal(await hushed, null)
+  assert.equal(asked.length - before, 1, 'asked once, never again')
+  assert.equal(await sb.hearAnswer(SAT, 'Shall I?', choices, { mayAsk: () => false }), null)
+  assert.equal(asked.length - before, 1, 'nothing asked at all')
+  assert.equal(await sb.say(SAT, 'Started.', { exclusive: true }), true, 'free again')
+  // `when` is asked once the speaker is held: false says nothing and frees it.
+  assert.equal(await sb.say(SAT, 'Started.', { exclusive: true, when: () => false }), false)
+  assert.equal(sb.asking(SAT), false)
+  // Each answer is reported as it is heard, before the next question is asked.
+  const order = []
+  const many = sb.askQuestions(SAT, [{ id: 'a', question: 'One?', options: [] }, { id: 'b', question: 'Two?', options: [] }], { onAnswer: () => order.push('answer') })
+  await new Promise((resolve) => setImmediate(resolve))
+  order.push('asked')
+  answerIt({ id: null, sentence: 'first' })
+  await new Promise((resolve) => setImmediate(resolve))
+  order.push('asked')
+  answerIt({ id: null, sentence: 'second' })
+  assert.deepEqual(await many, { a: ['first'], b: ['second'] })
+  assert.deepEqual(order, ['asked', 'answer', 'asked', 'answer'])
+})
+
+test('voice scoping runs Claude with read tools only, none of the account\'s launch arguments, and only a clean finish on the model it named', () => {
+  const src = readFileSync(new URL('../../bridge.ts', import.meta.url), 'utf8')
+  assert.match(src, /const READ_TOOLS_CLAUDE_ARGS = Object\.freeze\(\['--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--no-session-persistence', '--settings', '\{"disableAllHooks":true\}'\]\)/)
+  assert.match(src, /if \(readTools\) readOnly = true/)
+  assert.match(src, /else if \(readTools\) args\.push\(\.\.\.READ_TOOLS_CLAUDE_ARGS\)/)
+  assert.match(src, /if \(!readTools\) args\.push\(\.\.\.splitLaunchArgs\(account\.config\.launchArgs\)\)/)
+  assert.match(src, /if \(options\.readTools && \(res\.timedOut \|\| res\.code !== 0\)\) throw/)
+  assert.match(src, /if \(options\.exactModel && choice\.model && bareModelId\(choice\.model\) !== bareModelId\(opts\.model\)\)/)
+  const scope = src.match(/scope: async \(prompt\) => runAgent\(prompt, 'revise', \{([^}]*)\}\)/)
+  assert.ok(scope, 'the scoping call is where it was')
+  for (const flag of ['model: SCOPE_MODEL', "effort: 'high'", 'readOnly: true', 'readTools: true', 'noFallback: true', 'exactModel: true']) assert.ok(scope[1].includes(flag), flag)
+})
+
+test('the lane hands a T3 Code thread to the scoped flow and says so; it never starts one itself', async () => {
+  const begun = []
+  const { lane } = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'start' }]) : say('unused')), {
+    tools: { t3Threads: async (input) => { begun.push(input); return { ok: true } } },
+  })
+  const out = await lane.converse({ text: 'start a thread to fix the login page', satelliteId: 'assist_satellite.voice_pe' })
+  assert.equal(out.speech, SPEECH.scoping)
+  assert.equal(begun.length, 1)
+  assert.equal(begun[0].action, 'start')
+  assert.equal(begun[0].heard, 'start a thread to fix the login page', 'his words, as heard')
+  assert.equal(begun[0].satellite, 'assist_satellite.voice_pe')
+  // A refused flow goes back to the model, which says why.
+  const refused = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'steer', thread: 'habits' }]) : say('That needs the speaker; start it from Totem.')), {
+    tools: { t3Threads: async () => ({ error: 'this needs the speaker to read it back; start it from Totem' }) },
+  })
+  assert.equal((await refused.lane.converse({ text: 'tell habits to ship' })).speech, 'That needs the speaker; start it from Totem.')
+  // The tool takes start and steer only, and nothing else in the lane reaches T3 Code's writes.
+  const t3 = VOICE_TOOLS.find((t) => t.function.name === 't3_thread')
+  assert.deepEqual((t3.function.parameters.properties as any).action.enum, ['start', 'steer'])
+  const merged = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'merge' }]) : say('Merging is not done by voice.')), {
+    tools: { t3Threads: async (input) => { begun.push(input); return { ok: true } } },
+  })
+  assert.equal((await merged.lane.converse({ text: 'merge the habits PR' })).speech, 'Merging is not done by voice.')
+  assert.equal(begun.length, 1, 'a merge never reaches the flow')
+  assert.ok(VOICE_TOOLS.every((t) => !/merge|deploy|interrupt|launch|send/.test(t.function.name)))
+})
+
 test('the home service names a satellite\'s own parts', async () => {
   const parts = await home.satelliteParts()
   assert.ok(parts.includes('light.voice_pe_led_ring'))
@@ -873,7 +999,7 @@ test('a voice chat\'s tools: Totem\'s own and reads; nothing that sends, posts, 
   assert.ok(!ok('t3code__t3_thread_list', false), 'a name it cannot read as a read, with no annotation: refused')
   assert.ok(!ok('resend__send-email', false, { annotations: { readOnlyHint: true } }), 'a readOnlyHint does not clear a name that says it sends')
   assert.ok(ok('t3code__t3_thread_read', false, { annotations: { readOnlyHint: true } }), 'a readOnlyHint clears a name that says nothing either way')
-  for (const n of ['resend__send-email', 'github__create_or_update_file', 'github__merge_pull_request', 'github__issue_write', 't3code__t3_thread_launch', 't3code__delegate_task', 't3code__schedule_task', 'ncentral__run_agent_script', 'neon__run_sql', 'microsoft_365__outlook_create_event', 'thread__add_ticket_note']) {
+  for (const n of ['resend__send-email', 'github__create_or_update_file', 'github__merge_pull_request', 'github__issue_write', 't3code__t3_thread_launch', 't3code__t3_thread_send', 't3code__t3_thread_interrupt', 't3code__pull_request_merge', 't3code__t3_workflow', 't3code__delegate_task', 't3code__schedule_task', 'ncentral__run_agent_script', 'neon__run_sql', 'microsoft_365__outlook_create_event', 'thread__add_ticket_note']) {
     assert.ok(!ok(n, false), n)
   }
   assert.ok(!ok('github__get_file_contents', false, { annotations: { readOnlyHint: false } }), 'a tool that says it writes, whatever its name')

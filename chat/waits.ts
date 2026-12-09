@@ -250,7 +250,7 @@ export function normalizeWaitSpec(args, { command = false, reads = true, now = D
 // The name must start with one of these (after the app's own prefix): a read word anywhere
 // else proves nothing (rerequest_check, mark_as_read, sql_query).
 const READ_LEAD = /^(get|list|search|read|find|fetch|lookup|describe|count)(_|-|$)/i
-const WRITE_WORD = /(^|_|-)(create|update|delete|remove|send|set|add|write|post|put|patch|run|rerun|execute|perform|archive|unarchive|publish|move|trash|merge|assign|log|upsert|approve|cancel|restart|rotate|reset|deploy|modify|edit|propose|call|sync|submit|reply|forward|schedule|save|link|unlink|complete|postpone|invite|ask|mark|clear|toggle|trigger|start|stop|close|lock|unlock|ack|acknowledge|purge|resolve|revoke|grant|enable|disable|import|upload|transfer|accept|reject|share|comment|notify|store|dequeue|claim|consume|pop|dismiss|snooze|escalate|kill|unsubscribe|subscribe)(_|-|$)/i
+const WRITE_WORD = /(^|_|-)(create|update|delete|remove|send|set|add|write|post|put|patch|run|rerun|execute|perform|archive|unarchive|publish|move|trash|merge|assign|log|upsert|approve|cancel|restart|rotate|reset|deploy|modify|edit|propose|call|sync|submit|reply|forward|schedule|save|link|unlink|complete|postpone|invite|ask|mark|clear|toggle|trigger|start|stop|close|lock|unlock|ack|acknowledge|purge|resolve|revoke|grant|enable|disable|import|upload|transfer|accept|reject|share|comment|notify|store|dequeue|claim|consume|pop|dismiss|snooze|escalate|kill|unsubscribe|subscribe|launch|spawn|steer|interrupt|handoff|dispatch|configure|organize|clone)(_|-|$)/i
 // Two things in one name (fetch_and_store, list_then_purge): the name no longer says it only reads.
 const COMPOUND = /(^|_|-)(and|or|then)(_|-)/i
 

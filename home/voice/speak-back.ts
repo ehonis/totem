@@ -218,11 +218,16 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
 
   /**
    * Say `message` on the satellite; `listen` keeps it listening for his reply. True once
-   * HA has said it (the call returns after playback, hence the long timeout).
+   * HA has said it (the call returns after playback, hence the long timeout). `exclusive`
+   * holds the speaker while it speaks, and says nothing (false) while a question holds it.
    */
-  async function say(satellite, message, { listen = false } = {}) {
+  async function say(satellite, message, { listen = false, exclusive = false, when = null }: { listen?: boolean; exclusive?: boolean; when?: (() => boolean) | null } = {}) {
     const id = await target(satellite)
     if (!id || !message) return false
+    const release = exclusive ? claim(satellite, id) : () => {}
+    if (!release) return false
+    // `when()` is asked once the speaker is held, so nothing can start between it and the call.
+    if (when && !when()) { release(); return false }
     try {
       await home.callService(listen
         ? { domain: 'assist_satellite', service: 'start_conversation', target: { entity_id: [id] }, data: { start_message: message, preannounce: false } }
@@ -231,6 +236,8 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     } catch (e) {
       log(`home voice: could not speak on ${id}: ${scrub(e?.message || e)}`)
       return false
+    } finally {
+      release()
     }
   }
 
@@ -247,17 +254,41 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     const said = await spokenAnswer(text, { condense })
     if (!said) return { spoken: false, reason: 'empty' }
     const listening = /\?\s*$/.test(said)
-    // Another chat's question still waits on this satellite: this one goes to the phone.
-    if (listening && followUp?.arm(id) === false) return { spoken: false, reason: 'busy' }
-    const spoken = await say(id, said, { listen: listening })
-    if (listening) followUp?.done(id, spoken)
+    // Another question is being asked, or another chat's still waits, on this satellite: this one goes to the phone.
+    const release = listening ? claim(satellite, id) : () => {}
+    if (!release) return { spoken: false, reason: 'busy' }
+    let spoken = false
+    try {
+      if (listening && followUp?.arm(id) === false) return { spoken: false, reason: 'busy' }
+      spoken = await say(id, said, { listen: listening })
+      if (listening) followUp?.done(id, spoken)
+    } finally {
+      release()
+    }
     return { spoken, listening: spoken && listening, satellite: id, said, reason: spoken ? null : 'speak_failed' }
   }
 
-  /** Ask once out loud, then once more if nothing was heard. The answer heard, or null. */
-  async function hear(id, speech, answers = [], signal = null) {
+  // One question at a time per speaker, whoever asks (a chat's questions, a reply that
+  // ends in a question, a T3 Code read-back): a second is refused, never spoken over.
+  const asks = new Set<string>()
+  function claim(...keys) {
+    const ids = [...new Set(keys.filter(Boolean).map(String))]
+    if (!ids.length || ids.some((k) => asks.has(k))) return null
+    for (const k of ids) asks.add(k)
+    return () => { for (const k of ids) asks.delete(k) }
+  }
+  /** Whether a question is being asked on that speaker right now. */
+  function asking(satellite) {
+    return !!satellite && asks.has(String(satellite))
+  }
+
+  /**
+   * Ask once out loud, then once more if nothing was heard. The answer heard, or null.
+   * `mayAsk()` is checked before every ask, the second included (quiet hours may have begun).
+   */
+  async function hear(id, speech, answers = [], signal = null, mayAsk = null) {
     for (let i = 0; i < ASK_TRIES; i += 1) {
-      if (signal?.aborted) return null
+      if (signal?.aborted || (mayAsk && !mayAsk())) return null
       try {
         const r = await home.askQuestion(id, i ? `Sorry, I didn't catch that. ${speech}` : speech, { answers, ctx })
         if (r?.sentence) return r
@@ -275,16 +306,29 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
    * The chat's questions (chat/questions.ts) asked out loud, one at a time. Answers
    * `{ [question id]: [labels or his own words] }`, or null when any went unanswered or
    * `signal` ended it (the caller then leaves them to the dashboard and the phone).
+   * `onBusy` is called when another question already holds the speaker (also null),
+   * `mayAsk()` before every single ask, and `onAnswer()` after each answer heard.
    */
-  async function askQuestions(satellite, questions = [], { signal = null }: { signal?: AbortSignal | null } = {}) {
+  async function askQuestions(satellite, questions = [], { signal = null, onBusy = null, mayAsk = null, onAnswer = null }: { signal?: AbortSignal | null; onBusy?: (() => void) | null; mayAsk?: (() => boolean) | null; onAnswer?: (() => void) | null } = {}) {
     const id = await target(satellite).catch(() => null)
     if (!id || !questions.length) return null
+    const release = claim(satellite, id)
+    if (!release) { onBusy?.(); return null }
+    try {
+      return await askEach(id, questions, signal, mayAsk, onAnswer)
+    } finally {
+      release()
+    }
+  }
+
+  async function askEach(id, questions, signal, mayAsk = null, onAnswer = null) {
     const answers = {}
     for (const q of questions) {
       const options = q.options || []
       const choices = options.map((o, i) => ({ id: String(i), sentences: [hassilSafe(o.label)].filter(Boolean) })).filter((c) => c.sentences.length)
-      const heard = await hear(id, questionSpeech(q), choices, signal)
+      const heard = await hear(id, questionSpeech(q), choices, signal, mayAsk)
       if (!heard || signal?.aborted) return null
+      onAnswer?.()
       const byId = heard.id !== null && /^\d+$/.test(heard.id) ? Number(heard.id) : -1
       if (q.multiSelect) {
         // The one HA matched, and every other label he named in the rest of what he said.
@@ -298,5 +342,23 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     return answers
   }
 
-  return { available, say, answer, askQuestions }
+  /**
+   * One question out loud with set answers (asked once more on silence): what HA heard,
+   * `{ id, sentence }`, or null for silence, an HA error or `signal` ending it. Whether
+   * that is a yes is the caller's rule (home/voice/t3-threads.ts `saidYes`).
+   */
+  async function hearAnswer(satellite, speech, choices = [], { signal = null, onBusy = null, mayAsk = null }: { signal?: AbortSignal | null; onBusy?: (() => void) | null; mayAsk?: (() => boolean) | null } = {}) {
+    const id = await target(satellite).catch(() => null)
+    if (!id || !speech) return null
+    const release = claim(satellite, id)
+    if (!release) { onBusy?.(); return null }
+    try {
+      const heard = await hear(id, speech, choices, signal, mayAsk)
+      return heard && !signal?.aborted ? heard : null
+    } finally {
+      release()
+    }
+  }
+
+  return { available, say, answer, askQuestions, hearAnswer, asking }
 }
