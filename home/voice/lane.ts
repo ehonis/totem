@@ -16,8 +16,11 @@
 //
 // The lane answers on the device first: devices, music and brown noise, the weather,
 // the calendar, tasks, reminders, timers, memory and T3 Code / pull-request status
-// are its own tools. "Real work" is the model's call, made through the hand_off tool
-// whenever its tools cannot answer or it is not sure: it answers "On it." and starts a
+// are its own tools. Starting or steering a T3 Code thread is its t3_thread tool, which
+// only begins a scoped flow (home/voice/t3-threads.ts): Opus scopes it, the speaker reads
+// it back, and only a spoken yes starts or sends it. "Real work" is the model's call,
+// made through the hand_off tool whenever its tools cannot answer or it is not sure:
+// it answers "On it." and starts a
 // normal Totem chat with the request on a stronger model, whose answer the bridge
 // speaks back on the same satellite (home/voice/speak-back.ts), the phone only as the
 // fallback. A spoken answer that asks something back keeps that satellite listening:
@@ -45,6 +48,8 @@ export const SPEECH = Object.freeze({
   // A hand-off whose answer will be spoken here; the phone one when it cannot be.
   handoff: 'On it.',
   handoffPhone: 'On it, I\'ll send it to your phone.',
+  // A T3 Code thread to start or steer: scoped, then read back on this speaker.
+  scoping: 'Okay, I\'ll scope that and read it back to you.',
   // The cap fired after a hand-off was already sent, or while something was being done.
   handoffSent: 'Okay, I\'m on it.',
   working: 'Still working on that.',
@@ -59,7 +64,8 @@ const STYLE = [
   'Your words are spoken aloud by a text-to-speech voice. Plain sentences only: no Markdown, lists, emoji, symbols or links.',
   'How much to say: after a device command, say "Okay." or nothing. A fact gets one sentence. An open question gets a short, natural answer of two or three sentences at most.',
   'Answer here whenever your own tools can: devices, music and brown noise (play), the weather, his calendar and tasks, reminders, timers, his notes (memory), and his T3 Code threads and pull requests (dev_status).',
-  'hand_off is the last resort, with nothing else, but use it whenever your tools cannot answer or you are not sure you would answer correctly (except starting or steering a T3 Code thread, below): the web, research, writing or sending something, email, code, several steps. Starting or steering a T3 Code thread is not done by voice: say it is one to start from Totem. Never guess and never say you cannot do it; hand it off. Its answer is spoken here when it is ready.',
+  'hand_off is the last resort, with nothing else, but use it whenever your tools cannot answer or you are not sure you would answer correctly: the web, research, writing or sending something, email, code, several steps. Never guess and never say you cannot do it; hand it off. Its answer is spoken here when it is ready.',
+  'Starting a T3 Code thread or steering one (sending it a message) is t3_thread, never hand_off: it is scoped and read back to him for a yes. Merging, deploying, stopping, restarting or deleting a thread, or running a command through T3 Code, is not done by voice: say so.',
   'Use a tool only when the answer is not already below. Ask a short question back only when you truly cannot act without it.',
 ].join('\n')
 
@@ -83,8 +89,8 @@ export function speakable(text) {
 
 // A tool call's identity within one request: its name and its arguments, keys sorted.
 function callKey(c) {
-  // At most one hand-off per request, whatever titles the model gives it.
-  if (c.name === 'hand_off') return 'hand_off'
+  // At most one hand-off, and one T3 Code thread, per request, whatever arguments the model gives them.
+  if (c.name === 'hand_off' || c.name === 't3_thread') return c.name
   let args = c.arguments
   try {
     const sort = (v) => (Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v)
@@ -261,6 +267,7 @@ export function createVoiceLane({
           })
           const ok = (i) => results[i] && !results[i].error
           if (res.toolCalls.some((c, i) => c.name === 'hand_off' && ok(i))) { speech = speakBack ? SPEECH.handoff : SPEECH.handoffPhone; outcome = 'handoff'; break }
+          if (res.toolCalls.some((c, i) => c.name === 't3_thread' && ok(i))) { speech = SPEECH.scoping; outcome = 'thread'; break }
           // A hand-off that could not start (no account can run it) is said plainly.
           if (res.toolCalls.some((c, i) => c.name === 'hand_off' && !ok(i))) { speech = SPEECH.cantHandOff; outcome = 'handoff_failed'; break }
           const controls = res.toolCalls.every((c) => c.name === 'home_control' || c.name === 'play')
@@ -276,7 +283,7 @@ export function createVoiceLane({
           // Never "try again" for something still under way: a retry would do it twice. A
           // call that failed is not under way; with only failures it is the timeout line.
           const keys = [...begun.keys()]
-          const handoffStarted = keys.some((k) => begun.get(k) === 'hand_off' && !failed.has(k))
+          const handoffStarted = keys.some((k) => (begun.get(k) === 'hand_off' || begun.get(k) === 't3_thread') && !failed.has(k))
           const inFlight = keys.some((k) => !finished.has(k) && !failed.has(k))
           speech = handoffStarted ? SPEECH.handoffSent : inFlight ? SPEECH.working : acted || keys.some((k) => finished.has(k)) ? SPEECH.ok : SPEECH.timeout
           outcome = 'timeout'
@@ -293,7 +300,7 @@ export function createVoiceLane({
     speech = speakable(speech)
     const durationMs = now() - started
     log(`home voice: ${outcome} in ${durationMs} ms (${modelCalls} model calls, first token ${firstTokenMs ?? '-'} ms${used.length ? `, tools ${used.join(',')}` : ''})`)
-    if (outcome === 'answered' || outcome === 'handoff') remember(conversationId, heard, speech, now())
+    if (outcome === 'answered' || outcome === 'handoff' || outcome === 'thread') remember(conversationId, heard, speech, now())
     try {
       await chat.append({ heard, said: speech, model: url ? model : '', durationMs, at: started, handoffThreadId })
     } catch (e) {

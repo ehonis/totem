@@ -106,6 +106,7 @@ const PROTECTED_FILES = {
   'drive/index.ts': 'the never-share rule for Drive',
   'home/voice/outward.ts': 'the never-send rule for chats started by voice',
   'chat/waits.ts': 'which tools only read (unattended waits, chats started by voice)',
+  'home/voice/t3-threads.ts': 'T3 Code threads by voice: scoped first, launched or sent only on a spoken yes',
   // LinkedIn is read, never acted on: the GET-only page policy, the tools (none acts),
   // the reader (pages only through it) and the once-per-target card rules.
   'browser/read-only.ts': 'the GET-only policy of a read-only page load',
@@ -144,7 +145,7 @@ const GUARDED_LINE = new RegExp([
   'auth/(owner|http|guard)', 'createOwnerAuth', 'ownerAuth', 'authHttpHandler', 'guardRequest', 'upgradeOriginAllowed', 'TOTEM_AUTH',
   'dev/change\\.(?:ts|mjs)', 'changeFlow', 'changeTools', 'CHANGE_FLOW_ENABLED', 'CHANGE_WORKTREES_DIR', 'CHANGE_RECORDS_FILE', 'changeSecrets',
   'CHANGE_TOOL', 'change_start', 'change_finish', 'changeDenyRules', 'claudeSecretDenyRules', 'AGENT_SECRET_PATHS',
-  'handleAgentMcp', 'grantChatAccess', 'agentBrowserAccess', 'limitReach', 'VOICE_RUN_ENV', 'voiceRunEnv', 'strict-mcp-config',
+  'handleAgentMcp', 'grantChatAccess', 'agentBrowserAccess', 'limitReach', 'VOICE_RUN_ENV', 'voiceRunEnv', 'strict-mcp-config', 'READ_TOOLS_CLAUDE_ARGS', 'voiceScopeProvider', 'voiceScopeAccounts', 'readTools', 'exactModel',
   'api/chat/approvals', 'chat/approvals', 'approvalWaits', 'askApproval', 'permissionResult', 'sessionRules', 'mergeAllowedTools',
   'allowedTools', 'permission-prompt-tool', 'claudePermissionMode', 'codexSandbox', 'normalizeAccess', 'claudeToolRules',
   // What is served before the sign-in check.

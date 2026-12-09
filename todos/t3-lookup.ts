@@ -67,11 +67,15 @@ function unreachable(reason, machines = [], answered = false, expired = []) {
  * tasks tools link threads too. `gateway()` answers it connected; `ns` is its separator.
  */
 export function gatewayT3Call(gateway, ns) {
-  return async (tool, args) => {
+  // `deadline` (epoch ms) covers connecting and the call: past it the call is never sent,
+  // and the gateway aborts it at whatever is left.
+  return async (tool, args, opts?: { deadline?: number }) => {
     let connected;
     try { connected = await gateway(); } catch (error) {
       throw error?.code === 'T3_LOOKUP_UNAVAILABLE' ? error : t3LookupUnavailable(error?.message);
     }
+    const left = opts?.deadline ? opts.deadline - Date.now() : 0;
+    if (opts?.deadline && left <= 0) throw new Error(`${tool} timed out before it was sent`);
     const name = `${T3_SERVER}${ns}${tool}`;
     if (!connected.toolIndex.has(name)) {
       const health = connected.health?.get(T3_SERVER);
@@ -79,7 +83,7 @@ export function gatewayT3Call(gateway, ns) {
       if (health?.timedOut) throw unreachable(health.error || 'connect timed out', ['the machine T3 Code runs on']);
       throw t3LookupUnavailable(health ? (health.error || (health.needsAuth ? 'needs sign-in' : 'no such tool')) : 'no t3code connection');
     }
-    return connected.callTool(name, args);
+    return connected.callTool(name, args, left > 0 ? { timeoutMs: left } : undefined);
   };
 }
 

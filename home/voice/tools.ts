@@ -76,8 +76,12 @@ export const VOICE_TOOLS = Object.freeze([
     query: S('For music: what to play, as he said it ("Daft Punk", "Discover Weekly").'),
     kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
   }, ['what']),
-  fn('dev_status', 'Read only: what is going on with his T3 Code threads (running, waiting on him) and his pull requests (open, waiting on him to merge), and orchestrated runs that need him. Use for "check on my threads", "any PRs waiting on me". It starts or changes nothing; starting or steering a thread is done from Totem, not by voice.'),
-  fn('hand_off', 'Hand what he said to a full Totem chat, a stronger model with the tools Totem has (it cannot send, post or start a T3 Code thread; it stages those for him), whose answer is spoken back on this speaker when it is done. Use it when your own tools cannot answer, or you are not sure you would answer correctly: research, the web, writing or sending anything, email, code, multi-step work. Never guess instead. His own words go to the chat; you give it only a title.', {
+  fn('dev_status', 'Read only: what is going on with his T3 Code threads (running, waiting on him) and his pull requests (open, waiting on him to merge), and orchestrated runs that need him. Use for "check on my threads", "any PRs waiting on me". It starts or changes nothing; starting or steering a thread is t3_thread.'),
+  fn('t3_thread', 'Start a new T3 Code thread for a coding task he asks for ("start a thread to fix the login page"), or send a message to one of his threads to steer it ("tell the habits thread to use the new colours"). A stronger model scopes it first and this speaker reads it back and waits for his yes; nothing starts or is sent without it. Only start and steer: merging, deploying, stopping, restarting or deleting a thread, or running a command, is not done by voice.', {
+    action: { type: 'string', enum: ['start', 'steer'] },
+    thread: S('For steer: the thread as he named it (its title or what it is about).'),
+  }, ['action']),
+  fn('hand_off', 'Hand what he said to a full Totem chat, a stronger model with the tools Totem has (it cannot send or post, it stages those for him; starting or steering a T3 Code thread is t3_thread), whose answer is spoken back on this speaker when it is done. Use it when your own tools cannot answer, or you are not sure you would answer correctly: research, the web, writing or sending anything, email, code, multi-step work. Never guess instead. His own words go to the chat; you give it only a title.', {
     title: S('A short title for the chat, a few words.'),
   }, ['title']),
 ])
@@ -118,9 +122,11 @@ const TOO_LATE = Object.freeze({ error: 'too late: the answer was already given'
  *  handoff({ heard, earlier, title, satellite, signal }) -> { threadId, speakBack }
  *  musicPlayer(satellite): the Music Assistant player to play on, '' for none
  *  devStatus({ signal }) -> { threads, pullRequests, runs, unreadable } (read only)
+ *  t3Threads({ action, heard, earlier, thread, satellite }) -> { ok } | { error }: starts the scoped
+ *    start or steer flow (home/voice/t3-threads.ts `begin`), which runs on after the answer
  *  ctx: the audit context ({ actor, channel })
  */
-export function createVoiceTools({ home, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, handoff, devStatus = null, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
+export function createVoiceTools({ home, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, handoff, devStatus = null, t3Threads = null, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
   const today = () => todayKey(new Date(now()), tz)
   const fail = (e) => ({ error: scrub(e?.message || e).slice(0, 200) })
 
@@ -324,6 +330,15 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
     async memory({ query }) {
       const { results = [] } = await memory(String(query || '').slice(0, 200))
       return { results: results.slice(0, 4).map((r) => ({ title: r.title, text: String(r.snippet || '').slice(0, 300) })) }
+    },
+
+    // His words go to the scoping model, which the flow runs after this answer.
+    async t3_thread({ action, thread }, { signal, began, heard, earlier, satellite }) {
+      if (!t3Threads) return { error: 'Starting threads by voice is not available here.' }
+      if (action !== 'start' && action !== 'steer') return { error: 'only start or steer' }
+      if (signal?.aborted) return TOO_LATE
+      began('t3_thread')
+      return t3Threads({ action, heard: String(heard || ''), earlier: Array.isArray(earlier) ? earlier : [], thread: String(thread || '').slice(0, 200), satellite: satellite || null })
     },
 
     // His words, never the model's: the chat opens with what Home Assistant heard.

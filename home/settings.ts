@@ -27,6 +27,7 @@ export const HOME_SETTING_KEYS = Object.freeze([
   { name: 'HOME_VOICE_MODEL', label: 'Voice model (default claude-haiku-5-5)', secret: false, group: 'home' },
   { name: 'HOME_WEATHER_ENTITY', label: 'Weather entity (optional; default the first weather.*)', secret: false, group: 'home' },
   { name: 'HOME_VOICE_TIMER_ENTITY', label: 'Timer helper the voice lane starts and cancels (optional; unset, timers go to the phone)', secret: false, group: 'home' },
+  { name: 'HOME_VOICE_T3_ENVIRONMENT', label: 'T3 Code environment id voice starts threads in (optional; unset, the t3code connection\'s own machine)', secret: false, group: 'home' },
   // Alarms (home/alarms/, docs/home.md § Alarms).
   { name: 'HOME_MA_PLAYER_ENTITY', label: 'Music Assistant player for Spotify alarms (optional)', secret: false, group: 'home' },
   { name: 'HOME_ALARM_TONE_MEDIA', label: 'Alarm tone in HA\'s media folder (optional)', secret: false, group: 'home' },

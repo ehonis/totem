@@ -415,7 +415,8 @@ class HttpClient {
             if (reloaded?.accessToken && reloaded.accessToken !== this.token?.accessToken) this.token = reloaded
             else throw new Error('no fresher token')
           }
-          return await this._rpc(method, params, { notification, timeoutMs }, false)
+          // The retry keeps the first request's deadline: a write past it is never sent.
+          return await this._send(method, params, { notification, timeoutMs, signal }, false)
         } catch {}
       }
       const e: any = new Error('needs authentication')

@@ -171,12 +171,13 @@ import { createVoiceLane, FOLLOW_UP_MS } from './home/voice/lane.ts'
 import { accountHealthy, handoffModel, pickHandoffProvider, usageFor } from './home/voice/handoff-provider.ts'
 import { createVoiceTools } from './home/voice/tools.ts'
 import { createSpeakBack, modelCondenser, SAY_TIMEOUT_MS } from './home/voice/speak-back.ts'
+import { createVoiceThreads, SCOPE_MODEL } from './home/voice/t3-threads.ts'
 import { createDevStatus } from './home/voice/dev-status.ts'
 import { VOICE_RUN_ENV } from './home/voice/outward.ts'
 import { createVoiceHttpHandler, HOME_CONVERSE_PATH } from './home/voice/http.ts'
 import { createVoiceTest } from './home/voice-test.ts'
 import { attachVoiceTestSocket, createVoiceTestHttpHandler } from './home/voice-test-http.ts'
-import { createVoiceChat, VOICE_THREAD_ID } from './chat/voice-chat.ts'
+import { createVoiceChat, saveVoiceBrief, VOICE_THREAD_ID } from './chat/voice-chat.ts'
 import { createAlarmStore } from './home/alarms/store.ts'
 import { createAlarmEngine } from './home/alarms/engine.ts'
 import { createAlarmHttpHandler } from './home/alarms/http.ts'
@@ -3506,6 +3507,11 @@ function describeClaudeTool(block) {
 // Claude Code has no sandbox flag equivalent to codex's, so read-only means
 // withholding the tools that change things. Read and search stay available.
 const CLAUDE_WRITE_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit']
+// A read-tools run (scoping a T3 Code thread asked for by voice, home/voice/t3-threads.ts):
+// Read, Grep and Glob only, no MCP server, no shell, never a write, none of the account's
+// own launch arguments (one could name an --mcp-config), no hooks (the account's settings
+// could run a command on any tool call) and no saved session.
+const READ_TOOLS_CLAUDE_ARGS = Object.freeze(['--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--no-session-persistence', '--settings', '{"disableAllHooks":true}'])
 
 // Images go in natively: with `images`, the prompt is sent as one stream-json
 // user message whose content is the text plus a base64 block per image, which is
@@ -3560,9 +3566,10 @@ async function claudeCompactWindowFor(account, model) {
   return claudeAutoCompactWindow({ setting: chatSettings.autoCompactWindow, env, settings, model })
 }
 
-async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, onText, onSession, onImage, onAgent, onContext, onCompaction, signal, model, effort, readOnly, access = null, instance, resume, images = [], browser = null, allowWrite = [], readOnlyPaths = [], allowRules: savedRules = [], approve = null, steering = null, toolless = false, timeoutMs = TIMEOUT, remote = null }: any = {}) {
+async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, onText, onSession, onImage, onAgent, onContext, onCompaction, signal, model, effort, readOnly, access = null, instance, resume, images = [], browser = null, allowWrite = [], readOnlyPaths = [], allowRules: savedRules = [], approve = null, steering = null, toolless = false, readTools = false, timeoutMs = TIMEOUT, remote = null }: any = {}) {
   // On another computer (hosts/run.ts) it is that computer's own Claude login.
   const account = remote ? remote.account('claude') : instance || instanceFor('claude')
+  if (readTools) readOnly = true
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
   const m = currentClaudeModel(bareModelId(model) || CLAUDE_MODEL)
   if (m) args.push('--model', m)
@@ -3586,6 +3593,7 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
   // A toolless run (Draft with Totem, over other people's words): no built-in tool at all
   // (`--tools ""`, which also covers tools added in later CLI versions) and no MCP server.
   if (toolless) args.push(...TOOLLESS_CLAUDE_ARGS)
+  else if (readTools) args.push(...READ_TOOLS_CLAUDE_ARGS)
   // A chat's access mode (the composer's Supervised … Full access), or a totem's
   // Access setting. Other jobs and phone requests keep Claude's default mode.
   // A read-only run names `default`: left unset, the account's own defaultMode
@@ -3604,7 +3612,7 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
   if (allowRules.length) args.push('--allowedTools', ...allowRules)
   const asks = !!(approve && steering && !readOnly)
   if (asks) args.push('--permission-prompt-tool', 'stdio')
-  args.push(...splitLaunchArgs(account.config.launchArgs))
+  if (!readTools) args.push(...splitLaunchArgs(account.config.launchArgs))
   // Remote: the run's tools through the runner's relay, and the gateway through its pipe.
   const browserCli = remote ? remote.mcp('claude', browserArgs, browser) : browserArgs('claude', browser)
   args.push(...browserCli.args)
@@ -4199,8 +4207,10 @@ async function runCursor(text, options: any = {}) {
 
 async function runClaude(text, options: any = {}) {
   const budget = agentBudget(options)
-  const res = await spawnClaudeStream(text, { label: 'agent request', onActivity: options.onActivity, onTool: options.onTool, onText: options.onText, model: options.model, effort: options.effort, readOnly: options.readOnly, toolless: !!options.toolless, access: options.access || null, instance: options.instance, browser: options.browser || null, allowWrite: options.allowWrite || [], timeoutMs: budget })
+  const res = await spawnClaudeStream(text, { label: 'agent request', onActivity: options.onActivity, onTool: options.onTool, onText: options.onText, model: options.model, effort: options.effort, readOnly: options.readOnly, toolless: !!options.toolless, readTools: !!options.readTools, access: options.access || null, instance: options.instance, browser: options.browser || null, allowWrite: options.allowWrite || [], timeoutMs: budget })
   if (res.stopped) return 'Stopped the running request.'
+  // A read-tools run's answer is acted on (voice scoping): only a clean finish counts.
+  if (options.readTools && (res.timedOut || res.code !== 0)) throw new Error(`claude scoping did not finish (${res.timedOut ? 'timed out' : `exited ${res.code}`})`)
   const reply = res.result.trim()
   if (reply) return reply
   if (res.timedOut) throw new Error(`claude timed out after ${Math.round(budget / 1000)}s without answering. Try a narrower request.`)
@@ -4362,6 +4372,10 @@ async function runAgent(text, channel = 'http', options: any = {}) {
   // matter which caller (chat, shortcut, job, inbox) got there.
   if (takesReasoning(provider)) {
     const choice = await resolveModelChoice(provider, opts.model, opts.effort, { strict: false })
+    // A caller whose safety rests on the model it named (voice scoping) never gets another.
+    if (options.exactModel && choice.model && bareModelId(choice.model) !== bareModelId(opts.model)) {
+      throw new Error(`${opts.model} is not available, so nothing ran`)
+    }
     if (choice.model) opts.model = choice.model
     if (choice.effort) opts.effort = choice.effort
   }
@@ -10747,6 +10761,20 @@ async function isVoiceChat(id) {
   return validThreadId(id) && (isVoiceId(id) || (await threadStore.get(id).catch(() => null))?.kind === 'voice')
 }
 
+/**
+ * The Claude account that scopes a T3 Code thread asked for by voice: the default when it
+ * is Claude and healthy, else the first healthy Claude account, else the first Claude
+ * account. None: it throws, and nothing is started (home/voice/t3-threads.ts).
+ */
+const voiceScopeAccounts = (config) => [config.defaultProvider, ...(config.enabledProviders || [])].filter((id, i, all) => id && driverOf(id) === 'claude' && all.indexOf(id) === i)
+async function voiceScopeProvider() {
+  const claude = voiceScopeAccounts(await readProviderConfig())
+  for (const id of claude) if (await handoffAccountHealthy(id)) return id
+  if (claude.length) return claude[0]
+  throw new Error('scoping a thread needs a Claude account')
+}
+const VOICE_SCOPE_TIMEOUT_MS = 6 * 60_000
+
 /** The account a voice hand-off's chat runs on (home/voice/handoff-provider.ts). */
 function voiceHandoffProvider(config, chosen) {
   return pickHandoffProvider({ chosen, enabled: config.enabledProviders || [], driverOf, healthy: handoffAccountHealthy })
@@ -11145,6 +11173,7 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
           // (home/voice/speak-back.ts). Whichever answers first wins: his voice, or the
           // dashboard, which stops the asking. Unheard, it goes to the phone as before.
           // Not while another chat's spoken question holds that satellite: his reply there is that chat's.
+          // (A question already being asked there, a T3 Code read-back included, makes askQuestions answer null.)
           if (speakTurn && homeSpeakBack && !homeVoice?.heldByOther?.({ satellite: speakTurn.satellite, threadId })) {
             const stopAsking = new AbortController()
             const aloud = homeSpeakBack.askQuestions(speakTurn.satellite, questions, { signal: AbortSignal.any([signal, gone, stopAsking.signal]) })
@@ -16996,6 +17025,7 @@ let homeHttpHandler = null
 let homeVoiceHandler = null
 let homeVoice = null
 let homeSpeakBack = null
+let homeVoiceThreads = null
 let homeToneHandler = null
 let sourceHttpHandler = null
 let fleetReportHandler = null
@@ -19163,6 +19193,25 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
     log,
   })
   const t3Call = gatewayT3Call(t3Gateway, MCP_NS)
+  // A T3 Code thread started or steered by voice (home/voice/t3-threads.ts): scoped by
+  // Opus on a Claude account with read tools only, read back on the satellite, and
+  // launched or sent by this code only on his spoken yes.
+  homeVoiceThreads = createVoiceThreads({
+    t3Call,
+    scope: async (prompt) => runAgent(prompt, 'revise', { provider: await voiceScopeProvider(), model: SCOPE_MODEL, effort: 'high', readOnly: true, readTools: true, noFallback: true, exactModel: true, timeoutMs: VOICE_SCOPE_TIMEOUT_MS }),
+    // Inside the lane's 7 s: only whether a Claude account is set up, no health checks.
+    canScope: async () => voiceScopeAccounts(await readProviderConfig()).length > 0,
+    speak: homeSpeakBack,
+    // A hand-off chat's spoken question waiting for his answer holds the satellite too.
+    otherQuestion: (satellite) => !!homeVoice?.heldByOther?.({ satellite }),
+    quiet: (at) => inQuietHours(at, normalizePlanSettings({}).quietHours, MORNING_BRIEFING_TZ),
+    chat: createVoiceChat({ threads: threadStore }),
+    environment: () => homeSettings.get('HOME_VOICE_T3_ENVIRONMENT') || '',
+    saveBrief: (brief) => saveVoiceBrief(CHAT_OUTPUTS_DIR, brief),
+    audit: (entry) => actionLog.record({ actor: 'agent', channel: 'voice', ...entry }),
+    scrub: scrubVoice,
+    log,
+  })
   homeVoice = createVoiceLane({
     config: voiceModel,
     home: homeService,
@@ -19188,6 +19237,8 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
       musicPlayer: () => homeSettings.get('HOME_MA_PLAYER_ENTITY') || '',
       // Read only: T3 Code's threads, the Dev tab's open PRs, runs waiting on him.
       devStatus: createDevStatus({ t3Call, runs: () => devRuns.list(), pulls: () => devService.status() }),
+      // Starting or steering a T3 Code thread: only begins the scoped flow above.
+      t3Threads: (input) => homeVoiceThreads.begin(input),
       // fetchCalendar takes no signal; the lane stops waiting for it at the cap.
       calendar: ({ start, end }) => fetchCalendar({ start, end }),
       tasks: todoService,

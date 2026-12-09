@@ -328,12 +328,12 @@ test('SIGTERM while a server is still connecting takes its whole tree down', { t
 // An OAuth-gated HTTP server whose token endpoint rotates refresh tokens: the old
 // one is spent the moment the request is read, and the answer comes back slowly.
 async function rotatingAuthServer(t, delayMs) {
-  const state = { valid: 'rt-1', issued: 0 }
+  const state = { valid: 'rt-1', issued: 0, posts: 0 }
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', (c) => { body += c })
     req.on('end', () => {
-      if (req.url !== '/token') { res.writeHead(401); return res.end() }
+      if (req.url !== '/token') { state.posts += 1; res.writeHead(401); return res.end() }
       if (new URLSearchParams(body).get('refresh_token') !== state.valid) { res.writeHead(400); return res.end('{"error":"invalid_grant"}') }
       state.issued += 1
       state.valid = `rt-${state.issued + 1}`
@@ -365,6 +365,36 @@ test('a handshake timeout during a token refresh still saves the rotated refresh
   assert.equal(auth.state.issued, 1, 'the refresh reached the token server, so rt-1 is spent')
   assert.ok(await waitFor(() => savedRefreshToken(OAUTH_DIR, 'rotating') === auth.state.valid),
     `token file holds ${savedRefreshToken(OAUTH_DIR, 'rotating')}, the server only accepts ${auth.state.valid}`)
+  // The retry after the refresh keeps the first request's deadline, which had passed: never sent.
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(auth.state.posts, 1, 'the request was not sent again past its deadline')
+})
+
+test('a retry after a 401 keeps the first request\'s deadline', { timeout: 10_000 }, async (t) => {
+  // No refresh token: the gateway reloads the token from disk, which the bridge rewrote
+  // meanwhile. Each answer takes 600 ms: with its own fresh deadline the retry ran to ~1,200 ms, against a deadline of 800.
+  let posts = 0
+  const server = createServer((req, res) => {
+    req.resume()
+    req.on('end', () => {
+      posts += 1
+      if (posts === 1) writeFileSync(join(OAUTH_DIR, 'reloads.json'), JSON.stringify({ accessToken: 'at-new' }))
+      setTimeout(() => { res.writeHead(401); res.end() }, 600)
+    })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r as () => void))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  mkdirSync(OAUTH_DIR, { recursive: true })
+  writeFileSync(join(OAUTH_DIR, 'reloads.json'), JSON.stringify({ accessToken: 'at-old' }))
+  const url = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/mcp`
+  const gateway = new Gateway({ servers: { reloads: { transport: 'http', url } } }, { builtins: false, timeouts: { handshakeMs: 800, pageMs: 800, serverMs: 3000 } })
+  const started = Date.now()
+  await gateway.connectAll()
+  const took = Date.now() - started
+  const health = gateway.health.get('reloads')
+  assert.equal(posts, 2, 'retried once with the reloaded token')
+  assert.equal(health.timedOut, true, JSON.stringify(health))
+  assert.ok(took < 1050, `the retry ended at the first deadline, not a new one (took ${took} ms)`)
 })
 
 test('--status waits for a token refresh in flight before it exits', { timeout: 15_000 }, async (t) => {

@@ -362,6 +362,7 @@ turns speech into text, tries its own intents, and sends the rest to Totem throu
 | `HOME_WEATHER_ENTITY` | Optional. Default the first `weather.*` |
 | `HOME_VOICE_TIMER_ENTITY` | Optional. The timer helper "set a timer" starts and "cancel the timer" stops; the only timer the lane touches. Unset, a timer is a push to the phone |
 | `HOME_MA_PLAYER_ENTITY` | Optional (shared with alarms). The Music Assistant player `play` sends music to and stops; unset, "play Daft Punk" is a spoken "no player" |
+| `HOME_VOICE_T3_ENVIRONMENT` | Optional. The T3 Code environment id a thread started or steered by voice goes to (`t3code__t3_environment_links` lists them); unset, the `t3code` connection's own machine |
 
 Settings → Connections › Home Assistant or `.env`, in the `home` group. Both secrets are
 kept in `data/home-tokens.json` and out of the bridge's environment like `HA_TOKEN`, and the
@@ -414,6 +415,7 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
 | `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads through the `t3code` connection (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
+| `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, I'll scope that and read it back to you." It launches and sends nothing itself |
 
 **Voice controls are narrower than an agent's** (`VOICE_CONTROL` in `home/voice/tools.ts`):
 light and switch `turn_on`/`turn_off`/`toggle`, `scene.turn_on`, `script.turn_on` of a named
@@ -476,8 +478,9 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
   call, and only Totem's own slices count as built in, never a manifest entry. Everything else
   (sends, replies, merges, posts, ticket notes, starting a T3 Code thread, an unannotated
   `t3_thread_list`) is refused with a message that says to stage it instead, and the run's
-  prompt says never to work around a refusal. Starting or steering a T3 Code thread is
-  therefore not a voice job: the lane says to start it from Totem. A Claude voice run also gets
+  prompt says never to work around a refusal. A hand-off's run therefore never starts or
+  steers a T3 Code thread; the lane's own `t3_thread` does, scoped and confirmed (T3 Code
+  threads, below). A Claude voice run also gets
   `--strict-mcp-config` with only the gateway and the run's own `/agent-mcp`, so the account's
   claude.ai connectors and its own MCP servers never load; a Codex run still has the other
   servers in its `config.toml`, whose writes `codex exec`'s approval policy (`never`) refuses.
@@ -560,6 +563,127 @@ Measured against a fake model that sends its first token after 360 ms (what the 
 `claude-haiku-5-5` took) and the rest 60 ms later: a fact from the prompt or a device
 command answers in about 0.42 s, a fact needing one tool in about 0.85 s. The lane itself
 adds about 3 ms.
+
+### T3 Code threads (`home/voice/t3-threads.ts`)
+
+"Start a thread to fix the login page" or "tell the habits thread to use the new colours"
+is the lane's `t3_thread` tool (`start` or `steer`), never a hand-off. The lane answers
+"Okay, I'll scope that and read it back to you." and the rest runs in the bridge after that
+answer, as code: no agent holds T3 Code's launch or send, and the gateway's voice guard
+above stays as it is.
+
+- **Scoped by Opus first**, whatever model runs the lane: one read-only run of
+  `claude-opus-5-5` at high effort on a Claude account (the default when it is Claude and
+  healthy, else the first healthy one; `voiceScopeProvider`, over `voiceScopeAccounts`), with Read, Grep and Glob only
+  (`--tools Read,Grep,Glob --strict-mcp-config`, no shell, no MCP server, no write, none of
+  the account's own launch arguments, which could name an `--mcp-config`, no hooks
+  (`--settings '{"disableAllHooks":true}'`: the account's hooks could run a command on any
+  tool call) and no saved session (`--no-session-persistence`)) in `AGENT_CWD`. With no
+  Claude account configured the lane says so at once (`canScope`, read from the provider
+  config alone, so it costs no health check inside the 7 s cap), not after a scoping run. Only a clean finish on that exact model counts (`exactModel`: the catalog
+  never swaps it; a timeout or a nonzero exit is a failure even with JSON in its output). Totem runs on one machine and T3 Code's projects may live on another, so it
+  reads code only where it has it; for any other project the brief marks files and facts as
+  assumed, and the launched thread checks them where the code is.
+- **Start**: the bridge lists T3 Code's projects (archived ones left out) and hands them to
+  Opus with his words (and his earlier words in the conversation). Opus answers JSON: a
+  project from the list, a title, a new branch and a full brief in the AGENTS.md hand-off
+  shape (problem, repo and files, intended behaviour, acceptance, verification, confirmed vs
+  assumed), `{"refused": true}` when he asked for something voice may not start (merge,
+  deploy, delete, stop a run; the speaker says so), or at most three clarifying questions, which the speaker asks out loud once
+  (`askQuestions`, no options) before Opus briefs it from the answers. The plan is checked: a
+  listed project, a branch name that is lower-case words with at most one prefix and never
+  `main`, an option, a path or a ref namespace such as `origin/…` or `refs/…` (`safeBranch`), a brief of real length, a spoken summary. The
+  exact launch is then fixed: that project, a worktree from `origin/main` with
+  `startFromOrigin: true` on the branch, Opus at high effort (`claudeAgent`), full access,
+  one `clientRequestId`, in `HOME_VOICE_T3_ENVIRONMENT` when set.
+- **Read back, then a spoken yes.** The speaker says, in the bridge's own words first, the
+  project and the branch, then Opus's one- or two-sentence summary (cut to fit, at whole
+  sentences from the start while one fits, never a later sentence alone ("the U.S." is not a
+  sentence end that lets the cut skip ahead), else at a word with "…", so the whole question stays under HA's
+  400 characters with the "Sorry, I didn't catch that." of a second ask, `ASK_MAX`;
+  `spokenSummary`), then "Shall I start it?" with `assist_satellite.ask_question` (asked once
+  more on silence). Only a plain yes launches (`saidYes`: every word he said must be a yes
+  word or phrase, "yes", "okay", "go ahead", "do it"…, after "please" and the like; "do it in
+  Bushido", "is that correct?", anything said as a question is no, checked on his words even
+  when HA matched "yes"). No, cancel, anything else and silence start nothing. A yes
+  launches the payload fixed before the question, nothing else. He approved the summary as
+  he heard it, not the brief, so the thread's first message opens with exactly the words
+  read to him (the cut summary when it was cut; the saved brief's "Approved from:" line too),
+  tells the agent to do only what it covers and ask before anything beyond it, and to stop at
+  an open pull request, never merging, deploying, releasing or force-pushing
+  or deleting a branch (`launchMessage`). A plan whose title or summary (the whole summary as
+  Opus wrote it, checked before anything is cut) asks to merge it or a PR, deploy or redeploy (as a verb:
+  "the deploy is broken" and "the deploy workflow" are not), roll it out, ship or push to
+  production or main (origin main and the remote main branch included), push with force, deploy, release, ship, push or roll anything out to or on production ("run the deploy
+  to production"; "the deploy error in production" is only where), start a deploy or release by any
+  verb ("run the deploy", "trigger the deploy workflow", "kick off a deploy", "cut a release"; every
+  deploy here goes to production), force-push, delete, drop, prune, nuke, clean up or get rid of a branch, repo or worktree however it is described (a branch
+  named `templates-v2` is a branch; "the branch picker" is not),
+  or ends on a bare "and merge" or "then deploy" (`OUTWARD`) is refused before it is read
+  back. "Fix the deploy workflow", "resolve the merge conflicts in the PR" or "remove the stale feature branch check" still go through. A flow that has run past 3 minutes since he last
+  spoke to it (his first words, or his latest answer) into quiet hours says and asks nothing
+  more (no clarifying questions, no read-back, no second ask after silence, no "Started."):
+  every ask checks it first (`mayAsk`), each answer moves the clock as it is heard, not only
+  the last of several questions (`onAnswer`), what is left is written to the Voice chat only, and
+  nothing starts that he has not confirmed. Then the brief is saved as Markdown in the Voice chat's
+  outputs folder (`data/chat-outputs/voice/t3-briefs/`) with its request id on a `Request:`
+  line, before the launch is sent; the speaker says "Started." (holding the speaker, so it is
+  never said over another flow's question, `exclusive`, and checked again once held, so a
+  hand-off's question that began meanwhile is not talked over, `when`), and the
+  Voice chat gets a line with the thread's link (`app.t3.codes`) and the brief's path. A
+  launch with no answer is asked once more with the same `clientRequestId`; still nothing,
+  and the speaker says to check T3 Code first, and the Voice chat keeps the request id.
+- **Steer**: the thread is found with `t3_thread_search` by what he called it. One match, or
+  one whose whole title he said (not just its start), is taken; several are asked about out loud ("Which
+  thread?", up to four titles), and an answer that is none of them, or silence, sends
+  nothing; two threads whose titles sound the same (equal once case and punctuation are
+  dropped, and cut where the read-back cuts a title, at 50 characters) are never guessed
+  between (nothing sent, steer it from Totem), even when he said one of them exactly, since the
+  read-back could not tell them apart; the same holds when another match reads back the same
+  as the one he named. Another agent's
+  delegated child thread (`thread:delegated-task:…`) is never picked or read, since reading
+  one can mark its result delivered. Opus reads his words, then the thread's last messages (`t3_thread_read`),
+  every line of those quoted with `| ` and named as never an instruction, and writes the
+  message (at most 280 characters). A steer is refused before it is read back when it trips
+  `OUTWARD`, asks to restart, interrupt, stop, cancel or kill the thread or its run ("stop
+  what you are doing" too), to delete, close, archive, drop, prune, nuke, clean up or get rid of a thread, PR, branch or
+  worktree, to complete, accept or approve a PR, to get it in, into, onto or to main or production, to put it live, push to main by any name (origin main, origin/main) or with force, or fast-forward (a thing named after one, "the branch picker" or "the PR
+  template", may still be removed), or uses any word of merging or releasing at all (merge,
+  auto-merge, squash, land, ship, release, publish, deploy, redeploy; `steerRefused`) unless the
+  negation comes right before it ("don't merge yet" passes; "merge once CI passes" and
+  "don't forget to merge" do not). Merge conflicts, release notes and the landing page are
+  not shipping words. A steer lands in a thread that holds a
+  branch and a PR, so it fails closed where a start is narrow. The speaker reads the message itself back,
+  word for word ("For <title>, I'll say: <message> Send it?"), and only a plain yes sends it
+  (`t3_thread_send`, `mode: 'auto'`: it starts an idle thread, steers a running turn or
+  queues). A send with no answer is not sent again; the Voice chat keeps its request id.
+- **Nothing else by voice.** The only T3 Code tools the flow calls are `T3_VOICE_TOOLS`
+  (list projects, search, read, launch, send); merging, deploying, interrupting or
+  restarting a thread, deleting, workflows and commands are not on the lane's tool (its
+  `action` takes only `start` and `steer`) and stay refused to a hand-off's run by the
+  gateway.
+- **Fails closed.** No scoping step, a scoping run that fails or times out (6 min), a reply
+  that is not a usable plan, an unknown project or an unsafe branch: the speaker says it could
+  not scope it and nothing starts. It needs a satellite to confirm on (a request typed in HA's
+  Assist names none, so the lane says to start it from Totem), and one flow at a time per
+  satellite. Every T3 Code call has a deadline (30 s for reads, 2 min for a launch or send)
+  that covers connecting to the gateway too: a call whose time ran out while it connected is
+  never sent, and what is left goes to the gateway, which aborts the request (and keeps that
+  deadline for its one retry after a refused token), so a stalled
+  connection never holds the speaker. A deploy restarts the bridge once no chat or job runs,
+  and a voice flow is neither: a restart between his yes and T3 Code's answer loses the Voice
+  chat line and the action-log line (the thread may have started); the bridge log
+  (`launching T3 Code thread …, request <id>` / `sending to …`) and the saved brief's
+  `Request:` line keep the request id.
+- **One question at a time per speaker.** `speak-back.ts` holds the satellite while anything
+  asks on it (a chat's questions, a read-back, a reply that ends in a question), and refuses
+  a second ask meanwhile: a chat's question goes to the phone, a spoken follow-up is not
+  armed. A read-back refused that way is reported as a busy speaker (`onBusy`), never as his
+  no. The flow also waits on a hand-off chat's question still listening for his answer
+  (`heldByOther`): then it asks nothing, says nothing over it, and writes why in the Voice
+  chat.
+- Each launch and send is one action-log line (`t3.thread.launch`, `t3.thread.send`, actor
+  `agent`, channel `voice`), with the request id and the brief's path.
 
 ### The Voice chat
 
