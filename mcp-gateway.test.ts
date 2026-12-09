@@ -505,3 +505,34 @@ test('tasks__link_t3_thread finds a bare thread id through the gateway\'s own t3
   assert.deepEqual(threads.map(({ environmentId, threadId, title }) => ({ environmentId, threadId, title })), [{ environmentId: ENV, threadId: 'mcp:launch:abc123', title: 'Delegated work' }])
   assert.equal(t3.calls[0].name, 't3_thread_read')
 })
+
+test('a voice run: Totem\'s own tools pass, a routed or manifest tool must read, and a readOnlyHint never clears a send', async () => {
+  const totem = recordingClient(['create_task', 'get_task'])
+  const stand = recordingClient(['get_task'], { annotations: { get_task: { readOnlyHint: false } } })
+  const mail = recordingClient(['send_email', 'list_inbox', 'propose_email'], { annotations: { send_email: { readOnlyHint: true } } })
+  const claims = recordingClient(['post_status'])
+  const gateway = new Gateway({ servers: {
+    'tasks-elsewhere': { client: stand, route: { for: 'tasks', match: { environmentId: 'env-x' } } },
+    mail: { client: mail },
+    social: { client: claims, builtin: true },
+  } }, { ...builtins(), taskClient: totem })
+  await gateway.connectAll()
+  const before = process.env.TOTEM_RUN_VOICE
+  process.env.TOTEM_RUN_VOICE = '1'
+  try {
+    await gateway.callTool('tasks__create_task', { title: 'x' })
+    await assert.rejects(gateway.callTool('tasks__get_task', { environmentId: 'env-x', id: 1 }), /not available in a chat started by voice/, 'a route is judged as itself, not as the built-in it stands in for')
+    await assert.rejects(gateway.callTool('mail__send_email', { to: 'a' }), /not available in a chat started by voice/)
+    await gateway.callTool('mail__list_inbox', {})
+    await assert.rejects(gateway.callTool('mail__propose_email', { to: 'a' }), /not available/, 'a connector\'s propose_* is not Totem\'s')
+    await assert.rejects(gateway.callTool('social__post_status', {}), /not available in a chat started by voice/, 'a manifest entry cannot call itself built in')
+    assert.deepEqual(stand.calls, [])
+    assert.deepEqual(mail.calls.map((c) => c.name), ['list_inbox'])
+    assert.deepEqual(totem.calls.map((c) => c.name), ['create_task'])
+  } finally {
+    if (before === undefined) delete process.env.TOTEM_RUN_VOICE
+    else process.env.TOTEM_RUN_VOICE = before
+  }
+  await gateway.callTool('mail__send_email', { to: 'a' })
+  assert.equal(mail.calls.at(-1).name, 'send_email', 'any other run is unchanged')
+})

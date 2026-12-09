@@ -45,6 +45,7 @@ import { createRecMcpClient, REC_PROMPT_RULE } from './recs/mcp.ts'
 import { createRecService } from './recs/service.ts'
 import { createTodoService } from './todos/service.ts'
 import { createProjectStore, validProjectId } from './chat/projects.ts'
+import { voiceRefusal, VOICE_RUN_ENV } from './home/voice/outward.ts'
 
 const HERE = import.meta.dirname
 const MANIFEST_FILE = process.env.MCP_MANIFEST_FILE || join(HERE, 'data', 'mcp-manifest.json')
@@ -894,7 +895,10 @@ export class Gateway {
 
   async connectServers() {
     const { serverMs } = this.timeouts
+    // Only Totem's own slices are built in: a manifest entry saying so is not one (home/voice/outward.ts trusts it).
+    const fromManifest = new Set(this.enabledServers().map(([id]) => id))
     await Promise.all(this.allServers().map(async ([id, spec]) => {
+      const builtin = spec.builtin === true && !fromManifest.has(id)
       const transport = spec.transport === 'in-process' ? 'in-process' : spec.transport === 'http' || spec.url ? 'http' : 'stdio'
       const client = makeClient(id, spec, this.timeouts)
       this.connecting.add(client)
@@ -929,7 +933,7 @@ export class Gateway {
         this.health.set(id, {
           ok: true, transport, toolCount: tools.length, tools: tools.map((t) => t.name),
           ...(client.warning ? { warning: client.warning } : {}),
-          ...(spec.builtin ? { builtin: true } : {}),
+          ...(builtin ? { builtin: true } : {}),
         })
         if (client.warning) logErr(`downstream "${id}":`, client.warning)
       } catch (e) {
@@ -938,7 +942,7 @@ export class Gateway {
           ok: false, transport, toolCount: 0, needsAuth: Boolean(e.needsAuth),
           ...(e.timedOut ? { timedOut: true, phase: e.phase } : {}),
           error: e.message || String(e),
-          ...(spec.builtin ? { builtin: true } : {}),
+          ...(builtin ? { builtin: true } : {}),
         })
         logErr(`downstream "${id}" failed:`, e.message || e)
       } finally {
@@ -963,9 +967,16 @@ export class Gateway {
   async callTool(namespaced, args, opts?) {
     const target = this.toolIndex.get(namespaced)
     if (!target) throw new Error(`unknown tool: ${namespaced}`)
+    const routed = this.routedCall(target.clientId, target.name, args)
+    // A chat started by voice: Totem's own tools and reads only (home/voice/outward.ts),
+    // judged on the server that takes the call.
+    if (process.env[VOICE_RUN_ENV] === '1') {
+      const builtin = this.health.get(routed ? routed.id : target.clientId)?.builtin === true
+      const refused = voiceRefusal({ namespaced, builtin, tool: this.targetTool(namespaced, args), args })
+      if (refused) throw new Error(refused)
+    }
     const client = this.clients.get(target.clientId)
     if (!client) throw new Error(`downstream "${target.clientId}" is not connected`)
-    const routed = this.routedCall(target.clientId, target.name, args)
     if (routed) return await routed.client.callTool(target.name, routed.args, opts)
     return await client.callTool(target.name, args, opts)
   }
@@ -985,7 +996,7 @@ export class Gateway {
         return null
       }
       const rest = Object.fromEntries(Object.entries(args).filter(([k]) => !Object.hasOwn(route.match, k)))
-      return { client, args: rest, tool: this.routeTools.get(id).get(tool) }
+      return { id, client, args: rest, tool: this.routeTools.get(id).get(tool) }
     }
     return null
   }

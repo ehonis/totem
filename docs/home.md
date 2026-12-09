@@ -361,6 +361,7 @@ turns speech into text, tries its own intents, and sends the rest to Totem throu
 | `HOME_VOICE_MODEL` | Default `claude-haiku-5-5`: small, fast, good with tools, and served by the proxy (about 0.37 s to the first byte when measured) |
 | `HOME_WEATHER_ENTITY` | Optional. Default the first `weather.*` |
 | `HOME_VOICE_TIMER_ENTITY` | Optional. The timer helper "set a timer" starts and "cancel the timer" stops; the only timer the lane touches. Unset, a timer is a push to the phone |
+| `HOME_MA_PLAYER_ENTITY` | Optional (shared with alarms). The Music Assistant player `play` sends music to and stops; unset, "play Daft Punk" is a spoken "no player" |
 
 Settings → Connections › Home Assistant or `.env`, in the `home` group. Both secrets are
 kept in `data/home-tokens.json` and out of the bridge's environment like `HA_TOKEN`, and the
@@ -393,7 +394,11 @@ One direct streaming call to the model (`home/voice/model.ts`), never an agent C
 start-up alone is longer than a spoken answer may take. The prompt carries what most
 questions need without a tool: the date block every prompt carries, the devices Totem can
 switch (light, switch, scene, script, media player) with their states, the weather now, and
-the room the satellite is in.
+the room the satellite is in. **The satellite's own parts are not the room's devices**: a
+light or switch on the satellite's device (its LED ring, its mute switch; `satelliteParts`
+in `home/service.ts`, read from the entity registry) is left out of the list and refused by
+`home_control`, so "turn on the lights" never lights the ring. totem-home's install also hides
+the ring and takes it off Assist's exposed entities when it adopts the satellite.
 
 Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process:
 
@@ -406,6 +411,8 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
+| `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
+| `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads through the `t3code` connection (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
 
 **Voice controls are narrower than an agent's** (`VOICE_CONTROL` in `home/voice/tools.ts`):
@@ -421,8 +428,8 @@ worked, with no words, is answered "Okay." without asking the model again; a han
 answers at once. Everything runs under one **7 s cap** so HA's own 8 s never fires first.
 The cap's signal goes into every tool, and a tool that would act (a device command, a task,
 a reminder, a timer, a hand-off) checks it first: one asked after the cap does nothing, so
-a retry does it once. Past the cap the answer depends on what is under way: "Okay, I've
-sent it to your phone." once a hand-off began, "Still working on that." while a command
+a retry does it once. Past the cap the answer depends on what is under way: "Okay, I'm on
+it." once a hand-off began, "Still working on that." while a command
 runs, "Okay." when one finished, and only otherwise "Sorry, that's taking me too long. Try
 asking again." A model that fails is a spoken apology, its error scrubbed.
 
@@ -431,49 +438,66 @@ question two or three sentences at most. Markdown, links and lists are stripped 
 is spoken, and a long answer is cut at a sentence. An answer ending in a question keeps the
 mic open (`continueConversation`).
 
-**Real work** is the model's call, made with `hand_off`, whose description names what this
-lane cannot do: the web, research, writing or sending anything, email, code, several steps,
-a long answer. Totem says "On it, I'll send it to your phone." and starts a normal chat
-through `startChatTurn` (its internal `handoff` option, which no request body can set),
-which pushes to the phone when it finishes. The rules, because anyone in the room (or a TV)
-can speak and the model's own text is not his:
+**Answer with its own tools first.** The prompt lists them (devices, `play`, weather,
+calendar, tasks, reminders, timers, memory, `dev_status`) and makes `hand_off` the last
+resort, but also the answer whenever the model is not sure it would answer correctly: it
+never guesses instead. `hand_off`'s description names what this lane cannot do: the web,
+research, writing or sending anything, email, code, several steps, a long answer. Totem says
+"On it." (no word of the phone: the answer comes back on the speaker, next section) and
+starts a normal chat through `startChatTurn` (its internal `handoff` option, which no request
+body can set). Only when no satellite can speak the answer (HA down, none set up, the
+satellite unavailable) does it say "On it, I'll send it to your phone." The rules, because
+anyone in the room (or a TV) can speak and the model's own text is not his:
 
 - **The chat opens with his literal words**, as HA heard them, marked `handoff: 'voice'`;
   his earlier words in the same conversation go along as context, each one quoted line with
   its whitespace collapsed, so none can pass for a header. The model gives only the title. Its
   words never become an owner message.
-- **Nothing is pre-approved, for the chat's whole life.** The chat is marked
-  `origin: 'voice'` (set only by `startChatTurn`'s `handoff`, dropped from any client's
-  thread write), and every run of it, whoever starts it (the hand-off, the owner typing, an
-  inbox card's outcome, the queue), is Supervised whatever access a later turn asks for, with
-  no connector, browser or path (memory, outputs) allow rule: on Claude every such call is an
-  approval card, with the usual push while it waits. "Always allow" rules the owner grants in
-  that chat still apply.
-- **It runs on a Claude account**, the CLI that asks before every connector, browser and web
-  call: a healthy one (signed in, and not out of usage in the last poll), the chosen account
-  first (`home/voice/handoff-provider.ts`). With no healthy Claude account, Codex runs it,
-  isolated, since `codex exec` cannot ask: read-only, every server Codex would load switched
-  off (`-c mcp_servers.<name>.enabled=false`), apps, plugins and computer use disabled
-  (`--disable apps --disable plugins --disable computer_use`), web search off
-  (`-c web_search="disabled"`), and only `ask_questions` and `mark_chat_done` approved on
-  Totem's own endpoint. **It fails closed**: the account's `config.toml` is read with a real
-  TOML parser (`smol-toml`, loaded only then, so inline tables, quoted names and trailing
-  comments count), then Codex itself is asked (`codex <flags> mcp list --json`, with the
-  account's environment, in `AGENT_CWD`), which also finds a trusted project's
-  `.codex/config.toml`, `/etc/codex/config.toml` and a `CODEX_HOME` set in the environment;
-  any server it still lists as enabled is switched off and Codex is asked again. A config
-  that does not parse, a server name a `-c` flag cannot write, servers in a profile, a list
-  that fails, a server that stays on, or a missing parser refuse the hand-off. With neither,
-  an unwell Claude account runs it. Cursor and OpenCode never do: a hand-off with only them, or a Codex that cannot be
-  isolated, is refused before any chat is made, and the speaker says "I can't hand that off
-  right now." Nobody gets computer use.
-- **The exception: the CLI accounts' own settings.** A Claude account's
-  `~/.claude/settings.json` `permissions.allow` or its launch args, or a Codex account's
-  launch args, can still pre-approve a tool or switch something back on, since the CLI reads
-  them on every run and Totem does not override them. Check them before relying on this (a
-  release step).
-- **No skill command** is expanded on the hand-off turn: "goals" said aloud is a request,
-  not `/goals`.
+- **Full access, never Supervised, for the chat's whole life** (the owner's decision). The
+  chat is marked `origin: 'voice'` (set only by `startChatTurn`'s `handoff`, dropped from any
+  client's thread write), and every run of it, whoever starts it (the hand-off, the owner
+  typing, an inbox card's outcome, the queue), runs in Full access whatever access a later
+  turn asks for (`bypassPermissions` on Claude, `danger-full-access` on Codex), with the
+  normal chat reach (Totem's tools, the browser, computer use where the account has it) and
+  the memory and outputs writes allowed. A Supervised voice chat would wait on approval cards
+  for a request he made out loud and can no longer see. What still holds: outward sends stay
+  inbox proposals (`propose_email`, `propose_message` and the rest), which only the dashboard
+  accepts, never a voice "yes"; the run's prompt asks it to check before anything it cannot
+  undo, since anyone in the room can speak. A voice chat's runs also get no change-Totem
+  tools (`change_start`/`change_finish`).
+- **Outward tools are refused** (`home/voice/outward.ts`, `voiceRefusal`). The gateway's
+  `callTool`, told by `TOTEM_RUN_VOICE=1` in the run's environment (Claude and Codex alike),
+  allows a voice chat's runs Totem's own tool sets, less a short list that would start work
+  elsewhere (`threads__create` with `start`, `totems__ask`/`totems__invite`, the Strava
+  writes), and another server's tool only when it reads: `readOnlyTool` (`chat/waits.ts`)
+  admits it (`readOnlyHint: true`, or a read verb with no write verb in its name) and its name
+  carries no write verb whatever its hint says (`nameSaysWrite`). Totem's own `propose_*`
+  tools stage; another server's do not pass. A route is judged as the server that takes the
+  call, and only Totem's own slices count as built in, never a manifest entry. Everything else
+  (sends, replies, merges, posts, ticket notes, starting a T3 Code thread, an unannotated
+  `t3_thread_list`) is refused with a message that says to stage it instead, and the run's
+  prompt says never to work around a refusal. Starting or steering a T3 Code thread is
+  therefore not a voice job: the lane says to start it from Totem. A Claude voice run also gets
+  `--strict-mcp-config` with only the gateway and the run's own `/agent-mcp`, so the account's
+  claude.ai connectors and its own MCP servers never load; a Codex run still has the other
+  servers in its `config.toml`, whose writes `codex exec`'s approval policy (`never`) refuses.
+  The rule holds for the chat's whole life, turns he types later included. It is a guard on
+  the connector tools, not a boundary: Totem's own Gmail, Drive and Home tools still act in his
+  accounts and home (Home under the agents' allowlist, wider than the lane's), and a
+  Full-access run's shell and the agent browser can still reach whatever the bridge's user can
+  (Gotchas → Agents can read what the bridge's user can read). A voice chat never runs on
+  another computer (`HOST_VOICE`).
+- **It runs on Opus** (`claude-opus-5-5`) on a healthy Claude account (signed in, and not out
+  of usage in the last poll), the chosen account first (`home/voice/handoff-provider.ts`).
+  When that account's last poll shows its Opus allowance spent (an Opus meter at 0% left), it
+  runs on Sonnet (`claude-sonnet-5-5`) instead. An account with no reading of its own (CLIProxy
+  pools the logins, and their rows carry no home) goes by the pool: Sonnet when every Claude
+  login that reports an Opus meter has it at 0%. With no healthy Claude account, Codex runs it
+  on its own default model, at full access; with neither, an unwell Claude account. Cursor and
+  OpenCode never do: a hand-off with only them is refused before any chat is made, and the
+  speaker says "I can't hand that off right now."
+- **No skill command** is expanded on the hand-off turn, and no skill is looked up from its
+  words: "goals" said aloud is a request, not `/goals`.
 - Within one request an identical tool call (same tool, same arguments) runs once and shares
   its result, so a model that repeats itself cannot act twice. A call that failed is not
   "under way": with only failures, the cap's answer is the timeout line.
@@ -482,6 +506,55 @@ can speak and the model's own text is not his:
 
 **Conversations** continue by HA's `conversationId` for 5 minutes after the last exchange
 (the last six exchanges, in memory only).
+
+### Spoken back (`home/voice/speak-back.ts`)
+
+A hand-off's answer is said on the satellite that heard him, and then **no phone push**.
+
+- **When the turn ends** (status done), after the run has ended (the chat is not held
+  running while it is said), its reply (the answer, not the narration before it)
+  is made speakable: code, links, URLs and symbols out, a table row read as a sentence,
+  headings and list items as sentences. A short plain reply is said as it is; a long or
+  structured one is condensed by the voice model to one to three sentences (6 s budget),
+  ending "The details are in Totem." when something was left out; if that fails, its first
+  sentences are said with the same ending. The full reply stays in the chat.
+- It is said with `assist_satellite.announce` (no chime) on the satellite the request came
+  from, through the home service (allowlist and audit apply), with a 2-minute timeout, since
+  HA answers only once it has finished speaking. A request that named no satellite (typed in
+  the Assist app) is never said anywhere: it goes to the phone.
+- **The push is the fallback**: no satellite, the satellite unavailable, HA down, the
+  announce failing, a reply with nothing to say, or the chat erroring all leave the usual
+  `chat.finished` push (a stopped chat pushes nothing, as any chat). A typed turn in a voice chat is never read out.
+- **Quiet hours**: an answer that took over 3 minutes is not spoken inside the owner's quiet
+  hours (the ones the alarms and the away hold use); it goes to the phone. A quick answer is
+  still said.
+- **Back-and-forth on the speaker.** An answer ending in a question is said with
+  `assist_satellite.start_conversation`, so the satellite listens without the wake word. From
+  the moment it starts being said until 15 s after it ends (`FOLLOW_UP_MS`), the next thing
+  heard **from that satellite** goes straight to the same chat as his next message; a question
+  that could not be said takes no follow-up, and one whose satellite is still waiting on
+  another chat's follow-up is not said at all: it goes to the phone, so his next words never
+  reach the wrong chat. It still answers inside the lane's 7 s cap, and
+  a message queued behind it is not released by it (`expectFollowUp`/`continueChat` in `home/voice/lane.ts`; the lane says "On
+  it." and does not ask the voice model). Used once; another satellite, or anything later, is
+  a new request. A follow-up that cannot start (the chat busy, gone) is answered by the lane
+  as a new request.
+- **The chat's own questions** (`ask_questions`) are asked out loud with
+  `assist_satellite.ask_question` (`askQuestion` in `home/service.ts`, a fixed call that reads
+  HA's response): the question with its options read briefly ("What should I play: Spotify or
+  brown noise?"), the options passed to HA as answers to match. His reply is matched to an
+  option by HA's id, else by the label's words or its place ("the second one"), else sent as
+  he said it; a reply with a negation ("not Spotify") is passed on as he said it unless it is
+  exactly a label, and a question that takes several answers takes every label he names.
+  Nothing heard (or HA's `no_answer`): asked once more ("Sorry, I didn't catch that."), then
+  the question goes to the phone as before. The question is on the dashboard from the start,
+  and whichever answers first wins: an answer on screen stops the asking, and a spoken one
+  closes the card. The run's clock is held while it asks, and on Codex the 90 s live window
+  for an on-screen answer starts only once the speaker has given up.
+- **Approvals by voice** are moot: the chat runs in Full access, so nothing waits on an
+  approval card, and an outward send is an inbox proposal no voice can accept.
+- The earlier rule that only alarms, timers and reminders speak unprompted still holds: this
+  answers his own request.
 
 Measured against a fake model that sends its first token after 360 ms (what the proxy's
 `claude-haiku-5-5` took) and the rest 60 ms later: a fact from the prompt or a device

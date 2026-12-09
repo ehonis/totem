@@ -14,19 +14,26 @@
 // hand-off answers at once. Everything runs under one hard cap (7 s) so HA's own
 // timeout never fires first; past it, the answer is a spoken fallback.
 //
-// "Real work" is the model's call, made through the hand_off tool, whose
-// description names what this lane cannot do (the web, writing, email, code, many
-// steps, a long answer). It answers "On it, I'll send it to your phone." and starts
-// a normal Totem chat with the request, which notifies when it finishes.
+// The lane answers on the device first: devices, music and brown noise, the weather,
+// the calendar, tasks, reminders, timers, memory and T3 Code / pull-request status
+// are its own tools. "Real work" is the model's call, made through the hand_off tool
+// whenever its tools cannot answer or it is not sure: it answers "On it." and starts a
+// normal Totem chat with the request on a stronger model, whose answer the bridge
+// speaks back on the same satellite (home/voice/speak-back.ts), the phone only as the
+// fallback. A spoken answer that asks something back keeps that satellite listening:
+// his next words (within FOLLOW_UP_MS, no wake word) go to the same chat.
 //
 // Each exchange is appended to the Voice chat (chat/voice-chat.ts). Audio never reaches
 // Totem. A conversation continues for 5 minutes by HA's conversationId.
 import { streamCompletion } from './model.ts'
-import { CONTROL_DOMAINS, VOICE_TOOLS } from './tools.ts'
+import { CONTROL_DOMAINS, SATELLITE_PART_DOMAINS, VOICE_TOOLS } from './tools.ts'
 
 export const DEFAULT_VOICE_MODEL = 'claude-haiku-5-5'
 export const VOICE_CAP_MS = 7_000
 export const CONVERSATION_TTL_MS = 5 * 60_000
+// How long after a hand-off's spoken answer asked something his next words go to that chat.
+// From when the satellite finished asking: its one listen, plus speech-to-text.
+export const FOLLOW_UP_MS = 15_000
 const ROUNDS = 4
 const MAX_TURNS = 6 // earlier exchanges kept per conversation
 const MAX_CONVERSATIONS = 50
@@ -35,9 +42,11 @@ const SPEECH_MAX = 600
 
 export const SPEECH = Object.freeze({
   ok: 'Okay.',
-  handoff: 'On it, I\'ll send it to your phone.',
+  // A hand-off whose answer will be spoken here; the phone one when it cannot be.
+  handoff: 'On it.',
+  handoffPhone: 'On it, I\'ll send it to your phone.',
   // The cap fired after a hand-off was already sent, or while something was being done.
-  handoffSent: 'Okay, I\'ve sent it to your phone.',
+  handoffSent: 'Okay, I\'m on it.',
   working: 'Still working on that.',
   cantHandOff: 'I can\'t hand that off right now.',
   timeout: 'Sorry, that\'s taking me too long. Try asking again.',
@@ -49,7 +58,8 @@ export const SPEECH = Object.freeze({
 const STYLE = [
   'Your words are spoken aloud by a text-to-speech voice. Plain sentences only: no Markdown, lists, emoji, symbols or links.',
   'How much to say: after a device command, say "Okay." or nothing. A fact gets one sentence. An open question gets a short, natural answer of two or three sentences at most.',
-  'Real work goes to hand_off, with nothing else: anything needing the web, research, writing or sending something, email, code, several steps, or a long answer. Never say you cannot do it; hand it off.',
+  'Answer here whenever your own tools can: devices, music and brown noise (play), the weather, his calendar and tasks, reminders, timers, his notes (memory), and his T3 Code threads and pull requests (dev_status).',
+  'hand_off is the last resort, with nothing else, but use it whenever your tools cannot answer or you are not sure you would answer correctly (except starting or steering a T3 Code thread, below): the web, research, writing or sending something, email, code, several steps. Starting or steering a T3 Code thread is not done by voice: say it is one to start from Totem. Never guess and never say you cannot do it; hand it off. Its answer is spoken here when it is ready.',
   'Use a tool only when the answer is not already below. Ask a short question back only when you truly cannot act without it.',
 ].join('\n')
 
@@ -97,15 +107,18 @@ const raceSignal = (promise, signal) => new Promise((resolve, reject) => {
  * `dateContext()`: the date block every prompt carries (away/grounding.ts).
  */
 export function createVoiceLane({
-  config, home, homeReady = () => false, tools, chat, dateContext = () => '', ownerName = '',
+  config, home, homeReady = () => false, tools, chat, dateContext = () => '', ownerName = '', continueChat = null,
   fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), log = () => {}, scrub = (t) => String(t),
   capMs = VOICE_CAP_MS, conversationTtlMs = CONVERSATION_TTL_MS, contextWaitMs = 800,
 }: {
   config: any; home?: any; homeReady?: () => boolean; tools?: any; chat?: any; dateContext?: () => string; ownerName?: string
+  // A follow-up to a hand-off's spoken answer: his words as the next turn of that chat.
+  continueChat?: ((input: { threadId: string; heard: string; satellite: string }) => Promise<any>) | null
   fetch?: typeof globalThis.fetch; now?: () => number; log?: (msg: string) => void; scrub?: (text: any) => string
   capMs?: number; conversationTtlMs?: number; contextWaitMs?: number
 }) {
   const conversations = new Map() // conversationId -> { turns: [{ role, content }], at }
+  const followUps = new Map() // satellite entity id -> { threadId, until }
   let lastPrune = 0
 
   function history(id, at) {
@@ -125,9 +138,11 @@ export function createVoiceLane({
   async function homeContext(satelliteId) {
     if (!homeReady()) return 'Home Assistant is not connected, so the home tools will fail; say so if asked.'
     const read = (async () => {
-      const { entities, areas } = await home.listEntities({ limit: 1000 })
+      const [{ entities, areas }, parts] = await Promise.all([home.listEntities({ limit: 1000 }), Promise.resolve(home.satelliteParts?.()).catch(() => [])])
+      // The satellite's own LED ring and switches are not the room's devices.
+      const skip = new Set((parts || []).filter((id) => SATELLITE_PART_DOMAINS.includes(String(id).split('.')[0])))
       const areaName = new Map((areas || []).map((a) => [a.id, a.name]))
-      const lines = entities.filter((e) => CONTROL_DOMAINS.includes(e.domain)).slice(0, MAX_DEVICES)
+      const lines = entities.filter((e) => CONTROL_DOMAINS.includes(e.domain) && !skip.has(e.id)).slice(0, MAX_DEVICES)
         .map((e) => `- ${e.name} (${e.id})${e.areaId ? ` in ${areaName.get(e.areaId) || e.areaId}` : ''}: ${e.state}`)
       const weather = entities.find((e) => e.domain === 'weather')
       const here = satelliteId ? entities.find((e) => e.id === satelliteId) : null
@@ -171,7 +186,28 @@ export function createVoiceLane({
     let firstTokenMs = null
     let handoffThreadId = null
 
-    if (!url) {
+    // A follow-up to a hand-off's spoken question, from the satellite that asked it.
+    const follow = satelliteId ? followUps.get(satelliteId) : null
+    if (follow) followUps.delete(satelliteId)
+    if (follow && follow.until > started && continueChat && heard) {
+      // Under the same cap as the lane: a slow turn set-up must not outlast HA's 8 s.
+      const sent = Promise.resolve().then(() => continueChat({ threadId: follow.threadId, heard, satellite: satelliteId }))
+      const late = new Promise((resolve) => { const t = setTimeout(() => resolve('late'), capMs); t.unref?.() })
+      try {
+        const r = await Promise.race([sent.then(() => 'sent'), late])
+        if (r === 'late') sent.catch((e) => log(`home voice: follow-up not sent to its chat: ${scrub(e?.message || e)}`))
+        speech = r === 'late' ? SPEECH.handoffSent : SPEECH.handoff
+        outcome = 'followup'
+        handoffThreadId = follow.threadId
+      } catch (e) {
+        // The chat could not take it (busy, gone): the lane answers as usual.
+        log(`home voice: follow-up not sent to its chat: ${scrub(e?.message || e)}`)
+      }
+    }
+
+    if (outcome === 'followup') {
+      // Sent to the chat; its answer comes back on this satellite.
+    } else if (!url) {
       speech = SPEECH.unset
       outcome = 'unset'
     } else {
@@ -187,16 +223,17 @@ export function createVoiceLane({
       const finished = new Set()
       const failed = new Set()
       const runs = new Map() // call key -> its result
+      let speakBack = false
       try {
         const earlier = history(conversationId, started)
-        const turn = { signal: ac.signal, heard, earlier: earlier.filter((m) => m.role === 'user').map((m) => m.content) }
+        const turn = { signal: ac.signal, heard, satellite: satelliteId, earlier: earlier.filter((m) => m.role === 'user').map((m) => m.content) }
         const runCall = (c) => {
           const k = callKey(c)
           if (!runs.has(k)) {
             runs.set(k, tools.call(c, { ...turn, began: () => begun.set(k, c.name) }).then((r) => {
               if (r && !r.error) finished.add(k)
               else failed.add(k)
-              if (c.name === 'hand_off' && r?.threadId) handoffThreadId = r.threadId
+              if (c.name === 'hand_off' && r?.threadId) { handoffThreadId = r.threadId; speakBack = r.speakBack === true }
               return r
             }))
           }
@@ -223,10 +260,10 @@ export function createVoiceLane({
             messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(results[i]).slice(0, 4000) })
           })
           const ok = (i) => results[i] && !results[i].error
-          if (res.toolCalls.some((c, i) => c.name === 'hand_off' && ok(i))) { speech = SPEECH.handoff; outcome = 'handoff'; break }
+          if (res.toolCalls.some((c, i) => c.name === 'hand_off' && ok(i))) { speech = speakBack ? SPEECH.handoff : SPEECH.handoffPhone; outcome = 'handoff'; break }
           // A hand-off that could not start (no account can run it) is said plainly.
           if (res.toolCalls.some((c, i) => c.name === 'hand_off' && !ok(i))) { speech = SPEECH.cantHandOff; outcome = 'handoff_failed'; break }
-          const controls = res.toolCalls.every((c) => c.name === 'home_control')
+          const controls = res.toolCalls.every((c) => c.name === 'home_control' || c.name === 'play')
           if (controls && res.toolCalls.every((_, i) => ok(i))) {
             acted = true
             if (!res.text.trim()) { speech = SPEECH.ok; break }
@@ -265,6 +302,34 @@ export function createVoiceLane({
     return { speech, continueConversation: outcome === 'answered' && /\?\s*$/.test(speech) }
   }
 
+  /**
+   * A hand-off's spoken answer asks him something on `satellite`, which listens again
+   * (assist_satellite.start_conversation): his next words there go to that chat instead
+   * of the lane. Armed before the question is said (HA returns only after saying it, and
+   * his answer can come first) for `ttlMs`; `refresh` then restarts the window from the
+   * end of the question, only if that entry is still waiting. False when another chat's
+   * question holds that satellite: one answer, one chat.
+   */
+  function expectFollowUp({ satellite, threadId, ttlMs = FOLLOW_UP_MS, refresh = false }: { satellite?: string | null; threadId?: string; ttlMs?: number; refresh?: boolean } = {}) {
+    if (!satellite || !threadId) return false
+    for (const [k, v] of followUps) if (v.until <= now()) followUps.delete(k)
+    const held = followUps.get(satellite)
+    if (refresh ? held?.threadId !== threadId : held && held.threadId !== threadId) return false
+    followUps.set(satellite, { threadId, until: now() + ttlMs })
+    return true
+  }
+
+  /** Another chat's spoken question is waiting for his answer on `satellite`. */
+  function heldByOther({ satellite, threadId }: { satellite?: string | null; threadId?: string } = {}) {
+    const held = satellite ? followUps.get(satellite) : null
+    return !!held && held.until > now() && held.threadId !== threadId
+  }
+
+  /** The question was never said: its follow-up is dropped. */
+  function cancelFollowUp({ satellite, threadId }: { satellite?: string | null; threadId?: string } = {}) {
+    if (satellite && followUps.get(satellite)?.threadId === threadId) followUps.delete(satellite)
+  }
+
   /** The daily job: drop Voice chat messages past 30 days. Runs on the bridge's tick. */
   async function tick(at = now()) {
     if (at - lastPrune < 86_400_000) return 0
@@ -272,5 +337,5 @@ export function createVoiceLane({
     return chat.prune(at)
   }
 
-  return { converse, tick }
+  return { converse, tick, expectFollowUp, cancelFollowUp, heldByOther }
 }

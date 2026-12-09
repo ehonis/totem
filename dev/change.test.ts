@@ -853,7 +853,8 @@ test('r4: the change tools are off unless the owner sets CHANGE_FLOW_ENABLED=tru
   const bridge = await readFile(new URL('../bridge.ts', import.meta.url), 'utf8')
   assert.match(bridge, /const CHANGE_FLOW_ENABLED = changeFlowEnabled\(process\.env, \{ gitCheckout: existsSync\(join\(HERE, '\.git'\)\) \}\)/)
   // Never on another computer: the change's worktree is on this server (docs/agent-hosts.md).
-  assert.match(bridge, /change: !hostRun && canAsk && CHANGE_FLOW_ENABLED && access === 'full' \? changeTools : null/)
+  // Never in a voice chat either: Full access there is for a request heard in the room.
+  assert.match(bridge, /change: !hostRun && !voiceOrigin && canAsk && CHANGE_FLOW_ENABLED && access === 'full' \? changeTools : null/)
   const example = await readFile(new URL('../.env.example', import.meta.url), 'utf8')
   assert.match(example, /^# CHANGE_FLOW_ENABLED=false$/m)
 })
