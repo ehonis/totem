@@ -57,21 +57,44 @@ export function scopedTasks(tasks: readonly WorkTask[], scope: SidebarScope, pro
 
 /**
  * A T3 Code thread linked to a task, listed in the panel like a chat. It has no activity
- * Totem can see, so it is in play exactly while its task is (open, not
- * archived), and stands where it was linked.
+ * Totem can see, so it is in play while its task is (open, not archived) and it is not
+ * snoozed (here or in T3 Code, which are kept the same: todos/t3-snooze.ts), and stands
+ * where it was linked.
  */
 export interface T3Row { key: string; task: WorkTask; thread: TodoT3Thread; at: number }
 
-/** The T3 Code threads on open tasks inside the scope, the latest linked first. */
-export function t3InPlay(tasks: readonly WorkTask[], scope: SidebarScope, projects: Project[]): T3Row[] {
+/** Whether a linked T3 Code thread is snoozed at `now`. */
+export const t3Snoozed = (thread: Pick<TodoT3Thread, 'snoozedUntil'>, now: number) =>
+  !!thread.snoozedUntil && (Date.parse(thread.snoozedUntil) || 0) > now
+
+/** The T3 Code threads on open tasks inside the scope and not snoozed at `now`, the latest linked first. */
+export function t3InPlay(tasks: readonly WorkTask[], scope: SidebarScope, projects: Project[], now: number): T3Row[] {
   const out: T3Row[] = []
   for (const task of scopedTasks(tasks, scope, projects)) {
     if (!isListed(task)) continue
     for (const thread of task.todo?.t3Threads ?? []) {
+      if (t3Snoozed(thread, now)) continue
       out.push({ key: `t3:${task.ref}:${thread.id}`, task, thread, at: Date.parse(thread.linkedAt) || 0 })
     }
   }
   return out.sort((a, b) => b.at - a.at || a.key.localeCompare(b.key))
+}
+
+/** T3 Code threads snoozed on the open tasks in the scope, soonest to wake first: the Snoozed shelf lists them with the chats. */
+export function t3SnoozedRows(tasks: readonly WorkTask[], scope: SidebarScope, projects: Project[], now: number): T3Row[] {
+  const out: T3Row[] = []
+  const seen = new Set<string>()
+  for (const task of scopedTasks(tasks, scope, projects)) {
+    if (!isListed(task)) continue
+    for (const thread of task.todo?.t3Threads ?? []) {
+      // One row per thread, even when two tasks link it.
+      const id = `${thread.environmentId}/${thread.threadId}`
+      if (!t3Snoozed(thread, now) || seen.has(id)) continue
+      seen.add(id)
+      out.push({ key: `t3:${task.ref}:${thread.id}`, task, thread, at: Date.parse(thread.snoozedUntil!) || 0 })
+    }
+  }
+  return out.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key))
 }
 
 /** A row of the Recent list: a chat, or a T3 Code thread. */

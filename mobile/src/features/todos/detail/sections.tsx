@@ -1,6 +1,6 @@
 // The task page below its fields: notes (append-only), related tasks, the linked
 // GitHub issue, the T3 Code threads working on it, and the task's history.
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
 import { colors, fonts, radius } from '../../../theme'
@@ -12,8 +12,12 @@ import * as Clipboard from 'expo-clipboard'
 import {
   Hi, ArrowTopRightOnSquareIcon, ArrowUpSolidIcon, CommandLineIcon, EllipsisHorizontalIcon, LinkIcon, PlusIcon, XMarkIcon,
 } from '../../../lib/icons'
-import type { IssueState, Todo, TodoIssueLink, TodoT3Thread } from '../../../lib/todos/types'
+import { looksLikeT3Link, t3ChoiceLink, type IssueState, type T3ThreadChoice, type T3ThreadSearch, type Todo, type TodoIssueLink, type TodoT3Thread } from '../../../lib/todos/types'
+import { searchT3Threads } from '../../../lib/api'
+import { ago } from '../../../lib/chat/settle'
 import { openT3Thread, openT3Web, t3CopyText } from '../../../lib/t3code'
+import { wakeLabel } from '../../../lib/todos/board'
+import { isSnoozeAction, snoozeActions, snoozeWake, useT3SnoozePresets } from '../../snooze/options'
 import { openUrl } from '../../../lib/siblingApps'
 import { historyRows } from './model'
 import { SectionTitle, whenLabel } from './bits'
@@ -204,23 +208,76 @@ export const t3Label = (thread: Pick<TodoT3Thread, 'title' | 'threadId'>) =>
   thread.title || `T3 Code thread ${thread.threadId.slice(0, 8)}`
 
 /**
- * The T3 Code threads working on the task: a tap opens one in T3 Code's app (or on the
- * web without it), "…" copies or unlinks it. Linked by pasting what T3 Code's thread menu
- * copies: Copy → Thread ID (the bridge finds its machine and title) or Copy → Thread.
+ * T3 Code's threads matching `query` (recent ones when it is empty), for the link picker:
+ * asked a beat after the owner stops typing, and not at all while `off` or for a pasted link.
  */
-export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, disabled }: {
+function useT3ThreadSearch(query: string, off: boolean) {
+  // Each answer keeps the words it was for: a list for older words is never picked from.
+  const [found, setFound] = useState<(T3ThreadSearch & { query: string }) | null>(null)
+  // A failure keeps the words it was for too: words not yet answered are still being searched.
+  const [failed, setFailed] = useState<{ query: string; kind: 'failed' | 'unconnected' } | null>(null)
+  const pasting = looksLikeT3Link(query)
+  const words = query.trim()
+  useEffect(() => {
+    if (off) { setFound(null); return }
+    if (pasting) return
+    // An earlier failure for these same words is no answer for this search.
+    setFailed(null)
+    let current = true
+    const timer = setTimeout(async () => {
+      try {
+        const answer = await searchT3Threads(words)
+        if (current) { setFound({ ...answer, query: words }); setFailed(null) }
+      } catch (e) {
+        if (current) { setFound(null); setFailed({ query: words, kind: (e as { code?: string })?.code === 'T3_LOOKUP_UNAVAILABLE' ? 'unconnected' : 'failed' }) }
+      }
+    }, words ? 300 : 0)
+    return () => { current = false; clearTimeout(timer) }
+  }, [off, pasting, words])
+  const answered = pasting || found?.query !== words ? null : found
+  const state = pasting || answered ? 'idle' as const : failed?.query === words ? failed.kind : 'searching' as const
+  return { found: answered, state }
+}
+
+/**
+ * The T3 Code threads working on the task: a tap opens one in T3 Code's app (or on the
+ * web without it), "…" snoozes (here and in T3 Code), copies or unlinks it. Linked by
+ * picking it from T3 Code's threads (searched by title on every machine T3 Code reaches),
+ * or by pasting what T3 Code's thread menu copies: Copy → Thread ID (the bridge finds its
+ * machine and title) or Copy → Thread.
+ */
+export function T3ThreadsSection({ threads, onLink, onUnlink, onSnooze, busy, feedback, disabled }: {
   threads: TodoT3Thread[]
   /** Resolves true once the bridge took it; the page shows the refusal in `feedback`. */
-  onLink: (link: string) => Promise<boolean>
+  onLink: (link: string, title?: string) => Promise<boolean>
   onUnlink: (thread: TodoT3Thread) => void
+  /** Snooze it here and in T3 Code, or wake it (null). */
+  onSnooze?: (thread: TodoT3Thread, until: Date | null) => void
   busy: boolean
   feedback: React.ReactNode
   disabled?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
+  const presets = useT3SnoozePresets()
+  const now = new Date()
+  const { found, state } = useT3ThreadSearch(text, !editing)
+  const linked = new Set(threads.map((t) => `${t.environmentId}/${t.threadId}`))
+  const choices = (found?.threads ?? []).filter((c) => !linked.has(`${c.environmentId}/${c.threadId}`)).slice(0, 12)
+  async function pick(choice: T3ThreadChoice) {
+    tap()
+    if (await onLink(t3ChoiceLink(choice), choice.title || undefined)) { setEditing(false); setText('') }
+  }
+  const asleep = (thread: TodoT3Thread) => {
+    const at = thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : NaN
+    return Number.isFinite(at) && at > now.getTime() ? new Date(at) : null
+  }
   async function save(value = text) {
     if (!value.trim()) return
+    // Words typed to search link the top match; a link or id is linked as it is.
+    if (!looksLikeT3Link(value) && choices[0]) { void pick(choices[0]); return }
+    // Words still being searched for wait for their list (Done again once it is in).
+    if (!looksLikeT3Link(value) && state === 'searching') return
     if (await onLink(value.trim())) { setEditing(false); setText('') }
   }
   async function pasteAndLink() {
@@ -237,14 +294,23 @@ export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, di
       {threads.map((thread) => (
         <View key={thread.id} style={st.relation}>
           <Press onPress={() => { tap(); void openT3Thread(thread) }} style={st.relationBody} accessibilityRole="link" accessibilityLabel={`Open ${t3Label(thread)} in T3 Code`}>
-            <Hi icon={CommandLineIcon} size={18} color={colors.text} />
-            <T size={15} numberOfLines={2} style={{ flex: 1 }}>{t3Label(thread)}</T>
+            <Hi icon={CommandLineIcon} size={18} color={asleep(thread) ? colors.muted : colors.text} />
+            <View style={{ flex: 1 }}>
+              <T size={15} numberOfLines={2} color={asleep(thread) ? colors.muted : undefined}>{t3Label(thread)}</T>
+              {asleep(thread) && <T size={12.5} color={colors.muted}>Snoozed until {wakeLabel(asleep(thread)!, now)}</T>}
+            </View>
             <Hi icon={ArrowTopRightOnSquareIcon} size={14} color={colors.accent} />
           </Press>
           <MenuView
             title={t3Label(thread)}
             themeVariant="dark"
             actions={[
+              ...(onSnooze && !disabled
+                ? [
+                  ...(asleep(thread) ? [{ id: 'wake', title: 'Wake now', image: 'alarm' }] : []),
+                  { id: 'snooze', title: asleep(thread) ? 'Snooze longer' : 'Snooze', subtitle: 'Here and in T3 Code', image: 'clock', subactions: snoozeActions(presets, new Date()) },
+                ]
+                : []),
               { id: 'web', title: 'Open on the web' },
               { id: 'copy', title: 'Copy link' },
               ...(disabled ? [] : [{ id: 'unlink', title: 'Unlink', attributes: { destructive: true } }]),
@@ -254,6 +320,11 @@ export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, di
               if (nativeEvent.event === 'web') void openT3Web(thread)
               else if (nativeEvent.event === 'copy') void Clipboard.setStringAsync(t3CopyText(thread))
               else if (nativeEvent.event === 'unlink') onUnlink(thread)
+              else if (nativeEvent.event === 'wake') onSnooze?.(thread, null)
+              else if (isSnoozeAction(nativeEvent.event)) {
+                const until = snoozeWake(nativeEvent.event, presets)
+                if (until) onSnooze?.(thread, until)
+              }
             }}
           >
             <View style={st.menuBtn} accessibilityRole="button" accessibilityLabel={`More for ${t3Label(thread)}`}>
@@ -267,7 +338,7 @@ export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, di
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder="Thread ID or link"
+            placeholder="Search T3 Code threads, or paste a link"
             placeholderTextColor={colors.muted}
             selectionColor={colors.accent}
             keyboardAppearance="dark"
@@ -276,9 +347,40 @@ export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, di
             returnKeyType="done"
             autoFocus
             onSubmitEditing={() => void save()}
-            accessibilityLabel="T3 Code thread ID or link"
+            accessibilityLabel="Search T3 Code threads, or paste a link"
             style={st.linkInput}
           />
+          {choices.map((choice) => (
+            <Press
+              key={`${choice.environmentId}/${choice.threadId}`}
+              onPress={() => void pick(choice)}
+              disabled={busy}
+              style={st.relationBody}
+              accessibilityRole="button"
+              accessibilityLabel={`Link ${choice.title || 'the thread'} (${choice.machine})`}
+            >
+              <Hi icon={CommandLineIcon} size={18} color={colors.muted} />
+              <View style={{ flex: 1 }}>
+                <T size={15} numberOfLines={1}>{choice.title || `Thread ${choice.threadId.slice(0, 8)}`}</T>
+                <T size={12.5} color={colors.muted} numberOfLines={1}>
+                  {[
+                    choice.machine,
+                    choice.snoozedUntil ? 'snoozed' : choice.settled ? 'settled' : null,
+                    choice.updatedAt ? ago(Date.parse(choice.updatedAt), now.getTime()) : null,
+                  ].filter(Boolean).join(' · ')}
+                </T>
+              </View>
+            </Press>
+          ))}
+          {state === 'searching' && !choices.length && <T size={13} color={colors.muted}>Searching T3 Code…</T>}
+          {state === 'failed' && <T size={13} color={colors.muted}>T3 Code could not be searched. Paste a thread's link instead.</T>}
+          {state === 'unconnected' && <T size={13} color={colors.muted}>Searching needs the T3 Code connection (Settings → Connections). Paste a thread's link instead.</T>}
+          {state === 'idle' && found && !choices.length && (
+            <T size={13} color={colors.muted}>{text.trim() ? `No T3 Code thread called "${text.trim()}".` : 'No T3 Code threads to link.'}</T>
+          )}
+          {state === 'idle' && found && found.unreachable.length > 0 && (
+            <T size={13} color={colors.muted}>Could not reach {found.unreachable.join(', ')}.</T>
+          )}
           <View style={st.btnRow}>
             <Btn title="Cancel" onPress={() => { setEditing(false); setText('') }} disabled={busy} style={[st.btn, { flex: 1 }]} />
             <Btn kind="primary" title="Link thread" loading={busy} disabled={!text.trim()} onPress={() => void save()} style={[st.btn, { flex: 1 }]} />
@@ -290,8 +392,8 @@ export function T3ThreadsSection({ threads, onLink, onUnlink, busy, feedback, di
             <Hi icon={PlusIcon} size={16} color={colors.accent} />
             <T size={15} color={colors.accent}>{busy ? 'Finding the thread…' : 'Paste a T3 Code thread ID'}</T>
           </Press>
-          <Press onPress={() => { tap(); setEditing(true) }} style={st.addRow} accessibilityRole="button" accessibilityLabel="Type a T3 Code thread ID or link">
-            <T size={15} color={colors.muted}>Type</T>
+          <Press onPress={() => { tap(); setEditing(true) }} style={st.addRow} accessibilityRole="button" accessibilityLabel="Search T3 Code threads to link">
+            <T size={15} color={colors.muted}>Search</T>
           </Press>
         </View>
       )}

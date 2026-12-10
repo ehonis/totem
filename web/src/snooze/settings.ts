@@ -6,9 +6,9 @@
 // or wake. Until either has answered, the menus offer the defaults, which is also what an
 // install that never edited them stores (null).
 import { useSyncExternalStore } from 'react'
-import { getTodoPreferences } from '../api'
+import { getT3SnoozePresets, getTodoPreferences } from '../api'
 import { getState as chatState, loadPrefs, onChatWake, useChat } from '../chat/store'
-import { snoozePresetsOrDefault, type SnoozePresetSetting } from './presets'
+import { snoozePresetsError, snoozePresetsOrDefault, type SnoozePresetSetting } from './presets'
 
 export const chatSnoozePresets = (): readonly SnoozePresetSetting[] => snoozePresetsOrDefault(chatState().prefs.snoozePresets, 'chat')
 export const useChatSnoozePresets = (): readonly SnoozePresetSetting[] => snoozePresetsOrDefault(useChat((s) => s.prefs.snoozePresets), 'chat')
@@ -48,11 +48,38 @@ export function readTaskSnoozePresets(): Promise<void> {
   return asking
 }
 
+// A T3 Code thread's menu offers T3 Code's own Snooze options (the bridge reads them from
+// T3 Code's settings), so it snoozes with the choices T3 Code itself shows; where the bridge's
+// machine has none, the chat list. Read on first use and on every wake, as the task list is.
+let t3Saved: unknown = null
+let t3Read = false
+let t3Asking: Promise<void> | null = null
+const t3Subs = new Set<() => void>()
+
+function readT3SnoozePresets(): Promise<void> {
+  t3Asking ??= getT3SnoozePresets()
+    .then((r) => { t3Read = true; t3Saved = r.presets ?? null; t3Subs.forEach((fn) => fn()) })
+    .catch(() => {})
+    .finally(() => { t3Asking = null })
+  return t3Asking
+}
+
 onChatWake(() => {
   void loadPrefs()
   // Only once a task menu has wanted the list: a page that never shows one never asks.
   if (subs.size || taskRead) void readTaskSnoozePresets()
+  if (t3Subs.size || t3Read) void readT3SnoozePresets()
 })
+
+export function useT3SnoozePresets(): readonly SnoozePresetSetting[] {
+  const chat = useChatSnoozePresets()
+  const saved = useSyncExternalStore((fn) => {
+    t3Subs.add(fn)
+    if (!t3Read) void readT3SnoozePresets()
+    return () => { t3Subs.delete(fn) }
+  }, () => t3Saved, () => t3Saved)
+  return saved != null && snoozePresetsError(saved) === null ? (saved as SnoozePresetSetting[]) : chat
+}
 
 export function useTaskSnoozePresets(): readonly SnoozePresetSetting[] {
   const saved = useSyncExternalStore((fn) => {

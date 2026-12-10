@@ -8,6 +8,8 @@
 // drawer's own (ChatsNav ThreadItem): tap opens the chat and closes the sheet and
 // the drawer; swipe left for Wake, Snooze or Un-settle; long-press for the rest
 // (Discard draft closes the sheet first, so its Undo line in the drawer is in sight).
+// Snoozed also lists the T3 Code threads linked to the scope's tasks that are snoozed here or
+// in T3 Code (tap opens T3 Code; long-press to wake or snooze again).
 //
 // The root is collapsable={false}: on glass it is clear, and flattened away it would
 // let react-native-screens stretch the list over the heading (mobile/AGENTS.md → Gotchas).
@@ -31,6 +33,9 @@ import { openChat } from '../../shell/nav'
 import { useNow } from './threadOps'
 import { scopeFrom } from './chatsScope'
 import { ThreadItem } from './ChatsNav'
+import { useDrawerTasks } from './TaskRows'
+import T3ThreadItem from '../work/T3ThreadItem'
+import { t3SnoozedRows } from '../../lib/tasksnav/lists'
 
 type Kind = 'snoozed' | 'settled'
 
@@ -53,6 +58,10 @@ export default function ShelfSheet() {
     now, autoDays, live: (id) => !!runs[id], needsYou: (t) => !!attentionOf(t, handoffs[t.id]), openId: keep, activeId, scope, projects,
   }), [allThreads, now, autoDays, runs, handoffs, keep, activeId, scope, projects])
   const rows = kind === 'snoozed' ? snoozed : settled
+  // T3 Code threads on the scope's tasks, snoozed here or in T3 Code, after the chats.
+  const d = useDrawerTasks(scope, now)
+  const t3 = useMemo(() => t3SnoozedRows(d.tasks, scope, projects, now), [d.tasks, scope, projects, now])
+  const t3Rows = kind === 'snoozed' ? t3 : []
   const place = scopeLabel(scope, projects)
 
   // Open on the chat that is showing, if it is on this shelf.
@@ -79,13 +88,13 @@ export default function ShelfSheet() {
           value={kind}
           onChange={setKind}
           options={[
-            { value: 'snoozed', label: 'Snoozed', count: snoozed.length },
+            { value: 'snoozed', label: 'Snoozed', count: snoozed.length + t3.length },
             { value: 'settled', label: 'Settled', count: settled.length },
           ]}
         />
         <T size={12.5} muted style={st.note}>
           {kind === 'snoozed'
-            ? 'Back in your list when they wake. Swipe left on one to wake it now.'
+            ? `Back in your list when they wake. ${snoozed.length && t3.length ? 'Swipe left on a chat, or long-press a T3 Code thread,' : t3.length ? 'Long-press one' : 'Swipe left on one'} to wake it now.`
             : `Settled by you, done and read, or quiet for ${autoDays} ${autoDays === 1 ? 'day' : 'days'}. Swipe left on one to bring it back.`}
         </T>
       </View>
@@ -97,8 +106,9 @@ export default function ShelfSheet() {
         keyExtractor={(t) => t.id}
         renderItem={({ item }) => <ThreadItem t={item} glass={GLASS} shelf={kind} now={now} active={item.id === activeId} live={!!runs[item.id]} onOpen={open} beforeDiscard={() => router.back()} place={{ project: null, label: placeLabel(item, projects) || 'Home' }} />}
         onScrollToIndexFailed={({ index, averageItemLength }) => list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })}
-        contentContainerStyle={[st.rows, { paddingBottom: insets.bottom + 16 }, rows.length === 0 && st.rowsEmpty]}
-        ListEmptyComponent={<Empty kind={kind} />}
+        contentContainerStyle={[st.rows, { paddingBottom: insets.bottom + 16 }, rows.length === 0 && !t3Rows.length && st.rowsEmpty]}
+        ListEmptyComponent={t3Rows.length ? null : <Empty kind={kind} />}
+        ListFooterComponent={t3Rows.length ? <View style={st.t3}>{t3Rows.map((r) => <T3ThreadItem key={r.key} row={r} />)}</View> : null}
         initialNumToRender={16}
       />
     </View>
@@ -128,5 +138,6 @@ const st = StyleSheet.create({
   list: { flex: 1 },
   rows: { paddingHorizontal: 8, paddingTop: 6 },
   rowsEmpty: { flexGrow: 1 },
+  t3: { gap: 2 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingBottom: 48 },
 })

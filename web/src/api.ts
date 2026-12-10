@@ -3,7 +3,7 @@
 
 import type {
   IssueStatesResponse, SheetFeed, Todo, TodoBoardCounts, TodoExternalLink, TodoOutcome, TodoPatch,
-  TodoPreferences, TodoQuery, TodoStatus,
+  TodoPreferences, TodoQuery, TodoStatus, T3SnoozeSent, T3ThreadSearch,
 } from './todos/types'
 import type {
   Goal, GoalMetricPatch, GoalOptions, GoalPeriod, GoalPeriodQuery, GoalPeriodShortcut, GoalReview, NewGoalInput, NewMetricInput,
@@ -599,6 +599,14 @@ export const linkT3Thread = (id: string, link: string, title?: string) =>
 /** Unlink one of a task's T3 Code threads, by its `t3Threads` entry's id. */
 export const unlinkT3Thread = (id: string, linkId: string) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/t3-threads/${encodeURIComponent(linkId)}`, 'DELETE', {}) as Promise<{ todo: Todo }>
+/** T3 Code threads to link, by title (every machine T3 Code reaches), newest first. */
+export const searchT3Threads = (query: string, signal?: AbortSignal) =>
+  getJSON<T3ThreadSearch>(`/api/todos/t3-threads/search?q=${encodeURIComponent(query)}`, signal ? { signal } : undefined)
+/** T3 Code's own Snooze options, or null when the bridge's machine has none. */
+export const getT3SnoozePresets = () => getJSON<{ presets: unknown }>('/api/todos/t3-threads/snooze-presets')
+/** Snooze one of a task's T3 Code threads here and in T3 Code until `until`, or wake it (null). */
+export const snoozeT3Thread = (id: string, linkId: string, until: Date | null) =>
+  sendJSON(`/api/todos/${encodeURIComponent(id)}/t3-threads/${encodeURIComponent(linkId)}/snooze`, 'POST', { until: until ? until.toISOString() : null }) as Promise<{ todo: Todo; t3: T3SnoozeSent }>
 /** Live open/closed state of the issues tasks link to, keyed "owner/repo#n". */
 export const getIssueStates = () => getJSON<IssueStatesResponse>('/api/todos/issue-states')
 /**

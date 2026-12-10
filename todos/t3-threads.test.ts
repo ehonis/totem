@@ -133,7 +133,7 @@ test('POST and DELETE /t3-threads link and unlink threads, kept out of externalL
   const [thread] = linked.body.todo.t3Threads;
   assert.deepEqual({ ...thread, id: undefined }, {
     id: undefined, environmentId: ENV, threadId: THREAD, title: 'Ship the login fix',
-    appUrl: `t3code://threads/${ENV}/${THREAD}`, webUrl: HOSTED, linkedAt: NOW,
+    appUrl: `t3code://threads/${ENV}/${THREAD}`, webUrl: HOSTED, linkedAt: NOW, snoozedUntil: null,
   });
   assert.deepEqual(linked.body.todo.externalLinks, [], 'older clients read externalLinks[0] as the source');
   assert.equal((compatibilityTodo(linked.body.todo) as any).source ?? 'local', 'local');

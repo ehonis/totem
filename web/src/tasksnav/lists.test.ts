@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { playByTask, scopedTasks, snoozedTasks, t3InPlay, taskActivity, taskSections, withT3 } from './lists'
+import { playByTask, scopedTasks, snoozedTasks, t3InPlay, t3SnoozedRows, taskActivity, taskSections, withT3 } from './lists'
 import type { WorkTask } from '../work/groups'
 import type { ChatThread } from '../chat/types'
 import type { Todo, TodoT3Thread } from '../todos/types'
@@ -101,20 +101,45 @@ describe('T3 Code threads in the panel', () => {
       withThreads('done', [t3('gone', '2026-11-24T10:00:00Z')], { done: true }),
       withThreads('snoozed', [t3('away', '2026-11-24T10:00:00Z')], { hidden: true }),
     ]
-    expect(t3InPlay(tasks, 'all', projects).map((r) => r.thread.id)).toEqual(['new', 'mid', 'old'])
-    expect(t3InPlay(tasks, 'p', projects).map((r) => r.thread.id)).toEqual(['new', 'old'])
-    expect(t3InPlay(tasks, 'home', projects).map((r) => r.thread.id)).toEqual(['mid'])
+    expect(t3InPlay(tasks, 'all', projects, 0).map((r) => r.thread.id)).toEqual(['new', 'mid', 'old'])
+    expect(t3InPlay(tasks, 'p', projects, 0).map((r) => r.thread.id)).toEqual(['new', 'old'])
+    expect(t3InPlay(tasks, 'home', projects, 0).map((r) => r.thread.id)).toEqual(['mid'])
+  })
+
+  it('leaves out a thread snoozed (here or in T3 Code) until it wakes', () => {
+    const now = Date.parse('2026-11-24T12:00:00Z')
+    const tasks = [withThreads('a', [
+      { ...t3('asleep', '2026-11-23T10:00:00Z'), snoozedUntil: '2026-11-24T17:00:00Z' },
+      { ...t3('woke', '2026-11-22T10:00:00Z'), snoozedUntil: '2026-11-24T09:00:00Z' },
+      t3('awake', '2026-11-21T10:00:00Z'),
+    ])]
+    expect(t3InPlay(tasks, 'all', projects, now).map((r) => r.thread.id)).toEqual(['woke', 'awake'])
+    expect(t3InPlay(tasks, 'all', projects, Date.parse('2026-11-24T17:00:01Z')).map((r) => r.thread.id)).toEqual(['asleep', 'woke', 'awake'])
+  })
+
+  it('puts the threads still asleep on the Snoozed shelf, soonest wake first, once each', () => {
+    const now = Date.parse('2026-11-24T12:00:00Z')
+    const late = { ...t3('late', '2026-11-20T10:00:00Z'), snoozedUntil: '2026-11-25T09:00:00Z' }
+    const soon = { ...t3('soon', '2026-11-21T10:00:00Z'), snoozedUntil: '2026-11-24T17:00:00Z' }
+    const tasks = [
+      withThreads('a', [late, { ...t3('woke', '2026-11-22T10:00:00Z'), snoozedUntil: '2026-11-24T09:00:00Z' }, t3('awake', '2026-11-22T10:00:00Z')], { folderId: 'p' }),
+      withThreads('b', [soon, { ...late, id: 'late-again' }]),
+      withThreads('done', [{ ...t3('gone', '2026-11-24T10:00:00Z'), snoozedUntil: '2026-11-25T09:00:00Z' }], { done: true }),
+    ]
+    expect(t3SnoozedRows(tasks, 'all', projects, now).map((r) => r.thread.id)).toEqual(['soon', 'late'])
+    expect(t3SnoozedRows(tasks, 'p', projects, now).map((r) => r.thread.id)).toEqual(['late'])
+    expect(t3SnoozedRows(tasks, 'all', projects, Date.parse('2026-11-26T00:00:00Z'))).toEqual([])
   })
 
   it('puts each thread among the chats where the time it was linked falls', () => {
-    const rows = t3InPlay([withThreads('a', [t3('x', '2026-11-23T10:00:00Z'), t3('y', '2026-11-01T10:00:00Z')])], 'all', projects)
+    const rows = t3InPlay([withThreads('a', [t3('x', '2026-11-23T10:00:00Z'), t3('y', '2026-11-01T10:00:00Z')])], 'all', projects, 0)
     const items = withT3([chat('1', at('2026-11-24T10:00:00Z')), chat('2', at('2026-11-22T10:00:00Z'))], rows, NOW.getTime())
     expect(items.map((i) => (i.kind === 'chat' ? i.chat.id : i.row.thread.id))).toEqual(['1', 'x', '2', 'y'])
   })
 
   it('gathers a task\u2019s threads under it with its chats, and lists a task whose only work is in T3 Code', () => {
     const tasks = [withThreads('a', [t3('x', '2026-11-23T10:00:00Z')]), withThreads('b', [t3('y', '2026-11-21T10:00:00Z')])]
-    const rows = t3InPlay(tasks, 'all', projects)
+    const rows = t3InPlay(tasks, 'all', projects, 0)
     const items = playByTask([chat('1', at('2026-11-24T10:00:00Z'), 'a'), chat('2', at('2026-11-22T10:00:00Z'))], tasks, rows, NOW.getTime())
     expect(items.map((i) => (i.kind === 'task' ? `${i.group.task.ref}:${i.group.chats.map((c) => c.id).join('+')}|${i.group.t3.map((r) => r.thread.id).join('+')}` : i.chat.id)))
       .toEqual(['a:1|x', '2', 'b:|y'])

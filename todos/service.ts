@@ -4,7 +4,7 @@ import { DEFAULT_TIME_ZONE, todayKey } from '../goals/periods.ts';
 import { withTodoTransaction } from './db.ts';
 import { TodoDomainError, assertNoSnooze, taskSnoozeRemoved } from './errors.ts';
 import { issueLinkFromUrl, parseIssueUrl } from './issue-link.ts';
-import { MAX_T3_THREADS, resolveT3ThreadInput, T3_CONNECTOR, t3ExternalId, t3ThreadFromLink, t3ThreadUrls } from './t3-threads.ts';
+import { MAX_T3_THREADS, resolveT3ThreadInput, T3_CONNECTOR, t3ExternalId, t3SnoozeOf, t3ThreadFromLink, t3ThreadUrls } from './t3-threads.ts';
 import { nextOccurrence } from './recurrence.ts';
 import { readSnoozePresets, snoozePresetsError } from '../chat/snooze-presets.ts';
 
@@ -313,6 +313,17 @@ function jsonFromStorage(value) {
 // `source_snapshot` in data/todos.db contains `__vesperCompletion`.
 const LEGACY_COMPLETION_METADATA_KEY = '__vesperCompletion';
 const LEGACY_SOURCE_SNAPSHOT_METADATA_KEY = '__vesperSourceSnapshot';
+
+/** At most a year: T3 Code's own custom snooze reaches no further in practice. */
+const MAX_T3_SNOOZE_MS = 366 * 86_400_000;
+
+/** The snooze a T3 Code link carries, to keep when its snapshot is rewritten. */
+function snoozeFields(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return {};
+  const out: Record<string, any> = {};
+  for (const key of ['snoozedUntil', 'snoozeAt', 'snoozePending']) if (snapshot[key] !== undefined) out[key] = snapshot[key];
+  return out;
+}
 
 function observationMetadata(value) {
   const parsed = jsonFromStorage(value);
@@ -1681,10 +1692,13 @@ export function createTodoService({
       const externalId = t3ExternalId(thread.environmentId, thread.threadId, todo.id);
       const existing = db.prepare('SELECT id, source_snapshot FROM external_links WHERE connector = ? AND external_id = ?')
         .get(T3_CONNECTOR, externalId);
-      const kept = existing ? (jsonFromStorage(existing.source_snapshot)?.title ?? '') : '';
+      const before = existing ? jsonFromStorage(existing.source_snapshot) : null;
+      const kept = before?.title ?? '';
       const title = thread.title || kept;
       label = title ? `"${title}"` : thread.threadId;
-      const snapshot = jsonForStorage({ environmentId: thread.environmentId, threadId: thread.threadId, title });
+      // A snooze is the thread's: kept on a relink, and taken from another task's link to it.
+      const snooze = snoozeFields(before ?? latestSnooze(t3RowsNaming(thread.environmentId, thread.threadId)));
+      const snapshot = jsonForStorage({ ...snooze, environmentId: thread.environmentId, threadId: thread.threadId, title });
       if (existing) {
         db.prepare('UPDATE external_links SET source_snapshot = ?, updated_at = ? WHERE id = ?').run(snapshot, at, existing.id);
       } else {
@@ -1747,6 +1761,150 @@ export function createTodoService({
       db.prepare('UPDATE todos SET updated_at = ? WHERE id = ?').run(at, todo.id);
       return get(todo.id);
     });
+  }
+
+  // Snoozing a linked T3 Code thread (todos/t3-snooze.ts). The snooze is the thread's, as it
+  // is in T3 Code, so it is written to every task's link to it. Held on the link's snapshot:
+  // `snoozedUntil` (ISO, or null), `snoozeAt` (when the owner last changed it here) and
+  // `snoozePending` (not yet told to T3 Code). No migration: older rows have none of them.
+
+  /** Every link row naming one T3 Code thread, on any task. */
+  function t3RowsNaming(environmentId, threadId) {
+    return db.prepare('SELECT id, todo_id, source_snapshot FROM external_links WHERE connector = ?')
+      .all(T3_CONNECTOR)
+      .map(row => ({ row, snapshot: jsonFromStorage(row.source_snapshot) }))
+      .filter(({ snapshot }) => snapshot && snapshot.environmentId === environmentId && snapshot.threadId === threadId);
+  }
+
+  /** Of the rows naming one thread, the snapshot with the owner's latest snooze change. */
+  function latestSnooze(rows) {
+    let best = null;
+    for (const { snapshot } of rows) if (!best || (snapshot.snoozeAt ?? '') > (best.snoozeAt ?? '')) best = snapshot;
+    return best;
+  }
+
+  function writeT3Snooze(environmentId, threadId, fields, at, keep = (_snapshot) => true) {
+    const rows = t3RowsNaming(environmentId, threadId).filter(({ snapshot }) => keep(snapshot));
+    const update = db.prepare('UPDATE external_links SET source_snapshot = ?, updated_at = ? WHERE id = ?');
+    for (const { row, snapshot } of rows) update.run(jsonForStorage({ ...snapshot, ...fields }), at, row.id);
+    return rows;
+  }
+
+  /** A wake time the owner asked for: an exact UTC ISO time, in the future, and within a year. */
+  function t3SnoozeTime(value, at) {
+    const exact = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(value);
+    const ms = exact ? Date.parse(value) : NaN;
+    // Date.parse rolls 2026-02-31 over to March: the date has to read back as written.
+    const real = Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19);
+    const from = Date.parse(at);
+    if (!real || ms <= from || ms > from + MAX_T3_SNOOZE_MS) {
+      throw domainError('INVALID_T3_SNOOZE', 'until must be a time in the next year, or null to wake the thread.', { status: 400 });
+    }
+    return new Date(ms).toISOString();
+  }
+
+  /**
+   * Snooze one of the task's T3 Code threads until `until` (ISO), or wake it (null). Answers
+   * `{ todo, thread }`, the thread being what to tell T3 Code (commands.snoozeT3Thread does).
+   */
+  function snoozeT3Thread(id, linkId, until, context?) {
+    const at = currentTimestamp();
+    const wake = until == null ? null : t3SnoozeTime(until, at);
+    let label = 'a thread';
+    let thread;
+    const todo = mutate({
+      action: wake ? 'todo.t3-thread.snooze' : 'todo.t3-thread.unsnooze',
+      target: id,
+      context,
+      summary: () => (wake ? `Snoozed the T3 Code thread ${label} until ${wake}` : `Woke the T3 Code thread ${label}`),
+      result: wake ? 'snoozed' : 'woken',
+    }, () => {
+      const owner = requireTodo(requiredString(id, 'id'));
+      const row = db.prepare('SELECT id, source_snapshot, created_at FROM external_links WHERE id = ? AND todo_id = ? AND connector = ?')
+        .get(requiredString(linkId, 'linkId'), owner.id, T3_CONNECTOR);
+      const found = row ? t3ThreadFromLink({ id: row.id, sourceSnapshot: jsonFromStorage(row.source_snapshot), createdAt: row.created_at }) : null;
+      if (!found) throw domainError('T3_THREAD_NOT_LINKED', 'That T3 Code thread is not linked to this task.', { status: 404 });
+      label = found.title ? `"${found.title}"` : found.threadId;
+      thread = { environmentId: found.environmentId, threadId: found.threadId, snoozedUntil: wake, snoozeAt: at };
+      writeT3Snooze(found.environmentId, found.threadId, { snoozedUntil: wake, snoozeAt: at, snoozePending: true }, at);
+      return get(owner.id);
+    });
+    return { todo, thread };
+  }
+
+  /**
+   * T3 Code has the snooze set at `snoozeAt`: stop retrying it, unless the owner changed it
+   * since. The wake is compared too: a Snooze and its Undo can share a millisecond.
+   */
+  function markT3SnoozeSent({ environmentId, threadId, snoozeAt, snoozedUntil = null }) {
+    withTodoTransaction(db, () => writeT3Snooze(environmentId, threadId, { snoozePending: false }, currentTimestamp(),
+      snapshot => snapshot.snoozePending === true && snapshot.snoozeAt === snoozeAt && t3SnoozeOf(snapshot) === t3SnoozeOf({ snoozedUntil })));
+  }
+
+  /**
+   * The threads linked to a task not deleted, one entry each, `live` when one of those tasks
+   * is still in play (not done or archived): only those are asked about, but a change still
+   * waiting to reach T3 Code is sent whatever became of the task since. With the time of the
+   * read (`at`), which syncT3Snoozes takes back so a change made here after it is never undone.
+   */
+  function t3SnoozeTargets() {
+    const at = currentTimestamp();
+    const rows = db.prepare(`
+      SELECT el.source_snapshot, (todos.archived_at IS NULL AND todos.status <> 'done') AS live FROM external_links el
+      JOIN todos ON todos.id = el.todo_id
+      WHERE el.connector = ? AND todos.deleted_at IS NULL
+    `).all(T3_CONNECTOR);
+    const byThread = new Map();
+    const liveThreads = new Set();
+    for (const { source_snapshot: raw, live } of rows) {
+      const snapshot = jsonFromStorage(raw);
+      if (!snapshot?.environmentId || !snapshot?.threadId) continue;
+      const key = `${snapshot.environmentId}\n${snapshot.threadId}`;
+      if (Number(live)) liveThreads.add(key);
+      const seen = byThread.get(key);
+      const entry = {
+        environmentId: snapshot.environmentId,
+        threadId: snapshot.threadId,
+        snoozedUntil: t3SnoozeOf(snapshot),
+        snoozeAt: typeof snapshot.snoozeAt === 'string' ? snapshot.snoozeAt : null,
+        snoozePending: snapshot.snoozePending === true,
+      };
+      // The latest change wins: a link made since may not carry it yet.
+      if (!seen || (entry.snoozeAt ?? '') > (seen.snoozeAt ?? '')) byThread.set(key, entry);
+    }
+    const targets = [...byThread].map(([key, entry]) => ({ ...entry, live: liveThreads.has(key) }))
+      .filter((t) => t.live || t.snoozePending);
+    return { at, targets };
+  }
+
+  /**
+   * What T3 Code says each thread's snooze is (`snoozedUntil` ISO or null), for threads it was
+   * asked about at `since`. A link still waiting to tell T3 Code, or changed here after
+   * `since`, is left alone. A snooze that has run out here and is gone there is no change.
+   * Answers how many links changed; one audit line for them all.
+   */
+  function syncT3Snoozes(updates, since) {
+    const at = currentTimestamp();
+    const nowMs = Date.parse(at);
+    const live = until => (until && Date.parse(until) > nowMs ? until : null);
+    const changed = [];
+    withTodoTransaction(db, () => {
+      for (const update of updates) {
+        const wanted = live(t3SnoozeOf(update));
+        const rows = writeT3Snooze(update.environmentId, update.threadId, { snoozedUntil: wanted }, at, (snapshot) =>
+          snapshot.snoozePending !== true
+          // Changed here at or after the read: the same millisecond counts as after.
+          && !(typeof snapshot.snoozeAt === 'string' && snapshot.snoozeAt >= since)
+          && live(t3SnoozeOf(snapshot)) !== wanted);
+        for (const { snapshot } of rows) changed.push({ title: snapshot.title || update.threadId, wanted });
+      }
+    });
+    if (changed.length) {
+      const names = [...new Set(changed.map(c => `"${c.title}"`))].join(', ');
+      audit('todo.t3-thread.snooze-sync', 'external_links', { actor: 'system', reason: 'Snooze changed in T3 Code' },
+        `Took T3 Code's snooze for ${names}`, 'synced');
+    }
+    return changed.length;
   }
 
   /**
@@ -1868,6 +2026,10 @@ export function createTodoService({
     issueLinks,
     linkT3Thread,
     unlinkT3Thread,
+    snoozeT3Thread,
+    markT3SnoozeSent,
+    t3SnoozeTargets,
+    syncT3Snoozes,
     counts,
     refileFolder,
     adoptFolders,

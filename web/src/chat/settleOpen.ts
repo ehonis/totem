@@ -30,7 +30,7 @@ export function panelOrder(scope: SidebarScope = getSidebarScope(), now = Date.n
   })
   // By task places each task's group where its latest chat or T3 Code thread is, as the panel does.
   const tasks = getWork().tasks
-  const play = getChatsOrder() === 'task' ? playByTask(inPlay(lists, now), tasks, t3InPlay(tasks, scope, s.projects), now) : null
+  const play = getChatsOrder() === 'task' ? playByTask(inPlay(lists, now), tasks, t3InPlay(tasks, scope, s.projects, now), now) : null
   return drawnOrder(lists, play, { working: shelfOpen(scope, 'working') })
 }
 

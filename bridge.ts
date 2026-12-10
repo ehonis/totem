@@ -64,6 +64,8 @@ import { createTodoService } from './todos/service.ts'
 import { createTodoMaintenance } from './todos/maintenance.ts'
 import { createTodoCommands } from './todos/commands.ts'
 import { createT3ThreadFinder, gatewayT3Call, T3_SERVER, t3LookupUnavailable } from './todos/t3-lookup.ts'
+import { createT3SnoozeSync } from './todos/t3-snooze.ts'
+import { createT3SnoozePresets } from './todos/t3-snooze-presets.ts'
 import { createTodoHttpHandler } from './todos/http.ts'
 import { createTodoMcpTools, TODO_MCP_TOOL_DEFINITIONS } from './todos/mcp.ts'
 import { createGoalService } from './goals/service.ts'
@@ -18718,10 +18720,15 @@ async function t3Gateway() {
   return t3Pending
 }
 const t3Finder = createT3ThreadFinder({ call: gatewayT3Call(t3Gateway, MCP_NS) } as any)
+// A linked thread's snooze, kept the same here and in T3 Code (todos/t3-snooze.ts).
+const t3Snooze = createT3SnoozeSync({ service: todoService, call: gatewayT3Call(t3Gateway, MCP_NS), log: (message) => console.warn(message) } as any)
 const todoCommands = createTodoCommands({
   service: todoService,
   maintenance: todoMaintenance,
   t3Finder,
+  t3Snooze,
+  // T3 Code's own Snooze options, read from its settings file on this machine.
+  t3SnoozePresets: createT3SnoozePresets(),
 } as any)
 // A task's GitHub issue link is a plain link; its open/closed state is read through
 // the service user's `gh`, as the Dev tab reads GitHub (todos/issue-states.ts).

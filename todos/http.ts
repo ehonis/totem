@@ -209,6 +209,9 @@ export function createTodoHttpHandler({
         // Snoozed panel until its update lands: nothing is snoozed, so it gets nothing.
         const todos = url.searchParams.get('snoozed') === 'true' ? [] : service.list(queryFrom(url));
         send(res, 200, { todos, counts: service.counts() });
+        // Someone is looking: bring T3 Code's snoozes in for the next read (at most once a
+        // minute, after this answer; todos/t3-snooze.ts).
+        void commands.syncT3Snoozes?.();
         return true;
       }
       if (req.method === 'POST' && path === '/api/todos/board') {
@@ -319,11 +322,36 @@ export function createTodoHttpHandler({
         return true;
       }
 
+      // The link picker: { threads, unreachable } from T3 Code, by title (`q`), newest first.
+      // Two segments, so the phone never takes it for a task (http/etag.ts ETAG_RECORD).
+      if (req.method === 'GET' && path === '/api/todos/t3-threads/search') {
+        send(res, 200, await commands.searchT3Threads(url.searchParams.get('q') ?? ''));
+        return true;
+      }
+
+      // T3 Code's own Snooze options ({ presets }, null when it has none here), for a thread's snooze menu.
+      if (req.method === 'GET' && path === '/api/todos/t3-threads/snooze-presets') {
+        send(res, 200, commands.t3SnoozePresets());
+        return true;
+      }
+
       // T3 Code threads working on the task: POST links one ({ link, title? }), DELETE
       // /t3-threads/<link id> unlinks one. Both answer { todo }.
       const t3Link = /^\/api\/todos\/([^/]+)\/t3-threads$/.exec(path);
       if (t3Link && req.method === 'POST') {
         send(res, 200, { todo: await commands.linkT3Thread(decodePart(t3Link[1]), await readJson(req, maxBodyBytes), context) });
+        return true;
+      }
+      // { until: ISO | null } snoozes the thread here and in T3 Code, or wakes it. Answers
+      // { todo, t3: { ok, error?, pending? } }: whether T3 Code has it yet.
+      const t3Snooze = /^\/api\/todos\/([^/]+)\/t3-threads\/([^/]+)\/snooze$/.exec(path);
+      if (t3Snooze && req.method === 'POST') {
+        const body = await readJson(req, maxBodyBytes);
+        if (!body || Array.isArray(body) || typeof body !== 'object' || !Object.hasOwn(body, 'until')
+          || (body.until !== null && typeof body.until !== 'string')) {
+          throw bad('INVALID_T3_SNOOZE', 'Body must be { "until": string | null }.');
+        }
+        send(res, 200, await commands.snoozeT3Thread(decodePart(t3Snooze[1]), decodePart(t3Snooze[2]), body.until, context));
         return true;
       }
       const t3Unlink = /^\/api\/todos\/([^/]+)\/t3-threads\/([^/]+)$/.exec(path);

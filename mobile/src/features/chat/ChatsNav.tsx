@@ -64,7 +64,7 @@ import { loadBoard, loadSheet } from '../todos/store'
 import { setSidebarScope, useSidebarScope } from './chatsScope'
 import { setChatsOrder, useChatsOrder } from './chatsOrder'
 import { useDrawerTasks, TaskGroupRows, NextTasks, OrderSwitch } from './TaskRows'
-import { dueNow, playByTask, t3InPlay, withT3, type T3Row } from '../../lib/tasksnav/lists'
+import { dueNow, playByTask, t3InPlay, t3SnoozedRows, withT3, type T3Row } from '../../lib/tasksnav/lists'
 import T3ThreadItem from '../work/T3ThreadItem'
 
 const muted80 = 'rgba(138, 145, 163, 0.8)'
@@ -452,17 +452,21 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
   // Waiting on him somewhere the scope hides (finished and unread, or asking).
   const outside = useMemo(() => scope !== 'all' && threads.some((t) => !t.totemId && !inScope(t, scope, projects) && ((t.needsReply && !runs[t.id]) || !!attentionOf(t, handoffs[t.id]))), [threads, scope, projects, runs, handoffs])
 
-  // The foot's shelf buttons follow this list.
-  useEffect(() => { setDock({ scope, snoozed: snoozed.length, settled: settled.length, showing: chatShowing }) }, [scope, snoozed.length, settled.length, chatShowing])
-  useEffect(() => () => setDock(null), [])
 
   // The tasks are read each time the drawer opens (By task lists them, and Recent's cards and
-  // switch name them): it stays mounted, so a timer here would poll while it is closed.
+  // switch name them): it stays mounted, so a timer here would poll while it is closed. Two
+  // more reads while it stays open pick up what the first one's T3 Code snooze sync found
+  // (most answer within seconds; a slow machine within its 15 s deadline).
   const status = useDrawerStatus()
   useEffect(() => {
     if (status !== 'open') return
     void loadBoard()
     void loadSheet()
+    const again = [4_000, 20_000].map((ms) => setTimeout(() => void loadBoard(), ms))
+    // And once a minute while it stays open, so a snooze done in T3 Code reaches it (the bridge
+    // asks T3 Code every minute or two, todos/t3-snooze.ts).
+    const tick = setInterval(() => void loadBoard(), 60_000)
+    return () => { again.forEach(clearTimeout); clearInterval(tick) }
   }, [status])
 
   // By task: everything in play (Working too), latest first, gathered under the task each chat works on.
@@ -471,7 +475,12 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
   const d = useDrawerTasks(scope, now)
   const due = dueNow(d.sections)
   // T3 Code threads on the open tasks in the scope, listed with the chats while their task is open.
-  const t3 = useMemo(() => t3InPlay(d.tasks, scope, projects), [d.tasks, scope, projects])
+  const t3 = useMemo(() => t3InPlay(d.tasks, scope, projects, now), [d.tasks, scope, projects, now])
+  // Linked threads snoozed here or in T3 Code wait on the Snoozed shelf with its chats.
+  const t3Snoozed = useMemo(() => t3SnoozedRows(d.tasks, scope, projects, now).length, [d.tasks, scope, projects, now])
+  // The foot's shelf buttons follow this list.
+  useEffect(() => { setDock({ scope, snoozed: snoozed.length + t3Snoozed, settled: settled.length, showing: chatShowing }) }, [scope, snoozed.length, t3Snoozed, settled.length, chatShowing])
+  useEffect(() => () => setDock(null), [])
   const recent = useMemo(() => (byTask ? [] : withT3(inbox, t3, now)), [byTask, inbox, t3, now])
   const play = useMemo(() => (byTask ? playByTask(inPlay(lists, now), d.tasks, t3, now) : []), [byTask, lists, now, d.tasks, t3])
   // Settling the open chat opens the next one in this order (threadOps.ts settleThread).

@@ -16,7 +16,7 @@ import { chatsByTask, resolveRef, snoozeSubject, type WorkTask } from './groups'
 import { closeTaskCard, newTaskChat, openTaskChat, pinTask, showInTasks, useTaskCard } from './card'
 import { FolderField } from './FolderField'
 import { usePhone, usePinFold } from '../chat/pins'
-import { completeTask, deleteTask, findTask, getWork, linkT3, loadWork, reopenTask, setTaskFolder, snoozeTask, unlinkT3, updateTask, useWork } from './state'
+import { completeTask, deleteTask, findTask, getWork, linkT3, loadWork, reopenTask, setTaskFolder, snoozeT3, snoozeTask, unlinkT3, updateTask, useWork } from './state'
 import { T3Threads } from './T3Threads'
 import './work.css'
 
@@ -285,7 +285,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
           ) : sheet?.notes ? <p className="wk-card-notes">{sheet.notes}</p> : null}
 
           <TaskChats taskRef={task.ref} onLeave={leave} />
-          {todo && <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => linkT3(task.ref, link, title)} onUnlink={(thread) => unlinkT3(task.ref, thread.id)} />}
+          {todo && <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => linkT3(task.ref, link, title)} onUnlink={(thread) => unlinkT3(task.ref, thread.id)} onSnooze={(thread, until) => snoozeT3(task.ref, thread.id, until)} />}
 
           <div className="wk-card-foot">
             {todo

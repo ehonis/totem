@@ -1,5 +1,5 @@
 import { TodoDomainError } from './errors.ts';
-import { PASTE_HINT, parseT3ThreadInput, resolveT3ThreadInput, t3ThreadIdOnly } from './t3-threads.ts';
+import { PASTE_HINT, parseT3ThreadInput, resolveT3ThreadInput, t3SnoozeOf, t3ThreadIdOnly } from './t3-threads.ts';
 
 // Finding a T3 Code thread from its id. T3 Code's thread menu copies the bare id
 // (Copy → Thread ID), and an id names no machine: its ids belong to one environment.
@@ -13,6 +13,10 @@ export const T3_SERVER = 't3code';
 export const FIND_TIMEOUT_MS = 25_000;
 /** How long a link without a title waits for one before it is linked without. */
 export const TITLE_TIMEOUT_MS = 4_000;
+/** The picker's search: its deadline, how many threads per machine, and in all. */
+export const LIST_TIMEOUT_MS = 10_000;
+const LIST_PER_MACHINE = 30;
+const LIST_LIMIT = 40;
 
 /** The T3 Code connection is not there (or not signed in) to ask. */
 export function t3LookupUnavailable(reason = '') {
@@ -110,7 +114,7 @@ function within(promise, ms, onTimeout) {
 }
 
 /** A tool result's JSON (`structuredContent`, else its first text block), or null. */
-function resultJson(result) {
+export function resultJson(result) {
   if (result?.structuredContent && typeof result.structuredContent === 'object') return result.structuredContent;
   const text = Array.isArray(result?.content) ? result.content.find((part) => part?.type === 'text')?.text : null;
   if (typeof text !== 'string') return null;
@@ -121,9 +125,9 @@ function resultJson(result) {
 const VERDICT = new Set(['T3_LOOKUP_UNAVAILABLE', 'T3_LOOKUP_FAILED']);
 
 // T3 Code's answer for an id its machine does not have (`thread_not_found`, "is no longer available").
-const MISSING = /thread_not_found|no longer available/i;
+export const MISSING = /thread_not_found|no longer available/i;
 
-const errorText = (result) => (Array.isArray(result?.content) ? result.content.map((part) => part?.text ?? '').join(' ') : '');
+export const errorText = (result) => (Array.isArray(result?.content) ? result.content.map((part) => part?.text ?? '').join(' ') : '');
 
 /**
  * `call(tool, args)` runs one of T3 Code's tools (unnamespaced) and answers its MCP result;
@@ -133,7 +137,7 @@ export function createT3ThreadFinder({
   call,
   findTimeoutMs = FIND_TIMEOUT_MS,
   titleTimeoutMs = TITLE_TIMEOUT_MS,
-}: { call?: (tool: string, args: any) => Promise<any>; findTimeoutMs?: number; titleTimeoutMs?: number } = {}) {
+}: { call?: (tool: string, args: any, opts?: { deadline?: number }) => Promise<any>; findTimeoutMs?: number; titleTimeoutMs?: number } = {}) {
   /** `{ found: { environmentId, title } }`, `{ missing: true }`, or `{ error }` for one machine. */
   async function readOn(threadId, environmentId) {
     let result;
@@ -270,5 +274,85 @@ export function createT3ThreadFinder({
     return title ? { ...named, title } : named;
   }
 
-  return { find, titleOf, complete };
+  /**
+   * Threads to link, for the picker: titles containing `query` (every thread when it is
+   * empty) on this machine and each linked one, newest first, at most `limit`. A machine that
+   * cannot be asked is named in `unreachable` rather than failing the rest; delegated
+   * sub-agent threads are left out. `{ threads, unreachable }`.
+   */
+  async function listThreads(query = '') {
+    if (typeof call !== 'function') throw t3LookupUnavailable();
+    const deadline = Date.now() + LIST_TIMEOUT_MS;
+    const titleContains = typeof query === 'string' ? query.trim().slice(0, 200) : '';
+    const unreachable = [];
+    const listOn = async (environmentId, label) => {
+      let result;
+      try {
+        result = await call('t3_thread_list', {
+          ...(environmentId ? { environmentId } : {}),
+          allProjects: true,
+          // Asked for, not filtered here: they would fill the page and crowd out the rest.
+          includeSubagents: false,
+          limit: LIST_PER_MACHINE,
+          ...(titleContains ? { titleContains } : {}),
+        }, { deadline });
+      } catch (error) {
+        if (VERDICT.has(error?.code)) throw error;
+        unreachable.push(label);
+        return [];
+      }
+      const body = result?.isError ? null : resultJson(result);
+      if (!body || !Array.isArray(body.threads)) { unreachable.push(label); return []; }
+      return body.threads.flatMap((thread) => {
+        if (typeof thread?.threadId !== 'string' || (thread.parentThreadId && thread.relationshipToParent !== 'fork')) return [];
+        let env = environmentId;
+        if (!env && typeof thread.link === 'string') {
+          try { env = parseT3ThreadInput(thread.link).environmentId; } catch { /* below */ }
+        }
+        if (!env) return [];
+        return [{
+          environmentId: env,
+          threadId: thread.threadId,
+          title: typeof thread.title === 'string' ? thread.title : '',
+          machine: label,
+          status: typeof thread.status === 'string' ? thread.status : null,
+          settled: thread.settled === true,
+          snoozedUntil: thread.snoozed ? t3SnoozeOf(thread) : null,
+          updatedAt: typeof thread.updatedAt === 'string' ? thread.updatedAt : null,
+        }];
+      });
+    };
+    const linksRead = (async () => {
+      try {
+        const result = await call('t3_environment_links', {}, { deadline });
+        const body = result?.isError ? null : resultJson(result);
+        if (!body) throw new Error(errorText(result) || 'no machine list');
+        return (Array.isArray(body.links) ? body.links : [])
+          .filter((link) => typeof link?.environmentId === 'string' && link.status !== 'expired')
+          .map((link) => ({ environmentId: link.environmentId, label: typeof link.label === 'string' && link.label ? link.label : 'a linked machine' }));
+      } catch (error) {
+        if (VERDICT.has(error?.code)) throw error;
+        unreachable.push('the other machines');
+        return [];
+      }
+    })();
+    // Each machine is asked as soon as it is known, so a slow one never shortens another's time.
+    const there = linksRead.then((others) => Promise.all(others.map((link) => listOn(link.environmentId, link.label))));
+    const [here, elsewhere, others] = await Promise.all([listOn(null, 'This machine'), there, linksRead]);
+    // This machine's list may hold a linked machine's threads too: those keep that machine's name.
+    const named = new Map(others.map((link) => [link.environmentId, link.label]));
+    const seen = new Set();
+    const threads = [...elsewhere.flat(), ...here.map((thread) => ({ ...thread, machine: named.get(thread.environmentId) ?? thread.machine }))]
+      .filter((thread) => {
+        const key = `${thread.environmentId}/${thread.threadId}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+      .slice(0, LIST_LIMIT);
+    return { threads, unreachable };
+  }
+
+  return { find, titleOf, complete, listThreads };
 }
