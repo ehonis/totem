@@ -1,13 +1,14 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useChat, ensureModels, savePrefs, providerById, type ChatPrefs } from '../chat/store'
 import { visibleModels, EFFORT_LABELS } from '../chat/models'
 import { pushError } from '../toast'
+import { getSkills } from '../api'
 import { DEFAULTS, setSetting, useSettings } from '../settings'
 import { SettingsPage, SettingsRow, SettingsSection, Switch } from './settings/ui'
 import { SnoozePresetsRow } from './settings/SnoozePresetsRow'
 
 // Settings → Chat: what sending does mid-reply, how long chats keep their context
-// (T3 Code's Compact idle threads and Claude's auto-compact window), when quiet chats settle, whether
+// (T3 Code's Compact idle threads and Claude's auto-compact window), the skill drafts follow, when quiet chats settle, whether
 // chats bring in totems, and who writes chat titles ("Pick for me" keeps Totem's
 // own rule). The chat's colour glow is a device setting, under Appearance.
 
@@ -50,6 +51,38 @@ function Lane({ lane, title, hint }: { lane: 'titles'; title: string; hint: stri
         } />
       )}
     </>
+  )
+}
+
+type AgentSkill = { slug: string; name: string; description?: string; source?: string }
+
+// The owner's agent skills (Claude Code, Codex, ~/.agents …), listed by the bridge
+// (skills/agent-skills.ts), for Writing skill (skills/writing.ts).
+function WritingSkillRow() {
+  const prefs = useChat((s) => s.prefs)
+  const [skills, setSkills] = useState<AgentSkill[] | null>(null)
+  useEffect(() => {
+    let live = true
+    getSkills().then((p: any) => { if (live) setSkills(p.agentSkills || []) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+  const value = prefs.writingSkill || ''
+  const missing = !!value && !!skills && !skills.some((s) => s.slug === value)
+  return (
+    <SettingsRow
+      id="writing-skill"
+      title="Writing skill"
+      description={missing
+        ? `/${value} is no longer among your agent skills, so drafts are written without it.`
+        : 'Emails, texts, messages and LinkedIn notes Totem writes for you to send follow this skill, in chats, totems and Draft with Totem.'}
+      control={
+        <select className="model-select" aria-label="Writing skill" value={value} onChange={(e) => savePrefs({ writingSkill: e.target.value }).catch((err) => pushError(err.message))}>
+          <option value="">None</option>
+          {missing && <option value={value}>/{value} (missing)</option>}
+          {(skills || []).map((s) => <option key={s.slug} value={s.slug}>/{s.slug}{s.source ? ` · ${s.source}` : ''}</option>)}
+        </select>
+      }
+    />
   )
 }
 
@@ -125,6 +158,10 @@ export default function ChatSettings({ onNavigate }: { onNavigate?: (section: st
             />
           }
         />
+      </SettingsSection>
+
+      <SettingsSection title="Drafts">
+        <WritingSkillRow />
       </SettingsSection>
 
       <SettingsSection title="Chat list">

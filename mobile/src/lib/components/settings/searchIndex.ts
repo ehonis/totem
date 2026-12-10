@@ -35,6 +35,7 @@ const ENTRIES: Partial<Record<SettingsSection, Entry[]>> = {
     ['format-markdown', 'Format Markdown as you type', 'Sending', 'lists bullets numbered tasks code blocks rich text composer'],
     ['compact-idle', 'Compact idle threads', 'Context', 'compaction context window cache summarize tokens'],
     ['auto-compact', 'Auto-compact after', 'Context', 'compaction context window tokens claude'],
+    ['writing-skill', 'Writing skill', 'Drafts', 'voice style tone email message draft write as me'],
     ['auto-settle', 'Settle quiet chats', 'Chat list', 'archive settled days'],
     ['chat-snooze-options', 'Snooze options', 'Chat list', 'snooze presets later remind times menu tomorrow evening afternoon'],
     ['totems-in-chat', 'Let chats bring in totems', 'Totems', 'group totem agents'],

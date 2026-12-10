@@ -216,3 +216,12 @@ test("a totem's chat names its memory file instead of pasting it; its runs still
   const run = totemRunPrompt({ totem, memory: '- 2026-11-04: last seen v1.2.3', memoryPath: '/data/totems/j1/memory.md' })
   assert.match(run, /YOUR MEMORY \(\/data\/totems\/j1\/memory\.md\):\n- 2026-11-04: last seen v1\.2\.3/, 'a run is a fresh session and needs its state inline')
 })
+
+test('a totem run and a totem asked in chat carry the writing skill rule when given one', () => {
+  const totem = { name: 'Inbox', prompt: 'Draft replies.', scheduleLabel: 'daily' }
+  const writing = 'WRITING AS THE OWNER. The owner\'s writing skill is /voice.'
+  assert.ok(totemRunPrompt({ totem, writing }).includes(writing))
+  assert.ok(!totemRunPrompt({ totem }).includes('WRITING AS THE OWNER'))
+  assert.ok(totemAskPrompt({ totem, message: 'draft it', writing }).includes(writing))
+  assert.ok(!totemAskPrompt({ totem, message: 'draft it' }).includes('WRITING AS THE OWNER'))
+})
