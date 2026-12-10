@@ -1,5 +1,5 @@
 // The web Tasks page (#217): the grouped list from buildList with sheet rows mixed
-// in, one-click complete with Undo, snooze with Undo, the inline quick-add, the
+// in, one-click complete with Undo, snooze for sheet rows only, the inline quick-add, the
 // keyboard map, the detail pane's save-on-change fields, the read-only sheet pane,
 // and counts read from the board rather than the archive. The bridge is a fake
 // fetch; nothing reaches the network.
@@ -20,7 +20,7 @@ const clock = () => new Date(NOW)
 function task(input: Partial<Todo> & Pick<Todo, 'id' | 'title'>): Todo {
   return {
     description: '', area: 'Personal', ventureTag: null, status: 'todo', priority: 1, dueDate: null, recurrence: null,
-    snoozedUntil: null, position: 0, createdAt: '2026-11-01T12:00:00.000Z', updatedAt: '2026-11-01T12:00:00.000Z',
+    position: 0, createdAt: '2026-11-01T12:00:00.000Z', updatedAt: '2026-11-01T12:00:00.000Z',
     outcome: null, completedAt: null, archivedAt: null, deletedAt: null, tags: [], notes: [], relations: [], externalLinks: [],
     lists: [], issueLink: null,
     syncState: { status: 'idle', pending: 0, conflicts: 0, exhausted: 0, missing: false, lastSuccessAt: null, lastError: null },
@@ -40,7 +40,7 @@ const SHEET: SheetFeed = {
   items: [{ id: 'sheet:0:7:abcd1234', row: 7, title: 'Order banner stands', who: 'Owner', priority: 1, status: 'In Progress', dueDate: '2026-11-09', notes: 'Two of them', url: 'https://docs.example.test/sheet#gid=0&range=B7' }],
 }
 
-interface Fake { todos: Todo[]; sheet: SheetFeed; counts?: { archived: number; snoozed: number; deleted: number }; archived?: Todo[]; sheetFails?: boolean; recent?: Array<{ id: string; completedAt: string; outcome: string }> }
+interface Fake { todos: Todo[]; sheet: SheetFeed; counts?: { archived: number; deleted: number }; archived?: Todo[]; sheetFails?: boolean; recent?: Array<{ id: string; completedAt: string; outcome: string }> }
 let fake: Fake
 let calls: Array<{ method: string; url: string; body: any }>
 
@@ -49,7 +49,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function route(url: string, method: string, body: any): Response {
   const path = url.split('?')[0]
   if (path === '/api/todos/board' && method === 'GET' && url.includes('archived=true')) return json({ todos: fake.archived ?? [], counts: fake.counts })
-  if (path === '/api/todos/board' && method === 'GET') return json({ todos: fake.todos, counts: fake.counts ?? { archived: 0, snoozed: 0, deleted: 0 } })
+  if (path === '/api/todos/board' && method === 'GET') return json({ todos: fake.todos, counts: fake.counts ?? { archived: 0, deleted: 0 } })
   if (path === '/api/todos/board' && method === 'POST') {
     const created = task({ id: 'new-1', title: body.title, dueDate: body.dueDate ?? null, priority: body.priority ?? 1, folderId: body.folderId ?? null })
     fake.todos = [...fake.todos, created]
@@ -137,7 +137,6 @@ const BOARD = () => [
   task({ id: 'today', title: 'Call the bank', dueDate: '2026-11-09' }),
   task({ id: 'soon', title: 'Book flights', dueDate: '2026-11-10', recurrence: 'weekly' }),
   task({ id: 'whenever', title: 'Sort the garage', folderId: 'acme', issueLink: { connector: 'github', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/issues/12' } }),
-  task({ id: 'asleep', title: 'Renew passport', snoozedUntil: '2026-11-10T09:00:00.000Z' }),
   task({ id: 'finished', title: 'Water plants', status: 'done', outcome: 'completed', completedAt: '2026-11-09T08:00:00.000Z' }),
 ]
 
@@ -147,10 +146,9 @@ describe('Tasks page', () => {
     const heads = screen.getAllByRole('columnheader').map((el) => el.textContent)
     // Today first, then everything not due today (#356).
     expect(heads.slice(0, 4)).toEqual(['Today2', 'Overdue1', 'Upcoming1', 'No date1'])
-    // Snoozed and Completed are folded at the foot.
-    expect(screen.getByRole('button', { name: /Snoozed/ })).toHaveAttribute('aria-expanded', 'false')
+    // Completed is folded at the foot; with no sheet row snoozed there is no Snoozed fold.
     expect(screen.getByRole('button', { name: /Completed today/ })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Renew passport')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Snoozed/ })).toBeNull()
 
     // A sheet row sits in Today with the feed's mark where a task has its check circle.
     const sheetRow = row('Order banner stands')
@@ -186,19 +184,14 @@ describe('Tasks page', () => {
     expect(await screen.findByText('Call the bank')).toBeVisible()
   })
 
-  it('snoozes from the keyboard and wakes the task again on Undo', async () => {
+  it('offers no snooze for a task: s does nothing, and its row has no Snooze tool', async () => {
     const user = await mount(BOARD())
     row('Call the bank').focus()
     await user.keyboard('s')
-    const menu = await screen.findByRole('menu', { name: 'Snooze Call the bank' })
-    await user.click(within(menu).getByRole('menuitem', { name: /^Tomorrow/ }))
-    await waitFor(() => expect(sent('PATCH', /\/api\/todos\/today$/)[0]?.body.snoozedUntil).toBe(new Date(2026, 10, 10, 9, 0, 0).toISOString()))
-    await waitFor(() => expect(screen.queryByText('Call the bank')).toBeNull())
-    await user.click(await screen.findByRole('button', { name: /Undo/ }))
-    await waitFor(() => expect(last(sent('PATCH', /\/api\/todos\/today$/))?.body).toEqual({ snoozedUntil: null }))
-    expect(await screen.findByText('Call the bank')).toBeVisible()
-    // Undoing a snooze only wakes it: no "moved to To do" for a task that never moved.
-    expect(sent('POST', /\/move$/)).toHaveLength(0)
+    expect(screen.queryByRole('menu', { name: /Snooze/ })).toBeNull()
+    expect(within(row('Call the bank')).queryByRole('button', { name: /Snooze/ })).toBeNull()
+    expect(within(row('Order banner stands')).getByRole('button', { name: 'Snooze Order banner stands' })).toBeInTheDocument()
+    expect(sent('PATCH', /\/api\/todos\//)).toHaveLength(0)
   })
 
   it('adds from the quick-add line through the canonical route, reveals the row and keeps focus', async () => {
@@ -260,10 +253,10 @@ describe('Tasks page', () => {
     expect(input).toHaveValue('Something else')
   })
 
-  it('toggles the Snoozed and Completed folds with Space and Enter, and sends no move for the cursor’s task', async () => {
+  it('toggles the Completed fold with Space and Enter, and sends no move for the cursor’s task', async () => {
     const user = await mount(BOARD())
     row('Call the bank').focus()
-    for (const name of [/Snoozed/, /Completed/]) {
+    for (const name of [/Completed/]) {
       const head = screen.getByRole('button', { name })
       head.focus()
       await user.keyboard(' ')
@@ -289,18 +282,6 @@ describe('Tasks page', () => {
     await user.keyboard(' ')
     expect(within(row('Pay the invoice')).getByRole('checkbox', { name: 'Select Pay the invoice' })).toBeChecked()
     expect(screen.getByText('1 task selected')).toBeVisible()
-  })
-
-  it('leaves the open pane on its task when another row is snoozed from its hover tools', async () => {
-    const user = await mount(BOARD(), { sheet: { ...SHEET, items: [] } as SheetFeed })
-    await user.click(row('Call the bank'))
-    expect(await screen.findByRole('region', { name: 'Task: Call the bank' })).toBeVisible()
-    await user.click(within(row('Book flights')).getByRole('button', { name: 'Snooze Book flights' }))
-    await user.click(within(await screen.findByRole('menu', { name: 'Snooze Book flights' })).getByRole('menuitem', { name: /^Tomorrow/ }))
-    await waitFor(() => expect(screen.queryByText('Book flights')).toBeNull())
-    expect(screen.getByRole('region', { name: 'Task: Call the bank' })).toBeVisible()
-    // The toast store outlives the page: take this test's Undo toast away.
-    await user.click(await screen.findByRole('button', { name: 'Dismiss notification' }))
   })
 
   it('bulk Done never reopens a task that was already finished', async () => {
@@ -444,12 +425,13 @@ describe('Tasks page', () => {
   })
 
   it('takes the archive and bin counts from the board, never downloading the archive to count it', async () => {
-    const user = await mount(BOARD(), { counts: { archived: 158, snoozed: 1, deleted: 4 } })
+    const user = await mount(BOARD(), { counts: { archived: 158, deleted: 4 } })
     await user.click(screen.getByRole('button', { name: 'More' }))
     const menu = await screen.findByRole('menu', { name: 'Tasks' })
     expect(within(menu).getByRole('menuitem', { name: /Archive\s*158/ })).toBeVisible()
     expect(within(menu).getByRole('menuitem', { name: /Recycle bin\s*4/ })).toBeVisible()
-    expect(within(menu).getByRole('menuitem', { name: /Snoozed\s*1/ })).toBeVisible()
+    // Only sheet rows are snoozed now; none of them is.
+    expect(within(menu).getByRole('menuitem', { name: /Snoozed rows\s*0/ })).toBeVisible()
     expect(calls.some((call) => /archived=true|deleted=true/.test(call.url))).toBe(false)
   })
 
@@ -480,18 +462,6 @@ describe('Tasks page', () => {
     await waitFor(() => expect(row('Sort the garage')).toHaveFocus())
     await user.keyboard('k')
     expect(row('Sort the garage')).toHaveFocus()
-  })
-
-  it('keeps focus in the list after snoozing from the keyboard', async () => {
-    const user = await mount(BOARD(), { sheet: { ...SHEET, items: [] } as SheetFeed })
-    row('Call the bank').focus()
-    await user.keyboard('s')
-    await user.click(within(await screen.findByRole('menu', { name: 'Snooze Call the bank' })).getByRole('menuitem', { name: /^Tomorrow/ }))
-    await waitFor(() => expect(screen.queryByText('Call the bank')).toBeNull())
-    // The next row is the first of Overdue, below Today.
-    await waitFor(() => expect(row('Pay the invoice')).toHaveFocus())
-    await user.keyboard('x')
-    await waitFor(() => expect(sent('POST', /\/api\/todos\/late\/move$/)).toHaveLength(1))
   })
 
   it('keeps the cursor in place when d moves its row to another group: Today’s row to tomorrow leaves it on Overdue below', async () => {
@@ -549,7 +519,7 @@ describe('Tasks page', () => {
 
   it('opens an archived task read-only from the archive, with Unarchive', async () => {
     const old = task({ id: 'old', title: 'File the taxes', status: 'done', outcome: 'completed', completedAt: '2026-11-02T15:00:00.000Z', archivedAt: '2026-11-02T18:00:00.000Z' })
-    const user = await mount(BOARD(), { counts: { archived: 1, snoozed: 1, deleted: 0 }, archived: [old] })
+    const user = await mount(BOARD(), { counts: { archived: 1, deleted: 0 }, archived: [old] })
     await user.click(screen.getByRole('button', { name: 'More' }))
     await user.click(within(await screen.findByRole('menu', { name: 'Tasks' })).getByRole('menuitem', { name: /Archive/ }))
     await user.click(await screen.findByRole('button', { name: 'File the taxes' }))

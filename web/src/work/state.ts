@@ -28,7 +28,7 @@ const linkT3Thread = announcing('work', todoApi.linkT3Thread)
 const unlinkT3Thread = announcing('work', todoApi.unlinkT3Thread)
 
 export interface WorkState {
-  /** Local tasks on the board (open, done and snoozed) plus sheet rows, by ref. */
+  /** Local tasks on the board (open and done) plus sheet rows, by ref. */
   tasks: WorkTask[]
   /** The sheet's display name, when one is set up. */
   sheetName: string
@@ -298,15 +298,10 @@ export async function reopenTask(ref: string) {
   }
 }
 
-/** Snooze a task until `until`, or wake it with null; Undo puts the old snooze back. */
+/** Snooze a sheet row until `until` (for the owner only), or wake it with null. Tasks are not snoozed. */
 export async function snoozeTask(ref: string, until: Date | null) {
-  if (state.tasks.find((t) => t.ref === ref)?.kind === 'sheet') { await markSheet(ref, until ? 'snoozed' : null, until); return }
-  const before = state.tasks.find((t) => t.ref === ref)?.todo
-  if (!before) return
-  const saved = await updateTask(ref, { snoozedUntil: until ? until.toISOString() : null })
-  if (saved && until) {
-    pushToast(`Snoozed until ${wakeLabel(until, new Date())}`, 'info', { action: { label: 'Undo', onClick: () => { void updateTask(ref, { snoozedUntil: before.snoozedUntil }) } } })
-  }
+  if (state.tasks.find((t) => t.ref === ref)?.kind !== 'sheet') return
+  await markSheet(ref, until ? 'snoozed' : null, until)
 }
 
 /** Move a local task to the recycle bin, with Undo. */

@@ -1,5 +1,5 @@
 // Which snooze options the web's menus offer right now. Chats read Settings → Chat ›
-// Snooze options from the chat store's settings; tasks read Settings → Tasks › Snooze
+// Snooze options from the chat store's settings; sheet rows read Settings → Tasks › Snooze
 // options from the task preferences, fetched on first use and replaced when that pane
 // saves. Both are read again whenever the page wakes (onChatWake), so a list edited on the
 // phone reaches an open tab, and a task read that failed is tried again by the next menu

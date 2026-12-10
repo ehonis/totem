@@ -150,7 +150,7 @@ function RetentionSection({ onAuthError }: { onAuthError: () => void }) {
   )
 }
 
-/** Settings -> Tasks › Snooze options: every task's and sheet row's snooze menu. */
+/** Settings → Tasks › Snooze options: a sheet row’s snooze menu (tasks are not snoozed). */
 function SnoozeSection({ onAuthError }: { onAuthError: () => void }) {
   const [saved, setSaved] = useState<unknown>(undefined)
   const [error, setError] = useState('')
@@ -177,7 +177,7 @@ function SnoozeSection({ onAuthError }: { onAuthError: () => void }) {
               setTaskSnoozePresets(next)
             } catch (e) { fail(e); throw e }
           }}
-          description="Choices in every task’s and sheet row’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
+          description="Choices in a sheet row’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
         />
       )}
     </SettingsSection>

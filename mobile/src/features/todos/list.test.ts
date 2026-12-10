@@ -18,7 +18,7 @@ import { UNDO_MS, UNDO_READER_MS, once, undoLineTimeout, undoText } from './undo
 import { freshRead } from './freshRead.ts'
 import { askOncePerKey, createIssueStatesLoader, readIssueLink, sameStates, shouldAskIssueState } from './issueLink.ts'
 import {
-  afterDone, byWake, doneToday, morningSnooze, moveBeside, nextWake, rolledOccurrence, rollsOnCompletion, wakeLabel,
+  afterDone, doneToday, morningSnooze, moveBeside, rolledOccurrence, rollsOnCompletion, wakeLabel,
 } from './board.ts'
 
 const NOW = new Date(2026, 10, 4, 10, 0, 0) // Wed 4 Nov 2026, 10:00 local
@@ -31,7 +31,7 @@ function todo(fields = {}) {
   seq += 1
   return {
     id: fields.id ?? `t${seq}`, title: `Task ${seq}`, description: '', area: 'Personal', ventureTag: null,
-    status: 'todo', priority: 1, dueDate: null, recurrence: null, snoozedUntil: null, position: seq * 1024,
+    status: 'todo', priority: 1, dueDate: null, recurrence: null, position: seq * 1024,
     createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', completedAt: null, outcome: null,
     archivedAt: null, deletedAt: null, tags: [], notes: [], relations: [], lists: [], externalLinks: [], issueLink: null,
     syncState: { status: 'idle', pending: 0, conflicts: 0, exhausted: 0, missing: false, lastSuccessAt: null, lastError: null },
@@ -82,12 +82,11 @@ test('no Doing group: a "doing" task from an old cached answer is an open task w
   assert.ok(!rows.some((r) => r.kind === 'header' && /doing/i.test(r.title)))
 })
 
-test('snoozed, binned and archived tasks are not drawn even from a stale copy', () => {
+test('binned and archived tasks are not drawn even from a stale copy', () => {
   const rows = listRows([
-    todo({ id: 'asleep', snoozedUntil: new Date(2026, 10, 5).toISOString() }), todo({ id: 'bin', deletedAt: '2026-11-03T00:00:00Z' }),
-    todo({ id: 'arch', archivedAt: '2026-11-03T00:00:00Z' }), todo({ id: 'woke', snoozedUntil: new Date(2026, 10, 3).toISOString() }),
+    todo({ id: 'bin', deletedAt: '2026-11-03T00:00:00Z' }), todo({ id: 'arch', archivedAt: '2026-11-03T00:00:00Z' }), todo({ id: 'open' }),
   ], [], opts())
-  assert.deepEqual(shape(rows), ['<clear today>', '[No date 1]', 'nodate:woke'])
+  assert.deepEqual(shape(rows), ['<clear today>', '[No date 1]', 'nodate:open'])
 })
 
 test('Completed opens newest first, capped with a "more" row and the archive below', () => {
@@ -117,7 +116,6 @@ test('"N left today" counts open tasks and sheet rows due today or late, nothing
   const tasks = [
     todo({ dueDate: '2026-11-04' }), todo({ dueDate: '2026-10-30' }), todo({ dueDate: '2026-11-05' }), todo(),
     todo({ dueDate: '2026-11-04', status: 'done', completedAt: '2026-11-04T09:00:00Z' }),
-    todo({ dueDate: '2026-11-04', snoozedUntil: new Date(2026, 10, 4, 18).toISOString() }),
   ]
   assert.equal(leftToday(tasks, [row({ dueDate: '2026-11-04' }), row({ dueDate: '2026-11-08' })], NOW), 3)
   assert.equal(leftToday([], [], NOW), 0)
@@ -349,11 +347,10 @@ test('moveBeside puts a task just before or after the card it passes, across hid
   assert.equal(moveBeside(ids, 'a', 'a', 1), null)
 })
 
-test('the inline Undo line: words for complete, snooze, not doing and delete, and no Undo for a rolled repeat', () => {
+test('the inline Undo line: words for complete, not doing and delete, and no Undo for a rolled repeat', () => {
   assert.deepEqual(undoText('done', { title: 'Call the bank' }, { followUp: { kind: 'undo' } }), { text: 'Done: “Call the bank”', undoable: true })
   assert.deepEqual(undoText('done', { title: 'Weekly review' }, { followUp: { kind: 'next', dueDate: null } }), { text: 'Done: “Weekly review”', undoable: false })
   assert.equal(undoText('done', { title: 'Weekly review' }, { followUp: { kind: 'next', dueDate: '2026-11-15' } }).undoable, false)
-  assert.deepEqual(undoText('snooze', { title: 'x' }, { until: 'tomorrow 9:00 AM' }), { text: 'Snoozed until tomorrow 9:00 AM', undoable: true })
   assert.deepEqual(undoText('notDoing', { title: 'x' }), { text: 'Not doing “x”', undoable: true })
   assert.deepEqual(undoText('delete', { title: 'x' }), { text: '“x” moved to the recycle bin', undoable: true })
   assert.match(undoText('done', { title: 'y'.repeat(60) }).text, /…”$/)
@@ -520,11 +517,7 @@ test('done today counts finished work from today only, and not "not doing"', () 
   assert.equal(doneToday(tasks, NOW), 1)
 })
 
-test('next wake and wake labels', () => {
-  const a = { id: 'a', snoozedUntil: new Date(2026, 10, 5, 9).toISOString() }
-  const b = { id: 'b', snoozedUntil: new Date(2026, 10, 4, 18).toISOString() }
-  assert.equal(nextWake([a, b], NOW)?.getTime(), new Date(2026, 10, 4, 18).getTime())
-  assert.deepEqual(byWake([a, b]).map((t) => t.id), ['b', 'a'])
+test('wake labels for snoozed sheet rows', () => {
   assert.match(wakeLabel(new Date(2026, 10, 5, 9), NOW), /^tomorrow /)
 })
 

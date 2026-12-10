@@ -155,26 +155,23 @@ const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 const finishedAt = (todo: Pick<Todo, 'completedAt' | 'updatedAt'>) => todo.completedAt ?? todo.updatedAt
 
-/** Whether a task is out of the list for now: binned, archived, or snoozed past `now`. */
-function setAside(todo: Todo, now: Date) {
-  if (todo.deletedAt || todo.archivedAt) return true
-  if (!todo.snoozedUntil) return false
-  const until = new Date(todo.snoozedUntil).getTime()
-  return !Number.isNaN(until) && until > now.getTime()
+/** Whether a task is out of the list: binned or archived. (Tasks are not snoozed; a due date says when.) */
+function setAside(todo: Todo) {
+  return Boolean(todo.deletedAt || todo.archivedAt)
 }
 
 /**
  * What needs doing, grouped Today, Overdue, Upcoming, No date, with the sheet's open
  * rows mixed in by the same rules, and finished tasks apart. Today is the local
- * calendar day of `now`. The caller filters (search, scope); binned, archived and
- * still-snoozed tasks are left out here too, so a stale copy cannot draw them.
+ * calendar day of `now`. The caller filters (search, scope); binned and archived
+ * tasks are left out here too, so a stale copy cannot draw them.
  */
 export function buildList(todos: readonly Todo[], sheet: readonly SheetItem[], opts: { now: Date }): TaskList {
   const today = dateKey(opts.now)
   const buckets: Record<SectionKey, ListItem[]> = { overdue: [], today: [], upcoming: [], nodate: [] }
   const completed: Todo[] = []
   for (const todo of todos) {
-    if (setAside(todo, opts.now)) continue
+    if (setAside(todo)) continue
     if (todo.status === 'done') completed.push(todo)
     else buckets[sectionFor(todo.dueDate, today)].push({ kind: 'task', todo })
   }
@@ -259,24 +256,6 @@ export function completedRows<Section extends string, Tone extends string>(done:
 export function doneToday(todos: readonly Pick<Todo, 'status' | 'outcome' | 'completedAt'>[], now: Date) {
   const today = dayKey(now)
   return todos.filter((todo) => todo.status === 'done' && todo.outcome !== 'not_doing' && !!todo.completedAt && dayKey(new Date(todo.completedAt)) === today).length
-}
-
-/** When the first snoozed task comes back, if any is still asleep. */
-export function nextWake(snoozed: readonly Pick<Todo, 'snoozedUntil'>[], now: Date): Date | null {
-  let soonest: number | null = null
-  for (const todo of snoozed) {
-    if (!todo.snoozedUntil) continue
-    const at = new Date(todo.snoozedUntil).getTime()
-    if (Number.isNaN(at) || at <= now.getTime()) continue
-    if (soonest === null || at < soonest) soonest = at
-  }
-  return soonest === null ? null : new Date(soonest)
-}
-
-/** Snoozed tasks, the soonest back first. */
-export function byWake<T extends Pick<Todo, 'snoozedUntil' | 'id'>>(snoozed: readonly T[]): T[] {
-  const at = (todo: T) => (todo.snoozedUntil ? new Date(todo.snoozedUntil).getTime() : Number.POSITIVE_INFINITY)
-  return [...snoozed].sort((a, b) => at(a) - at(b) || a.id.localeCompare(b.id))
 }
 
 /** "6:00 PM" today, "tomorrow 9:00 AM", "Mon 9:00 AM" within the week, "Nov 12" after: read mid-sentence ("Back …", "Snoozed until …"). */

@@ -21,7 +21,7 @@ import { T3Threads } from './T3Threads'
 import './work.css'
 
 // A task's card, T3 Code's thread card for a task: the check circle and title, one
-// row per setting with a dropdown (folder, due day, priority, repeat, snooze), its
+// row per setting with a dropdown (folder, due day, priority, repeat; snooze on a sheet row), its
 // description, the chats working on it and the way to the Tasks page. Every change
 // saves at once, through the same store the chats panel reads, and the Tasks page
 // reads it again (todos/bus.ts). A sheet row shows read-only, but can be filed.
@@ -190,7 +190,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
   const title = useDraft(task.title, (next) => { if (todo && next.trim() && next.trim() !== todo.title) void updateTask(task.ref, { title: next.trim() }) })
   const description = useDraft(todo?.description ?? '', (next) => { if (todo && next !== todo.description) void updateTask(task.ref, { description: next }) })
   const snoozeable = snoozeSubject(task)
-  const snoozed = Boolean(snoozeable.snoozedUntil && new Date(snoozeable.snoozedUntil) > now)
+  const snoozed = Boolean(snoozeable?.snoozedUntil && new Date(snoozeable.snoozedUntil) > now)
   // Grows with its text (field-sizing is Chromium-only; the desktop app is WebKit).
   const titleBox = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
@@ -259,11 +259,6 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
                 <CardRow icon={IconRepeat} label="Repeat">
                   <ValueButton empty={!todo.recurrence} onClick={open('repeat')} text={todo.recurrence ? `Every ${repeatWords(todo.recurrence).replace(/^every /, '')}` : 'Does not repeat'} />
                 </CardRow>
-                {!task.done && (
-                  <CardRow icon={IconZzz} label="Snooze">
-                    <ValueButton empty={!snoozed} onClick={open('snooze')} text={snoozed ? `Until ${wakeLabel(new Date(todo.snoozedUntil!), now)}` : 'Not snoozed'} />
-                  </CardRow>
-                )}
               </>
             ) : sheet && (
               <>
@@ -272,7 +267,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
                 {(sheet.status || task.done) && <CardRow icon={IconCircle} label="Status"><span className="wk-card-static">{task.done ? `Done for you${sheet.status ? ` (${sheet.status} on the sheet)` : ''}` : sheet.status}</span></CardRow>}
                 {!task.done && (
                   <CardRow icon={IconZzz} label="Snooze">
-                    <ValueButton empty={!snoozed} onClick={open('snooze')} text={snoozed ? `Until ${wakeLabel(new Date(snoozeable.snoozedUntil!), now)}` : 'Not snoozed'} />
+                    <ValueButton empty={!snoozed} onClick={open('snooze')} text={snoozed ? `Until ${wakeLabel(new Date(snoozeable!.snoozedUntil!), now)}` : 'Not snoozed'} />
                   </CardRow>
                 )}
               </>
@@ -311,7 +306,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
       {todo && menu?.kind === 'due' && <DueMenu anchor={menu.anchor} now={now} dueDate={todo.dueDate} dueWhen={todo.dueWhen} status={todo.status} title={todo.title} idKey={`card-${todo.id}`} onClose={() => setMenu(null)} onDue={(due) => void updateTask(task.ref, due)} />}
       {todo && menu?.kind === 'priority' && <PriorityMenu anchor={menu.anchor} priority={todo.priority} title={todo.title} onClose={() => setMenu(null)} onPriority={(priority) => void updateTask(task.ref, { priority })} />}
       {todo && menu?.kind === 'repeat' && <RepeatMenu anchor={menu.anchor} recurrence={todo.recurrence} title={todo.title} onClose={() => setMenu(null)} onRepeat={(recurrence) => void updateTask(task.ref, { recurrence })} />}
-      {menu?.kind === 'snooze' && <SnoozeMenu anchor={menu.anchor} now={now} todo={snoozeable} onClose={() => setMenu(null)} onSnooze={(until) => void snoozeTask(task.ref, until)} onWake={() => void snoozeTask(task.ref, null)} />}
+      {menu?.kind === 'snooze' && snoozeable && <SnoozeMenu anchor={menu.anchor} now={now} todo={snoozeable} onClose={() => setMenu(null)} onSnooze={(until) => void snoozeTask(task.ref, until)} onWake={() => void snoozeTask(task.ref, null)} />}
     </div>
   )
 }

@@ -1,8 +1,8 @@
 // The list's optimistic card actions (web/src/todos/TodoBoard.tsx move, reorder,
-// snooze, reschedule, notDoing, setPriority, remove), over an API and a store handed in
+// reschedule, notDoing, setPriority, remove), over an API and a store handed in
 // (boardActions.ts hands in the real ones; list.test.ts hands in fakes). Each one
 // changes the card first and puts it back if the bridge refuses, and resolves true once
-// the bridge kept it, so the page can offer Undo. The undos (putBack, wake, restore) go
+// the bridge kept it, so the page can offer Undo. The undos (putBack, restore) go
 // through the same routes in reverse. A move never changes a card's position (the
 // bridge's move does not either), so a card that is finished or reopened comes back
 // where it was. No React Native here.
@@ -20,8 +20,6 @@ export interface BoardStore {
   todos: () => Todo[]
   setTodos: (next: Todo[] | ((current: Todo[]) => Todo[])) => void
   loadBoard: () => Promise<void>
-  snoozeTodo: (id: string, until: string) => Promise<unknown>
-  wakeTodo: (id: string) => Promise<unknown>
   removeTodo: (id: string) => Promise<unknown>
   restoreTodo: (id: string) => Promise<unknown>
 }
@@ -100,18 +98,6 @@ export function createBoardActions(api: BoardApi, store: BoardStore, setError: (
     catch (cause) { store.setTodos(before); setError(message(cause, 'Order could not be saved.')) }
   }
 
-  async function snooze(todo: Todo, until: string): Promise<boolean> {
-    setError('')
-    try { await store.snoozeTodo(todo.id, until); return true }
-    catch (cause) { setError(message(cause, 'Snooze could not be saved.')); return false }
-  }
-
-  async function wake(todo: Pick<Todo, 'id'>): Promise<boolean> {
-    setError('')
-    try { await store.wakeTodo(todo.id); return true }
-    catch (cause) { setError(message(cause, 'Task could not be woken.')); return false }
-  }
-
   /** A field changed in place (due date, priority): the card stays where it is drawn. */
   async function patch(todo: Todo, fields: TodoPatch, fallback: string) {
     const before = store.todos().find((item) => item.id === todo.id) ?? todo
@@ -121,7 +107,7 @@ export function createBoardActions(api: BoardApi, store: BoardStore, setError: (
     catch (cause) { restoreCard(before); setError(message(cause, fallback)) }
   }
 
-  // Rescheduling keeps the card on the list, unlike snooze: it is just answerable later.
+  // Rescheduling keeps the card on the list: it is just answerable later.
   const reschedule = (todo: Todo, dueDate: string | null) => patch(todo, { dueDate }, 'Due date could not be saved.')
   const setPriority = (todo: Todo, priority: Todo['priority']) => patch(todo, { priority }, 'Priority could not be saved.')
 
@@ -156,5 +142,5 @@ export function createBoardActions(api: BoardApi, store: BoardStore, setError: (
     catch (cause) { setError(message(cause, 'Task could not be restored.')); return false }
   }
 
-  return { move, putBack, reorder, snooze, wake, reschedule, notDoing, setPriority, remove, restore }
+  return { move, putBack, reorder, reschedule, notDoing, setPriority, remove, restore }
 }

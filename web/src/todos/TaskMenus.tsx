@@ -1,5 +1,6 @@
-// The three menus a task row, a shortcut (s, d, p) and the detail pane share, so a
-// task is snoozed, rescheduled or reprioritised the same way from every door.
+// The menus a task row, a shortcut (d, p) and the detail pane share, so a task is
+// rescheduled or reprioritised the same way from every door, and a sheet row is
+// snoozed (for the owner only) the same way wherever it is listed.
 import React, { useState } from 'react'
 import { Hi, ArrowUturnLeftIcon, CalendarDaysIcon, FlagIcon, SunIcon } from '../icons'
 import Menu, { type Flyout, type MenuEntry } from './Menu'
@@ -9,6 +10,7 @@ import { pushError } from '../toast'
 import { useTaskSnoozePresets } from '../snooze/settings'
 import { wakeLabel } from './board'
 import { priorityLabel, type DueWhen, type Todo } from './types'
+import type { SnoozeSubject } from '../work/groups'
 import { DUE_WHEN_ICON } from './taskIcons'
 import { repeatWords } from './TaskRow'
 
@@ -24,8 +26,8 @@ interface Common {
 const realClock = () => new Date()
 
 export function SnoozeMenu({ todo, anchor, point, flyout, onClose, now, clock = realClock, onSnooze, onWake }: Common & {
-  /** A task, or anything snoozed like one (a sheet row, work/groups.ts snoozeSubject). */
-  todo: Pick<Todo, 'id' | 'title' | 'dueDate' | 'snoozedUntil'>
+  /** A sheet row (work/groups.ts snoozeSubject); tasks are not snoozed. */
+  todo: SnoozeSubject
   /**
    * The time now, read as the menu opens and again on the pick. `now` is the page's minute tick,
    * which can be a minute old: a menu built from it offered 1:00 PM at 1:00:40 and snoozed into

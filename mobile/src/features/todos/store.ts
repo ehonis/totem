@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react'
 import {
   deleteBoardTodo, fileSheetRow as fileSheetRowApi, getIssueStates, markSheetRow, getSheetFeed, getTodoBoard, getTodoPreferences, isAccountChanged, peekTodoBoard, peekTodoPreferences,
-  restoreBoardTodo, updateBoardTodo,
+  restoreBoardTodo,
 } from '../../lib/api'
 import type { IssueState, SheetFeed, Todo, TodoPreferences } from '../../lib/todos/types'
 import { withSheetMark } from '../../lib/todos/board.ts'
@@ -15,7 +15,6 @@ import { readUntilStable } from './readUntilStable'
 
 export interface BoardState {
   todos: Todo[]
-  snoozed: Todo[]
   deleted: Todo[]
   // The archive is counted on every load but only fetched when it is opened: it grows
   // without bound, and the board does not need 158 finished tasks to render.
@@ -40,7 +39,7 @@ export interface BoardState {
 }
 
 let state: BoardState = {
-  todos: [], snoozed: [], deleted: [], archive: null, archiveCount: 0, archivedCompletions: [], archiveLoading: false, archiveError: null,
+  todos: [], deleted: [], archive: null, archiveCount: 0, archivedCompletions: [], archiveLoading: false, archiveError: null,
   preferences: { autoArchiveDays: null, autoArchiveAt: null, recyclePurgeDays: null },
   loading: false, loaded: false, error: '', createdId: null,
   sheet: null, sheetError: '', issueStates: {},
@@ -60,21 +59,20 @@ export function useBoard(): BoardState {
 
 export const getBoard = () => state
 
-/** Settings → Tasks saved its snooze options: every task menu offers them at once. */
+/** Settings → Tasks saved its snooze options: every sheet row's menu offers them at once. */
 export function setTaskPreferences(preferences: TodoPreferences) {
   // A board read already out answers with the preferences from before this save: read again instead.
   wrote()
   set({ preferences })
 }
 
-/** The board as the GET cache last saw it (loadBoard's five reads), if it holds all of it. */
+/** The board as the GET cache last saw it (loadBoard's four reads), if it holds all of it. */
 function cachedBoard(): Partial<BoardState> | null {
-  const active = peekTodoBoard({ snoozed: false }), sleeping = peekTodoBoard({ snoozed: true })
-  const recycle = peekTodoBoard({ deleted: true }), archived = peekTodoBoard({ archived: true })
+  const active = peekTodoBoard(), recycle = peekTodoBoard({ deleted: true }), archived = peekTodoBoard({ archived: true })
   const prefs = peekTodoPreferences()
-  if (!active || !sleeping || !recycle || !archived || !prefs) return null
+  if (!active || !recycle || !archived || !prefs) return null
   return {
-    todos: active.todos, snoozed: sleeping.todos, deleted: recycle.todos,
+    todos: active.todos, deleted: recycle.todos,
     archiveCount: archived.todos.length, archivedCompletions: completions(archived.todos), preferences: prefs.preferences, loaded: true,
   }
 }
@@ -88,17 +86,16 @@ let writes = 0
 const wrote = () => { writes += 1 }
 
 const fetchBoard = () => Promise.all([
-  getTodoBoard({ snoozed: false }), getTodoBoard({ snoozed: true }),
-  getTodoBoard({ deleted: true }), getTodoBoard({ archived: true }), getTodoPreferences(),
+  getTodoBoard(), getTodoBoard({ deleted: true }), getTodoBoard({ archived: true }), getTodoPreferences(),
 ])
 
 async function readBoard(): Promise<void> {
   const cached = state.loaded ? null : cachedBoard()
   set({ ...cached, loading: true, error: '' })
   try {
-    await readUntilStable(fetchBoard, () => writes, ([active, sleeping, recycle, archived, prefs], stale) => {
+    await readUntilStable(fetchBoard, () => writes, ([active, recycle, archived, prefs], stale) => {
       set((current) => ({
-        todos: active.todos, snoozed: sleeping.todos, deleted: recycle.todos,
+        todos: active.todos, deleted: recycle.todos,
         archiveCount: archived.todos.length, archivedCompletions: completions(archived.todos),
         archive: current.archive && archived.todos,
         preferences: prefs.preferences, loaded: true,
@@ -130,7 +127,7 @@ export function acceptTodo(next: Todo) {
   wrote()
   const swap = (list: Todo[]) => list.map((item) => (item.id === next.id ? next : item))
   set((current) => ({
-    todos: swap(current.todos), snoozed: swap(current.snoozed), deleted: swap(current.deleted),
+    todos: swap(current.todos), deleted: swap(current.deleted),
     archive: current.archive && swap(current.archive),
   }))
 }
@@ -147,23 +144,8 @@ export function clearCreated() {
 
 export function findTodo(id: string): Todo | undefined {
   return state.todos.find((t) => t.id === id)
-    ?? state.snoozed.find((t) => t.id === id)
     ?? state.archive?.find((t) => t.id === id)
     ?? state.deleted.find((t) => t.id === id)
-}
-
-export async function snoozeTodo(id: string, until: string) {
-  const original = state.todos.find((todo) => todo.id === id)
-  setTodos((current) => current.filter((todo) => todo.id !== id))
-  try {
-    const { todo } = await updateBoardTodo(id, { snoozedUntil: until })
-    // A read that landed between the optimistic step and this reply may have put it back on the board: take it off again.
-    wrote(); set((current) => ({ todos: current.todos.filter((item) => item.id !== id), snoozed: [todo, ...current.snoozed.filter((item) => item.id !== id)] }))
-    return todo as Todo
-  } catch (cause) {
-    if (original) setTodos((current) => (current.some((todo) => todo.id === id) ? current : [...current, original]))
-    throw cause
-  }
 }
 
 export async function removeTodo(id: string) {
@@ -179,52 +161,21 @@ export async function removeTodo(id: string) {
   }
 }
 
-/** Un-snooze: back on the board now (the same PATCH the detail sheet sends with no snooze time). */
-export async function wakeTodo(id: string) {
-  wrote()
-  const original = state.snoozed.find((todo) => todo.id === id)
-  set((current) => ({
-    snoozed: current.snoozed.filter((todo) => todo.id !== id),
-    todos: original && !current.todos.some((todo) => todo.id === id) ? [...current.todos, { ...original, snoozedUntil: null }] : current.todos,
-  }))
-  try {
-    const { todo } = await updateBoardTodo(id, { snoozedUntil: null })
-    wrote()
-    set((current) => ({
-      snoozed: current.snoozed.filter((item) => item.id !== id),
-      todos: current.todos.some((item) => item.id === id) ? current.todos.map((item) => (item.id === id ? todo : item)) : [...current.todos, todo],
-    }))
-    return todo as Todo
-  } catch (cause) {
-    if (original) {
-      wrote()
-      set((current) => ({
-        todos: current.todos.filter((todo) => todo.id !== id),
-        snoozed: current.snoozed.some((todo) => todo.id === id) ? current.snoozed : [original, ...current.snoozed],
-      }))
-    }
-    throw cause
-  }
-}
-
 /** Out of the recycle bin and back where it was (the Undo after a delete, and the bin's Restore). */
 export async function restoreTodo(id: string) {
   wrote()
   const original = state.deleted.find((todo) => todo.id === id)
   set((current) => ({
     deleted: current.deleted.filter((todo) => todo.id !== id),
-    todos: original && !original.snoozedUntil && !current.todos.some((todo) => todo.id === id) ? [...current.todos, { ...original, deletedAt: null }] : current.todos,
+    todos: original && !current.todos.some((todo) => todo.id === id) ? [...current.todos, { ...original, deletedAt: null }] : current.todos,
   }))
   try {
     const { todo } = await restoreBoardTodo(id)
-    // Onto the shelf the bridge now lists it on (a restored task may still be snoozed), and off the bin,
-    // whatever a read that landed in between left there.
-    const asleep = !!todo.snoozedUntil && new Date(todo.snoozedUntil).getTime() > Date.now()
+    // Onto the board and off the bin, whatever a read that landed in between left there.
     wrote()
     set((current) => ({
       deleted: current.deleted.filter((item) => item.id !== id),
-      todos: asleep ? current.todos.filter((item) => item.id !== id) : [...current.todos.filter((item) => item.id !== id), todo],
-      snoozed: asleep ? [todo, ...current.snoozed.filter((item) => item.id !== id)] : current.snoozed.filter((item) => item.id !== id),
+      todos: [...current.todos.filter((item) => item.id !== id), todo],
     }))
     return todo as Todo
   } catch (cause) {

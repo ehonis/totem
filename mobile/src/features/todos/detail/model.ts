@@ -24,7 +24,7 @@ const parses = (value: string | null | undefined): value is string => Boolean(va
 
 /**
  * What has happened to the task, oldest first: created, finished (or set aside),
- * snoozed, archived, binned, last synced. "Edited" joins only when it says
+ * archived, binned, last synced. "Edited" joins only when it says
  * something the other lines do not (a save more than a minute after the last event).
  */
 export function historyRows(todo: Todo): HistoryRow[] {

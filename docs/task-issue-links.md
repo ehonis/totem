@@ -86,9 +86,9 @@ beat), and a finished one reopens from its circle, its swipe or its menu.
 
 ## Board additions
 
-- `GET /api/todos/board` (any query) adds `counts: { archived, snoozed, deleted }`, counted in
-  SQL over the whole database, whatever the query: archived (archived and not deleted), snoozed
-  (neither archived nor deleted, snoozed past now, open or done), deleted (the recycle bin).
+- `GET /api/todos/board` (any query) adds `counts: { archived, deleted }`, counted in SQL over
+  the whole database, whatever the query: archived (archived and not deleted), deleted (the
+  recycle bin). Tasks are not snoozed any more (`docs/tasks.md`).
   A `status` filter of `doing` reads as `todo`; a status that never existed is a 400.
 - `POST /api/todos/board` creates a task and answers `{ todo }` in the board's own shape.
   `createBoardTodo` in `web/src/api.ts` and `mobile/src/lib/api.ts` uses it. `POST /api/todos`

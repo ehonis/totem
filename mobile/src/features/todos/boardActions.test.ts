@@ -11,7 +11,7 @@ function todo(fields = {}) {
   seq += 1
   return {
     id: `t${seq}`, title: `Task ${seq}`, description: '', area: 'Personal', ventureTag: null, status: 'todo', priority: 1,
-    dueDate: null, recurrence: null, snoozedUntil: null, position: seq * 1024, createdAt: '2026-11-01T00:00:00.000Z',
+    dueDate: null, recurrence: null, position: seq * 1024, createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z', completedAt: null, outcome: null, archivedAt: null, deletedAt: null, tags: [], notes: [],
     relations: [], lists: [], externalLinks: [], issueLink: null,
     syncState: { status: 'idle', pending: 0, conflicts: 0, exhausted: 0, missing: false, lastSuccessAt: null, lastError: null },
@@ -41,7 +41,7 @@ function setup(tasks, { refuse = false } = {}) {
     todos: () => list,
     setTodos: (next) => { list = typeof next === 'function' ? next(list) : next },
     loadBoard: async () => { calls.push(['load']) },
-    snoozeTodo: async () => {}, wakeTodo: async () => {}, removeTodo: async () => {},
+    removeTodo: async () => {},
     restoreTodo: async (id) => { calls.push(['restore', id]); if (calls.filter((c) => c[0] === 'restore').length > 1) throw new Error('Task is not in the recycle bin.') },
   }
   const actions = createBoardActions(api, store, (message) => { if (message) errors.push(message) })

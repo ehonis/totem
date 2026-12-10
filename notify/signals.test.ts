@@ -147,7 +147,7 @@ test('a metric with too little data says nothing rather than guessing', () => {
 const NOW_TASKS = at('2026-09-15 07:15')
 const task = (over) => ({
   id: 't1', title: 'a task', status: 'todo', area: 'Personal', ventureTag: null,
-  dueDate: null, snoozedUntil: null, completedAt: null, archivedAt: null, deletedAt: null,
+  dueDate: null, completedAt: null, archivedAt: null, deletedAt: null,
   ...over,
 })
 
@@ -192,20 +192,6 @@ test('done, archived and deleted tasks are not due today', () => {
     now: NOW_TASKS, tz: TZ,
   })
   assert.deepEqual(facts, [])
-})
-
-test('a snoozed task is not nudged about — he already said not now', () => {
-  const snoozed = taskFacts({
-    tasks: [task({ dueDate: '2026-09-15', snoozedUntil: '2026-09-20T09:00:00Z' })],
-    now: NOW_TASKS, tz: TZ,
-  })
-  assert.deepEqual(snoozed, [])
-  // Once the snooze has run out it counts again.
-  const woken = taskFacts({
-    tasks: [task({ dueDate: '2026-09-15', snoozedUntil: '2026-09-14T09:00:00Z' })],
-    now: NOW_TASKS, tz: TZ,
-  })
-  assert.equal(woken.length, 1)
 })
 
 test('one day late is ordinary life; two days is overdue', () => {

@@ -663,6 +663,18 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
   background: none; color: var(--vc-faint); cursor: pointer;
 }
 .vc-newtask button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+/* The due chip: its label opens the due menu ("Add date" while none is set); its × clears. */
+.vc-newtask-chip.due { padding-left: 0; }
+.vc-newtask-chip.due:not(:has(button + button)) { padding-right: 0; }
+.vc-newtask .vc-newtask-pick {
+  display: inline-flex; align-items: center; gap: 5px; width: auto; height: 22px; padding: 0 8px; border-radius: 999px;
+  color: var(--text); font: inherit;
+}
+.vc-newtask .vc-newtask-pick:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.vc-newtask .vc-newtask-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vc-newtask-chip.due:has(button + button) .vc-newtask-pick { padding-right: 2px; }
+.vc-newtask-chip.due.no-date { background: none; box-shadow: inset 0 0 0 1px var(--vc-line, color-mix(in srgb, var(--text) 16%, transparent)); }
+.vc-newtask-chip.due.no-date .vc-newtask-pick { color: var(--vc-soft); }
 /* `$pin` / `$snooze` picked for a new chat: named above the box until it is sent. */
 .vc-start-opts { padding: 2px 4px 6px; }
 .vc-newtask-help { margin-left: auto; color: var(--vc-faint); }

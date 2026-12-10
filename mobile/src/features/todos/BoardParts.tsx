@@ -1,5 +1,5 @@
 // The pieces of the Tasks page between the cards: the status line (left today, done
-// today, the snoozed chip), section headings, the "all clear" note, the task sheet's
+// today, the snoozed sheet rows chip), section headings, the "all clear" note, the task sheet's
 // one quiet line, the archive link, the loading skeleton and the empty states.
 import React, { useEffect, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -63,7 +63,7 @@ export function StatusLine({ ready, leftToday, doneToday, snoozed, nextWake, onS
       ) : <View />}
       {snoozed ? (
         <Press haptic onPress={onSnoozed} style={st.snoozed} hitSlop={6} accessibilityRole="button"
-          accessibilityLabel={`${snoozed} snoozed${nextWake ? `, next back ${nextWake}` : ''}. Opens the snoozed tasks`}>
+          accessibilityLabel={`${snoozed} snoozed${nextWake ? `, next back ${nextWake}` : ''}. Opens the snoozed rows`}>
           <IconZzz size={14} color={colors.muted} strokeWidth={2} />
           <T size={12.5} muted numberOfLines={1}>
             {`${snoozed.toLocaleString()} snoozed`}

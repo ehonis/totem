@@ -15,7 +15,7 @@ import { priorityLabel, type IssueState, type SheetHiddenItem, type SheetItem, t
 import { FolderChip } from '../work/FolderField'
 import { DUE_WHEN_ICON, FlagSolidIcon, IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon } from './taskIcons'
 
-/** Where a row is drawn: a due group, the snoozed fold, or Completed. */
+/** Where a row is drawn: a due group, the snoozed fold (sheet rows), or Completed. */
 export type RowPlace = SectionKey | 'snoozed' | 'completed'
 
 /** The due words a row needs, given the group it is in (format.ts dueMark); none under No date or Completed. */
@@ -82,7 +82,7 @@ export function TaskRow({
   onToggle: () => void
   onSelect: () => void
   /** A hover tool was pressed: open that menu against it. */
-  onTools: (menu: 'snooze' | 'due', anchor: HTMLElement) => void
+  onTools: (menu: 'due', anchor: HTMLElement) => void
 }) {
   const done = todo.status === 'done'
   const checked = done || ticking
@@ -90,8 +90,7 @@ export function TaskRow({
   const due = dueMark(todo.dueDate, place, now, todo.dueWhen)
   const prio = todo.priority > 1 ? priorityLabel(todo.priority) : null
   const link = todo.issueLink
-  const back = place === 'snoozed' && todo.snoozedUntil ? wakeLabel(new Date(todo.snoozedUntil), now) : null
-  const spoken = [todo.title, due?.text, prio, folderLabel, todo.recurrence ? `repeats ${repeatWords(todo.recurrence)}` : null, back ? `back ${back}` : null].filter(Boolean).join(', ')
+  const spoken = [todo.title, due?.text, prio, folderLabel, todo.recurrence ? `repeats ${repeatWords(todo.recurrence)}` : null].filter(Boolean).join(', ')
 
   return (
     <div
@@ -115,7 +114,6 @@ export function TaskRow({
         {notDoing && <span className="tk-quiet"> · not doing</span>}
       </span>
       <span role="gridcell" className="tk-marks">
-        {back && <span className="tk-mark"><Hi icon={SnoozeIcon} size={13} />{back}</span>}
         {due && <DueMarkView due={due} />}
         {prio && <span className={`tk-mark tk-prio tk-prio-${prio.slice(1)}`} title={`${prio} priority`}><Hi icon={FlagSolidIcon} size={12} />{prio}</span>}
         {folderLabel !== null && <FolderChip folderId={todo.folderId} className="tk-mark tk-folder-mark" />}
@@ -134,7 +132,6 @@ export function TaskRow({
       </span>
       {!done && !selectMode && (
         <span className="tk-tools" role="gridcell">
-          <button type="button" tabIndex={-1} aria-label={`Snooze ${todo.title}`} title="Snooze (s)" onClick={(event) => { event.stopPropagation(); onTools('snooze', event.currentTarget) }}><Hi icon={SnoozeIcon} size={15} /></button>
           <button type="button" tabIndex={-1} aria-label={`Due date for ${todo.title}`} title="Due date (d)" onClick={(event) => { event.stopPropagation(); onTools('due', event.currentTarget) }}><Hi icon={CalendarDaysIcon} size={15} /></button>
         </span>
       )}

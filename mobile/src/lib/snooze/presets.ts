@@ -1,4 +1,4 @@
-// Snooze options, T3 Code's model: what every snooze menu offers, for chats and for tasks.
+// Snooze options, T3 Code's model: what every snooze menu offers, for chats and for sheet rows.
 // One copy for the web and the iPhone app: web/src/snooze/presets.ts is mirrored byte for
 // byte to mobile/src/lib/snooze/presets.ts (mobile/src/lib/snooze/shared.test.mjs checks
 // it). Pure: no React, React Native or DOM. The bridge checks what it stores with

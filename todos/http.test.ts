@@ -385,18 +385,31 @@ test('a client that still says doing is answered with todo on move, bulk and reo
   assert.equal((await request('POST', '/api/todos/board', { title: 'Three', status: 'doing' })).body.todo.status, 'todo');
 });
 
-test('GET board adds counts of archived, snoozed and deleted tasks, whatever the query', async () => {
+test('GET board adds counts of archived and deleted tasks, whatever the query', async () => {
   const { service, request } = await fixture();
   const ids = ['a', 'b', 'c', 'd', 'e'].map(title => service.create({ title, area: 'Personal' }).id);
   service.archive(ids[0]);
   service.archive(ids[1]);
-  service.snooze(ids[2], '2026-09-20T12:00:00.000Z');
-  service.snooze(ids[3], '2026-09-01T12:00:00.000Z');
   service.softDelete(ids[4]);
-  const expected = { archived: 2, snoozed: 1, deleted: 1 };
+  const expected = { archived: 2, deleted: 1 };
   assert.deepEqual((await request('GET', '/api/todos/board')).body.counts, expected);
   assert.deepEqual((await request('GET', '/api/todos/board?archived=true')).body.counts, expected);
-  assert.equal((await request('GET', '/api/todos/board?snoozed=false')).body.todos.length, 1);
+  // An older client's ?snoozed=false filters nothing: no task is snoozed.
+  assert.equal((await request('GET', '/api/todos/board?snoozed=false')).body.todos.length, 2);
+  assert.equal((await request('GET', '/api/todos/board?snoozed=true')).body.todos.length, 0);
+});
+
+test('a write that snoozes a task is refused with TASK_SNOOZE_REMOVED; one that clears it is ignored', async () => {
+  const { service, request } = await fixture();
+  const id = service.create({ title: 'Call the bank', area: 'Personal' }).id;
+  const set = await request('PATCH', `/api/todos/${id}`, { snoozedUntil: '2026-09-20T09:00:00Z' });
+  assert.equal(set.status, 400);
+  assert.equal(set.body.error.code, 'TASK_SNOOZE_REMOVED');
+  const cleared = await request('PATCH', `/api/todos/${id}`, { snoozedUntil: null });
+  assert.equal(cleared.status, 200);
+  const bulk = await request('POST', '/api/todos/bulk', { ids: [id], operation: 'snooze', value: '2026-09-20T09:00:00Z' });
+  assert.equal(bulk.status, 400);
+  assert.equal(bulk.body.error.code, 'TASK_SNOOZE_REMOVED');
 });
 
 test('POST board creates and returns the canonical record; legacy POST keeps its shape', async () => {

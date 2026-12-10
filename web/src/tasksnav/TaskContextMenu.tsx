@@ -1,7 +1,7 @@
 // A task row's right-click menu in the chats panel's By task order: the task card's
-// settings one click away (rename, due date, priority, repeat, snooze, folder), done,
+// settings one click away (rename, due date, priority, repeat, folder; snooze on a sheet row), done,
 // delete, and the ways out (its card, the Tasks page, the sheet, a new chat). A choice
-// with options of its own (due date, priority, repeat, snooze, folder) flies out beside
+// with options of its own (due date, priority, repeat, folder, a sheet row's snooze) flies out beside
 // it, so it is all one menu (todos/Menu.tsx `submenu`). Every change goes through
 // work/state.ts, as the task card's do, so the card, the Tasks page and the panel agree.
 import React, { useRef, useState } from 'react'
@@ -86,7 +86,7 @@ function TaskContextMenu({ task, point, onClose, onNewChat, onRename }: {
   const now = new Date()
   const todo = task.todo
   const subject = snoozeSubject(task)
-  const snoozed = Boolean(subject.snoozedUntil && new Date(subject.snoozedUntil) > now)
+  const snoozed = Boolean(subject?.snoozedUntil && new Date(subject.snoozedUntil) > now)
   const folder = folderOf(task, projects)
 
   const folders = (): MenuEntry[] => [
@@ -122,7 +122,7 @@ function TaskContextMenu({ task, point, onClose, onNewChat, onRename }: {
         ),
       },
     ] : []),
-    ...(!task.done ? [{
+    ...(!task.done && subject ? [{
       key: 'snooze', label: snoozed ? 'Snoozed' : 'Snooze', icon: MoonIcon, detail: snoozed ? wakeLabel(new Date(subject.snoozedUntil!), now) : undefined,
       submenu: (flyout: Flyout, done: () => void) => (
         <SnoozeMenu flyout={flyout} anchor={null} now={now} todo={subject} onClose={done} onSnooze={(until) => void snoozeTask(task.ref, until)} onWake={() => void snoozeTask(task.ref, null)} />

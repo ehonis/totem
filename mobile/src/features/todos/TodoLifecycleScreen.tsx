@@ -1,9 +1,8 @@
 // The board's lifecycle panels (web/src/todos/TodoLifecyclePanels.tsx, plus the Done
 // column's archive, whose header a phone never shows) as one sheet per panel, opened
-// from the board's "…" menu, its snoozed chip and its archive link: snoozed tasks
-// (soonest back first, each with Wake now; the shared sheet's rows the owner snoozed
-// (for the owner only) come after them, with Put back), the recycle bin, the archive by
-// day/week/month/year, retention.
+// from the board's "…" menu, its snoozed chip and its archive link: the shared sheet's
+// rows the owner snoozed (for the owner only, soonest back first, each with Wake now),
+// the recycle bin, the archive by day/week/month/year, retention.
 import React, { useEffect, useState } from 'react'
 import { SectionList, StyleSheet, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -19,8 +18,8 @@ import { groupArchive, type ArchivePeriod } from '../../lib/todos/archive'
 import type { TodoPreferences } from '../../lib/todos/types'
 import TodoCard from './TodoCard'
 import { archiveHourLabel } from './format'
-import { loadBoard, markSheet, restoreTodo, showArchive, useBoard, wakeTodo } from './store'
-import { byWake, wakeLabel } from './board'
+import { loadBoard, markSheet, restoreTodo, showArchive, useBoard } from './store'
+import { wakeLabel } from './board'
 import { sheetName, sheetSnoozed } from '../../lib/todos/board.ts'
 import { DateField, Field, FieldInput, InlineError, InlineNotice, SheetFrame, SheetHead } from './ui'
 import { openTodo } from './nav'
@@ -56,11 +55,6 @@ function Panels({ panel }: { panel: Exclude<Panel, 'archive'> }) {
     try { await restoreTodo(id); success() }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Task could not be restored.') }
   }
-  async function wake(id: string) {
-    setError('')
-    try { await wakeTodo(id); success() }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Task could not be woken.') }
-  }
   async function wakeRow(id: string) {
     setError('')
     try { await markSheet(id, null); success() }
@@ -94,30 +88,12 @@ function Panels({ panel }: { panel: Exclude<Panel, 'archive'> }) {
       <InlineError>{error}</InlineError>
       <InlineNotice>{notice}</InlineNotice>
       {panel === 'snoozed' ? (
-        board.snoozed.length || asleepRows.length ? (
+        asleepRows.length ? (
           <View style={st.rows}>
-            {byWake(board.snoozed).map((todo, index) => {
-              const at = todo.snoozedUntil ? new Date(todo.snoozedUntil) : null
-              return (
-                <View key={todo.id} style={[st.row, index === 0 && st.first]}>
-                  <Press onPress={() => openTodo(todo)} style={{ flex: 1, minHeight: 44, justifyContent: 'center', gap: 2 }} accessibilityRole="button"
-                    accessibilityLabel={`${todo.title}${at ? `, back ${wakeLabel(at, now)}` : ''}`} accessibilityHint="Opens the task">
-                    <T size={14} lineHeight={19} numberOfLines={2}>{todo.title}</T>
-                    {at ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Hi icon={ClockIcon} size={12} color={colors.muted} />
-                        <T size={12} muted>{`Back ${wakeLabel(at, now)}`}</T>
-                      </View>
-                    ) : null}
-                  </Press>
-                  <Btn compact title="Wake now" onPress={() => void wake(todo.id)} style={{ minHeight: 44 }} />
-                </View>
-              )
-            })}
             {asleepRows.map((item, index) => {
               const at = item.mark.until ? new Date(item.mark.until) : null
               return (
-                <View key={item.id} style={[st.row, index === 0 && !board.snoozed.length && st.first]}>
+                <View key={item.id} style={[st.row, index === 0 && st.first]}>
                   <Press onPress={() => openTodo({ id: item.id })} style={{ flex: 1, minHeight: 44, justifyContent: 'center', gap: 2 }} accessibilityRole="button"
                     accessibilityLabel={`${item.title}, from ${source}, snoozed for you${at ? `, back ${wakeLabel(at, now)}` : ''}`} accessibilityHint="Opens the row">
                     <T size={14} lineHeight={19} numberOfLines={2}>{item.title}</T>
@@ -131,7 +107,7 @@ function Panels({ panel }: { panel: Exclude<Panel, 'archive'> }) {
               )
             })}
           </View>
-        ) : <T size={13} muted>No snoozed tasks.</T>
+        ) : <T size={13} muted>Nothing snoozed.</T>
       ) : null}
       {panel === 'deleted' ? (
         <>

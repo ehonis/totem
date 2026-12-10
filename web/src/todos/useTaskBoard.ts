@@ -1,11 +1,11 @@
 // The Tasks page's data and every change it makes, kept apart from the page so the
 // list, the detail pane and the keyboard all go through one set of actions.
 //
-// One board read (GET /api/todos/board) brings open, finished and snoozed tasks
-// plus the archive, snooze and recycle-bin counts, so nothing downloads the archive
+// One board read (GET /api/todos/board) brings open and finished tasks plus the
+// archive and recycle-bin counts, so nothing downloads the archive
 // to count it. The shared task sheet and the issue states load beside it and never
 // hold the list up. Every change is drawn at once and put back if the bridge says
-// no; the reversible ones (complete, not doing, snooze, delete) offer Undo in the
+// no; the reversible ones (complete, not doing, delete) offer Undo in the
 // dashboard's toast deck.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as todoApi from '../api'
@@ -19,7 +19,7 @@ import type { IssueStatesResponse, SheetFeed, SheetHiddenItem, SheetItem, SheetM
 /** How long a ticked row stays in place, checked, before it leaves for Completed. */
 export const DONE_BEAT_MS = 650
 const UNDO_MS = 6000
-const NO_COUNTS: TodoBoardCounts = { archived: 0, snoozed: 0, deleted: 0 }
+const NO_COUNTS: TodoBoardCounts = { archived: 0, deleted: 0 }
 
 // Every change this page makes is told to the chats panel (todos/bus.ts), which reads again.
 const addTodoNote = announcing('board', todoApi.addTodoNote)
@@ -39,7 +39,7 @@ const markSheetRow = announcing('board', todoApi.markSheetRow, { sheet: true })
 
 const FIELD: Record<string, string> = {
   title: 'title', description: 'description', dueDate: 'due date', dueWhen: 'time of day', priority: 'priority', area: 'area',
-  ventureTag: 'venture', folderId: 'folder', recurrence: 'repeat', snoozedUntil: 'snooze', position: 'order', tags: 'tags',
+  ventureTag: 'venture', folderId: 'folder', recurrence: 'repeat', position: 'order', tags: 'tags',
 }
 /** "due date", or "change" for several fields at once. */
 export const fieldName = (keys: readonly string[]) => {
@@ -189,9 +189,8 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
   const find = (id: string) => latest.current.todos.find((todo) => todo.id === id)
 
   /**
-   * Put a task back as it was before a finish, a not-doing or a snooze. Only what the
-   * action changed goes to the bridge: a move only when the task is now finished (an
-   * Undo of a snooze writes no "moved to To do" line), and the snooze only if it differs.
+   * Put a task back as it was before a finish or a not-doing: a move back to To do,
+   * only when the task is still finished.
    */
   const putBack = useCallback(async (before: Todo) => {
     const now = find(before.id) ?? before
@@ -199,7 +198,6 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     try {
       let saved: Todo | undefined
       if (now.status === 'done' && before.status !== 'done') saved = (await moveBoardTodo(before.id, 'todo')).todo
-      if ((saved ?? now).snoozedUntil !== before.snoozedUntil) saved = (await updateBoardTodo(before.id, { snoozedUntil: before.snoozedUntil })).todo
       if (saved) replace(saved)
     } catch (cause) {
       fail(cause, 'The task could not be put back.')
@@ -250,30 +248,6 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
       fail(cause, 'The task could not be marked as not doing.')
     }
   }, [fail, putBack, replace])
-
-  const snooze = useCallback(async (todo: Todo, until: Date) => {
-    const before = find(todo.id) ?? todo
-    const at = until.toISOString()
-    replace({ ...before, snoozedUntil: at })
-    try {
-      replace((await updateBoardTodo(todo.id, { snoozedUntil: at })).todo)
-      undoable(`Snoozed until ${wakeLabel(until, nowRef.current())}`, () => putBack(before))
-    } catch (cause) {
-      replace(before)
-      fail(cause, 'The snooze could not be saved.')
-    }
-  }, [fail, putBack, replace])
-
-  const wake = useCallback(async (todo: Todo) => {
-    const before = find(todo.id) ?? todo
-    replace({ ...before, snoozedUntil: null })
-    try {
-      replace((await updateBoardTodo(todo.id, { snoozedUntil: null })).todo)
-    } catch (cause) {
-      replace(before)
-      fail(cause, 'The task could not be woken.')
-    }
-  }, [fail, replace])
 
   const restore = useCallback(async (todo: Todo) => {
     try {
@@ -440,7 +414,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
   }, [fail, replace])
 
   /** Select mode: one bridge call for many tasks, then a fresh read. */
-  const bulk = useCallback(async (ids: string[], operation: 'complete' | 'priority' | 'snooze' | 'delete', value?: unknown) => {
+  const bulk = useCallback(async (ids: string[], operation: 'complete' | 'priority' | 'delete', value?: unknown) => {
     if (!ids.length) return
     const before = ids.map(find).filter(Boolean) as Todo[]
     try {
@@ -460,7 +434,6 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
         else undoable(repeat ? `Done: ${what}; ${repeat}` : `Done: ${what}`, async () => { await bulkBoardTodos(plain, 'move', 'todo'); await loadBoard() })
       }
       else if (operation === 'delete') undoable(`Moved ${what} to the recycle bin`, async () => { await bulkBoardTodos(ids, 'restore'); await loadBoard() })
-      else if (operation === 'snooze') undoable(`Snoozed ${what}`, async () => { await Promise.all(before.map((todo) => updateBoardTodo(todo.id, { snoozedUntil: todo.snoozedUntil }))); await loadBoard() })
       else pushToast(`Updated ${what}`, 'info')
     } catch (cause) {
       fail(cause, 'No tasks were changed.')
@@ -487,7 +460,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     ...state, ticking, revealId, doneTodayCount,
     clearReveal: () => setRevealId(null),
     load, loadBoard, loadSheet,
-    complete, reopen, notDoing, snooze, wake, remove, restore, update, create, linkIssue, linkT3, unlinkT3, addNote, relate, bulk, fileSheet, markSheet,
+    complete, reopen, notDoing, remove, restore, update, create, linkIssue, linkT3, unlinkT3, addNote, relate, bulk, fileSheet, markSheet,
     noteDraft, setNoteDraft,
   }
 }

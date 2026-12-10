@@ -173,7 +173,8 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   Recent / By task at the top (`features/chat/chatsOrder.ts`, By task by default) is the web's order:
   `lib/tasksnav/lists.ts` is the web's `tasksnav/lists.ts` byte for byte (`features/work/shared.test.ts`), and
   `features/chat/TaskRows.tsx` draws a task's group and the next tasks (ring = Done, tap = new chat for it, swipe
-  right = Done, swipe left = Snooze and Open, long-press = all four; `snoozeTask` in `features/work/state.ts`).
+  right = Done, swipe left = Open (and Snooze on a sheet row; a task is not snoozed), long-press = all of those;
+  `snoozeTask` in `features/work/state.ts`).
 - **`$` in a new chat** (docs/chat.md → On the iPhone): the composer's `$` menu is the web's,
   over `lib/chat/destinations.ts` and `destinationRows.ts`, the web's files byte for byte
   (`lib/chat/destinations.shared.test.ts`); they read no store (the snooze options are handed in),
@@ -234,7 +235,7 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   Retention's); every snooze menu reads its list through `features/snooze/options.ts` (chat store prefs, the task
   board's preferences), and a native menu action carries its preset and shown wake (`snooze:<id>@<ms>`) so a press is
   worked out again then (`snoozeWake`, which toasts "1:00 PM has passed. Choose another time." for a time gone since),
-  as the web's `pickSnoozePreset` does; the task page and the sheet row page use it too. Appearance › Background is
+  as the web's `pickSnoozePreset` does; the sheet row page uses it too (tasks themselves are not snoozed). Appearance › Background is
   read once at launch by `theme.ts` (StyleSheets are built at import), so a new palette restarts the app (the native splash keeps Original's colour until a new build); the app starts on
   Original where the web starts on True black, so an update repaints no phone. `paneRoutes.test.ts` checks that every
   search id the app keeps is drawn by its pane, and that the ported files still match the web's.

@@ -26,12 +26,12 @@ describe('work groups', () => {
   })
 
   it('reads a todo and a sheet row onto one scale', () => {
-    const todo = { id: 't', title: 'T', dueDate: '2026-11-14', priority: 3, status: 'todo', updatedAt: '2026-11-13T00:00:00Z', archivedAt: null, deletedAt: null, snoozedUntil: null } as unknown as Todo
+    const todo = { id: 't', title: 'T', dueDate: '2026-11-14', priority: 3, status: 'todo', updatedAt: '2026-11-13T00:00:00Z', archivedAt: null, deletedAt: null } as unknown as Todo
     expect(fromTodo(todo)).toMatchObject({ ref: 't', kind: 'local', priority: 3, done: false })
     expect(fromSheet({ id: 'sheet:0:2:ab', row: 2, title: 'S', who: '', priority: 1, status: 'In Progress', dueDate: null, notes: '', url: 'u' })).toMatchObject({ kind: 'sheet', priority: 4, status: 'In Progress' })
     const now = new Date('2026-11-13T12:00:00')
     expect(isOpenTodo(todo, now)).toBe(true)
-    expect(isOpenTodo({ ...todo, snoozedUntil: '2026-11-20T00:00:00Z' } as Todo, now)).toBe(false)
+    expect(isOpenTodo({ ...todo, archivedAt: '2026-11-20T00:00:00Z' } as Todo, now)).toBe(false)
     expect(isOpenTodo({ ...todo, status: 'done' } as Todo, now)).toBe(false)
   })
 

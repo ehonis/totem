@@ -14,7 +14,7 @@
 .st-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #f0cd72; }
 .st-error .st-more { display: inline-flex; align-items: center; gap: 5px; margin: 0; }
 
-/* A task's row: check, title over folder, due chip, then Snooze and New chat on hover. */
+/* A task's row: check, title over folder, due chip, then New chat on hover (and Snooze on a sheet row). */
 .st-task {
   position: relative; display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 4px 6px 4px 0; border-radius: 10px;
 }

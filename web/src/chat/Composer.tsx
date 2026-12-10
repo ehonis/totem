@@ -12,7 +12,8 @@ import type { ChipInfo } from './RefChip'
 import type { PromptEditorHandle } from './editor/PromptEditor'
 import { ghostDestinations, rankDestinations, stripToken, type Destination } from './destinations'
 import { readNewTask, type NewTaskFields } from './newTask'
-import NewTaskBar from './NewTaskBar'
+import NewTaskBar, { type PickedDue } from './NewTaskBar'
+import { hintKey } from '../todos/parse'
 import NewFolderConfirm from './NewFolderConfirm'
 import { cleanFolderName, destDesc, destGroup, destTitle, folderPick, menuRows, placeHeldBy, sameNamed, stays } from './destinationRows'
 import { chatSnoozePresets } from '../snooze/settings'
@@ -283,6 +284,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   // `$task`: the box is a new task's line until Enter makes it (newTask.ts).
   const [taskMode, setTaskMode] = useState(false)
   const [taskIgnore, setTaskIgnore] = useState<string[]>([])
+  // A due day picked from the strip's date chip; it wins over one typed ("tomorrow").
+  const [taskDue, setTaskDue] = useState<PickedDue | null>(null)
   const [taskBusy, setTaskBusy] = useState(false)
   // A "New folder …" row picked from `$`: it asks first, with the token's place, the words it was picked over and the draft they are.
   const [confirming, setConfirming] = useState<null | { d: Extract<Destination, { kind: 'new-folder' }>; name: string; start: number; end: number; value: string; draftKey?: string }>(null)
@@ -291,7 +294,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const canMakeTask = !!destinations?.onNewTask && allowCommands
   const inTask = taskMode && canMakeTask && !answering && !queueEdit
   // Another draft on screen, or the chat started: the box is a message again.
-  useEffect(() => { setTaskMode(false); setTaskIgnore([]) }, [destinations?.draftKey, canMakeTask])
+  useEffect(() => { setTaskMode(false); setTaskIgnore([]); setTaskDue(null) }, [destinations?.draftKey, canMakeTask])
   // Words changed under it (typed on, sent) or another draft on screen, even with the same words: what it asked about is gone.
   const asking = confirming && confirming.value === value && destinations && confirming.draftKey === destinations.draftKey ? confirming : null
   useEffect(() => { if (confirming && !asking) setConfirming(null) }, [confirming, asking])
@@ -678,14 +681,18 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   // Whatever is in the box already is the start of its title. Enter makes the task
   // where the chat is being started (or its #folder) and the chat view moves this
   // draft to a new chat for it, files and all; the box is then the chat's first message.
-  const task = useMemo(() => (inTask
-    ? readNewTask(value, { now: new Date(), folders: folderNames(projects), ignore: taskIgnore, projectId: destinations?.projectId ?? null })
-    : null), [inTask, value, projects, taskIgnore, destinations?.projectId])
+  const readTask = (ignore: readonly string[]) => readNewTask(value, { now: new Date(), folders: folderNames(projects), ignore, projectId: destinations?.projectId ?? null })
+  const task = useMemo(() => {
+    if (!inTask) return null
+    const read = readTask(taskIgnore)
+    return taskDue && read.fields ? { ...read, fields: { ...read.fields, ...taskDue } } : read
+  }, [inTask, value, projects, taskIgnore, taskDue, destinations?.projectId]) // eslint-disable-line react-hooks/exhaustive-deps
   const taskHeld = placeHeld || (taskBusy ? 'Adding the task' : '')
   const taskReady = !!task?.fields && !taskHeld
 
   function startTask() {
     setTaskIgnore([])
+    setTaskDue(null)
     setTaskMode(true)
     requestAnimationFrame(() => focusBox())
   }
@@ -693,7 +700,18 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   function leaveTask() {
     setTaskMode(false)
     setTaskIgnore([])
+    setTaskDue(null)
     focusBox()
+  }
+
+  /** A day from the date chip's menu, or null to undo a pick. Removing the date drops every typed one too
+   *  (set one aside and the parser reads the next: "tomorrow … next week"), keeping their words in the title. */
+  function pickTaskDue(due: PickedDue | null) {
+    if (!due || due.dueDate) { setTaskDue(due); return }
+    setTaskDue(null)
+    const ignore = [...taskIgnore]
+    for (let typed = readTask(ignore).parsed.hints.find((h) => h.kind === 'due'); typed; typed = readTask(ignore).parsed.hints.find((h) => h.kind === 'due')) ignore.push(hintKey(typed))
+    setTaskIgnore(ignore)
   }
 
   async function submitTask() {
@@ -701,7 +719,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     if (taskHeld) { if (placeHeld) pushError(`${placeHeld}, then add the task.`); return }
     setTaskBusy(true)
     try {
-      if (await destinations.onNewTask(task.fields)) { setTaskMode(false); setTaskIgnore([]) }
+      if (await destinations.onNewTask(task.fields)) { setTaskMode(false); setTaskIgnore([]); setTaskDue(null) }
     } finally {
       setTaskBusy(false)
     }
@@ -851,9 +869,9 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
       )}
       <div className={`vc-box${inTask ? ' is-task' : ''}`}>
         {inTask && (
-          <NewTaskBar hints={task?.parsed.hints ?? []} folderId={task?.fields?.folderId ?? destinations?.projectId ?? null}
+          <NewTaskBar hints={task?.parsed.hints ?? []} picked={taskDue} folderId={task?.fields?.folderId ?? destinations?.projectId ?? null}
             typedFolder={!!task?.parsed.folderId} projects={projects} now={new Date()} busy={taskBusy}
-            onIgnore={(k) => setTaskIgnore((list) => [...list, k])} onLeave={leaveTask} />
+            onIgnore={(k) => setTaskIgnore((list) => [...list, k])} onPick={pickTaskDue} onMenuClosed={focusBox} onLeave={leaveTask} />
         )}
         {tray.length > 0 && (
           <div className="vc-tray">

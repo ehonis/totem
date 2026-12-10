@@ -1,5 +1,5 @@
 // What the chats panel lists of the owner's tasks: the open ones by when they are
-// due, the ones he snoozed (soonest back first), and the chats in play gathered
+// due, the sheet rows he snoozed (soonest back first), and the chats in play gathered
 // under the task each works on, with the T3 Code threads linked to it. Pure;
 // ChatsNav and tasksnav/parts.tsx draw it.
 import { byDue, dueLabel, resolveRef, type WorkTask } from '../work/groups'
@@ -15,7 +15,7 @@ export interface TaskSection { id: TaskSectionId; label: string; tasks: WorkTask
 const ORDER: TaskSectionId[] = ['today', 'overdue', 'soon', 'later', 'undated']
 const LABEL: Record<TaskSectionId, string> = { overdue: 'Overdue', today: 'Today', soon: 'Next 7 days', later: 'Later', undated: 'No date' }
 
-/** Open and in sight: not done, not snoozed or archived. */
+/** Open and in sight: not done, archived or (a sheet row) snoozed. */
 export const isListed = (t: WorkTask) => !t.done && !t.hidden
 
 /** Open tasks under Today, Overdue, Next 7 days, Later and No date, each in due order; empty sections left out. */
@@ -32,13 +32,12 @@ export function taskSections(tasks: readonly WorkTask[], now: Date): TaskSection
   return ORDER.filter((id) => by.has(id)).map((id) => ({ id, label: LABEL[id], tasks: by.get(id)!.sort(byDue) }))
 }
 
-/** When a snoozed task or sheet row comes back, or null when it is not snoozed. */
+/** When a snoozed sheet row comes back, or null when it is not snoozed (tasks are never snoozed). */
 export function wakeOf(t: WorkTask): string | null {
-  if (t.todo) return t.todo.snoozedUntil
   return t.mark?.state === 'snoozed' ? t.mark.until ?? null : null
 }
 
-/** Tasks snoozed into the future, soonest back first (an archived task is hidden too, but is not snoozed). */
+/** Sheet rows snoozed into the future, soonest back first (an archived task is hidden too, but is not snoozed). */
 export function snoozedTasks(tasks: readonly WorkTask[], now: number): WorkTask[] {
   const at = (t: WorkTask) => Date.parse(wakeOf(t) || '') || 0
   return tasks.filter((t) => !t.done && t.hidden && at(t) > now).sort((a, b) => at(a) - at(b) || a.ref.localeCompare(b.ref))
@@ -58,7 +57,7 @@ export function scopedTasks(tasks: readonly WorkTask[], scope: SidebarScope, pro
 
 /**
  * A T3 Code thread linked to a task, listed in the panel like a chat. It has no activity
- * Totem can see, so it is in play exactly while its task is (open, not snoozed or
+ * Totem can see, so it is in play exactly while its task is (open, not
  * archived), and stands where it was linked.
  */
 export interface T3Row { key: string; task: WorkTask; thread: TodoT3Thread; at: number }
@@ -99,8 +98,8 @@ export type PlayItem = { kind: 'task'; group: TaskGroup } | { kind: 'chat'; chat
  * The chats in play (in the order given: the panel's, latest first) gathered under
  * their open task, with each task's T3 Code threads (`t3`, from t3InPlay). A task
  * lands where its latest chat or thread would; a chat with no task, or whose task is
- * done, snoozed, archived or unknown, stays a row of its own (a snoozed task is
- * listed under Snoozed tasks, never twice).
+ * done, snoozed, archived or unknown, stays a row of its own (a snoozed sheet row
+ * is listed under Snoozed sheet rows, never twice).
  */
 export function playByTask(chats: readonly ChatThread[], tasks: readonly WorkTask[], t3: readonly T3Row[] = [], now = 0): PlayItem[] {
   const open = new Map(tasks.filter(isListed).map((t) => [t.ref, t]))

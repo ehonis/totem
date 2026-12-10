@@ -6,7 +6,7 @@
 // with its options checked, and what is on still shows as chips. There is no sort: the
 // list's order is the shared one (due day, priority, tasks before sheet rows, then the
 // order you put them in). The "…" holds Select (bulk actions) and the lifecycle panels
-// (snoozed, archive, recycle bin, retention), each with its count.
+// (snoozed sheet rows when a sheet is set up, archive, recycle bin, retention), each with its count.
 import React from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
@@ -44,7 +44,7 @@ interface Props {
   bulkMode: boolean
   selectedCount: number
   /** Counts for the "…" menu's lifecycle rows. */
-  lifecycle: { snoozed: number; nextWake: string | null; deleted: number; archived: number }
+  lifecycle: { sheet: boolean; snoozed: number; nextWake: string | null; deleted: number; archived: number }
   onQuery: (query: ListQuery) => void
   onBulkMode: (value: boolean) => void
   onBulk: (operation: string, value?: unknown) => void
@@ -96,7 +96,7 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
     { id: 'select', title: bulkMode ? 'Stop selecting' : 'Select tasks', image: 'checkmark.circle' },
     {
       id: 'panels', title: '', displayInline: true, subactions: [
-        { id: 'snoozed', title: 'Snoozed', subtitle: lifecycle.snoozed ? `${count(lifecycle.snoozed)}${lifecycle.nextWake ? ` · next back ${lifecycle.nextWake}` : ''}` : 'None', image: 'moon.zzz' },
+        ...(lifecycle.sheet ? [{ id: 'snoozed', title: 'Snoozed rows', subtitle: lifecycle.snoozed ? `${count(lifecycle.snoozed)}${lifecycle.nextWake ? ` · next back ${lifecycle.nextWake}` : ''}` : 'None', image: 'moon.zzz' }] : []),
         { id: 'archive', title: 'Archive', subtitle: lifecycle.archived ? count(lifecycle.archived) : 'Empty', image: 'archivebox' },
         { id: 'deleted', title: 'Recycle bin', subtitle: lifecycle.deleted ? count(lifecycle.deleted) : 'Empty', image: 'trash' },
         { id: 'retention', title: 'Retention', subtitle: 'When finished tasks are archived and the bin emptied', image: 'clock.arrow.circlepath' },

@@ -147,14 +147,13 @@ describe('buildList', () => {
     expect(shape(list)).toEqual(['nodate: open'])
   })
 
-  it('leaves out binned, archived and still-snoozed tasks, and takes a snooze back once it has run out', () => {
+  it('leaves out binned and archived tasks', () => {
     const list = buildList([
       todo({ id: 'binned', deletedAt: '2026-11-03T00:00:00.000Z' }),
       todo({ id: 'archived', status: 'done', archivedAt: '2026-11-03T00:00:00.000Z' }),
-      todo({ id: 'asleep', snoozedUntil: new Date(2026, 10, 4, 18).toISOString() }),
-      todo({ id: 'awake', snoozedUntil: new Date(2026, 10, 4, 9).toISOString() }),
+      todo({ id: 'open' }),
     ], [], { now: NOW })
-    expect(shape(list)).toEqual(['nodate: awake'])
+    expect(shape(list)).toEqual(['nodate: open'])
     expect(list.completed).toEqual([])
   })
 
