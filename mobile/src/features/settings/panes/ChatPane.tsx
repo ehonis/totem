@@ -1,4 +1,4 @@
-// Settings → Chat (web ChatSettings.tsx): what sending does mid-reply, when quiet
+// Settings → Chat (web ChatSettings.tsx): what sending does mid-reply, the skill drafts follow, when quiet
 // chats settle, whether chats bring in totems, and who writes chat titles ("Pick
 // for me" keeps Totem's own rule). The chat's colour glow is a device setting,
 // under Appearance.
@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react'
 import { useChat, ensureModels, savePrefs, providerById, type ChatPrefs } from '../../../lib/chat/store'
 import { visibleModels, EFFORT_LABELS } from '../../../lib/chat/models'
 import { pushError } from '../../../lib/toast'
+import { getSkills } from '../../../lib/api'
 import { T } from '../../../ui/Text'
 import { openPane } from '../open'
 import { Field, Link, Picker, Row, Section, Switch } from '../ui'
@@ -102,6 +103,43 @@ function AutoCompactRow({ value, onSave }: { value: string; onSave: (v: string) 
   )
 }
 
+type AgentSkill = { slug: string; name: string; description?: string; source?: string }
+
+// The owner's agent skills, listed by the bridge (skills/agent-skills.ts), for
+// Writing skill (skills/writing.ts). As the web's WritingSkillRow.
+function WritingSkillRow() {
+  const prefs = useChat((s) => s.prefs)
+  const [skills, setSkills] = useState<AgentSkill[] | null>(null)
+  useEffect(() => {
+    let live = true
+    getSkills().then((p: any) => { if (live) setSkills(p.agentSkills || []) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+  const value = prefs.writingSkill || ''
+  const missing = !!value && !!skills && !skills.some((s) => s.slug === value)
+  return (
+    <Row
+      id="writing-skill"
+      title="Writing skill"
+      description={missing
+        ? `/${value} is no longer among your agent skills, so drafts are written without it.`
+        : 'Emails, texts, messages and LinkedIn notes Totem writes for you to send follow this skill, in chats, totems and Draft with Totem.'}
+      control={
+        <Picker
+          label="Writing skill"
+          value={value}
+          onChange={(v) => savePrefs({ writingSkill: v }).catch((e) => pushError(e.message))}
+          options={[
+            { value: '', label: 'None' },
+            ...(missing ? [{ value, label: `/${value} (missing)` }] : []),
+            ...(skills || []).map((s) => ({ value: s.slug, label: `/${s.slug}${s.source ? ` · ${s.source}` : ''}` })),
+          ]}
+        />
+      }
+    />
+  )
+}
+
 export default function ChatPane() {
   const prefs = useChat((s) => s.prefs)
   const providers = useChat((s) => s.providers)
@@ -155,6 +193,10 @@ export default function ChatPane() {
           }
         />
         <AutoCompactRow value={prefs.autoCompactWindow ?? ''} onSave={(v) => save({ autoCompactWindow: v })} />
+      </Section>
+
+      <Section title="Drafts">
+        <WritingSkillRow />
       </Section>
 
       <Section title="Chat list">

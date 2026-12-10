@@ -106,6 +106,8 @@ export interface ChatPrefs {
   compactIdle?: 'onReturn' | 'beforeCacheExpires' | 'off'
   /** Settings → Chat › Snooze options; null or missing is the defaults (snooze/presets.ts). */
   snoozePresets?: SnoozePresetSetting[] | null
+  /** Settings → Chat › Writing skill: the agent skill (its slug) every draft for the owner to send follows; '' for none. */
+  writingSkill?: string
 }
 
 export interface Artifact { uploadId: string; name: string; mime: string; url?: string; size?: number; path?: string }

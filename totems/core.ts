@@ -62,8 +62,8 @@ Use NOTIFY only when there is something the owner would want to be interrupted f
  * per turn, and it is the run's state (what it saw last, what it already told
  * him), which every run needs to tell what changed and not notify twice.
  */
-export function totemRunPrompt({ totem, memory = '', memoryPath = '', filesDir = '', recentRuns = [], browser = false, trigger = 'schedule', event = '' }: {
-  totem?: any, memory?: string, memoryPath?: string, filesDir?: string, recentRuns?: any[], browser?: boolean, trigger?: string, event?: string,
+export function totemRunPrompt({ totem, memory = '', memoryPath = '', filesDir = '', recentRuns = [], browser = false, trigger = 'schedule', event = '', writing = '' }: {
+  totem?: any, memory?: string, memoryPath?: string, filesDir?: string, recentRuns?: any[], browser?: boolean, trigger?: string, event?: string, writing?: string,
 } = {}) {
   const wakes = totem.trigger ? `when something it watches changes (${totem.scheduleLabel})` : `on a schedule (${totem.scheduleLabel || 'on its schedule'})`
   const lines = [
@@ -90,6 +90,8 @@ export function totemRunPrompt({ totem, memory = '', memoryPath = '', filesDir =
     ? 'WEB: You may use the headless browser tools for pages that need JavaScript, as well as plain fetches and web search.'
     : 'WEB: Use web search and plain page fetches for anything online. There is no browser in this run.')
   lines.push(...totemReachLines(totem, filesDir))
+  // The owner's writing skill (skills/writing.ts), for a run that drafts something to send.
+  if (writing) lines.push(writing)
   lines.push('Work on your own: nobody is watching this run, so never ask a question. If you are blocked, say what is missing in the report and NOTIFY him once.')
   lines.push('Write a short report of what you did and found (a few lines, plain text), then the closing line.')
   lines.push(NOTIFY_RULES)
@@ -253,7 +255,7 @@ export function totemsChatRule({ chatId, members = [], others = 0 }) {
  * recent messages ([{role, content}], oldest first); `others` the names of the
  * other totems in it.
  */
-export function totemAskPrompt({ totem, memory = '', memoryPath = '', filesDir = '', recentRuns = [], chatTitle = '', others = [], transcript = [], message = '', browser = false }) {
+export function totemAskPrompt({ totem, memory = '', memoryPath = '', filesDir = '', recentRuns = [], chatTitle = '', others = [], transcript = [], message = '', browser = false, writing = '' }) {
   const runs = recentRuns.filter((r) => r && r.status !== 'running').slice(-5)
   // A wake (chat/waits.ts) is Totem's message about a wait the chat set, not the owner's words.
   const convo = transcript.slice(-10).map((m) => `${m.role === 'user' ? (m.wake ? 'Totem (a wait the chat set; not the owner)' : 'Owner') : 'Host'}: ${String(m.content || '').trim().slice(0, 900)}`).filter((l) => !/:\s*$/.test(l))
@@ -266,6 +268,7 @@ export function totemAskPrompt({ totem, memory = '', memoryPath = '', filesDir =
     `THE HOST ASKS YOU:\n${String(message || '').trim()}`,
     browser ? 'WEB: You may use the browser tools, plain fetches and web search.' : 'WEB: Use web search and plain page fetches for anything online.',
     ...totemReachLines(totem, filesDir),
+    writing,
     'Answer as yourself, in the first person, from what you know and what your tools can find now. Your answer is shown in the chat under your name, to the owner and the other totems, so write it for them: plain, short (a few short paragraphs or a list), Markdown allowed. ' +
     'Do the work rather than describing it. Never ask the host a question you could answer yourself; if something is missing, say what. ' +
     'If you learned something you will need on your next run, update your memory file before you finish. Do not end with NOTIFY or QUIET: this is a conversation, not a run.',

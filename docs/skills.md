@@ -214,6 +214,33 @@ drawn as a chip in the sent message) so you can say what to use it on.
   agent CLI can follow it, not only the one that installed it. The first folder
   wins a name found twice, and a Totem skill wins a name both use.
 
+## The writing skill
+
+Settings → Chat › Writing skill picks one agent skill (by its slug; None on every
+install until the owner picks one) that every draft the owner will send follows:
+emails and replies, texts, Teams or Slack messages, LinkedIn notes, and the bodies
+of the email, message and LinkedIn cards agents stage in the inbox
+(`skills/writing.ts`, `chatSettings.writingSkill`, `writingContext` in `bridge.ts`).
+
+- **Chat turns** (voice-mode ones too), **totem runs and asks**, and **Totem skill
+  runs** (a `/command` sent alone, a skill-backed job) get one `WRITING AS THE OWNER.`
+  rule naming the skill's `SKILL.md`, which the agent reads before its first draft,
+  as a project's memory is read on demand. A Claude run is allowed to read that
+  file by its listed path and its real one (`readOnlyPaths`): it is outside the
+  working folder, where Claude below Full access would ask, and an unattended run
+  cannot ask; skill folders are usually symlinks, and Claude checks both.
+- **A chat on another computer** reads it with `server_read` (the path is added to
+  its server-files roots).
+- **OpenCode and Antigravity**, which cannot open a file outside `AGENT_CWD`
+  unattended, get the text pasted once per session; a resumed turn is told it was
+  given. A run that falls back to OpenCode on a usage limit gets a prompt with the
+  text pasted (`fallbackPrompt` on `runAgent`).
+- **Draft with Totem** in Messages runs with no tools, so the skill's text is pasted
+  into its prompt, applied as far as it fits a text message (the thread's own
+  register wins where the skill is about email).
+- A picked skill that is no longer on disk is skipped, and the setting says so.
+  Phone requests and OpenAI Realtime voice get no rule.
+
 ## Gotchas
 
 - **Reads hit disk every time.** No cache, so a file you edit in vim while the

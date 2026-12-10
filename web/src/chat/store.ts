@@ -115,6 +115,8 @@ export interface ChatPrefs {
   compactIdle?: 'onReturn' | 'beforeCacheExpires' | 'off'
   /** Settings → Chat › Snooze options; null or missing is the defaults (snooze/presets.ts). */
   snoozePresets?: SnoozePresetSetting[] | null
+  /** Settings → Chat › Writing skill: the agent skill (its slug) every draft for the owner to send follows; '' for none. */
+  writingSkill?: string
 }
 
 // A file the bridge sent here to be shown (chat/files.ts, chatFileRedirect).
