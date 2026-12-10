@@ -5,7 +5,7 @@ import { historyRows, serialQueue, textPatch, undoMove } from './model.ts'
 
 const base = {
   id: 't1', title: 'Renew passport', description: '', area: 'Personal', ventureTag: null, status: 'todo', priority: 1,
-  dueDate: null, recurrence: null, snoozedUntil: null, position: 0,
+  dueDate: null, recurrence: null, position: 0,
   createdAt: '2026-10-01T09:00:00.000Z', updatedAt: '2026-10-01T09:00:00.000Z',
   completedAt: null, outcome: null, archivedAt: null, deletedAt: null,
   tags: [], notes: [], relations: [], lists: [], externalLinks: [],

@@ -68,7 +68,7 @@ Appearance), a still outline that clears after the same second. On the web this 
 | Hit | Lands on |
 |---|---|
 | `chat` | the message (`target.message`); the flash is on your bubble or the reply's text (with a margin), not the whole row. While it lands the chat does not follow its bottom (`web/src/chat/follow.ts`; the app's `ChatFrame` `followEnd`), so an image or code block growing the log cannot pull it back down; it goes back down if the message never shows. |
-| `task` | its row, with the scope, search and Snoozed/Completed folds opened as needed. Archived tasks are not on the board: no landing. In the app a snoozed one isn't either. |
+| `task` | its row, with the scope, search and Completed fold opened as needed. Archived tasks are not on the board: no landing. |
 | `goal` | its card, on the tab of its period (`target.period`; a step's is its goal's), stepped to the window it was filed under (`start`/`end`) unless that is the current one. A step lands on its own row on the web and on its goal's card (`parent`) in the app. |
 | `list` | the list, then the item the query matched (`target.item`); a title match lands on the list's header. The app opens the list's own screen. |
 | `journal` | the entry's card. |

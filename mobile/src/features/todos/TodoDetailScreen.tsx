@@ -24,7 +24,7 @@ import { CHAT_ABOUT_ACTION, chatAbout } from '../../ui/chatAbout'
 import { pushError } from '../../lib/toast'
 import { todoContext } from '../../lib/chat/about/context'
 import {
-  Hi, CalendarDaysIcon, ClockIcon, EllipsisHorizontalIcon, FlagIcon, FolderIcon, UserIcon, XMarkIcon,
+  Hi, CalendarDaysIcon, EllipsisHorizontalIcon, FlagIcon, FolderIcon, UserIcon, XMarkIcon,
 } from '../../lib/icons'
 import {
   addTodoNote, getTodo, linkRelatedTodo, linkT3Thread, moveBoardTodo, setIssueLink, unlinkRelatedTodo, unlinkT3Thread, updateBoardTodo,
@@ -40,12 +40,11 @@ import { afterDone, rollsOnCompletion } from './board'
 import { undoText } from './undo'
 import { dueWhenActions, dueWhenPicked } from './dueWhenMenu'
 import { dateKey, dueChange, dueDateChoices, dueText, dueTone } from './format'
-import { isSnoozeAction, snoozeActions as presetActions, snoozeWake, taskSnoozePresets, useTaskSnoozePresets } from '../snooze/options'
 import { InlineError, InlineNotice, PickWhenSheet, tone } from './ui'
 import { openTodo } from './nav'
 import { CompleteCircle } from './detail/CompleteCircle'
 import { PropertyGroup, PropertyRow } from './detail/PropertyRow'
-import { SavedMark, UndoLine, whenLabel, type UndoState } from './detail/bits'
+import { SavedMark, UndoLine, type UndoState } from './detail/bits'
 import { HistorySection, IssueLinkSection, NotesSection, RelatedSection, T3ThreadsSection, t3Label } from './detail/sections'
 import { serialQueue, textPatch, undoMove } from './detail/model'
 import { PRIORITY_COLOR, PRIORITY_WORD } from './compose/labels'
@@ -159,7 +158,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
   const [notice, setNotice] = useState('')
   const [undo, setUndo] = useState<UndoState | null>(null)
   const clearUndo = useCallback(() => setUndo(null), [])
-  const [pick, setPick] = useState<'due' | 'snooze' | null>(null)
+  const [picking, setPicking] = useState(false)
   const enqueue = useMemo(() => serialQueue(), [])
   // Saves still queued or out. Only the last one's answer is drawn: an earlier answer
   // predates the later optimistic change and would flick it back for a moment.
@@ -168,7 +167,6 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
   const noteInput = useRef<TextInput>(null)
   const focusedNotes = useRef(initialFocus !== 'notes')
   const now = new Date()
-  const snoozeOptions = useTaskSnoozePresets()
 
   const issue = issueLinkOf(todo)
   const issueState = issue ? issueStates[issueKey(issue)] : undefined
@@ -259,15 +257,6 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     setUndo({ id: Date.now(), text: 'Marked not doing', action: { label: 'Undo', run: () => void move(back.status, back.outcome) } })
   }
 
-  async function snooze(until: string | null) {
-    const previous = todoRef.current.snoozedUntil
-    const ok = await patch({ snoozedUntil: until }, 'fields', 'Snooze could not be saved.')
-    if (!ok) return
-    // A snooze set or cleared here moves the task between the board and the snoozed panel.
-    void loadBoard()
-    if (until) setUndo({ id: Date.now(), text: `Snoozed until ${whenLabel(until)}`, action: { label: 'Undo', run: () => void patch({ snoozedUntil: previous }).then(() => loadBoard()) } })
-  }
-
   // Title and description save when the field lets go of the keyboard.
   const commitText = () => {
     const changes = textPatch(drafts.current, todoRef.current)
@@ -343,18 +332,6 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     id: `repeat:${option.value || 'none'}`, title: option.label, state: (todo.recurrence || '') === option.value ? 'on' : 'off',
     subtitle: option.value && !todo.dueDate ? 'Starts today' : undefined,
   }))
-  const snoozedUntil = todo.snoozedUntil && new Date(todo.snoozedUntil) > now ? todo.snoozedUntil : null
-  // Settings → Tasks › Snooze options, as every native menu has them: a press is worked out
-  // again then (snoozeWake), so a duration counts from it and a passed time is refused aloud.
-  const snoozeActions: MenuAction[] = [
-    ...presetActions(snoozeOptions, now),
-    {
-      id: 'snooze-more', title: '', displayInline: true, subactions: [
-        { id: 'snooze:pick', title: 'Pick a date and time', image: 'calendar' },
-        ...(todo.snoozedUntil ? [{ id: 'snooze:none', title: 'Wake it now', image: 'sun.max' }] : []),
-      ],
-    },
-  ]
   const folderMenu: MenuAction[] = folderActions(projects, todo.folderId)
   const moreActions: MenuAction[] = [
     CHAT_ABOUT_ACTION,
@@ -380,7 +357,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
     if (id.startsWith('priority:')) return void patch({ priority: Number(id.slice(9)) as Todo['priority'] })
     // The calendar sheet waits for the menu to finish closing: iOS refuses to present
     // a modal while another presentation is still animating.
-    if (id === 'due:pick') return void setTimeout(() => setPick('due'), 400)
+    if (id === 'due:pick') return void setTimeout(() => setPicking(true), 400)
     if (id === 'due:none') return void patch(todo.recurrence ? { dueDate: null, dueWhen: null, recurrence: null } : { dueDate: null, dueWhen: null })
     const when = dueWhenPicked(id)
     if (when !== undefined) return void patch(dueChange(todo, { dueWhen: when }, new Date()))
@@ -389,13 +366,6 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
       const recurrence = id === 'repeat:none' ? null : id.slice(7)
       // The bridge counts a repeat from the due date; an undated task starts today.
       return void patch(recurrence && !todo.dueDate ? { recurrence, dueDate: dateKey(new Date()) } : { recurrence })
-    }
-    if (id === 'snooze:pick') return void setTimeout(() => setPick('snooze'), 400)
-    if (id === 'snooze:none') return void snooze(null)
-    if (isSnoozeAction(id)) {
-      const until = snoozeWake(id, taskSnoozePresets())
-      if (until) void snooze(until.toISOString())
-      return
     }
     const folder = folderPicked(id)
     if (folder !== undefined && folder !== (filedIn?.id ?? null)) return void patch({ folderId: folder }, 'fields', 'The task could not be moved to that folder.')
@@ -494,10 +464,6 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
           <PropertyRow icon={CalendarDaysIcon} label="Due" value={dueValue} valueColor={dueColor} actions={dueActions} onAction={onRow} menuTitle="Due date" />
           <PropertyRow icon={IconRepeat} iconStroke={1.6} label="Repeat" value={REPEAT_OPTIONS.find((option) => option.value === (todo.recurrence || ''))?.label ?? todo.recurrence ?? 'Does not repeat'}
             valueColor={todo.recurrence ? colors.text : undefined} actions={repeatActions} onAction={onRow} menuTitle="Repeat" />
-          {!done || snoozedUntil ? (
-            <PropertyRow icon={ClockIcon} label="Snooze" value={snoozedUntil ? `Until ${whenLabel(snoozedUntil)}` : 'Not snoozed'}
-              valueColor={snoozedUntil ? tone.amber.color : undefined} actions={snoozeActions} onAction={onRow} menuTitle="Snooze" />
-          ) : null}
           <PropertyRow icon={FolderIcon} label="Folder" value={folderLabel(filedIn?.id, projects)}
             adornment={filedIn ? <ProjectIcon p={filedIn} size={15} /> : <Hi icon={UserIcon} size={14} color={colors.muted} />}
             valueColor={filedIn ? colors.text : undefined}
@@ -576,19 +542,16 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
       </KeyboardAwareScrollView>
 
       <PickWhenSheet
-        visible={pick !== null}
-        title={pick === 'snooze' ? 'Snooze until' : 'Due date'}
-        mode={pick === 'snooze' ? 'datetime' : 'date'}
-        submitLabel={pick === 'snooze' ? 'Snooze until selected time' : 'Set due date'}
-        initial={pick === 'snooze' ? new Date(Date.now() + 60 * 60_000) : todo.dueDate ? new Date(`${todo.dueDate}T12:00:00`) : new Date()}
-        minimum={pick === 'snooze' ? new Date() : undefined}
-        onClose={() => setPick(null)}
+        visible={picking}
+        title="Due date"
+        mode="date"
+        submitLabel="Set due date"
+        initial={todo.dueDate ? new Date(`${todo.dueDate}T12:00:00`) : new Date()}
+        onClose={() => setPicking(false)}
         onSubmit={(value) => {
-          const which = pick
-          setPick(null)
+          setPicking(false)
           tap()
-          if (which === 'snooze') void snooze(value.toISOString())
-          else void patch({ dueDate: dateKey(value) })
+          void patch({ dueDate: dateKey(value) })
         }}
       />
     </View>

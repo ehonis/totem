@@ -6,11 +6,12 @@
 // rows sit in one set of groups (Today, Overdue, Upcoming, No date), in the shared
 // order (lib/todos/board.ts buildList: due day, priority, tasks before sheet rows,
 // then manual position), and Completed is one folded row (features/todos/list.ts). A
-// status line says what is left today, what is done today, and how many are snoozed.
-// Ticking, snoozing, "not doing" and deleting offer Undo in one inline line at the
-// foot of the page, never a toast: the phone shows error toasts only. A sheet row
-// can be done or snoozed for the owner only (kept in Totem, the sheet unchanged):
-// a done one sits in Completed, a snoozed one in the Snoozed panel. The task
+// status line says what is left today, what is done today, and how many sheet rows are
+// snoozed. Ticking, "not doing" and deleting offer Undo in one inline line at the
+// foot of the page, never a toast: the phone shows error toasts only. A task is not
+// snoozed (its due date says when it matters); a sheet row can be done or snoozed for
+// the owner only (kept in Totem, the sheet unchanged): a done one sits in Completed, a
+// snoozed one in the Snoozed panel. The task
 // detail, a sheet row's detail, the composer and the lifecycle panels are
 // sheets (src/app/todo/*); the top bar carries the title.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -33,7 +34,7 @@ import TodoCard from '../todos/TodoCard'
 import SheetCard, { type SheetMarkChange } from '../todos/SheetCard'
 import TodoToolbar, { type LifecyclePanel } from '../todos/TodoToolbar'
 import { boardActions } from '../todos/boardActions'
-import { afterDone, buildList, byWake, doneToday, nextWake, wakeLabel } from '../todos/board'
+import { afterDone, buildList, doneToday, wakeLabel } from '../todos/board'
 import {
   isFiltering, issueKey, issueLinkOf, leftToday, listRows, nextDue, orderNeighbours, scopedTodos, sheetName, sheetNote, sheetOnlyEmpty, taskQuery, visibleSheet,
   type ListQuery, type Row,
@@ -111,8 +112,7 @@ export default function TodosView({ active }: { active: boolean }) {
     const timer = setInterval(() => {
       const at = new Date()
       setNow(at)
-      // A snooze that ran out while the page was open: the bridge lists that task (or sheet row) again.
-      if (getBoard().snoozed.some((todo) => todo.snoozedUntil && new Date(todo.snoozedUntil) <= at)) void loadBoard()
+      // A sheet row's snooze that ran out while the page was open: the bridge lists it again.
       if ((getBoard().sheet?.hidden ?? []).some((item) => item.mark.until && new Date(item.mark.until) <= at)) void loadSheet()
     }, 60_000)
     return () => clearInterval(timer)
@@ -153,10 +153,10 @@ export default function TodosView({ active }: { active: boolean }) {
   // Sheet rows marked done today count too, as on the web.
   const finishedToday = useMemo(() => doneToday(board.todos, now) + doneToday(board.archivedCompletions, now) + sheetDoneToday(board.sheet, now), [board.todos, board.archivedCompletions, board.sheet, now])
   const left = useMemo(() => leftToday(board.todos, sheetItems, now), [board.todos, sheetItems, now])
-  // Snoozed tasks and snoozed sheet rows, as one count and one "next back".
-  const snoozedCount = board.snoozed.length + asleepRows.length
-  const wakeAt = useMemo(() => nextWake([...board.snoozed, ...asleepRows.map((item) => ({ snoozedUntil: item.mark.until ?? null }))], now), [board.snoozed, asleepRows, now])
-  const wakeText = wakeAt ? wakeLabel(wakeAt, now) : null
+  // Snoozed sheet rows, soonest back first: one count and one "next back".
+  const snoozedCount = asleepRows.length
+  const ahead = asleepRows[0]
+  const wakeText = ahead?.mark.until ? wakeLabel(new Date(ahead.mark.until), now) : null
   const note = sheetNote(sheet, board.sheetError)
 
   // A new task lands in its group, often out of sight: scroll to it and mark it for a
@@ -165,7 +165,7 @@ export default function TodosView({ active }: { active: boolean }) {
   useEffect(() => {
     if (!createdId) return
     const index = rows.findIndex((row) => row.kind === 'card' && row.todo.id === createdId)
-    // Filtered out or snoozed: nothing to bring into view, and a later filter change should not scroll.
+    // Filtered out: nothing to bring into view, and a later filter change should not scroll.
     if (index < 0) { clearCreated(); return }
     const timer = setTimeout(() => {
       setFreshId(createdId)
@@ -182,8 +182,8 @@ export default function TodosView({ active }: { active: boolean }) {
   }, [freshId])
 
   // A search hit (src/lib/landing.ts): bring its task into the list (no filter, the
-  // Completed fold open), scroll to it and flash it. A snoozed or archived task is not
-  // in the list, so that landing gives up quietly.
+  // Completed fold open), scroll to it and flash it. An archived task is not in the
+  // list, so that landing gives up quietly.
   const scrollFailed = useRef(false)
   const landed = useLandOn('task', {
     ready: active && board.loaded,
@@ -220,10 +220,6 @@ export default function TodosView({ active }: { active: boolean }) {
     const ids = new Set(getBoard().todos.map((item) => item.id))
     if (!(await actions.move(todo, status)) || status !== 'done') return
     offer('done', todo, () => actions.putBack(before), { followUp: afterDone(before, ids, getBoard().todos) })
-  }
-  async function snooze(todo: Todo, until: string) {
-    if (!(await actions.snooze(todo, until))) return
-    offer('snooze', todo, () => actions.wake(todo), { until: wakeLabel(new Date(until), new Date()) })
   }
   async function notDoing(todo: Todo) {
     const before = getBoard().todos.find((item) => item.id === todo.id) ?? todo
@@ -262,7 +258,7 @@ export default function TodosView({ active }: { active: boolean }) {
     try {
       const result = await bulkBoardTodos([...selection], operation, value)
       const returned = new Map(result.todos.map((todo) => [todo.id, todo]))
-      setTodos((current) => current.map((todo) => returned.get(todo.id) ?? todo).filter((todo) => !todo.deletedAt && !todo.archivedAt && !todo.snoozedUntil))
+      setTodos((current) => current.map((todo) => returned.get(todo.id) ?? todo).filter((todo) => !todo.deletedAt && !todo.archivedAt))
       setSelection(new Set())
       await loadBoard()
     } catch (cause) {
@@ -291,11 +287,7 @@ export default function TodosView({ active }: { active: boolean }) {
   const snoozedNote = snoozedCount
     ? `${snoozedCount.toLocaleString()} snoozed${wakeText ? `, the next back ${wakeText}` : ''}.`
     : null
-  const upcoming = useMemo(() => {
-    const ahead = byWake([...board.snoozed, ...asleepRows.map((item) => ({ id: item.id, title: item.title, snoozedUntil: item.mark.until ?? null }))])[0]
-    if (!ahead) return null
-    return `Next back: ${quote(ahead.title)}${wakeText ? `, ${wakeText}` : ''}.`
-  }, [board.snoozed, asleepRows, wakeText])
+  const upcoming = ahead ? `Next back: ${quote(ahead.title)}${wakeText ? `, ${wakeText}` : ''}.` : null
 
   // The first date ahead, for "nothing due today"; the tasks themselves are the cards under the line.
   const nextUp = useMemo(() => {
@@ -337,7 +329,6 @@ export default function TodosView({ active }: { active: boolean }) {
           onMove={(item, status) => move(item, status === 'done' ? 'done' : 'todo')}
           onReorder={(item, direction) => void actions.reorder(item, direction, direction < 0 ? up : down)}
           reorder={{ up: !!up, down: !!down, note: row.section === 'done' ? 'Completed reads newest first' : 'Due date and priority set this order' }}
-          onSnooze={snooze}
           onDueDate={actions.reschedule}
           onNotDoing={notDoing}
           onPriority={actions.setPriority}
@@ -398,7 +389,7 @@ export default function TodosView({ active }: { active: boolean }) {
     <View style={st.view}>
       <TodoToolbar
         query={shown} scopes={scopes} bulkMode={bulkMode} selectedCount={selection.size}
-        lifecycle={{ snoozed: snoozedCount, nextWake: wakeText, deleted: board.deleted.length, archived: board.archiveCount }}
+        lifecycle={{ sheet: !!sheet?.configured, snoozed: snoozedCount, nextWake: wakeText, deleted: board.deleted.length, archived: board.archiveCount }}
         onQuery={setQuery}
         onBulkMode={(value) => { setBulkMode(value); if (!value) setSelection(new Set()) }}
         onBulk={(operation, value) => void bulk(operation, value)}

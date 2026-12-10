@@ -149,7 +149,7 @@ function mcpTodo(todo, projects = []) {
 }
 
 function openTodos(service, input, projects) {
-  return service.list({ snoozed: false, sort: 'manual' })
+  return service.list({ sort: 'manual' })
     .filter(todo => todo.status === 'todo')
     .filter(todo => matchesReadFilters(todo, input, projects))
     .map(todo => mcpTodo(todo, projects));

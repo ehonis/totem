@@ -23,7 +23,7 @@ import type { UndoState } from '../todos/detail/bits'
 
 export type { WorkTask }
 
-const local = (todo: Todo, now = new Date()): WorkTask => ({ ...fromTodo(todo), hidden: todo.status !== 'done' && !isOpenTodo(todo, now) })
+const local = (todo: Todo): WorkTask => ({ ...fromTodo(todo), hidden: todo.status !== 'done' && !isOpenTodo(todo) })
 
 // Tasks a chat links to that the board does not list (finished long ago and
 // archived, say), read one by one so a chat's strip can still name its task.
@@ -39,12 +39,12 @@ function addExtra(todo: Todo) {
 }
 
 /** Every task and sheet row the board knows, open or not. */
-export function workTasks(board: Pick<BoardState, 'todos' | 'snoozed' | 'archive' | 'sheet'>, now = new Date()): WorkTask[] {
-  const todos = [...board.todos, ...board.snoozed, ...(board.archive ?? [])].filter((t) => !t.deletedAt)
+export function workTasks(board: Pick<BoardState, 'todos' | 'archive' | 'sheet'>): WorkTask[] {
+  const todos = [...board.todos, ...(board.archive ?? [])].filter((t) => !t.deletedAt)
   const seen = new Set(todos.map((t) => t.id))
   const kept = [...extras.values()].filter((t) => !seen.has(t.id) && !t.deletedAt)
   const sheet = board.sheet?.configured ? [...board.sheet.items, ...(board.sheet.hidden ?? [])].map(fromSheet) : []
-  return [...[...todos, ...kept].map((t) => local(t, now)), ...sheet]
+  return [...[...todos, ...kept].map(local), ...sheet]
 }
 
 /**
@@ -65,7 +65,7 @@ export function useWorkLoaded(wanted = true) {
 export function useWorkTasks(): WorkTask[] {
   const board = useBoard()
   const version = useSyncExternalStore(subscribeExtras, () => extrasVersion)
-  return useMemo(() => workTasks(board), [board.todos, board.snoozed, board.archive, board.sheet, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => workTasks(board), [board.todos, board.archive, board.sheet, version]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 const NO_TASKS: WorkTask[] = []
@@ -85,7 +85,7 @@ export function useWorkTasksWhile(on: boolean): { tasks: WorkTask[]; sheetName: 
     if (!b.loaded && !b.loading) void loadBoard()
     if (!b.sheet && !b.sheetError) void loadSheet()
   }, [on])
-  const tasks = useMemo(() => (board ? workTasks(board) : NO_TASKS), [board?.todos, board?.snoozed, board?.archive, board?.sheet, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tasks = useMemo(() => (board ? workTasks(board) : NO_TASKS), [board?.todos, board?.archive, board?.sheet, version]) // eslint-disable-line react-hooks/exhaustive-deps
   return { tasks, sheetName: board ? sheetTitle(board) : '' }
 }
 
@@ -131,7 +131,7 @@ export async function completeTask(ref: string): Promise<UndoState | null> {
     return undo(`Done: ${quote(task.title)}. The sheet is unchanged.`, () => { void markSheet(task.ref, null).catch((cause) => pushError(message(cause, 'The row could not be put back.'))) })
   }
   const todo = task.todo!
-  // The board's actions work on its open list; a snoozed or archived task finished from a chat's strip is read back.
+  // The board's actions work on its open list; an archived task finished from a chat's strip is read back.
   const onBoard = getBoard().todos.some((t) => t.id === todo.id)
   if (!(await actions().move(todo, 'done'))) return null
   if (!onBoard) void loadBoard()
@@ -140,25 +140,16 @@ export async function completeTask(ref: string): Promise<UndoState | null> {
   return undo(undoText('done', todo).text, () => { void actions().putBack(todo) })
 }
 
-/** Snooze until a time (a sheet row for the owner only), or with null wake it now; the Undo puts the old time back. */
+/** Snooze a sheet row until a time, for the owner only, or with null wake it now; the Undo puts the old time back. A task is not snoozed. */
 export async function snoozeTask(ref: string, until: Date | null): Promise<UndoState | null> {
   const task = current(ref)
-  if (!task || task.done) return null
-  if (task.kind === 'sheet') {
-    const was = task.mark?.state === 'snoozed' ? task.mark.until ?? null : null
-    try { await markSheet(task.ref, until ? 'snoozed' : null, until) }
-    catch (cause) { if (!isAccountChanged(cause)) pushError(message(cause, 'The row could not be snoozed.')); return null }
-    if (!until) return null
-    return undo(`Snoozed until ${wakeLabel(until, new Date())}: ${quote(task.title)}.`, () => {
-      void markSheet(task.ref, was ? 'snoozed' : null, was ? new Date(was) : null).catch((cause) => pushError(message(cause, 'The row could not be put back.')))
-    })
-  }
-  const todo = task.todo!
-  const was = todo.snoozedUntil
-  if (!(await (until ? actions().snooze(todo, until.toISOString()) : actions().wake(todo)))) return null
+  if (!task || task.done || task.kind !== 'sheet') return null
+  const was = task.mark?.state === 'snoozed' ? task.mark.until ?? null : null
+  try { await markSheet(task.ref, until ? 'snoozed' : null, until) }
+  catch (cause) { if (!isAccountChanged(cause)) pushError(message(cause, 'The row could not be snoozed.')); return null }
   if (!until) return null
-  return undo(`Snoozed until ${wakeLabel(until, new Date())}: ${quote(todo.title)}.`, () => {
-    void (was && Date.parse(was) > Date.now() ? actions().snooze(todo, was) : actions().wake(todo))
+  return undo(`Snoozed until ${wakeLabel(until, new Date())}: ${quote(task.title)}.`, () => {
+    void markSheet(task.ref, was ? 'snoozed' : null, was ? new Date(was) : null).catch((cause) => pushError(message(cause, 'The row could not be put back.')))
   })
 }
 

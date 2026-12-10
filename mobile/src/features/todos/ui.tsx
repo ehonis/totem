@@ -94,7 +94,7 @@ export function SelectField<V extends string | number>({ value, options, onChang
 }
 
 /**
- * A due date ("YYYY-MM-DD") or a snooze/archive time, as the native compact
+ * A due date ("YYYY-MM-DD") or an archive time, as the native compact
  * picker. Empty shows a quiet "None" you tap to start from a sensible default.
  */
 export function DateField({ value, onChange, mode, emptyLabel = 'None', defaultValue }: {

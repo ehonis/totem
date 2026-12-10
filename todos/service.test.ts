@@ -390,7 +390,6 @@ test('returns canonical DTOs and supports core list filters', () => {
     priority: 4,
     dueDate: '2026-09-20',
     recurrence: '   ',
-    snoozedUntil: '2026-09-12T08:30:45Z',
     position: 2.5,
   });
   service.attachExternalLink(task.id, { connector: 'github', externalId: '88' });
@@ -408,7 +407,6 @@ test('returns canonical DTOs and supports core list filters', () => {
     dueDate: '2026-09-20',
     dueWhen: null,
     recurrence: null,
-    snoozedUntil: '2026-09-12T08:30:45.000Z',
     position: 2.5,
     createdAt: NOW,
     updatedAt: NOW,
@@ -460,7 +458,6 @@ test('rejects unknown update keys and normalizes optional strings', () => {
     area: 'Personal',
     dueDate: '2026-09-12',
     recurrence: 'weekly',
-    snoozedUntil: '2026-09-12T09:00:00Z',
   });
 
   assert.throws(
@@ -471,12 +468,29 @@ test('rejects unknown update keys and normalizes optional strings', () => {
     dueDate: null,
     description: '',
     recurrence: ' ',
+    // Snoozing was removed: older clients still clear it, which is let through and ignored.
     snoozedUntil: null,
   });
   assert.equal(updated.dueDate, null);
   assert.equal(updated.description, '');
   assert.equal(updated.recurrence, null);
-  assert.equal(updated.snoozedUntil, null);
+  assert.equal('snoozedUntil' in updated, false);
+});
+
+test('snoozing a task was removed: setting snoozedUntil or a bulk snooze is refused before anything is written', () => {
+  const { db, service } = fixture();
+  const task = service.create({ title: 'Task', area: 'Personal' });
+  const refused = (error: any) => error.code === 'TASK_SNOOZE_REMOVED' && error.status === 400;
+  assert.throws(() => service.create({ title: 'Later', area: 'Personal', snoozedUntil: '2026-09-20T09:00:00Z' }), refused);
+  assert.throws(() => service.update(task.id, { title: 'Renamed', snoozedUntil: '2026-09-20T09:00:00Z' }), refused);
+  assert.throws(() => service.bulk({ ids: [task.id], operation: 'snooze', value: '2026-09-20T09:00:00Z' }), refused);
+  assert.equal(service.get(task.id).title, 'Task');
+  assert.equal(service.list().length, 1);
+  assert.equal('snooze' in service, false);
+  // A row snoozed before the removal is an ordinary open task now.
+  db.prepare("UPDATE todos SET snoozed_until = '2026-09-30T09:00:00.000Z' WHERE id = ?").run(task.id);
+  assert.deepEqual(service.list({ status: 'todo' }).map(todo => todo.id), [task.id]);
+  assert.equal('snoozedUntil' in service.get(task.id), false);
 });
 
 test('imports connector records idempotently while preserving normalized timestamps', () => {
@@ -786,38 +800,17 @@ test('search includes tags, canonical GitHub references, and Sheet identifiers',
   assert.deepEqual(service.list({ search: 'sheet-row-314' }).map(todo => todo.id), [sheet.id]);
 });
 
-test('snooze and lifecycle filters select explicit states', () => {
+test('lifecycle filters select explicit states', () => {
   const { service } = fixture();
   const active = service.create({ title: 'Active', area: 'Personal', dueDate: '2026-09-15' });
-  const snoozed = service.create({ title: 'Snoozed', area: 'Personal', dueDate: '2026-09-16' });
   const archived = service.create({ title: 'Archived', area: 'Personal' });
   const deleted = service.create({ title: 'Deleted', area: 'Personal' });
-  service.snooze(snoozed.id, '2026-09-12T09:00:00Z');
   service.archive(archived.id);
   service.softDelete(deleted.id);
 
-  assert.equal(service.get(snoozed.id).snoozedUntil, '2026-09-12T09:00:00.000Z');
-  assert.deepEqual(service.list({ snoozed: true }).map(todo => todo.id), [snoozed.id]);
-  assert.deepEqual(service.list({ snoozed: false, due: '2026-09-15' }).map(todo => todo.id), [active.id]);
+  assert.deepEqual(service.list({ due: '2026-09-15' }).map(todo => todo.id), [active.id]);
   assert.deepEqual(service.list({ archived: true }).map(todo => todo.id), [archived.id]);
   assert.deepEqual(service.list({ deleted: true }).map(todo => todo.id), [deleted.id]);
-});
-
-test('expired and boundary snoozes return to the unsnoozed query', () => {
-  const { service } = fixture();
-  const active = service.create({ title: 'Never snoozed', area: 'Personal', position: 1 });
-  const expired = service.create({
-    title: 'Expired', area: 'Personal', snoozedUntil: '2026-09-11T11:59:59.999Z', position: 2,
-  });
-  const boundary = service.create({
-    title: 'Boundary', area: 'Personal', snoozedUntil: NOW, position: 3,
-  });
-  const future = service.create({
-    title: 'Future', area: 'Personal', snoozedUntil: '2026-09-11T12:00:00.001Z', position: 4,
-  });
-
-  assert.deepEqual(service.list({ snoozed: true }).map(todo => todo.id), [future.id]);
-  assert.deepEqual(service.list({ snoozed: false }).map(todo => todo.id), [active.id, expired.id, boundary.id]);
 });
 
 test('reorder changes only the selected status and alternate sorts preserve manual positions', () => {
@@ -1109,16 +1102,14 @@ test('issueLinks lists each linked issue once, only from tasks still on the boar
   assert.deepEqual(Object.keys(service.issueLinks()[0]).sort(), ['connector', 'key', 'number', 'repo', 'url']);
 });
 
-test('counts says how many tasks are archived, snoozed and deleted without listing them', () => {
+test('counts says how many tasks are archived and deleted without listing them', () => {
   const { service } = fixture();
-  assert.deepEqual(service.counts(), { archived: 0, snoozed: 0, deleted: 0 });
-  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(title => service.create({ title, area: 'Personal' }).id);
+  assert.deepEqual(service.counts(), { archived: 0, deleted: 0 });
+  const [a, , , d] = ['a', 'b', 'c', 'd'].map(title => service.create({ title, area: 'Personal' }).id);
   service.archive(a);
-  service.snooze(b, '2026-09-12T00:00:00.000Z');
-  service.snooze(c, '2026-09-10T00:00:00.000Z');
   service.softDelete(d);
   service.archive(d);
-  assert.deepEqual(service.counts(), { archived: 1, snoozed: 1, deleted: 1 });
+  assert.deepEqual(service.counts(), { archived: 1, deleted: 1 });
 });
 
 // ---- a part of the due day (dueWhen) ------------------------------------

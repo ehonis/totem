@@ -16,7 +16,7 @@ export interface WorkTask {
   /** The task board's scale: 4 is the most urgent, 1 none. */
   priority: 1 | 2 | 3 | 4
   done: boolean
-  /** Open but off the list for now: snoozed or archived. Still named by a chat's strip. */
+  /** Open but off the list for now: an archived task or a snoozed sheet row. Still named by a chat's strip. */
   hidden?: boolean
   /** A sheet row's status words ("In Progress"); empty for a local task. */
   status: string
@@ -44,7 +44,7 @@ export function fromTodo(t: Todo): WorkTask {
   }
 }
 
-/** A sheet row; one the owner marked (the feed's `hidden`) is done or snoozed here, as a task would be. */
+/** A sheet row; one the owner marked (the feed's `hidden`) is done or snoozed here, for him alone. */
 export function fromSheet(i: SheetItem | SheetHiddenItem): WorkTask {
   const mark = 'mark' in i ? i.mark : undefined
   return {
@@ -54,15 +54,18 @@ export function fromSheet(i: SheetItem | SheetHiddenItem): WorkTask {
   }
 }
 
-/** What the snooze menu reads, for a local task or a sheet row. */
-export function snoozeSubject(task: WorkTask): Pick<Todo, 'id' | 'title' | 'dueDate' | 'snoozedUntil'> {
-  return task.todo ?? { id: task.ref, title: task.title, dueDate: task.dueDate, snoozedUntil: task.mark?.state === 'snoozed' ? task.mark.until ?? null : null }
+/** What a snooze menu reads. Only a sheet row is snoozed (for the owner only); a task has its due date. */
+export interface SnoozeSubject { id: string; title: string; dueDate: string | null; snoozedUntil: string | null }
+
+/** The snooze menu's subject for a sheet row, or null for a local task, which is not snoozed. */
+export function snoozeSubject(task: WorkTask): SnoozeSubject | null {
+  if (task.kind !== 'sheet') return null
+  return { id: task.ref, title: task.title, dueDate: task.dueDate, snoozedUntil: task.mark?.state === 'snoozed' ? task.mark.until ?? null : null }
 }
 
-/** Open, not snoozed, not archived or deleted: what belongs on the panel. */
-export function isOpenTodo(t: Todo, now: Date): boolean {
-  if (t.status === 'done' || t.archivedAt || t.deletedAt) return false
-  return !(t.snoozedUntil && Date.parse(t.snoozedUntil) > now.getTime())
+/** Open, not archived or deleted: what belongs on the panel. */
+export function isOpenTodo(t: Todo, _now?: Date): boolean {
+  return !(t.status === 'done' || t.archivedAt || t.deletedAt)
 }
 
 // A sheet row's id is "sheet:<gid>:<row>:<hash of its title>": a row inserted or

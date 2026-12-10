@@ -1654,14 +1654,14 @@ whose task is done, stays a card of its own. Under the chats come the owner's **
 in the scope (a task's folder stands where a chat's project does), less those already
 heading a group: Today, Overdue, Next 7 days, Later and No date (Today first, as on the Tasks page), each a folding heading
 (Later and No date start folded, kept per device as `totem.nav.folded`), then a folded
-Snoozed tasks with Wake now on each. A task's row shows its check (done; for a sheet row, done for
+Snoozed sheet rows with Wake now on each (local tasks are not snoozed; give one a due date). A task's row shows its check (done; for a sheet row, done for
 him alone), title, folder and due day, a dot when one of its chats is answering or waiting
-on him, and on hover Snooze (Settings → Tasks › Snooze options, or a time) and New chat. A
+on him, and on hover New chat, plus Snooze on a sheet row (Settings → Tasks › Snooze options, or a time). A
 click on the row starts a chat for it in its folder (`tasksnav/pick.ts`): from a new chat's
 page the words already typed go with it (`useChatDrafts.startForTask`); from an open chat it
 starts a new one and leaves that chat's draft alone. A right-click on a task's row (a
-snoozed one's too) opens one menu at the pointer (`tasksnav/TaskContextMenu.tsx`): Open task
-(its card), Rename (in place), New chat, Due date, Priority, Repeat, Snooze and Move to (each a
+snoozed sheet row's too) opens one menu at the pointer (`tasksnav/TaskContextMenu.tsx`): Open task
+(its card), Rename (in place), New chat, Due date, Priority, Repeat and Move to (each a
 ▸ item whose choices fly out beside the menu, which stays open: on hover after a short pause,
 a click, Enter or →; ← or Esc goes back, a pick closes both; `point` and `submenu` on
 `todos/Menu.tsx`, which draws the flyout inside its own box so a click in it is not outside),
@@ -1689,7 +1689,7 @@ Chats no longer drag onto folders; "Move to…" in a chat's menu moves one.
 **T3 Code threads** linked to a task (docs/task-t3-threads.md) are listed with the chats
 (`t3InPlay`, `withT3` and `playByTask` in `tasksnav/lists.ts`; drawn by
 `web/src/work/T3ThreadItem.tsx`, the app's `features/work/T3ThreadItem.tsx`). Totem sees nothing
-of a thread but its link, so one is in play exactly while its task is open (not done, snoozed
+of a thread but its link, so one is in play exactly while its task is open (not done
 or archived) and inside the scope, and it stands where it was linked (`linkedAt`). In Recent it
 is a card like a chat's: the task's folder (or Home), "T3 Code ↗" where a chat says what it is
 doing, a terminal glyph and its title, and its task's badge. In By task it is a slim row under
@@ -2262,7 +2262,11 @@ already typed as the start of the title. The words are read as the Tasks page's 
 line reads them (`web/src/todos/parse.ts`: "fri", "tomorrow", "p2", "#folder"), each shown
 as a chip whose × keeps the word as text, plus a chip naming the folder it will be filed in:
 the one the chat is being started in, unless a `#folder` says otherwise
-(`web/src/chat/newTask.ts`, `NewTaskBar.tsx`). Return adds it (on a phone too: it is one
+(`web/src/chat/newTask.ts`, `NewTaskBar.tsx`). A due chip is always on the strip: "Add date"
+while nothing is typed, else the typed date; it opens the Tasks page's due menu (`DueMenu`:
+quick picks, Morning/Midday/Night, a calendar). A picked date wins over a typed one, and its ×
+drops the pick and goes back to the typed date; "Remove due date" there also sets the typed
+date aside as words. Return adds it (on a phone too: it is one
 line), Escape or Backspace in an empty box makes the box a message again, and the menus for
 `/` and `$` stay shut meanwhile.
 
@@ -2368,11 +2372,11 @@ for a report waiting, and the drawer's Tasks face is gone, as on the web. It is 
   key; By task by default; the rules are `mobile/src/lib/tasksnav/lists.ts`, the web's
   `tasksnav/lists.ts` byte for byte, checked by `features/work/shared.test.ts`). By task folds
   Working into the list, puts a task's chats in play under its row as slim rows, and lists the
-  next tasks below (`features/chat/TaskRows.tsx`), with Later, No date and Snoozed tasks folded.
+  next tasks below (`features/chat/TaskRows.tsx`), with Later, No date and Snoozed sheet rows folded.
   A task's row: its ring finishes it, a tap starts a new chat for it in its folder
   (`newTaskChat`; the words in a new chat's composer are not carried over, as they are on the
-  web), swiped right it is done, swiped left it shows Snooze (Settings → Tasks › Snooze options) and Open
-  (its page), and a long-press has all four. Done and Snooze leave the drawer's Undo line.
+  web), swiped right it is done, swiped left it shows Open (its page), plus Snooze on a sheet row
+  (Settings → Tasks › Snooze options), and a long-press has them all. Done and Snooze leave the drawer's Undo line.
   A task's T3 Code threads are listed as on the web (The chats panel, above): a tap opens
   T3 Code's app, a long-press offers the web, Copy link and Unlink.
 

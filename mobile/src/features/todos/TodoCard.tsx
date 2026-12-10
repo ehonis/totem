@@ -4,7 +4,7 @@
 // the web's popovers held is one native "…" menu, which a long press also opens as
 // action sheets (a MenuView wrapped round the whole card swallowed its taps on a phone).
 // A list card swipes: right is the circle (done, or reopen a finished one), left for
-// Tomorrow, the snooze presets and the recycle bin.
+// the recycle bin.
 //
 // Ticking the circle (or swiping right) fills it, strikes the title and buzzes, then
 // waits a short beat (tap again to change your mind) before the card fades and the
@@ -20,24 +20,21 @@ import IconRepeat from '@tabler/icons-react-native/dist/esm/icons/IconRepeat.mjs
 import IconSunrise from '@tabler/icons-react-native/dist/esm/icons/IconSunrise.mjs'
 import IconSunHigh from '@tabler/icons-react-native/dist/esm/icons/IconSunHigh.mjs'
 import IconMoon from '@tabler/icons-react-native/dist/esm/icons/IconMoon.mjs'
-import IconZzz from '@tabler/icons-react-native/dist/esm/icons/IconZzz.mjs'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'
 import { Press } from '../../ui/kit'
 import { showActionTree } from '../../ui/menu'
 import { success, tap } from '../../ui/haptics'
 import {
-  Hi, ArrowUturnLeftIcon, CalendarDaysIcon, ChatBubbleLeftIcon, CheckIcon, EllipsisHorizontalIcon, FlagIcon, SunIcon, TrashIcon, UserIcon,
+  Hi, ArrowUturnLeftIcon, CalendarDaysIcon, ChatBubbleLeftIcon, CheckIcon, EllipsisHorizontalIcon, FlagIcon, TrashIcon, UserIcon,
 } from '../../lib/icons'
 import type { Project } from '../../lib/chat/types'
 import { ProjectIcon } from '../chat/ThreadIcon'
 import { folderNameNow } from './useFolders'
 import { priorityLabel, priorityMarks, type IssueState, type Todo, type TodoStatus } from '../../lib/todos/types'
 import { dateKey, dateLabel, dueDateChoices, dueMark, dueText, dueTone } from './format'
-import { isSnoozeAction, snoozeActions as presetActions, snoozeWake, taskSnoozePresets } from '../snooze/options'
 import { PickWhenSheet } from './ui'
 import CheckCircle from './CheckCircle'
-import { morningSnooze } from './board'
 import { DONE_BEAT_MS, issueLinkOf, spokenState, swipeRight } from './list'
 import { ISSUE_COLOR } from './issueLink'
 import { PRIORITY_COLOR } from './compose/labels'
@@ -53,7 +50,6 @@ export interface TodoCardProps {
   onReorder?: (todo: Todo, direction: -1 | 1) => void
   /** Which way "Move task up/down" can go from here; both by default. */
   reorder?: { up: boolean; down: boolean; note?: string }
-  onSnooze?: (todo: Todo, until: string) => unknown
   onNotDoing?: (todo: Todo) => unknown
   onDueDate?: (todo: Todo, dueDate: string | null) => void
   onPriority?: (todo: Todo, priority: Todo['priority']) => void
@@ -100,25 +96,17 @@ function dueActions(todo: Todo, now: Date, nested = false): MenuAction[] {
   ]
 }
 
-function snoozeActions(todo: Todo, now: Date, nested = false): MenuAction[] {
-  return [
-    // Settings → Tasks › Snooze options.
-    ...presetActions(taskSnoozePresets(), now),
-    ...group('snooze-more', [{ id: 'snooze:pick', title: 'Pick a date and time', image: 'calendar' }], nested),
-  ]
-}
-
 const WHEN_ICON = { morning: IconSunrise, midday: IconSunHigh, night: IconMoon } as const
 
 export default function TodoCard({
-  todo, onOpen, onAddNote, onMove, onReorder, reorder, onSnooze, onDueDate, onNotDoing, onPriority, onDelete,
+  todo, onOpen, onAddNote, onMove, onReorder, reorder, onDueDate, onNotDoing, onPriority, onDelete,
   now = () => new Date(), selected, onSelect, swipeable, dim, dueSection, issue, fresh, folder,
 }: TodoCardProps) {
   const link = issueLinkOf(todo)
   const latestNote = todo.notes.reduce<Todo['notes'][number] | null>((latest, item) => (
     !latest || item.createdAt > latest.createdAt || (item.createdAt === latest.createdAt && item.id > latest.id) ? item : latest
   ), null)
-  const [pick, setPick] = useState<'snooze' | 'due' | null>(null)
+  const [picking, setPicking] = useState(false)
   const [ticking, setTicking] = useState(false)
   const beat = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Set from the end of the beat until the move is sent: the fade can't be taken back.
@@ -189,7 +177,6 @@ export default function TodoCard({
   const reorderUp = reorder?.up ?? true
   const reorderDown = reorder?.down ?? true
   const actions: MenuAction[] = [
-    ...(!done && onSnooze ? [{ id: 'snooze', title: 'Snooze…', image: 'moon.zzz', subactions: snoozeActions(todo, today, true) }] : []),
     ...(onDueDate ? [{
       id: 'due', title: 'Due date…', subtitle: todo.dueDate ? dateLabel(todo.dueDate) : 'None', image: 'calendar',
       subactions: dueActions(todo, today, true),
@@ -229,12 +216,9 @@ export default function TodoCard({
     if (id.startsWith('priority:')) return onPriority?.(todo, Number(id.slice(9)) as Todo['priority'])
     // The calendar sheet waits for the menu or action sheet to finish closing: iOS
     // refuses to present a modal while another presentation is still animating.
-    if (id === 'due:pick') return void setTimeout(() => setPick('due'), 400)
+    if (id === 'due:pick') return void setTimeout(() => setPicking(true), 400)
     if (id === 'due:none') return onDueDate?.(todo, null)
     if (id.startsWith('due:')) return onDueDate?.(todo, id.slice(4))
-    if (id === 'snooze:pick') return void setTimeout(() => setPick('snooze'), 400)
-    if (isSnoozeAction(id)) { const until = snoozeWake(id, taskSnoozePresets(), now()); return void (until && onSnooze?.(todo, until.toISOString())) }
-    if (id.startsWith('snooze:')) return void onSnooze?.(todo, id.slice(7))
     if (id === 'up') return onReorder?.(todo, -1)
     if (id === 'down') return onReorder?.(todo, 1)
     if (id === 'note') return onAddNote?.(todo)
@@ -378,21 +362,15 @@ export default function TodoCard({
           </View>
         </MenuView>
       ) : <View style={{ width: 10 }} />}
-      {onSnooze || onDueDate ? (
+      {onDueDate ? (
         <PickWhenSheet
-          visible={pick !== null}
-          title={pick === 'snooze' ? 'Custom snooze time' : 'Custom due date'}
-          mode={pick === 'snooze' ? 'datetime' : 'date'}
-          submitLabel={pick === 'snooze' ? 'Snooze until selected time' : 'Set due date'}
-          initial={pick === 'snooze' ? new Date(now().getTime() + 60 * 60_000) : now()}
-          minimum={pick === 'snooze' ? now() : undefined}
-          onClose={() => setPick(null)}
-          onSubmit={(value) => {
-            const which = pick
-            setPick(null)
-            if (which === 'snooze') void onSnooze?.(todo, value.toISOString())
-            else onDueDate?.(todo, dateKey(value))
-          }}
+          visible={picking}
+          title="Custom due date"
+          mode="date"
+          submitLabel="Set due date"
+          initial={now()}
+          onClose={() => setPicking(false)}
+          onSubmit={(value) => { setPicking(false); onDueDate(todo, dateKey(value)) }}
         />
       ) : null}
     </Animated.View>
@@ -401,7 +379,7 @@ export default function TodoCard({
   if (!swipeable || !onMove || onSelect) return card
 
   const next = swipeRight(todo)
-  // Dark ink on the bright green, as the amber Snooze button has: white on it is about 2.4:1.
+  // Dark ink on the bright green: white on it is about 2.4:1.
   const nextLook = next.to === 'done'
     ? { icon: CheckIcon, color: colors.green, ink: SWIPE_DONE_INK }
     : { icon: ArrowUturnLeftIcon, color: colors.accent, ink: colors.white }
@@ -418,33 +396,8 @@ export default function TodoCard({
           <T size={13} weight={600} color={nextLook.ink}>{next.label}</T>
         </View>
       )}
-      renderRightActions={() => {
-        const morning = !done && onSnooze ? morningSnooze(now()) : undefined
-        return (
+      renderRightActions={() => (
         <View style={st.swipeRight}>
-          {morning ? (
-            <Press
-              style={[st.swipeBtn, { backgroundColor: colors.accent }]}
-              accessibilityLabel={`Snooze ${todo.title} until ${morning.label.toLowerCase()}, 9 AM`}
-              onPress={() => { swipe.current?.close(); act(`snooze:${morning.value.toISOString()}`) }}
-            >
-              <Hi icon={SunIcon} size={20} color={colors.white} />
-              <T size={12} weight={600} color={colors.white} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{morning.label}</T>
-            </Press>
-          ) : null}
-          {!done && onSnooze ? (
-            <MenuView
-              title="Snooze"
-              actions={snoozeActions(todo, now())}
-              themeVariant="dark"
-              onPressAction={({ nativeEvent }) => { swipe.current?.close(); act(nativeEvent.event) }}
-            >
-              <View style={[st.swipeBtn, st.swipeMenuBtn, { backgroundColor: colors.amber }]} accessibilityRole="button" accessibilityLabel={`Snooze ${todo.title}`}>
-                <IconZzz size={20} color="#1d1606" strokeWidth={2.2} />
-                <T size={12} weight={600} color="#1d1606">Snooze</T>
-              </View>
-            </MenuView>
-          ) : null}
           <Press
             style={[st.swipeBtn, { backgroundColor: colors.red }]}
             accessibilityLabel={`Move ${todo.title} to the recycle bin`}
@@ -455,8 +408,7 @@ export default function TodoCard({
             <T size={12} weight={600} color={colors.white}>Delete</T>
           </Press>
         </View>
-        )
-      }}
+      )}
       onSwipeableOpen={(direction) => {
         // RIGHT means the card travelled right, uncovering the left action.
         if (direction !== 'right') return
@@ -490,8 +442,6 @@ const st = StyleSheet.create({
   swipeLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, borderRadius: 12, marginRight: -12 },
   swipeRight: { flexDirection: 'row', gap: 6, paddingLeft: 8 },
   // A fixed width and the row's stretch for height, never flex: flex's zero basis in this
-  // content-sized row left Tomorrow and Delete 0 wide, their icons spilling over Snooze.
+  // content-sized row left the button 0 wide.
   swipeBtn: { width: 72, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 12 },
-  // The menu wraps Snooze in a view of its own, so the button fills that view's height.
-  swipeMenuBtn: { flex: 1 },
 })

@@ -67,7 +67,7 @@ export interface TodoT3Thread {
 }
 
 /** Tasks off the board, counted by GET /api/todos/board rather than listed. */
-export interface TodoBoardCounts { archived: number; snoozed: number; deleted: number }
+export interface TodoBoardCounts { archived: number; deleted: number }
 
 export interface IssueState { state: 'open' | 'closed'; title: string; url: string }
 /** GET /api/todos/issue-states. On a failed read: the last good states plus `error`. */
@@ -103,7 +103,6 @@ export interface Todo {
   /** Morning, midday or night of the due day; null (or absent, from an older bridge) is any time that day. */
   dueWhen?: DueWhen | null
   recurrence: string | null
-  snoozedUntil: string | null
   position: number
   createdAt: string
   updatedAt: string
@@ -137,14 +136,13 @@ export interface TodoQuery {
   source?: TodoSource | ''
   status?: TodoStatus | ''
   sort?: TodoSort
-  snoozed?: boolean
   archived?: boolean
   deleted?: boolean
 }
 
 export type TodoPatch = Partial<Pick<Todo,
   'title' | 'description' | 'area' | 'ventureTag' | 'priority' | 'dueDate' | 'dueWhen' |
-  'recurrence' | 'snoozedUntil' | 'position'
+  'recurrence' | 'position'
 >> & { tags?: string[]; folderId?: string | null }
 
 export interface TodoConflict {

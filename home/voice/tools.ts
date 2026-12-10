@@ -208,7 +208,7 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
     },
 
     async tasks({ which }) {
-      const open = tasks.list({ status: 'todo', snoozed: false, sort: 'due' })
+      const open = tasks.list({ status: 'todo', sort: 'due' })
       const t = today()
       const picked = which === 'all' ? open : open.filter((x) => x.dueDate && x.dueDate <= t)
       return {

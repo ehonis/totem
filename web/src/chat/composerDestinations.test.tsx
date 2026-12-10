@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react'
 import type { Editor } from '@tiptap/core'
 import type { Project } from './types'
@@ -430,6 +430,71 @@ describe('composer $task', () => {
     expect(screen.queryByLabelText('New task')).toBeNull()
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
+  describe('the due date chip', () => {
+    // Thursday, Dec 10 2026: tomorrow is the 11th, next week Monday the 14th.
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 11, 10, 15, 0)) })
+    afterEach(() => { vi.useRealTimers() })
+
+    const startTask = async (title: string, onNewTask: (fields: NewTaskFields) => Promise<boolean>) => {
+      render(<Harness onPick={vi.fn()} onNewTask={onNewTask} />)
+      const box = await type('$task')
+      fireEvent.keyDown(box, { key: 'Enter' })
+      await type(title)
+      return box
+    }
+    const pick = (name: RegExp) => {
+      const menu = screen.getByRole('menu', { name: 'Due date for the new task' })
+      fireEvent.click([...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((el) => name.test(el.textContent ?? ''))!)
+    }
+
+    it('offers Add date before any is typed, and files the task on the day picked', async () => {
+      const onNewTask = vi.fn(async () => true)
+      const box = await startTask('Call the bank', onNewTask)
+      fireEvent.click(screen.getByRole('button', { name: 'Add a due date' }))
+      pick(/^Tomorrow/)
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(box === document.activeElement || box.contains(document.activeElement)).toBe(true)
+      expect(screen.getByRole('button', { name: /^Due Tomorrow/ })).toBeTruthy()
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+      expect(onNewTask).toHaveBeenCalledWith({ title: 'Call the bank', dueDate: '2026-12-11', dueWhen: null, priority: null, folderId: null })
+    })
+
+    it('a picked day wins over a typed one, and its × goes back to the typed day', async () => {
+      const onNewTask = vi.fn(async () => true)
+      const box = await startTask('Call the bank tomorrow', onNewTask)
+      fireEvent.click(screen.getByRole('button', { name: /^Due Tomorrow/ }))
+      pick(/^Next week/)
+      fireEvent.click(screen.getByRole('button', { name: 'Clear the picked date' }))
+      expect(screen.getByRole('button', { name: /^Due Tomorrow/ })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: /^Due Tomorrow/ }))
+      pick(/^Next week/)
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+      expect(onNewTask).toHaveBeenCalledWith({ title: 'Call the bank', dueDate: '2026-12-14', dueWhen: null, priority: null, folderId: null })
+    })
+
+    it('a part of the day with no date means today; Remove due date drops a typed day and keeps its words', async () => {
+      const onNewTask = vi.fn(async () => true)
+      const box = await startTask('Call the bank tomorrow', onNewTask)
+      fireEvent.click(screen.getByRole('button', { name: /^Due Tomorrow/ }))
+      pick(/^Remove due date/)
+      expect(screen.getByRole('button', { name: 'Add a due date' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Add a due date' }))
+      pick(/^Morning/)
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+      expect(onNewTask).toHaveBeenCalledWith({ title: 'Call the bank tomorrow', dueDate: '2026-12-10', dueWhen: 'morning', priority: null, folderId: null })
+    })
+
+    it('Remove due date drops every typed day, not just the first one read', async () => {
+      const onNewTask = vi.fn(async () => true)
+      const box = await startTask('Send the agenda tomorrow for next week', onNewTask)
+      fireEvent.click(screen.getByRole('button', { name: /^Due Tomorrow/ }))
+      pick(/^Remove due date/)
+      expect(screen.getByRole('button', { name: 'Add a due date' })).toBeTruthy()
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+      expect(onNewTask).toHaveBeenCalledWith({ title: 'Send the agenda tomorrow for next week', dueDate: null, dueWhen: null, priority: null, folderId: null })
+    })
   })
 
   it('offers no New task where the chat view cannot make one', async () => {

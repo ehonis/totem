@@ -22,7 +22,7 @@ export function undoLineTimeout(screenReader: boolean): number {
 
 export const quote = (title: string) => `“${title.length > 48 ? `${title.slice(0, 47)}…` : title}”`
 
-export type UndoKind = 'done' | 'snooze' | 'notDoing' | 'delete'
+export type UndoKind = 'done' | 'notDoing' | 'delete'
 export interface UndoLineText { text: string; undoable: boolean }
 
 /**
@@ -30,7 +30,7 @@ export interface UndoLineText { text: string; undoable: boolean }
  * rolled its next occurrence (afterDone) offers none: reopening it would leave two
  * copies, so the line names the next due date instead.
  */
-export function undoText(kind: UndoKind, todo: Pick<Todo, 'title'>, extra: { followUp?: DoneFollowUp; until?: string } = {}): UndoLineText {
+export function undoText(kind: UndoKind, todo: Pick<Todo, 'title'>, extra: { followUp?: DoneFollowUp } = {}): UndoLineText {
   if (kind === 'done') {
     const follow = extra.followUp
     if (follow?.kind === 'next') {
@@ -38,7 +38,6 @@ export function undoText(kind: UndoKind, todo: Pick<Todo, 'title'>, extra: { fol
     }
     return { text: `Done: ${quote(todo.title)}`, undoable: true }
   }
-  if (kind === 'snooze') return { text: extra.until ? `Snoozed until ${extra.until}` : `Snoozed ${quote(todo.title)}`, undoable: true }
   if (kind === 'notDoing') return { text: `Not doing ${quote(todo.title)}`, undoable: true }
   return { text: `${quote(todo.title)} moved to the recycle bin`, undoable: true }
 }

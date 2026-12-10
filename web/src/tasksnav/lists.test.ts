@@ -34,14 +34,14 @@ describe('taskSections', () => {
 })
 
 describe('snoozedTasks', () => {
-  it('lists tasks and sheet rows snoozed into the future, soonest back first', () => {
-    const todo = (until: string | null) => ({ snoozedUntil: until }) as WorkTask['todo']
+  it('lists sheet rows snoozed into the future, soonest back first; a hidden task is archived, never snoozed', () => {
+    const todo = {} as WorkTask['todo']
     const list = snoozedTasks([
-      task('week', { hidden: true, todo: todo('2026-12-01T15:00:00.000Z') }),
+      task('week', { kind: 'sheet', hidden: true, mark: { state: 'snoozed', at: '', until: '2026-12-01T15:00:00.000Z' } }),
       task('row', { kind: 'sheet', hidden: true, mark: { state: 'snoozed', at: '', until: '2026-11-25T15:00:00.000Z' } }),
-      task('lapsed', { hidden: true, todo: todo('2026-11-20T15:00:00.000Z') }),
-      task('archived', { hidden: true, todo: todo(null) }),
-      task('open', { todo: todo(null) }),
+      task('lapsed', { kind: 'sheet', hidden: true, mark: { state: 'snoozed', at: '', until: '2026-11-20T15:00:00.000Z' } }),
+      task('archived', { hidden: true, todo }),
+      task('open', { todo }),
     ], NOW.getTime())
     expect(list.map((t) => t.ref)).toEqual(['row', 'week'])
   })
@@ -64,7 +64,7 @@ describe('playByTask', () => {
     const items = playByTask([chat('1', 'a'), chat('2'), chat('3', 'b'), chat('4', 'a'), chat('5', 'done')], tasks)
     expect(items.map((i) => (i.kind === 'task' ? `${i.group.task.ref}:${i.group.chats.map((c) => c.id).join('+')}` : i.chat.id))).toEqual(['a:1+4', '2', 'b:3', '5'])
   })
-  it('leaves a snoozed task\u2019s chats as rows, so the task is listed once (under Snoozed tasks)', () => {
+  it('leaves a snoozed sheet row\u2019s chats as rows, so the row is listed once (under Snoozed sheet rows)', () => {
     const items = playByTask([chat('1', 'z')], [task('z', { hidden: true })])
     expect(items.map((i) => i.kind)).toEqual(['chat'])
   })

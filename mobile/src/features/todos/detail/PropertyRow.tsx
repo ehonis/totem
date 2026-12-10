@@ -1,4 +1,4 @@
-// The task page's compact rows (status, priority, due, repeat, snooze, folder): an
+// The task page's compact rows (status, priority, due, repeat, folder): an
 // icon, a name, the value, and a native menu behind the whole row. Grouped in one
 // card like a Settings list, so six fields read as one block instead of six forms.
 import React from 'react'

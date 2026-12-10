@@ -13,8 +13,8 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
 ## The list
 
 - **Header**: "Tasks", a live line (`2 overdue · 4 today · 3 done today`), search (`/`),
-  `New task` (focuses the quick-add line) and a "…" menu: Select tasks, Snoozed, Archive,
-  Recycle bin (with their counts), Group by folder, read the task sheet again, Task settings.
+  `New task` (focuses the quick-add line) and a "…" menu: Select tasks, Snoozed rows (with
+  a task sheet), Archive, Recycle bin (with their counts), Group by folder, read the task sheet again, Task settings.
 - **Folders.** Every task is filed under one of the owner's chat projects or the folders
   inside them (`folderId` on the task, a chat project id), or under none, which every
   client calls **Personal**. They replaced Personal/Ventures and venture tags (migration
@@ -40,8 +40,8 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
 - **Groups** come from `buildList(todos, sheetItems, { now })`: Today first, then everything
   not due today: Overdue (its own red heading), Upcoming, No date (`SECTION_ORDER`), with sticky
   headings and counts; the keyboard walks them in that order, and the summary pane's tiles
-  read Today, Overdue, Done today. Then Snoozed (with when the next one is back)
-  and Completed (today) folded at the foot. "Group by folder" (the "…" menu) draws one
+  read Today, Overdue, Done today. Then Completed (today) folded at the foot, and Snoozed
+  (sheet rows only, with when the next one is back) above it when one is snoozed. "Group by folder" (the "…" menu) draws one
   group per folder instead, projects in the chats panel's order with each folder after its
   project, then Personal, keeping the day order (Today, Overdue, Upcoming, No date) inside each (`groupByFolder`). Which folds
   are open, the scope and the grouping are kept per browser (`totem.tasks.view`).
@@ -49,8 +49,8 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
   when they say something: the due word unless the group already says it (`dueText`), a
   P1–P3 flag (nothing for P4), the folder (its icon and path; not for Personal, nor where the
   chip or the group heading already says it), repeat, a note count, and the GitHub issue link
-  with its live open/closed state (`GET /api/todos/issue-states`). Snooze and due-date
-  buttons appear on hover and on keyboard focus. At phone width the marks drop under the
+  with its live open/closed state (`GET /api/todos/issue-states`). A due-date button appears
+  on hover and on keyboard focus. At phone width the marks drop under the
   title, as the app draws them.
 - **Sheet rows** (the read-only task sheet, `docs/task-sheet.md`) sit in the same groups,
   with the sheet's mark where a task has its check circle (its name, the feed's `title`
@@ -73,7 +73,7 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
 - **Complete** with one click on the circle, `x` or Space. The row stays a beat, checked,
   then leaves for Completed; a toast offers Undo. The keyboard cursor moves on to the next
   row at once, so `x x x` finishes three in a row; whenever a row leaves the list (done,
-  snoozed, binned, rescheduled into another group) the cursor and focus stay at its place,
+  binned, rescheduled into another group, a sheet row snoozed) the cursor and focus stay at its place,
   and a pane showing that task follows to the same row. A pane showing another task stays put. A repeating task with a due date
   rolls its next occurrence on the bridge whatever it links (`rollsOnCompletion`; nothing
   owns completion), so it reads the next one in and says when it is due instead of
@@ -81,12 +81,16 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
 - **Select tasks** (the "…" menu) acts on many at once. Done's Undo reopens only the
   tasks it finished that did not roll (never one already done before); the toast says how
   many repeating tasks rolled to their next date.
-- **Snooze** (`s`, or the hover button) offers the task snooze options (below) plus a
-  picked time; Undo wakes it. **Not doing** and **delete** (Delete/Backspace) offer Undo too.
+- **Tasks are not snoozed.** A task with a due date already says when it matters, so
+  snoozing was removed: move the due date instead. The bridge refuses a write that
+  sets `snoozedUntil`, and a bulk `snooze`, with `TASK_SNOOZE_REMOVED` (400); one that only
+  clears it, as older clients send, is ignored. The `snoozed_until` column stays, unread, so
+  a task snoozed before is simply open again. Only a sheet row is snoozed (next paragraph).
+- **Not doing** and **delete** (Delete/Backspace) offer Undo too.
 - **The pane** opens the selected row on the right (Enter or a click) and follows the
   keyboard cursor. Everything saves as it changes, with no Save button: title (Enter or
   leaving the field), description, Due, Priority, Folder (the chats panel's folder picker,
-  with Personal first), Repeat, Snooze, the issue link (`PUT /api/todos/:id/issue-link`),
+  with Personal first), Repeat, the issue link (`PUT /api/todos/:id/issue-link`),
   notes (composer on top, newest first; an unsent note is kept per task until sent), the
   chats linked to the task with New chat, the T3 Code threads working on it
   (`docs/task-t3-threads.md`), related tasks, and Chat about this. Esc in the title
@@ -124,9 +128,9 @@ Agents set it with `dueWhen` on `totem_create_task`/`totem_update_task` (`tasks_
 
 ## Snooze options
 
-Every task's and sheet row's snooze menu (the Tasks page's row, pane and bulk menus, the
-chats panel's task rows, a task's card, and the iPhone app's cards, task page, sheet row page
-and drawer) offers Settings → Tasks › Snooze options, then a picked time. The defaults are
+A sheet row's snooze menu (the Tasks page's row and pane, the chats panel's task rows, a
+row's card, and the iPhone app's cards, sheet row page and drawer) offers Settings → Tasks ›
+Snooze options, then a picked time. Tasks themselves are not snoozed. The defaults are
 This afternoon (13:00), This evening (17:30), Tomorrow (9:00), In 3 days (9:00) and In a week
 (9:00). A time today that has passed, or is under a minute away, is left out, so at 14:00 the
 menu starts at 5:30 PM and at 18:00 at tomorrow. A menu is worked out when it opens, on the
@@ -165,7 +169,8 @@ The list is one tab stop (a roving focus over its rows).
 |---|---|
 | `j` / `k`, ↓ / ↑, Home / End | Move between rows (the pane follows when open) |
 | `x`, Space | Complete or reopen (select mode: select); on a sheet row, done for you or back |
-| `s` / `d` / `p` | Snooze / due date / priority menu (a sheet row: snooze only) |
+| `d` / `p` | Due date / priority menu (a task) |
+| `s` | Snooze menu (a sheet row; a task is not snoozed) |
 | `n` | The quick-add line (New task), from anywhere on the page |
 | `m` | Open the row with the note composer focused |
 | `g t t` | The quick-add line, from anywhere in the dashboard |
@@ -175,7 +180,7 @@ The list is one tab stop (a roving focus over its rows).
 | Esc | Close the pane, leave select mode, clear the search |
 | `/` | Search |
 
-The Snoozed and Completed headings are buttons: Space or Enter there toggles the fold
+The Completed and Snoozed headings are buttons: Space or Enter there toggles the fold
 and never acts on the row under the cursor. The keys also work from a control inside a row
 (its select box, an issue link), except Space and Enter, which stay that control's. Page keys stand down while a dialog (Settings) is open over the page. Menus take focus when they open, move with ↑/↓ (or `j`/`k`), pick with Enter, and give
 focus back when they close.

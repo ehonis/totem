@@ -148,7 +148,7 @@ function RetentionSection() {
   )
 }
 
-/** Settings → Tasks › Snooze options: every task's and sheet row's snooze menu. */
+/** Settings → Tasks › Snooze options: every sheet row's snooze menu (tasks are not snoozed). */
 function SnoozeSection() {
   const [saved, setSaved] = useState<unknown>(undefined)
   const [error, setError] = useState('')
@@ -167,12 +167,12 @@ function SnoozeSection() {
             try {
               const next = (await updateTodoPreferences({ snoozePresets })).preferences
               setSaved(next.snoozePresets ?? null)
-              // Every task menu in the app reads the board's copy.
+              // Every sheet row's menu in the app reads the board's copy.
               setTaskPreferences(next)
               success()
             } catch (e) { fail(e); throw e }
           }}
-          description="Choices in every task’s and sheet row’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
+          description="Choices in every sheet row’s snooze menu, soonest first. A weekday means the next one after today; a time today that has passed is left out."
         />
       )}
     </Section>

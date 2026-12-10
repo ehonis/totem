@@ -18,7 +18,7 @@ import { getState } from '../chat/store'
 
 const todo = {
   id: 't1', title: 'Book hotel for the cruise', status: 'todo', priority: 1, dueDate: null, dueWhen: null,
-  recurrence: null, snoozedUntil: null, description: '', folderId: null,
+  recurrence: null, description: '', folderId: null,
 } as unknown as Todo
 const task: WorkTask = { ref: 't1', kind: 'local', title: todo.title, dueDate: null, priority: 1, done: false, status: '', updatedAt: 0, folderId: null, todo }
 const sheetRow: WorkTask = { ref: 'sheet:1:2:abcd1234', kind: 'sheet', title: 'Reply to the vendor', dueDate: null, priority: 1, done: false, status: 'Open', url: 'https://example.com/sheet', updatedAt: 0, folderId: null }
@@ -39,9 +39,11 @@ describe('a task row’s right-click menu', () => {
     rightClick('Book hotel for the cruise')
     const menu = screen.getByRole('menu', { name: 'Task: Book hotel for the cruise' })
     expect(menu.style.left).toBe('120px')
-    for (const label of ['Open task', 'Rename', 'New chat', 'Due date', 'Priority', 'Repeat', 'Snooze', 'Move to', 'Mark done', 'Open in Tasks', 'Delete']) {
+    for (const label of ['Open task', 'Rename', 'New chat', 'Due date', 'Priority', 'Repeat', 'Move to', 'Mark done', 'Open in Tasks', 'Delete']) {
       expect(screen.getByRole('menuitem', { name: new RegExp(`^${label}`) })).toBeTruthy()
     }
+    // A task is not snoozed: its due date says when (a sheet row keeps Snooze).
+    expect(screen.queryByRole('menuitem', { name: /^Snooze/ })).toBeNull()
     const item = screen.getByRole('menuitem', { name: /^Priority/ })
     expect(item.getAttribute('aria-haspopup')).toBe('menu')
     fireEvent.click(item)

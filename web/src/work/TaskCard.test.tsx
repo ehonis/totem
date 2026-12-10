@@ -22,7 +22,7 @@ const NOW = new Date(2026, 10, 9, 10, 0, 0)
 function task(input: Partial<Todo> & Pick<Todo, 'id' | 'title'>): Todo {
   return {
     description: '', area: 'Personal', ventureTag: null, status: 'todo', priority: 1, dueDate: null, recurrence: null,
-    snoozedUntil: null, position: 0, createdAt: '2026-11-01T12:00:00.000Z', updatedAt: '2026-11-01T12:00:00.000Z',
+    position: 0, createdAt: '2026-11-01T12:00:00.000Z', updatedAt: '2026-11-01T12:00:00.000Z',
     outcome: null, completedAt: null, archivedAt: null, deletedAt: null, tags: [], notes: [], relations: [], externalLinks: [],
     lists: [], issueLink: null, folderId: null,
     syncState: { status: 'idle', pending: 0, conflicts: 0, exhausted: 0, missing: false, lastSuccessAt: null, lastError: null },

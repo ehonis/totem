@@ -2,14 +2,14 @@
 // shared board store.
 import { moveBoardTodo, reorderBoardTodos, updateBoardTodo } from '../../lib/api'
 import { createBoardActions, type BoardActions } from './boardActionsCore'
-import { getBoard, loadBoard, removeTodo, restoreTodo, setTodos, snoozeTodo, wakeTodo } from './store'
+import { getBoard, loadBoard, removeTodo, restoreTodo, setTodos } from './store'
 
 export type { BoardActions }
 
 export function boardActions(setError: (message: string) => void): BoardActions {
   return createBoardActions(
     { moveBoardTodo, reorderBoardTodos, updateBoardTodo },
-    { todos: () => getBoard().todos, setTodos, loadBoard, snoozeTodo, wakeTodo, removeTodo, restoreTodo },
+    { todos: () => getBoard().todos, setTodos, loadBoard, removeTodo, restoreTodo },
     setError,
   )
 }

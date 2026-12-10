@@ -267,7 +267,7 @@ export default function ProductivityScreen() {
     return () => clearInterval(t)
   }, [focused])
   const faces = useMemo(() => readFaces(now, {
-    board: board.loaded ? board : peekTodoBoard({ snoozed: false }),
+    board: board.loaded ? board : peekTodoBoard(),
     // Overview refreshes the 40-day answer, so it is the fresher of the two cached ones.
     habits: [habitStore, peekHabits(40), peekHabits()],
     goals: [liveWeekGoals(goalStore), peekGoals('this_week')],

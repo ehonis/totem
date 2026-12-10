@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { DEFAULT_TIME_ZONE, todayKey } from '../goals/periods.ts';
 import { withTodoTransaction } from './db.ts';
-import { TodoDomainError } from './errors.ts';
+import { TodoDomainError, assertNoSnooze, taskSnoozeRemoved } from './errors.ts';
 import { issueLinkFromUrl, parseIssueUrl } from './issue-link.ts';
 import { MAX_T3_THREADS, resolveT3ThreadInput, T3_CONNECTOR, t3ExternalId, t3ThreadFromLink, t3ThreadUrls } from './t3-threads.ts';
 import { nextOccurrence } from './recurrence.ts';
@@ -32,6 +32,7 @@ const UPDATE_FIELDS = new Set([
   'dueDate',
   'dueWhen',
   'recurrence',
+  // Snoozing was removed; a patch may still clear it (older clients), and is refused if it sets it.
   'snoozedUntil',
   'position',
   'tags',
@@ -270,7 +271,6 @@ function normalizedTodo(input, defaults: Record<string, any> = {}, allowedVentur
     dueDate,
     dueWhen: dueDate ? when : null,
     recurrence,
-    snoozedUntil: timestamp(fieldValue(input, defaults, 'snoozedUntil', null), 'snoozedUntil'),
     position: position(fieldValue(input, defaults, 'position', 0)),
   };
 }
@@ -535,7 +535,6 @@ export function createTodoService({
       dueDate: row.due_date,
       dueWhen: row.due_when ?? null,
       recurrence: row.recurrence,
-      snoozedUntil: row.snoozed_until,
       position: row.position,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -620,13 +619,6 @@ export function createTodoService({
     if (query.due !== undefined && query.due !== null && query.due !== '') {
       where.push('todos.due_date = ?');
       parameters.push(date(query.due, 'due'));
-    }
-    if (typeof query.snoozed === 'boolean') {
-      const at = currentTimestamp();
-      where.push(query.snoozed
-        ? 'todos.snoozed_until > ?'
-        : '(todos.snoozed_until IS NULL OR todos.snoozed_until <= ?)');
-      parameters.push(at);
     }
     const search = optionalString(query.search ?? query.text, 'search');
     if (search) {
@@ -731,7 +723,7 @@ export function createTodoService({
       input.dueDate,
       input.dueWhen ?? null,
       input.recurrence,
-      input.snoozedUntil,
+      null, // snoozed_until: snoozing was removed; the column stays, unread.
       input.position,
       timestamps.createdAt,
       timestamps.updatedAt,
@@ -753,6 +745,7 @@ export function createTodoService({
   }
 
   function create(input: Record<string, any> = {}, context?) {
+    assertNoSnooze(input.snoozedUntil);
     const normalized = normalizedTodo(input, {}, ventureTagNames());
     assertFolderExists(normalized.folderId);
     const tags = normalizedTags(input.tags) ?? [];
@@ -887,6 +880,7 @@ export function createTodoService({
         details: { fields: unknown },
       });
     }
+    assertNoSnooze(patch.snoozedUntil);
     const before = requireTodo(id);
     const normalized = normalizedTodo(patch, before, ventureTagNames());
     assertFolderExists(normalized.folderId, before.folderId);
@@ -907,7 +901,7 @@ export function createTodoService({
       db.prepare(`
         UPDATE todos SET
           title = ?, description = ?, area = ?, venture_tag = ?, folder_id = ?, priority = ?,
-          due_date = ?, due_when = ?, recurrence = ?, snoozed_until = ?, position = ?, updated_at = ?
+          due_date = ?, due_when = ?, recurrence = ?, position = ?, updated_at = ?
         WHERE id = ?
       `).run(
         normalized.title,
@@ -919,7 +913,6 @@ export function createTodoService({
         normalized.dueDate,
         normalized.dueWhen,
         normalized.recurrence,
-        normalized.snoozedUntil,
         normalized.position,
         at,
         id,
@@ -985,7 +978,6 @@ export function createTodoService({
       }),
       dueWhen: todo.dueWhen ?? null,
       recurrence: todo.recurrence,
-      snoozedUntil: null,
       position: todo.position,
     }, {
       id: nextId,
@@ -1033,24 +1025,6 @@ export function createTodoService({
   /** Declare a task finished without it having been done. */
   function abandon(id, context?) {
     return move(id, 'done', context, { outcome: 'not_doing' });
-  }
-
-  function snooze(id, until, context?) {
-    const snoozedUntil = timestamp(until, 'until', { nullable: false });
-    const at = currentTimestamp();
-    let todo;
-    return mutate({
-      action: 'todo.snooze',
-      target: id,
-      context,
-      summary: () => `Snoozed todo "${todo.title}" until ${snoozedUntil}`,
-      result: 'snoozed',
-    }, () => {
-      todo = requireTodo(id);
-      db.prepare('UPDATE todos SET snoozed_until = ?, updated_at = ? WHERE id = ?')
-        .run(snoozedUntil, at, id);
-      return get(id);
-    });
   }
 
   function addNote(id, body, context?) {
@@ -1160,9 +1134,10 @@ export function createTodoService({
     }
     operation = requiredString(operation, 'operation');
     const allowed = new Set([
-      'move', 'complete', 'notDoing', 'priority', 'snooze', 'archive', 'unarchive',
+      'move', 'complete', 'notDoing', 'priority', 'archive', 'unarchive',
       'delete', 'softDelete', 'restore', 'addTag', 'removeTag',
     ]);
+    if (operation === 'snooze') throw taskSnoozeRemoved();
     if (!allowed.has(operation)) {
       throw domainError('INVALID_BULK_OPERATION', `Unsupported bulk operation: ${operation}.`, {
         details: { operation },
@@ -1171,7 +1146,6 @@ export function createTodoService({
     if (operation === 'move') value = status(value);
     if (operation === 'complete' || operation === 'notDoing') value = 'done';
     if (operation === 'priority') value = priority(value);
-    if (operation === 'snooze') value = timestamp(value, 'value', { nullable: false });
     if (operation === 'addTag' || operation === 'removeTag') value = requiredString(value, 'value');
     return { ids: normalizedIds, operation, value };
   }
@@ -1193,9 +1167,6 @@ export function createTodoService({
         for (const todo of todos) applyStatusChange(todo, value, at, outcome);
       } else if (operation === 'priority') {
         const statement = db.prepare('UPDATE todos SET priority = ?, updated_at = ? WHERE id = ?');
-        for (const todo of todos) statement.run(value, at, todo.id);
-      } else if (operation === 'snooze') {
-        const statement = db.prepare('UPDATE todos SET snoozed_until = ?, updated_at = ? WHERE id = ?');
         for (const todo of todos) statement.run(value, at, todo.id);
       } else if (operation === 'archive' || operation === 'unarchive') {
         const statement = db.prepare('UPDATE todos SET archived_at = ?, updated_at = ? WHERE id = ?');
@@ -1856,17 +1827,13 @@ export function createTodoService({
 
   /** How many tasks sit off the board, counted rather than listed. */
   function counts() {
-    const at = currentTimestamp();
     const row = db.prepare(`
       SELECT
         COUNT(*) FILTER (WHERE deleted_at IS NULL AND archived_at IS NOT NULL) AS archived,
-        COUNT(*) FILTER (
-          WHERE deleted_at IS NULL AND archived_at IS NULL AND snoozed_until > ?
-        ) AS snoozed,
         COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted
       FROM todos
-    `).get(at);
-    return { archived: Number(row.archived), snoozed: Number(row.snoozed), deleted: Number(row.deleted) };
+    `).get();
+    return { archived: Number(row.archived), deleted: Number(row.deleted) };
   }
 
   return {
@@ -1879,7 +1846,6 @@ export function createTodoService({
     move,
     complete,
     abandon,
-    snooze,
     addNote,
     linkRelated,
     unlinkRelated,

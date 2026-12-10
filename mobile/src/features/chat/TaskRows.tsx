@@ -3,18 +3,18 @@
 // rules (lib/tasksnav/lists.ts, the web's file byte for byte). A task with chats in
 // play heads them, with the T3 Code threads linked to it after its chats
 // (work/T3ThreadItem.tsx); under the chats come the next tasks by due day (Today, Overdue,
-// Next 7 days, then Later and No date folded) and a folded Snoozed.
+// Next 7 days, then Later and No date folded) and a folded Snoozed sheet rows.
 //
 // A task's row: its ring (Done; a sheet row is done for him alone), title, folder
 // and due day. A tap starts a chat for it in its folder; swiped right it is done,
-// swiped left it shows Snooze (Settings → Tasks › Snooze options) and Open; a long-press has
-// all of those. What can be undone gets the drawer's Undo line (work/undoDock.tsx).
+// swiped left it shows Open, and for a sheet row Snooze (Settings → Tasks › Snooze
+// options; a task is not snoozed); a long-press has all of those. What can be undone gets the drawer's Undo line (work/undoDock.tsx).
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
 import { useChat } from '../../lib/chat/store'
-import { chatsByTask, folderOf, type WorkTask } from '../../lib/work/groups'
+import { chatsByTask, folderOf, snoozeSubject, type WorkTask } from '../../lib/work/groups'
 import { scopedTasks, snoozedTasks, taskActivity, taskSections, wakeOf, type TaskGroup, type TaskSectionId } from '../../lib/tasksnav/lists'
 import { wakeLabel } from '../../lib/todos/board'
 import { isSnoozeAction, snoozeActions, snoozeWake, useTaskSnoozePresets } from '../snooze/options'
@@ -79,6 +79,7 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
   const now = new Date(d.now)
   const snoozeOptions = useTaskSnoozePresets()
   const sheet = task.kind === 'sheet'
+  const snoozable = snoozeSubject(task) !== null
   const chats = d.byTask.get(task.ref)
   const activity = taskActivity(chats, d.live)
   const selected = d.draftTaskId === task.ref
@@ -96,12 +97,12 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
     if (id === 'chat') newTaskChat(task.ref)
     else if (id === 'open') openTask(task.ref)
     else if (id === 'done') done()
-    else if (isSnoozeAction(id)) { const until = snoozeWake(id, snoozeOptions); if (until) void snooze(task.ref, until) }
+    else if (snoozable && isSnoozeAction(id)) { const until = snoozeWake(id, snoozeOptions); if (until) void snooze(task.ref, until) }
   }
   const actions: MenuAction[] = [
     { id: 'chat', title: 'New chat for this task', image: 'plus.bubble' },
     { id: 'open', title: 'Open task', image: 'checklist' },
-    { id: 'snooze', title: 'Snooze…', image: 'moon.zzz', subactions: snoozeActions(snoozeOptions, now) },
+    ...(snoozable ? [{ id: 'snooze', title: 'Snooze…', subtitle: 'For you only', image: 'moon.zzz', subactions: snoozeActions(snoozeOptions, now) }] : []),
     { id: 'done', title: sheet ? 'Done for you' : 'Done', subtitle: sheet ? 'The sheet is unchanged' : undefined, image: 'checkmark.circle' },
   ]
   const row = (
@@ -151,12 +152,14 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
       )}
       renderRightActions={() => (
         <View style={st.swipe}>
-          <MenuView title="Snooze" actions={snoozeActions(snoozeOptions, new Date())} themeVariant="dark" onOpenMenu={tap} onPressAction={({ nativeEvent }) => run(nativeEvent.event)} style={st.menuTall}>
-            <View style={[st.swipeBtn, st.swipeFill, { backgroundColor: colors.amber }]} accessible accessibilityRole="button" accessibilityLabel={`Snooze ${task.title}`}>
-              <TI icon={IconZzz} size={18} color="#1d1606" />
-              <T size={11} weight={600} color="#1d1606">Snooze</T>
-            </View>
-          </MenuView>
+          {snoozable ? (
+            <MenuView title="Snooze" actions={snoozeActions(snoozeOptions, new Date())} themeVariant="dark" onOpenMenu={tap} onPressAction={({ nativeEvent }) => run(nativeEvent.event)} style={st.menuTall}>
+              <View style={[st.swipeBtn, st.swipeFill, { backgroundColor: colors.amber }]} accessible accessibilityRole="button" accessibilityLabel={`Snooze ${task.title} for you`}>
+                <TI icon={IconZzz} size={18} color="#1d1606" />
+                <T size={11} weight={600} color="#1d1606">Snooze</T>
+              </View>
+            </MenuView>
+          ) : null}
           <Press style={[st.swipeBtn, st.swipeTall, { backgroundColor: colors.drawerOn }]} onPress={() => run('open')} accessibilityLabel={`Open ${task.title}`}>
             <TI icon={IconChecklist} size={18} color={colors.text} />
             <T size={11} weight={600} color={colors.text}>Open</T>
@@ -237,9 +240,9 @@ export function NextTasks({ d, skip }: { d: DrawerTasks; skip: ReadonlySet<strin
       {d.loaded && !d.open ? <T size={13} color={MUTED} style={st.note}>No open tasks.</T> : null}
       {d.snoozed.length ? (
         <View>
-          <Press style={st.head} onPress={() => { tap(); setSnoozedOpen((v) => !v) }} accessibilityRole="button" accessibilityState={{ expanded: snoozedOpen }} accessibilityLabel={`Snoozed tasks, ${d.snoozed.length}`}>
+          <Press style={st.head} onPress={() => { tap(); setSnoozedOpen((v) => !v) }} accessibilityRole="button" accessibilityState={{ expanded: snoozedOpen }} accessibilityLabel={`Snoozed sheet rows, ${d.snoozed.length}`}>
             <TI icon={IconZzz} size={13} color={MUTED} />
-            <T size={12.5} weight={600} color={MUTED}>Snoozed tasks</T>
+            <T size={12.5} weight={600} color={MUTED}>Snoozed sheet rows</T>
             <T size={12} color={MUTED} style={{ fontVariant: ['tabular-nums'] }}>{d.snoozed.length}</T>
             <View style={st.rule} />
             <TI icon={snoozedOpen ? IconChevronUp : IconChevronDown} size={13} color={MUTED} />

@@ -149,7 +149,7 @@ interface TodoLike extends TaskLike {
   id: string; title: string; description?: string; area?: string; ventureTag?: string | null
   /** The folder it is filed under, by name ("Work - Northwind / r+d", or "Personal"). */
   folder?: string | null
-  recurrence?: string | null; snoozedUntil?: string | null; outcome?: string | null
+  recurrence?: string | null; outcome?: string | null
   tags?: { name: string }[]; notes?: { body: string; createdAt: string }[]
   lists?: { title: string }[]; externalLinks?: { connector: string; externalUrl: string | null }[]
   t3Threads?: { title: string; environmentId: string; threadId: string }[]
@@ -164,7 +164,6 @@ export function todoContext(t: TodoLike): ChatContext {
     lines: [
       `Task id ${t.id}. Status ${t.status || 'todo'}${t.outcome ? ` (${t.outcome})` : ''}${where ? `, ${where}` : ''}${PRIORITY[t.priority || 1] ? `, ${PRIORITY[t.priority || 1]}` : ''}.`,
       ...(t.dueDate ? [`${dueText(t.dueDate).replace(/^due/, 'Due')}${t.dueWhen ? `, ${t.dueWhen}` : ''}${t.recurrence ? `, repeats ${t.recurrence}` : ''}.`] : []),
-      ...(t.snoozedUntil ? [`Snoozed until ${t.snoozedUntil}.`] : []),
       ...(t.tags?.length ? [`Tags: ${t.tags.map((x) => x.name).join(', ')}.`] : []),
       ...(t.description ? [`Description: ${clip(t.description, 600)}`] : []),
       ...(t.notes || []).slice(-3).map((n) => `Note (${n.createdAt.slice(0, 10)}): ${clip(n.body, 240)}`),

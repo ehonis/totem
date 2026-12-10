@@ -33,6 +33,24 @@ export function sheetSharingRemoved() {
   );
 }
 
+/**
+ * Snoozing a task was removed: a task with a due date already says when it matters.
+ * A write that only clears it (`snoozedUntil: null`, as older clients send) is let
+ * through and ignored; one that sets it is refused with this.
+ */
+export function taskSnoozeRemoved() {
+  return new TodoDomainError(
+    'TASK_SNOOZE_REMOVED',
+    'Snoozing tasks was removed. Give the task a due date instead.',
+    { details: { field: 'snoozedUntil' } },
+  );
+}
+
+/** Refuse a write that would snooze a task; a null (clearing) one is ignored. */
+export function assertNoSnooze(value) {
+  if (value !== undefined && value !== null && value !== '') throw taskSnoozeRemoved();
+}
+
 // Sync targets that existed once, each refused with its own reason. Matched without
 // regard to case or surrounding space, so "GitHub" is named for what it was rather
 // than as a typo.

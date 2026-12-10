@@ -32,7 +32,6 @@ export function filterTodos(todos: readonly Todo[], query: TodoQuery = {}, now =
     if (query.due && !matchesDue(todo, query.due, today)) return false
     if (query.source && todoSource(todo) !== query.source) return false
     if (query.status && todo.status !== query.status) return false
-    if (query.snoozed !== undefined && Boolean(todo.snoozedUntil) !== query.snoozed) return false
     if (!needle) return true
     const haystack = [
       todo.title, todo.description, todo.area, todo.ventureTag,

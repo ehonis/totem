@@ -1,6 +1,6 @@
 // The tasks in the chats panel's By task order (ChatsNav.tsx): the data (open tasks
-// in the panel's scope by due day, snoozed tasks, each task's chats), a task's row
-// with its check, snooze and new-chat buttons, a task with its chats in play under
+// in the panel's scope by due day, snoozed sheet rows, each task's chats), a task's row
+// with its check and new-chat buttons (and snooze on a sheet row), a task with its chats in play under
 // it, and the Recent / By task switch.
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useChat } from '../chat/store'
@@ -108,9 +108,10 @@ export function TaskCheck({ task }: { task: WorkTask }) {
   )
 }
 
-/** The zzz button and its menu: tomorrow, three days, a week, or a time. */
+/** A sheet row's zzz button and its menu (Settings → Tasks › Snooze options, or a time). Tasks are not snoozed. */
 export function SnoozeButton({ task, now, onOpenChange }: { task: WorkTask; now: Date; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false)
+  const subject = snoozeSubject(task)
   const ref = useRef<HTMLButtonElement>(null)
   const toggle = (v: boolean) => { setOpen(v); onOpenChange?.(v) }
   return (
@@ -118,8 +119,8 @@ export function SnoozeButton({ task, now, onOpenChange }: { task: WorkTask; now:
       <button ref={ref} type="button" className="vc-thread-act" onClick={(e) => { e.stopPropagation(); toggle(!open) }} aria-label={`Snooze “${task.title}”`} title="Snooze" aria-haspopup="menu" aria-expanded={open}>
         <TI icon={IconZzz} size={15} />
       </button>
-      {open && <SnoozeMenu
-        anchor={ref.current} now={now} todo={snoozeSubject(task)} onClose={() => toggle(false)}
+      {open && subject && <SnoozeMenu
+        anchor={ref.current} now={now} todo={subject} onClose={() => toggle(false)}
         onSnooze={(until) => void snoozeTask(task.ref, until)} onWake={() => void snoozeTask(task.ref, null)}
       />}
     </>
@@ -128,7 +129,7 @@ export function SnoozeButton({ task, now, onOpenChange }: { task: WorkTask; now:
 
 /**
  * One task: its check, its title with the folder and due day under it, and on hover
- * Snooze and New chat. A click on the row starts a chat for it. Memoised, like the chat
+ * New chat (and Snooze on a sheet row). A click on the row starts a chat for it. Memoised, like the chat
  * rows: `d` (useTaskData) and `pick` stay the same objects while a reply streams.
  */
 export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = false, head = false }: {
@@ -169,7 +170,7 @@ export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = 
       </button>}
       <DueTag task={task} now={now} />
       <div className="st-task-acts">
-        <SnoozeButton task={task} now={now} onOpenChange={setMenu} />
+        {task.kind === 'sheet' && <SnoozeButton task={task} now={now} onOpenChange={setMenu} />}
         <button type="button" className="vc-thread-act" onClick={(e) => { e.stopPropagation(); start() }} aria-label={`New chat for “${task.title}”`} title="New chat for this task">
           <TI icon={IconMessagePlus} size={15} />
         </button>
@@ -180,7 +181,7 @@ export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = 
 })
 
 
-/** A snoozed task: when it is back, and Wake now. */
+/** A snoozed sheet row: when it is back, and Wake now. */
 export function SnoozedLine({ task, d, pick }: { task: WorkTask; d: TaskData; pick: PickTask }) {
   const wake = wakeOf(task)
   const ref = useRef<HTMLDivElement>(null)
@@ -208,7 +209,7 @@ export function SnoozedLine({ task, d, pick }: { task: WorkTask; d: TaskData; pi
   )
 }
 
-/** "Snoozed tasks (n)": a folding heading like the due sections', over the snoozed tasks (Wake now on each). */
+/** "Snoozed sheet rows (n)": a folding heading like the due sections', over the snoozed sheet rows (Wake now on each). */
 export function SnoozedShelf({ d, pick }: { d: TaskData; pick: PickTask }) {
   const [open, setOpen] = useState(false)
   if (!d.snoozed.length) return null
@@ -216,7 +217,7 @@ export function SnoozedShelf({ d, pick }: { d: TaskData; pick: PickTask }) {
     <div className="tn-section snoozed">
       <button type="button" className="vc-shelf-head tn-section-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <TI icon={IconZzz} size={13} />
-        <span>Snoozed tasks</span>
+        <span>Snoozed sheet rows</span>
         <span className="vc-shelf-count">{d.snoozed.length}</span>
         <span className="vc-shelf-rule" aria-hidden />
         <TI icon={open ? IconChevronUp : IconChevronDown} size={13} />

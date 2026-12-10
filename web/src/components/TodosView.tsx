@@ -1,8 +1,8 @@
 // Productivity → Tasks on the web: one grouped list of what needs doing (yours and
 // the shared task sheet's), a detail pane beside it, and a keyboard map. The list is
 // buildList's (todos/board.ts, shared byte for byte with the iPhone app): Today,
-// Overdue, Upcoming, No date, then Snoozed and Completed folded at the foot; or, from
-// the "…" menu, one group per folder (todos/byFolder.ts). Every task is filed under
+// Overdue, Upcoming, No date, then Completed (and the sheet rows the owner snoozed)
+// folded at the foot; or, from the "…" menu, one group per folder (todos/byFolder.ts). Every task is filed under
 // one of the chat folders or is Personal: the chips pick one, the row says which. Rows tick
 // off in one click, x or Space, with Undo; everything else about a task is edited in
 // the pane, in place, with nothing to save. Below ~1100 px the pane slides over the
@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Hi, ChevronDownIcon, EllipsisHorizontalIcon, MagnifyingGlassIcon, PlusIcon, XMarkIcon, ArchiveBoxIcon, TrashIcon, ArrowPathIcon, AdjustmentsHorizontalIcon, CheckCircleIcon, FlagIcon } from '../icons'
 import { COMMANDS } from '../shortcuts'
 import { useCommand, isTypingTarget } from '../useShortcuts'
-import { buildList, byWake, nextWake, sectionFor, sheetDone, sheetDoneToday, sheetMarkOf, sheetName as nameOfSheet, sheetSnoozed, wakeLabel, SECTION_TITLE, type ListItem, type SectionKey } from '../todos/board'
+import { buildList, sectionFor, sheetDone, sheetDoneToday, sheetMarkOf, sheetName as nameOfSheet, sheetSnoozed, wakeLabel, SECTION_TITLE, type ListItem, type SectionKey } from '../todos/board'
 import { dateKey } from '../todos/format'
 import { filterTodos } from '../todos/state'
 import type { SheetHiddenItem, SheetItem, Todo } from '../todos/types'
@@ -27,9 +27,6 @@ import QuickAdd, { type QuickAddHandle, type Scope } from '../todos/QuickAdd'
 import { SheetRow, TaskRow, issueKey, type RowPlace } from '../todos/TaskRow'
 import { ShelfPane, SheetDetail, SummaryPane, TaskDetail, type Summary } from '../todos/TaskPane'
 import { SheetIcon, SnoozeIcon } from '../todos/taskIcons'
-import { pickSnoozePreset, resolveSnoozePresets, snoozePassedMessage } from '../snooze/presets'
-import { useTaskSnoozePresets } from '../snooze/settings'
-import { pushError } from '../toast'
 import '../todos/todos.css'
 import { useLandOn } from '../landing'
 
@@ -113,10 +110,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
   const [headMenu, setHeadMenu] = useState<HTMLElement | null>(null)
   const [selectMode, setSelectMode] = useState(false)
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set())
-  const [bulkMenu, setBulkMenu] = useState<null | { kind: 'snooze' | 'priority'; anchor: HTMLElement }>(null)
-  const snoozeSettings = useTaskSnoozePresets()
-  // Worked out as the bulk menu opens, on the clock rather than the minute tick (TaskMenus' SnoozeMenu).
-  const bulkSnooze = useMemo(() => (bulkMenu?.kind === 'snooze' ? resolveSnoozePresets(clockRef.current(), snoozeSettings) : []), [bulkMenu, snoozeSettings])
+  const [bulkMenu, setBulkMenu] = useState<null | { kind: 'priority'; anchor: HTMLElement }>(null)
   const [flashId, setFlashId] = useState<string | null>(null)
 
   const root = useRef<HTMLDivElement>(null)
@@ -169,11 +163,9 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
   const drawn = useMemo(() => (view.groupBy === 'folder'
     ? groupByFolder(list.sections, projects).map((group) => ({ key: `f:${group.key}`, folder: group, items: group.items, place: null }))
     : list.sections.map((section) => ({ key: section.key, folder: null, items: section.items, place: section.key }))), [list, view.groupBy, projects])
-  const snoozed = useMemo(() => byWake(todos.filter((todo) => todo.status !== 'done' && todo.snoozedUntil && new Date(todo.snoozedUntil) > now)), [todos, now])
-  const allSnoozed = useMemo(() => board.todos.filter((todo) => todo.status !== 'done' && todo.snoozedUntil && new Date(todo.snoozedUntil) > now), [board.todos, now])
   const today = dateKey(now)
   const completed = list.completed
-  const snoozedCount = snoozed.length + sheetAsleep.length
+  const snoozedCount = sheetAsleep.length
   const completedCount = completed.length + sheetFinished.length
   // Which headings are drawn: the sticky observer below re-runs only when this changes.
   const drawnHeadings = `${board.loaded}:${drawn.map((section) => section.key).join(',')}:${snoozedCount > 0}:${completedCount > 0}`
@@ -200,10 +192,10 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
   const order = useMemo(() => {
     const keys: string[] = []
     for (const section of drawn) for (const item of section.items) keys.push(keyOf(item))
-    if (view.snoozedOpen) for (const row of [...snoozed, ...sheetAsleep]) keys.push(row.id)
+    if (view.snoozedOpen) for (const row of sheetAsleep) keys.push(row.id)
     if (view.completedOpen) for (const row of [...completed, ...sheetFinished]) keys.push(row.id)
     return keys
-  }, [drawn, snoozed, completed, sheetAsleep, sheetFinished, view.snoozedOpen, view.completedOpen])
+  }, [drawn, completed, sheetAsleep, sheetFinished, view.snoozedOpen, view.completedOpen])
 
   const todoById = useMemo(() => new Map(board.todos.map((todo) => [todo.id, todo])), [board.todos])
   const sheetById = useMemo(() => new Map<string, SheetItem | SheetHiddenItem>([...(feed?.hidden ?? []), ...sheetItems].map((item) => [item.id, item])), [feed, sheetItems])
@@ -231,18 +223,16 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
     </>
   ) : (board.loaded ? 'Nothing due today' : '')
 
-  // The Snoozed fold's "next back" is about the snoozed tasks it holds (this scope and search).
-  const wakeAt = nextWake([...snoozed, ...sheetAsleep.map((item) => ({ snoozedUntil: item.mark.until ?? null }))], now)
+  // The Snoozed fold holds only sheet rows, soonest back first; "next back" is the first.
+  const wakeUntil = sheetAsleep[0]?.mark.until
+  const wakeAt = wakeUntil ? new Date(wakeUntil) : null
   const summary: Summary = useMemo(() => {
     const upcoming = full.sections.find((section) => section.key === 'upcoming')?.items[0]
-    const first = byWake(allSnoozed)[0]
     return {
       overdue: counts.overdue, today: counts.today, doneToday,
       nextDue: upcoming ? (upcoming.kind === 'task' ? upcoming.todo.dueDate : upcoming.item.dueDate) : null,
-      snoozed: allSnoozed.length,
-      nextBack: first?.snoozedUntil ? { title: first.title, at: new Date(first.snoozedUntil) } : null,
     }
-  }, [full, allSnoozed, counts.overdue, counts.today, doneToday])
+  }, [full, counts.overdue, counts.today, doneToday])
 
   /* ---------------- focus and the pane ---------------- */
 
@@ -309,18 +299,16 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.revealId])
   // A search hit (landing.ts): bring its task into the list (scope, search, the
-  // Snoozed and Completed folds), then the helper scrolls to it and flashes it. An
+  // Completed fold), then the helper scrolls to it and flashes it. An
   // archived task is not on the board, so that landing gives up quietly.
   useLandOn('task', {
     ready: board.loaded,
     prepare: ({ id }) => {
       const todo = todoById.get(id)
       if (!todo) return
-      const isSnoozed = todo.status !== 'done' && !!todo.snoozedUntil && new Date(todo.snoozedUntil) > now
       setView((current) => ({
         ...current,
         ...(shows({ kind: 'task', todo }) ? {} : { scope: 'all' as Scope, sub: null }),
-        snoozedOpen: current.snoozedOpen || isSnoozed,
         completedOpen: current.completedOpen || todo.status === 'done',
       }))
       if (needle && !filterTodos([todo], { search: needle }, now).length) setSearch('')
@@ -388,7 +376,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
   function rowMenuFor(key: string, kind: RowMenu['kind']) {
     const todo = todoById.get(key)
     const item = sheetById.get(key)
-    if (item ? kind !== 'snooze' || sheetMarkOf(item)?.state === 'done' : !todo || todo.status === 'done') return
+    if (item ? kind !== 'snooze' || sheetMarkOf(item)?.state === 'done' : !todo || todo.status === 'done' || kind === 'snooze') return
     const row = rows.current.get(key) ?? null
     // The hover tools are hidden on a device without hover; then the menu hangs from the row's marks.
     const shown = (el: HTMLElement | null | undefined) => (el && el.getClientRects().length ? el : null)
@@ -430,7 +418,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
         else if (item && !selectMode) toggleSheet(item)
         return
       case 's': case 'd': case 'p':
-        if ((todo || (item && event.key === 's')) && !selectMode) { event.preventDefault(); rowMenuFor(key, event.key === 's' ? 'snooze' : event.key === 'd' ? 'due' : 'priority') }
+        if (((todo && event.key !== 's') || (item && event.key === 's')) && !selectMode) { event.preventDefault(); rowMenuFor(key, event.key === 's' ? 'snooze' : event.key === 'd' ? 'due' : 'priority') }
         return
       case 'n':
         event.preventDefault()
@@ -580,7 +568,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
   const headItems: MenuEntry[] = [
     { key: 'select', label: selectMode ? 'Stop selecting' : 'Select tasks', icon: CheckCircleIcon, onSelect: () => (selectMode ? endSelect() : setSelectMode(true)) },
     'separator',
-    { key: 'snoozed', label: 'Snoozed', detail: (allSnoozed.length + sheetSnoozed(feed, now).length).toLocaleString(), icon: SnoozeIcon, onSelect: () => { setView((current) => ({ ...current, snoozedOpen: true })); requestAnimationFrame(() => { snoozedHead.current?.scrollIntoView?.({ block: 'start' }); snoozedHead.current?.focus() }) } },
+    ...(sheetOn ? [{ key: 'snoozed', label: 'Snoozed rows', detail: sheetSnoozed(feed, now).length.toLocaleString(), icon: SnoozeIcon, onSelect: () => { setView((current) => ({ ...current, snoozedOpen: true })); requestAnimationFrame(() => { snoozedHead.current?.scrollIntoView?.({ block: 'start' }); snoozedHead.current?.focus() }) } }] : []),
     { key: 'archive', label: 'Archive', detail: board.counts.archived.toLocaleString(), icon: ArchiveBoxIcon, onSelect: () => setPane({ kind: 'shelf', shelf: 'archive' }) },
     { key: 'deleted', label: 'Recycle bin', detail: board.counts.deleted.toLocaleString(), icon: TrashIcon, onSelect: () => setPane({ kind: 'shelf', shelf: 'deleted' }) },
     'separator',
@@ -600,7 +588,6 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
         todo={paneTodo}
         board={board}
         now={now}
-        clock={clockRef.current}
         issue={paneTodo.issueLink ? board.issues?.states[issueKey(paneTodo.issueLink)] : undefined}
         focusNotes={pane?.kind === 'task' && pane.notes}
         onClose={closePane}
@@ -668,7 +655,6 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
             <div className="tk-bulk" role="toolbar" aria-label="Selected tasks">
               <span className="tk-bulk-count">{plural(selectedIds.length, 'task')} selected</span>
               <button type="button" className="btn compact" disabled={!selectedIds.length} onClick={() => { void board.bulk(selectedIds, 'complete'); setSelection(new Set()) }}>Done</button>
-              <button type="button" className="btn compact" disabled={!selectedIds.length} aria-haspopup="menu" onClick={(event) => setBulkMenu({ kind: 'snooze', anchor: event.currentTarget })}><Hi icon={SnoozeIcon} size={14} />Snooze<Hi icon={ChevronDownIcon} size={12} /></button>
               <button type="button" className="btn compact" disabled={!selectedIds.length} aria-haspopup="menu" onClick={(event) => setBulkMenu({ kind: 'priority', anchor: event.currentTarget })}><Hi icon={FlagIcon} size={14} />Priority<Hi icon={ChevronDownIcon} size={12} /></button>
               <button type="button" className="btn compact danger" disabled={!selectedIds.length} onClick={() => { void board.bulk(selectedIds, 'delete'); setSelection(new Set()) }}>Delete</button>
               <button type="button" className="btn compact tk-bulk-end" onClick={endSelect}>Cancel</button>
@@ -722,7 +708,6 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
                       </button>
                     </span>
                   </div>
-                  {view.snoozedOpen && snoozed.map((todo) => drawTask(todo, 'snoozed'))}
                   {view.snoozedOpen && sheetAsleep.map((row) => drawSheet(row, 'snoozed'))}
                 </div>
               )}
@@ -764,11 +749,6 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
       </div>
 
       {headMenu && <Menu anchor={headMenu} label="Tasks" items={headItems} onClose={() => setHeadMenu(null)} width={240} />}
-      {rowMenu && menuTodo && rowMenu.kind === 'snooze' && (
-        <SnoozeMenu anchor={rowMenu.anchor} todo={menuTodo} now={now} clock={clockRef.current} onClose={() => { setRowMenu(null); backToList() }}
-          onSnooze={(until) => { stepOff(menuTodo.id); void board.snooze(menuTodo, until) }}
-          onWake={() => void board.wake(menuTodo)} />
-      )}
       {rowMenu && menuSheet && rowMenu.kind === 'snooze' && (
         <SnoozeMenu anchor={rowMenu.anchor} now={now} clock={clockRef.current} onClose={() => { setRowMenu(null); backToList() }}
           todo={{ id: menuSheet.id, title: menuSheet.title, dueDate: menuSheet.dueDate, snoozedUntil: sheetMarkOf(menuSheet)?.until ?? null }}
@@ -786,14 +766,6 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
       )}
       {rowMenu && menuTodo && rowMenu.kind === 'priority' && (
         <PriorityMenu anchor={rowMenu.anchor} priority={menuTodo.priority} title={menuTodo.title} onClose={() => { setRowMenu(null); backToList() }} onPriority={(priority) => void board.update(menuTodo, { priority })} />
-      )}
-      {bulkMenu?.kind === 'snooze' && (
-        <Menu anchor={bulkMenu.anchor} label="Snooze selected" onClose={() => setBulkMenu(null)}
-          items={[{ heading: 'Snooze' }, ...bulkSnooze.map((option) => ({ key: option.id, label: option.label, detail: option.when, onSelect: () => {
-            const chosen = pickSnoozePreset({ shown: bulkSnooze, id: option.id, now: clockRef.current(), presets: snoozeSettings })
-            if (chosen) { void board.bulk(selectedIds, 'snooze', new Date(chosen.until).toISOString()); setSelection(new Set()) }
-            else pushError(snoozePassedMessage(option.until))
-          } }))]} />
       )}
       {bulkMenu?.kind === 'priority' && (
         <Menu anchor={bulkMenu.anchor} label="Priority for selected" width={220} onClose={() => setBulkMenu(null)}

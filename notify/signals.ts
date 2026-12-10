@@ -336,11 +336,8 @@ export function taskFacts({ tasks = null, now, tz }) {
   const open = tasks.filter(
     (t) => t.status !== 'done' && !t.completedAt && !t.archivedAt && !t.deletedAt,
   )
-  // A snoozed task is one the owner has already said "not now" to. Nudging about it is
-  // overruling him with a timer.
-  const active = open.filter((t) => !t.snoozedUntil || Date.parse(t.snoozedUntil) <= now)
 
-  const dueToday = active.filter((t) => t.dueDate === today)
+  const dueToday = open.filter((t) => t.dueDate === today)
   if (dueToday.length) {
     const named = dueToday.slice(0, 3).map((t) => t.title)
     out.push({
@@ -369,7 +366,7 @@ export function taskFacts({ tasks = null, now, tz }) {
 
   // Overdue moves slower and is said separately. Two days is the threshold because
   // one day late is ordinary life, and being told about it is nagging.
-  const stale = active.filter((t) => t.dueDate && t.dueDate < today && daysBetween(t.dueDate, today) >= 2)
+  const stale = open.filter((t) => t.dueDate && t.dueDate < today && daysBetween(t.dueDate, today) >= 2)
   if (stale.length) {
     const oldest = stale.reduce((a, b) => (a.dueDate < b.dueDate ? a : b))
     out.push({

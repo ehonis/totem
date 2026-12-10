@@ -132,7 +132,6 @@ function queryFrom(url) {
     if (params.has(key)) result[key] = params.get(key);
   }
   if (params.has('priority')) result.priority = Number(params.get('priority'));
-  if (params.has('snoozed')) result.snoozed = params.get('snoozed') === 'true';
   if (params.has('archived')) result.archived = params.get('archived') === 'true';
   if (params.has('deleted')) result.deleted = params.get('deleted') === 'true';
   return result;
@@ -183,7 +182,7 @@ export function createTodoHttpHandler({
     const context = { actor: 'http', reason: `${req.method} ${path}` };
     try {
       if (req.method === 'GET' && path === '/api/todos') {
-        const todos = service.list({ snoozed: false, sort: 'manual' })
+        const todos = service.list({ sort: 'manual' })
           .filter(todo => todo.status !== 'done')
           .sort((a, b) => a.position - b.position || String(a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         send(res, 200, { todos: todos.map(compatibilityTodo) });
@@ -206,7 +205,10 @@ export function createTodoHttpHandler({
       }
       if (req.method === 'GET' && path === '/api/todos/board') {
         // Counted, not listed, so a client need not download the archive to say how big it is.
-        send(res, 200, { todos: service.list(queryFrom(url)), counts: service.counts() });
+        // An iPhone app from before task snooze was removed still asks for ?snoozed=true for its
+        // Snoozed panel until its update lands: nothing is snoozed, so it gets nothing.
+        const todos = url.searchParams.get('snoozed') === 'true' ? [] : service.list(queryFrom(url));
+        send(res, 200, { todos, counts: service.counts() });
         return true;
       }
       if (req.method === 'POST' && path === '/api/todos/board') {

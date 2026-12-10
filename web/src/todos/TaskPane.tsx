@@ -87,8 +87,6 @@ export interface TaskDetailProps {
   todo: Todo
   board: TaskBoard
   now: Date
-  /** The page's clock for the snooze menu (TaskMenus' SnoozeMenu). */
-  clock?: () => Date
   issue?: IssueState
   /** Bumped to put the cursor in the note composer (m); each new value focuses it again. */
   focusNotes?: number
@@ -96,9 +94,9 @@ export interface TaskDetailProps {
   onOpenTask: (id: string) => void
 }
 
-export function TaskDetail({ todo, board, now, clock, issue, focusNotes, onClose, onOpenTask }: TaskDetailProps) {
+export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpenTask }: TaskDetailProps) {
   const projects = useChat((state) => state.projects)
-  const [menu, setMenu] = useState<null | { kind: 'due' | 'snooze' | 'more' | 'repeat' | 'relate'; anchor: HTMLElement }>(null)
+  const [menu, setMenu] = useState<null | { kind: 'due' | 'more' | 'repeat' | 'relate'; anchor: HTMLElement }>(null)
   const [savedAt, setSavedAt] = useState(0)
   const done = todo.status === 'done'
   const ticking = board.ticking.has(todo.id)
@@ -128,13 +126,11 @@ export function TaskDetail({ todo, board, now, clock, issue, focusNotes, onClose
     return () => clearTimeout(timer)
   }, [savedAt])
 
-  const snoozed = Boolean(todo.snoozedUntil && new Date(todo.snoozedUntil) > now)
-
   return (
     <div className="tk-pane-body" aria-label={`Task: ${todo.title}`} role="region">
       <div className="tk-pane-bar">
         <CheckCircle checked={done || ticking} notDoing={done && todo.outcome === 'not_doing'} label={done ? `Reopen ${todo.title}` : `Complete ${todo.title}`} onToggle={() => void (done ? board.reopen(todo) : board.complete(todo))} />
-        <span className="tk-pane-state">{done ? (todo.outcome === 'not_doing' ? 'Not doing' : `Done${todo.completedAt ? ` ${when(todo.completedAt)}` : ''}`) : ticking ? 'Done' : snoozed ? `Snoozed until ${wakeLabel(new Date(todo.snoozedUntil!), now)}` : 'Open'}</span>
+        <span className="tk-pane-state">{done ? (todo.outcome === 'not_doing' ? 'Not doing' : `Done${todo.completedAt ? ` ${when(todo.completedAt)}` : ''}`) : ticking ? 'Done' : 'Open'}</span>
         <span className={`tk-saved${savedAt ? ' on' : ''}`} role="status" aria-live="polite">{savedAt ? 'Saved' : ''}</span>
         <button type="button" className="tk-icon-btn" title="Chat about this task" aria-label="Chat about this task" onClick={() => void startChatAbout(todoContext({ ...todo, folder: folderLabel(todo.folderId, projects) })).catch((cause) => pushError(cause))}><Hi icon={ChatBubbleLeftRightIcon} size={16} /></button>
         <button type="button" className="tk-icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} onClick={(event) => setMenu({ kind: 'more', anchor: event.currentTarget })}><Hi icon={EllipsisHorizontalIcon} size={17} /></button>
@@ -190,13 +186,6 @@ export function TaskDetail({ todo, board, now, clock, issue, focusNotes, onClose
           </button>
           {todo.recurrence && !todo.dueDate && <p className="tk-hint">The next one is made from the due date, so give it one.</p>}
         </Row>
-        {!done && (
-          <Row label="Snooze">
-            <button type="button" className={`tk-prop-btn${snoozed ? '' : ' is-empty'}`} aria-haspopup="menu" onClick={(event) => setMenu({ kind: 'snooze', anchor: event.currentTarget })}>
-              <Hi icon={SnoozeIcon} size={14} />{snoozed ? `Until ${wakeLabel(new Date(todo.snoozedUntil!), now)}` : 'Not snoozed'}
-            </button>
-          </Row>
-        )}
         <Row label="Issue">
           <IssueField key={todo.issueLink?.url ?? ''} todo={todo} issue={issue} onSave={(url) => board.linkIssue(todo, url)} />
         </Row>
@@ -223,7 +212,6 @@ export function TaskDetail({ todo, board, now, clock, issue, focusNotes, onClose
       <ChatAbout of={() => todoContext({ ...todo, folder: folderLabel(todo.folderId, projects) })} host=".tk-pane-body" />
 
       {menu?.kind === 'due' && <DueMenu anchor={menu.anchor} now={now} dueDate={todo.dueDate} dueWhen={todo.dueWhen} status={todo.status} title={todo.title} idKey={`pane-${todo.id}`} onClose={() => setMenu(null)} onDue={(due) => void save(due)} />}
-      {menu?.kind === 'snooze' && <SnoozeMenu anchor={menu.anchor} now={now} clock={clock} todo={todo} onClose={() => setMenu(null)} onSnooze={(until) => void board.snooze(todo, until)} onWake={() => void board.wake(todo)} />}
       {menu?.kind === 'repeat' && <RepeatMenu anchor={menu.anchor} recurrence={todo.recurrence} title={todo.title} onClose={() => setMenu(null)} onRepeat={(recurrence) => void save({ recurrence })} />}
       {menu?.kind === 'relate' && (
         <Menu
@@ -422,12 +410,10 @@ export interface Summary {
   today: number
   doneToday: number
   nextDue: string | null
-  snoozed: number
-  nextBack: { title: string; at: Date } | null
 }
 
 export const KEYS: Array<[string, string]> = [
-  ['j / k', 'Move (↑ ↓, Home, End)'], ['x / Space', 'Complete'], ['s', 'Snooze'], ['d', 'Due date'], ['p', 'Priority'],
+  ['j / k', 'Move (↑ ↓, Home, End)'], ['x / Space', 'Complete'], ['s', 'Snooze a sheet row'], ['d', 'Due date'], ['p', 'Priority'],
   ['m', 'Add a note'], ['n', 'New task'], ['Enter', 'Open'], ['o', 'Open in sheet or GitHub'],
   ['⌫ / Del', 'Recycle bin'], ['Esc', 'Close'], ['/', 'Search'],
 ]
@@ -446,7 +432,6 @@ export function SummaryPane({ summary, now, feed, sheetError, onSetUpSheet }: { 
       </div>
       <ul className="tk-summary-lines">
         {summary.nextDue && <li>Next due {dateLabel(summary.nextDue)}.</li>}
-        {summary.nextBack && <li>{summary.snoozed} snoozed; “{summary.nextBack.title}” is back {wakeLabel(summary.nextBack.at, now)}.</li>}
         {sheetError ? null
           // A failed or stale read is said once, at the top of the list, not here again.
           : feed?.configured ? (feed.stale || feed.error ? null : <li className="tk-muted">{sheetName(feed)}: {sheetFeedLine(feed)}</li>)
