@@ -271,3 +271,48 @@ test('unlinking by a thread id the task links on two machines asks which', async
   const left = service.unlinkT3Thread(task.id, { threadId: LOCAL_THREAD, environmentId: LAPTOP });
   assert.deepEqual(left.t3Threads.map((t) => t.environmentId), [HERE]);
 });
+
+test('the link picker lists threads from every machine, newest first, without sub-agents', async () => {
+  const calls = [];
+  const thread = (env, threadId, title, updatedAt, extra = {}) => ({ threadId, title, updatedAt, status: 'idle', settled: false, snoozed: false, link: `[${title}](t3-thread://v2/${env}/${threadId})`, ...extra });
+  const finder = createT3ThreadFinder({
+    async call(tool, args, opts) {
+      calls.push({ tool, args, opts });
+      if (tool === 't3_environment_links') {
+        return text({ environmentId: HERE, links: [
+          { environmentId: LAPTOP, label: 'laptop', status: 'reachable' },
+          { environmentId: DESK, label: 'desk', status: 'reachable' },
+          { environmentId: 'gone', label: 'old', status: 'expired' },
+        ] });
+      }
+      assert.equal(tool, 't3_thread_list');
+      if (args.environmentId === DESK) throw new Error('connect ECONNREFUSED');
+      if (!args.environmentId) {
+        return text({ threads: [
+          thread(HERE, LOCAL_THREAD, 'Fix the deploy', '2026-12-01T10:00:00.000Z'),
+          thread(HERE, 'child-1', 'Sub-agent', '2026-12-01T11:30:00.000Z', { parentThreadId: LOCAL_THREAD, relationshipToParent: 'subagent' }),
+          // A fork is the owner's own thread, so it stays.
+          thread(HERE, 'fork-1', 'Fork of the deploy work', '2026-12-01T09:00:00.000Z', { parentThreadId: LOCAL_THREAD, relationshipToParent: 'fork' }),
+        ], nextCursor: null });
+      }
+      return text({ threads: [thread(LAPTOP, LAPTOP_THREAD, 'Laptop work', '2026-12-01T11:00:00.000Z', { snoozed: true, snoozedUntil: '2026-12-02T09:00:00.000Z' })], nextCursor: null });
+    },
+  });
+  const { threads, unreachable } = await finder.listThreads('  work ');
+  assert.deepEqual(threads.map((t) => [t.threadId, t.environmentId, t.machine]), [
+    [LAPTOP_THREAD, LAPTOP, 'laptop'],
+    [LOCAL_THREAD, HERE, 'This machine'],
+    ['fork-1', HERE, 'This machine'],
+  ]);
+  assert.equal(threads[0].snoozedUntil, '2026-12-02T09:00:00.000Z');
+  assert.deepEqual(unreachable, ['desk']);
+  const lists = calls.filter((c) => c.tool === 't3_thread_list');
+  assert.ok(lists.every((c) => c.args.titleContains === 'work' && c.args.allProjects === true && c.args.includeSubagents === false && c.opts.deadline > Date.now()));
+  assert.ok(!lists.some((c) => c.args.environmentId === 'gone'), 'an expired link is not asked');
+});
+
+test('the link picker needs the T3 Code connection', async () => {
+  await assert.rejects(createT3ThreadFinder({}).listThreads(''), { code: 'T3_LOOKUP_UNAVAILABLE' });
+  const finder = createT3ThreadFinder({ call: async () => { throw t3LookupUnavailable(); } });
+  await assert.rejects(finder.listThreads(''), { code: 'T3_LOOKUP_UNAVAILABLE' });
+});

@@ -52,6 +52,7 @@ import { issueKey, issueLinkOf, sheetName } from './list'
 import SheetItemPage, { isSheetId } from './SheetItemPage'
 import { askOncePerKey, shouldAskIssueState } from './issueLink'
 import TaskChats from '../work/TaskChats'
+import { snoozeT3 } from '../work/T3ThreadItem'
 
 const REPEAT_OPTIONS = [
   { value: '', label: 'Does not repeat' }, { value: 'daily', label: 'Daily' }, { value: 'weekdays', label: 'Weekdays' },
@@ -140,6 +141,17 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
   const { projects } = useFolders()
   const [todo, setTodoState] = useState(original)
   const todoRef = useRef(original)
+  // Linked threads from the board's copy when it is as new: a snooze made in T3 Code reaches the
+  // board (read again while this page is open) without changing the task's own updatedAt.
+  const onBoard = allTodos.find((t) => t.id === todo.id)
+  const t3Threads = (onBoard && onBoard.updatedAt >= todo.updatedAt ? onBoard : todo).t3Threads ?? []
+  // The bridge asks T3 Code every minute or two (todos/t3-snooze.ts); read the board as often while a thread is linked.
+  const hasT3 = t3Threads.length > 0
+  useEffect(() => {
+    if (!hasT3) return
+    const tick = setInterval(() => void loadBoard(), 60_000)
+    return () => clearInterval(tick)
+  }, [hasT3])
   const [title, setTitle] = useState(original.title)
   const [description, setDescription] = useState(original.description)
   // What the two text fields hold. Beside the saved task it tells an untouched field,
@@ -519,12 +531,12 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
         />
 
         <T3ThreadsSection
-          threads={todo.t3Threads ?? []}
+          threads={t3Threads}
           busy={busy === 't3'}
           disabled={binned}
-          onLink={async (link) => {
+          onLink={async (link, title) => {
             let ok = false
-            await run('t3', async () => { accept((await linkT3Thread(todoRef.current.id, link)).todo); ok = true; success() })
+            await run('t3', async () => { accept((await linkT3Thread(todoRef.current.id, link, title)).todo); ok = true; success() })
             return ok
           }}
           onUnlink={(thread) => void run('t3', async () => {
@@ -535,6 +547,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
               action: { label: 'Undo', run: () => void run('t3', async () => accept((await linkT3Thread(todoRef.current.id, thread.webUrl, thread.title || undefined)).todo)) },
             })
           })}
+          onSnooze={(thread, until) => void snoozeT3(todoRef.current.id, thread, until, { undo: setUndo, accept })}
           feedback={feedback('t3')}
         />
 

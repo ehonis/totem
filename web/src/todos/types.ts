@@ -64,6 +64,53 @@ export interface TodoT3Thread {
   appUrl: string
   webUrl: string
   linkedAt: string
+  /**
+   * When it wakes, if it was snoozed (here or in T3 Code: the two are kept the same,
+   * todos/t3-snooze.ts). Stored as set; compare it with now. Missing from older bridges.
+   */
+  snoozedUntil?: string | null
+}
+
+/** A T3 Code thread the link picker offers (GET /api/todos/t3-threads/search). */
+export interface T3ThreadChoice {
+  environmentId: string
+  threadId: string
+  title: string
+  /** Which machine: "This machine" or the linked machine's label. */
+  machine: string
+  status: string | null
+  settled: boolean
+  snoozedUntil: string | null
+  updatedAt: string | null
+}
+
+export interface T3ThreadSearch {
+  threads: T3ThreadChoice[]
+  /** Machines that could not be asked. */
+  unreachable: string[]
+}
+
+/** What to link a picked thread by (todos/t3-threads.ts reads T3 Code's own link form). */
+export const t3ChoiceLink = (choice: Pick<T3ThreadChoice, 'environmentId' | 'threadId'>) =>
+  `t3-thread://v2/${choice.environmentId}/${choice.threadId}`
+
+/**
+ * Text that is a link or id to paste, not words to search for: a link, a UUID, or an agent's
+ * thread id (`thread:delegated-task:…`, `mcp:launch:…`). Any other id is searched for first and
+ * linked as pasted on Enter when nothing matched, so a title like `fix:deploy` is still found.
+ */
+export const looksLikeT3Link = (text: string) =>
+  /^\s*(\[|<|https?:|t3code(-[a-z]+)?:\/\/|t3-thread:\/\/)/i.test(text) || /^\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$/i.test(text)
+  || /^\s*(thread|mcp):\S+\s*$/i.test(text)
+
+/** Whether T3 Code heard a snooze. */
+export interface T3SnoozeSent {
+  ok: boolean
+  error?: string
+  /** Still on its way: T3 Code was slow, and is told when it answers. */
+  pending?: boolean
+  /** False when Totem has no T3 Code connection: only Totem has the snooze. */
+  connected?: false
 }
 
 /** Tasks off the board, counted by GET /api/todos/board rather than listed. */

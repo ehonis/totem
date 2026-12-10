@@ -14,7 +14,7 @@ import { pushError, pushToast } from '../toast'
 import { getState as chatState } from '../chat/store'
 import { announcing, onTasksChanged } from '../todos/bus'
 import { rollsOnCompletion, wakeLabel } from '../todos/board'
-import type { SheetFeed, Todo, TodoPatch } from '../todos/types'
+import type { SheetFeed, T3SnoozeSent, Todo, TodoPatch } from '../todos/types'
 import { fromSheet, fromTodo, isOpenTodo, resolveRef, type WorkTask } from './groups'
 
 const createBoardTodo = announcing('work', todoApi.createBoardTodo)
@@ -26,6 +26,7 @@ const fileSheetRow = announcing('work', todoApi.fileSheetRow, { sheet: true })
 const markSheetRow = announcing('work', todoApi.markSheetRow, { sheet: true })
 const linkT3Thread = announcing('work', todoApi.linkT3Thread)
 const unlinkT3Thread = announcing('work', todoApi.unlinkT3Thread)
+const snoozeT3Thread = announcing('work', todoApi.snoozeT3Thread)
 
 export interface WorkState {
   /** Local tasks on the board (open and done) plus sheet rows, by ref. */
@@ -222,6 +223,23 @@ export async function unlinkT3(ref: string, linkId: string): Promise<boolean> {
   } catch (e) {
     fail(e, 'The thread could not be unlinked.')
     return false
+  }
+}
+
+/**
+ * Snooze one of a task's T3 Code threads here and in T3 Code, or wake it (null). Answers
+ * whether T3 Code heard (work/T3Threads.tsx t3SnoozeToast says so), or null when it failed.
+ */
+export async function snoozeT3(ref: string, linkId: string, until: Date | null): Promise<T3SnoozeSent | null> {
+  try {
+    const { todo, t3 } = await snoozeT3Thread(ref, linkId, until)
+    replaceTask(local(todo))
+    // The snooze is the thread's: other tasks linking it changed too.
+    void loadWork()
+    return t3
+  } catch (e) {
+    fail(e, until ? 'The thread could not be snoozed.' : 'The thread could not be woken.')
+    return null
   }
 }
 

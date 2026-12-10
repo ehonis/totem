@@ -204,7 +204,7 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
       </section>
 
       <TaskChats taskRef={todo.id} />
-      <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => board.linkT3(todo, link, title)} onUnlink={(thread) => board.unlinkT3(todo, thread.id)} />
+      <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => board.linkT3(todo, link, title)} onUnlink={(thread) => board.unlinkT3(todo, thread.id)} onSnooze={(thread, until) => board.snoozeT3(todo, thread.id, until)} />
 
       <Related todo={todo} all={board.todos} onOpen={onOpenTask} onPick={(anchor) => setMenu({ kind: 'relate', anchor })} onRelate={(id, on) => board.relate(todo, id, on)} />
 

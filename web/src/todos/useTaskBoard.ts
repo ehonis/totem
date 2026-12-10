@@ -31,6 +31,7 @@ const restoreBoardTodo = announcing('board', todoApi.restoreBoardTodo)
 const setIssueLink = announcing('board', todoApi.setIssueLink)
 const linkT3Thread = announcing('board', todoApi.linkT3Thread)
 const unlinkT3Thread = announcing('board', todoApi.unlinkT3Thread)
+const snoozeT3Thread = announcing('board', todoApi.snoozeT3Thread)
 const unlinkRelatedTodo = announcing('board', todoApi.unlinkRelatedTodo)
 const updateBoardTodo = announcing('board', todoApi.updateBoardTodo)
 const bulkBoardTodos = announcing('board', todoApi.bulkBoardTodos)
@@ -169,6 +170,15 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
 
   // A change made in the chats panel, its task card or by a chat's agent: read again.
   useEffect(() => onTasksChanged('board', (change) => { void loadBoard(); if (change.sheet || change.origin === 'chat') void loadSheet() }), [loadBoard, loadSheet])
+
+  // A snooze set in T3 Code on a linked thread reaches the board through the bridge's sync (every
+  // minute or two, todos/t3-snooze.ts); read again as often while one is linked and the page shows.
+  const linksT3 = state.todos.some((todo) => (todo.t3Threads?.length ?? 0) > 0)
+  useEffect(() => {
+    if (!linksT3) return
+    const tick = setInterval(() => { if (document.visibilityState === 'visible') void loadBoard() }, 60_000)
+    return () => clearInterval(tick)
+  }, [linksT3, loadBoard])
 
   // Being present means the list is today's: read again when the window comes back.
   useEffect(() => {
@@ -395,6 +405,19 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     }
   }, [fail, replace])
 
+  const snoozeT3 = useCallback(async (todo: Todo, linkId: string, until: Date | null) => {
+    try {
+      const { todo: saved, t3 } = await snoozeT3Thread(todo.id, linkId, until)
+      replace(saved)
+      // The snooze is the thread's: other tasks linking it changed too.
+      void load()
+      return t3
+    } catch (cause) {
+      fail(cause, until ? 'The thread could not be snoozed.' : 'The thread could not be woken.')
+      return null
+    }
+  }, [fail, replace, load])
+
   const addNote = useCallback(async (todo: Todo, body: string) => {
     try {
       const { note } = await addTodoNote(todo.id, body)
@@ -460,7 +483,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     ...state, ticking, revealId, doneTodayCount,
     clearReveal: () => setRevealId(null),
     load, loadBoard, loadSheet,
-    complete, reopen, notDoing, remove, restore, update, create, linkIssue, linkT3, unlinkT3, addNote, relate, bulk, fileSheet, markSheet,
+    complete, reopen, notDoing, remove, restore, update, create, linkIssue, linkT3, unlinkT3, snoozeT3, addNote, relate, bulk, fileSheet, markSheet,
     noteDraft, setNoteDraft,
   }
 }

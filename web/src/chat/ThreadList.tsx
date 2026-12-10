@@ -290,7 +290,7 @@ const SHELF_LABEL: Record<ShelfKind, string> = { working: 'Working', snoozed: 'S
  * ('all', 'home' or a project id). Working starts open, so what is running is in sight;
  * Snoozed and Settled start folded. Settled shows ten at a time.
  */
-export function ShelfSection({ kind, scope, threads, activeId, first, children }: {
+export function ShelfSection({ kind, scope, threads, activeId, first, more = [], children }: {
   kind: ShelfKind
   scope: string
   threads: ChatThread[]
@@ -298,6 +298,8 @@ export function ShelfSection({ kind, scope, threads, activeId, first, children }
   /** The first shelf in its list, which pushes the shelves to the bottom. */
   first: boolean
   children: (rows: ChatThread[]) => React.ReactNode
+  /** Rows after the chats that count in the shelf too (the Snoozed shelf's T3 Code threads); shown while it is open. */
+  more?: React.ReactNode[]
 }) {
   const [open, setOpen] = useState(() => shelfOpen(scope, kind))
   const [shown, setShown] = useState(SETTLED_FIRST)
@@ -318,11 +320,12 @@ export function ShelfSection({ kind, scope, threads, activeId, first, children }
       <button type="button" className="vc-shelf-head" onClick={toggle} aria-expanded={open}>
         {kind === 'working' && threads.length > 0 && <Spark size={11} />}
         <span>{label}</span>
-        <span className="vc-shelf-count">{threads.length}</span>
+        <span className="vc-shelf-count">{threads.length + more.length}</span>
         <span className="vc-shelf-rule" aria-hidden />
         <TI icon={open ? IconChevronUp : IconChevronDown} size={13} />
       </button>
       {children(rows)}
+      {open && more}
       {hidden > 0 && (
         <button type="button" className="vc-shelf-more" onClick={() => setShown((n) => n + SETTLED_PAGE)}>
           <TI icon={IconPlus} size={14} /><span>Show {Math.min(hidden, SETTLED_PAGE)} more</span>

@@ -13,7 +13,7 @@ import { folderOrder } from '../work/groups'
 import { attentionOf } from './attention'
 import { keptOpenId } from './settle'
 import { useTaskData, TaskGroupRows, TaskSections, TasksEmpty, SnoozedShelf, NavSeg, type PickTask } from '../tasksnav/parts'
-import { dueNow, playByTask, t3InPlay, withT3, type T3Row } from '../tasksnav/lists'
+import { dueNow, playByTask, t3InPlay, t3SnoozedRows, withT3, type T3Row } from '../tasksnav/lists'
 import T3ThreadItem from '../work/T3ThreadItem'
 import { setChatsOrder, useChatsOrder } from '../tasksnav/order'
 import { pickTask } from '../tasksnav/pick'
@@ -153,11 +153,13 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
   const due = dueNow(d.sections)
   const { pinned, inbox, working, snoozed, settled } = lists
   // T3 Code threads on the open tasks in the scope, listed with the chats while their task is open.
-  const t3 = useMemo(() => t3InPlay(d.tasks, scoped, projects), [d.tasks, scoped, projects])
+  const t3 = useMemo(() => t3InPlay(d.tasks, scoped, projects, now), [d.tasks, scoped, projects, now])
   const t3Card = (r: T3Row) => {
     const project = r.task.folderId ? projects.find((p) => p.id === r.task.folderId) || null : null
     return <T3ThreadItem key={r.key} row={r} card place={{ project, label: placeLabel({ projectId: r.task.folderId ?? undefined }, projects) }} />
   }
+  // Snoozed ones wait on the Snoozed shelf with the chats, as a snoozed chat does.
+  const t3Snoozed = useMemo(() => t3SnoozedRows(d.tasks, scoped, projects, now), [d.tasks, scoped, projects, now])
   const recent = useMemo(() => (byTask ? [] : withT3(inbox, t3, now)), [byTask, inbox, t3, now])
   // Everything in play (Working too), latest first, gathered under the task each chat works on.
   const play = useMemo(() => (byTask ? playByTask(inPlay(lists, now), d.tasks, t3, now) : []), [byTask, lists, now, d.tasks, t3])
@@ -174,13 +176,14 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
           {(rows) => rows.map(card)}
         </ShelfSection>
       )}
-      {snoozed.length > 0 && (
-        <ShelfSection kind="snoozed" scope={scoped} threads={snoozed} activeId={activeId} first={!workingShelf}>
+      {(snoozed.length > 0 || t3Snoozed.length > 0) && (
+        <ShelfSection kind="snoozed" scope={scoped} threads={snoozed} activeId={activeId} first={!workingShelf}
+          more={t3Snoozed.map((r) => <T3ThreadItem key={r.key} row={r} />)}>
           {(rows) => rows.map(slim('snoozed'))}
         </ShelfSection>
       )}
       {settled.length > 0 && (
-        <ShelfSection kind="settled" scope={scoped} threads={settled} activeId={activeId} first={!workingShelf && !snoozed.length}>
+        <ShelfSection kind="settled" scope={scoped} threads={settled} activeId={activeId} first={!workingShelf && !snoozed.length && !t3Snoozed.length}>
           {(rows) => rows.map(slim('settled'))}
         </ShelfSection>
       )}
@@ -188,7 +191,7 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
   )
   const empty = loaded && nothing && (
     <div className="vc-threads-empty">
-      {snoozed.length || settled.length ? 'All settled. Nothing is waiting on you.' : scoped === 'all' ? 'Your chats will show up here.' : 'Chats here will show up in this list.'}
+      {snoozed.length || settled.length || t3Snoozed.length ? 'All settled. Nothing is waiting on you.' : scoped === 'all' ? 'Your chats will show up here.' : 'Chats here will show up in this list.'}
     </div>
   )
   let list: React.ReactNode

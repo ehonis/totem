@@ -5,7 +5,7 @@ import React, { useState } from 'react'
 import { Hi, ArrowUturnLeftIcon, CalendarDaysIcon, FlagIcon, SunIcon } from '../icons'
 import Menu, { type Flyout, type MenuEntry } from './Menu'
 import { DUE_WHEN_DETAIL, DUE_WHEN_LABEL, DUE_WHEN_ORDER, dueChange, dueDateChoices, localDateTimeKey } from './format'
-import { pickSnoozePreset, resolveSnoozePresets, snoozePassedMessage } from '../snooze/presets'
+import { pickSnoozePreset, resolveSnoozePresets, snoozePassedMessage, type SnoozePresetSetting } from '../snooze/presets'
 import { pushError } from '../toast'
 import { useTaskSnoozePresets } from '../snooze/settings'
 import { wakeLabel } from './board'
@@ -25,7 +25,13 @@ interface Common {
 
 const realClock = () => new Date()
 
-export function SnoozeMenu({ todo, anchor, point, flyout, onClose, now, clock = realClock, onSnooze, onWake }: Common & {
+/** A sheet row's snooze menu, with Settings → Tasks › Snooze options. */
+export function SnoozeMenu(props: Omit<React.ComponentProps<typeof PresetSnoozeMenu>, 'presets' | 'heading'>) {
+  return <PresetSnoozeMenu {...props} presets={useTaskSnoozePresets()} />
+}
+
+/** The snooze menu over a given list of options (a T3 Code thread's are T3 Code's own, work/T3Threads.tsx). */
+export function PresetSnoozeMenu({ todo, anchor, point, flyout, onClose, now, clock = realClock, onSnooze, onWake, presets, heading = 'Snooze' }: Common & {
   /** A sheet row (work/groups.ts snoozeSubject); tasks are not snoozed. */
   todo: SnoozeSubject
   /**
@@ -36,17 +42,20 @@ export function SnoozeMenu({ todo, anchor, point, flyout, onClose, now, clock = 
   clock?: () => Date
   onSnooze: (until: Date) => void
   onWake: () => void
+  /** The options it offers. */
+  presets: readonly SnoozePresetSetting[]
+  /** What it says above them. */
+  heading?: string
 }) {
   const [custom, setCustom] = useState('')
   const at = custom ? new Date(custom) : null
   const valid = at && !Number.isNaN(at.getTime()) && at > now
   const snoozed = Boolean(todo.snoozedUntil && new Date(todo.snoozedUntil) > now)
-  // Settings → Tasks › Snooze options, worked out as the menu opens.
-  const presets = useTaskSnoozePresets()
+  // The options, worked out as the menu opens.
   const [opened] = useState(clock)
   const shown = resolveSnoozePresets(opened, presets)
   const items: MenuEntry[] = [
-    { heading: snoozed ? `Snoozed until ${wakeLabel(new Date(todo.snoozedUntil!), now)}` : 'Snooze' },
+    { heading: snoozed ? `Snoozed until ${wakeLabel(new Date(todo.snoozedUntil!), now)}` : heading },
     ...shown.map((option) => ({
       key: option.id, label: option.label, detail: option.when, onSelect: () => {
         const chosen = pickSnoozePreset({ shown, id: option.id, now: clock(), presets })

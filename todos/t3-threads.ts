@@ -203,5 +203,15 @@ export function t3ThreadFromLink(link) {
     title: cleanT3Title(snapshot.title ?? ''),
     ...t3ThreadUrls(environmentId, threadId),
     linkedAt: link.createdAt,
+    snoozedUntil: t3SnoozeOf(snapshot),
   };
+}
+
+/**
+ * When the thread wakes, as stored on its link (todos/t3-snooze.ts), or null. Stored as
+ * set, past or not: a client compares it with its own clock, as it does a chat's.
+ */
+export function t3SnoozeOf(snapshot) {
+  const until = snapshot?.snoozedUntil;
+  return typeof until === 'string' && Number.isFinite(Date.parse(until)) ? new Date(until).toISOString() : null;
 }

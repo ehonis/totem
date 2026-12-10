@@ -6,7 +6,7 @@ import type { T3Row } from '../tasksnav/lists'
 import type { TodoT3Thread } from '../todos/types'
 import type { WorkTask } from './groups'
 
-const state = vi.hoisted(() => ({ unlinkT3: vi.fn(async () => true), linkT3: vi.fn(async () => ({ ok: true })) }))
+const state = vi.hoisted(() => ({ unlinkT3: vi.fn(async () => true), linkT3: vi.fn(async () => ({ ok: true })), snoozeT3: vi.fn(async () => ({ ok: true })) }))
 vi.mock('./state', () => state)
 vi.mock('./TaskBadge', () => ({ default: ({ taskRef }: { taskRef: string }) => <span data-testid="badge">{taskRef}</span> }))
 
@@ -24,7 +24,7 @@ const thread: TodoT3Thread = {
 const task = { ref: 'task-1', kind: 'local', title: 'Ship login', dueDate: null, priority: 1, done: false, status: '', updatedAt: 0, folderId: 'p' } as WorkTask
 const row: T3Row = { key: 't3:task-1:l1', task, thread, at: Date.parse(thread.linkedAt) }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); state.unlinkT3.mockClear(); state.linkT3.mockClear() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); state.unlinkT3.mockClear(); state.linkT3.mockClear(); state.snoozeT3.mockClear() })
 
 describe('T3ThreadItem', () => {
   it('is a card like a chat’s, whose click goes to T3 Code’s app on a computer', () => {
@@ -55,5 +55,15 @@ describe('T3ThreadItem', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Unlink from “Ship login”/ }))
     await waitFor(() => expect(state.unlinkT3).toHaveBeenCalledWith('task-1', 'l1'))
     expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('snoozes from its "…" menu, here and in T3 Code', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(MAC)
+    render(<T3ThreadItem row={row} card />)
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Fix the login page' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Snooze…/ }))
+    const menu = screen.getByRole('menu', { name: 'Snooze Fix the login page' })
+    fireEvent.click(menu.querySelector('[role="menuitem"]')!)
+    await waitFor(() => expect(state.snoozeT3).toHaveBeenCalledWith('task-1', 'l1', expect.any(Date)))
   })
 })
