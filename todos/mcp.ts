@@ -354,6 +354,10 @@ const CREATE_PROPERTIES = {
   tags: { type: 'array', items: S_STR },
   folder: S_FOLDER,
   folderId: { type: ['string', 'null'], description: 'A folder id from totem_get_projects; prefer folder.' },
+  parentId: {
+    type: ['string', 'null'],
+    description: 'Make it a sub-task of this task (its id). One level deep: the parent cannot be a sub-task, and a task with sub-tasks cannot become one. A sub-task is filed in its parent\'s folder. null takes it out from under its parent. Finishing a parent finishes its open sub-tasks.',
+  },
   projectId: { type: 'string', description: 'Retired (area/venture tag). Use folder.' },
   area: { type: 'string', enum: ['Personal', 'Ventures'], description: 'Retired. Use folder.' },
   ventureTag: S_VENTURE_TAG,
@@ -375,7 +379,7 @@ export const TODO_MCP_TOOL_DEFINITIONS = Object.freeze([
   {
     name: 'totem_get_tasks',
     title: 'Read tasks',
-    description: 'Read Totem tasks. Returns open tasks by default and optionally recent completions — including archived ones, since completed work is swept into the archive at the end of each day. Each task carries `folder` (the chat project or folder it is filed under, or "Personal" when unfiled). Each finished task carries `outcome`: "completed" if it happened, "not_doing" if he decided against it.',
+    description: 'Read Totem tasks. Returns open tasks by default and optionally recent completions — including archived ones, since completed work is swept into the archive at the end of each day. Each task carries `folder` (the chat project or folder it is filed under, or "Personal" when unfiled), `parentId` when it is a sub-task of another task, and `subtasks` ({ total, done }) when it has sub-tasks. Each finished task carries `outcome`: "completed" if it happened, "not_doing" if he decided against it.',
     inputSchema: {
       type: 'object',
       properties: {

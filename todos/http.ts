@@ -44,6 +44,7 @@ export function compatibilityTodo(todo) {
     projectId: todo.area.toLowerCase(),
     project: todo.area,
     folderId: todo.folderId ?? null,
+    parentId: todo.parentId ?? null,
     url: link?.externalUrl ?? null,
   };
 }
@@ -104,6 +105,7 @@ export function normalizeTodoInput(input: Record<string, any> = {}, { update = f
   if (Object.hasOwn(input, 'position')) result.position = input.position;
   if (Object.hasOwn(input, 'syncTarget')) result.syncTarget = input.syncTarget;
   if (Object.hasOwn(input, 'folderId')) result.folderId = input.folderId;
+  if (Object.hasOwn(input, 'parentId')) result.parentId = input.parentId;
   if (!update && !Object.hasOwn(result, 'title')) throw bad('INVALID_TODO_FIELD', 'content or title is required.');
   return result;
 }
@@ -143,7 +145,9 @@ function queryFrom(url) {
 // its own filing or the sheet's default (fileSheetItems in bridge.ts).
 // `sheetMarks`: the owner's own done and snoozed marks on sheet rows, kept in
 // Totem and never written to the sheet (todos/sheet-marks.ts). `onSheetMark`
-// is told each change, for the action log.
+// is told each change, for the action log. `onFollowUp` is told each follow-up
+// (POST /api/todos/:id/follow-up) once it is written, so the bridge can name a parent
+// it made.
 export function createTodoHttpHandler({
   service,
   commands,
@@ -152,6 +156,7 @@ export function createTodoHttpHandler({
   sheetFolders = null,
   sheetMarks = null,
   onSheetMark = null,
+  onFollowUp = null,
   now = () => new Date().toISOString(),
   maxBodyBytes = 1_000_000,
 }: {
@@ -162,6 +167,7 @@ export function createTodoHttpHandler({
   sheetFolders?: any;
   sheetMarks?: any;
   onSheetMark?: any;
+  onFollowUp?: any;
   now?: () => string;
   maxBodyBytes?: number;
 } = {}) {
@@ -357,6 +363,23 @@ export function createTodoHttpHandler({
       const t3Unlink = /^\/api\/todos\/([^/]+)\/t3-threads\/([^/]+)$/.exec(path);
       if (t3Unlink && req.method === 'DELETE') {
         send(res, 200, { todo: await commands.unlinkT3Thread(decodePart(t3Unlink[1]), decodePart(t3Unlink[2]), context) });
+        return true;
+      }
+
+      // Something that came out of a task: a sub-task beside it, the task wrapped under a
+      // new parent first when it has none ({ title, dueDate?, dueWhen?, priority?,
+      // completeOriginal?, parentTitle?, fromThread? }). Answers { parent, original, task, wrapped }.
+      // `fromThread`, the chat it came up in, only helps the bridge name a new parent.
+      const followUp = /^\/api\/todos\/([^/]+)\/follow-up$/.exec(path);
+      if (followUp && req.method === 'POST') {
+        const body = await readJson(req, maxBodyBytes);
+        const input = normalizeTodoInput(body);
+        delete input.parentId;
+        if (Object.hasOwn(body, 'completeOriginal')) input.completeOriginal = body.completeOriginal === true;
+        if (Object.hasOwn(body, 'parentTitle')) input.parentTitle = body.parentTitle;
+        const result = await commands.followUp(decodePart(followUp[1]), input, context);
+        try { onFollowUp?.({ ...result, parentTitle: input.parentTitle ?? null, fromThread: typeof body.fromThread === 'string' ? body.fromThread : null }); } catch { /* naming is a nicety */ }
+        send(res, 200, result);
         return true;
       }
 

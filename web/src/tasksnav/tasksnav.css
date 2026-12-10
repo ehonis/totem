@@ -35,6 +35,10 @@
 .st-folder > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-folder .ti, .st-folder .vc-proj-icon { flex: none; opacity: .85; }
 .st-count { flex: none; }
+.st-parts { font-variant-numeric: tabular-nums; }
+/* A sub-task under its parent's row: indented past the parent's check, with a hairline up to it. */
+.st-task.sub { margin-left: 20px; }
+.st-task.sub::before { content: ''; position: absolute; left: -8px; top: -6px; height: 26px; width: 7px; border-left: 1px solid var(--vc-line, var(--line)); border-bottom: 1px solid var(--vc-line, var(--line)); border-bottom-left-radius: 6px; pointer-events: none; }
 .st-task .wk-due { margin-right: 2px; }
 .st-task-acts { display: flex; align-items: center; gap: 1px; flex: none; }
 /* Pointer devices see the actions on hover; touch always sees them. */

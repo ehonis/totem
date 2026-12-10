@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Hi, ChevronDownIcon, EllipsisHorizontalIcon, MagnifyingGlassIcon, PlusIcon, XMarkIcon, ArchiveBoxIcon, TrashIcon, ArrowPathIcon, AdjustmentsHorizontalIcon, CheckCircleIcon, FlagIcon } from '../icons'
 import { COMMANDS } from '../shortcuts'
 import { useCommand, isTypingTarget } from '../useShortcuts'
-import { buildList, sectionFor, sheetDone, sheetDoneToday, sheetMarkOf, sheetName as nameOfSheet, sheetSnoozed, wakeLabel, SECTION_TITLE, type ListItem, type SectionKey } from '../todos/board'
+import { buildList, dueSummary, sectionFor, sheetDone, sheetDoneToday, sheetMarkOf, sheetName as nameOfSheet, sheetSnoozed, wakeLabel, SECTION_TITLE, type ListItem, type SectionKey } from '../todos/board'
 import { dateKey } from '../todos/format'
 import { filterTodos } from '../todos/state'
 import type { SheetHiddenItem, SheetItem, Todo } from '../todos/types'
@@ -209,10 +209,8 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
 
   // Done today: finished tasks plus sheet rows the owner marked done today.
   const doneToday = board.doneTodayCount + sheetDoneToday(feed, now)
-  const counts = {
-    overdue: full.sections.find((section) => section.key === 'overdue')?.items.length ?? 0,
-    today: full.sections.find((section) => section.key === 'today')?.items.length ?? 0,
-  }
+  const due = useMemo(() => dueSummary(board.todos, sheetItems, now), [board.todos, sheetItems, now])
+  const counts = { overdue: due.overdue, today: due.today }
   // The app's status line: what is left today (overdue and due today) and what is done today.
   const leftToday = counts.overdue + counts.today
   const liveLine = leftToday || doneToday ? (
@@ -226,13 +224,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
   // The Snoozed fold holds only sheet rows, soonest back first; "next back" is the first.
   const wakeUntil = sheetAsleep[0]?.mark.until
   const wakeAt = wakeUntil ? new Date(wakeUntil) : null
-  const summary: Summary = useMemo(() => {
-    const upcoming = full.sections.find((section) => section.key === 'upcoming')?.items[0]
-    return {
-      overdue: counts.overdue, today: counts.today, doneToday,
-      nextDue: upcoming ? (upcoming.kind === 'task' ? upcoming.todo.dueDate : upcoming.item.dueDate) : null,
-    }
-  }, [full, counts.overdue, counts.today, doneToday])
+  const summary: Summary = useMemo(() => ({ overdue: due.overdue, today: due.today, doneToday, nextDue: due.nextDue }), [due, doneToday])
 
   /* ---------------- focus and the pane ---------------- */
 
@@ -494,11 +486,12 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
     if (project && (own === project || (sub && own === sub))) return null
     return folderLabel(own, projects)
   }
-  const drawTask = (todo: Todo, place: RowPlace) => (
+  const drawTask = (todo: Todo, place: RowPlace, sub = false) => (
     <TaskRow
       key={todo.id}
       todo={todo}
       place={place}
+      sub={sub}
       now={now}
       active={active === todo.id}
       open={openId === todo.id}
@@ -534,7 +527,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
       onTools={(kind, anchor) => { setActiveKey(row.id); setRowMenu({ kind, id: row.id, anchor }) }}
     />
   )
-  const drawItem = (item: ListItem, place: SectionKey) => item.kind === 'task' ? drawTask(item.todo, place) : drawSheet(item.item, place)
+  const drawItem = (item: ListItem, place: SectionKey) => item.kind === 'task' ? drawTask(item.todo, place, !!item.sub) : drawSheet(item.item, place)
 
   const filtering = Boolean(needle) || scope !== 'all'
   const nothing = !drawn.length && !snoozedCount && !completedCount

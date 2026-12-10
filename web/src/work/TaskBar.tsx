@@ -2,11 +2,12 @@ import React, { useRef, useState } from 'react'
 import { linkTask, clearTaskDraft } from '../chat/store'
 import type { ChatThread } from '../chat/types'
 import { TI } from '../chat/ui'
-import { IconCircleCheck, IconChecklist, IconLink, IconX, IconTable } from '../chat/icons'
+import { IconCircleCheck, IconChecklist, IconLink, IconX, IconTable, IconSubtask } from '../chat/icons'
 import { dueLabel } from './groups'
 import { TaskPicker } from './pickers'
 import { completeTask, findTask, useWork } from './state'
 import { openTaskCard } from './card'
+import { parentOf } from './subtasks'
 import { FolderChip } from './FolderField'
 import './work.css'
 
@@ -14,7 +15,8 @@ import './work.css'
 // queue's drawer: the task (a click unfolds and flashes the card pinned at the
 // chat's top right, TaskCard.tsx, or opens it as a sheet on a phone), its folder
 // and due day, Mark done, and the link to change or drop it. On a new chat started
-// from a task it says so, with × to start a plain chat instead.
+// from a task it says so, with × to start a plain chat instead. A sub-task names its
+// parent before its title, and Follow-up opens the composer's line for the next part.
 
 interface Props {
   /** The open chat, once it has messages. */
@@ -23,6 +25,8 @@ interface Props {
   draftTaskId: string | null
   /** The chat's project, where a task made from the picker is filed. */
   projectId: string | null
+  /** Turns the composer into a follow-up's line (Composer `subtask`); only for a local task in a started chat. */
+  onFollowUp?: () => void
 }
 
 /** Nothing (and no task reads) unless the chat has a task. */
@@ -31,9 +35,10 @@ export default function TaskBar(props: Props) {
   return ref ? <TaskStrip {...props} taskRef={ref} /> : null
 }
 
-function TaskStrip({ thread, projectId, taskRef: ref }: Props & { taskRef: string }) {
+function TaskStrip({ thread, projectId, onFollowUp, taskRef: ref }: Props & { taskRef: string }) {
   // Subscribing keeps the store fresh while the strip is up.
   const task = useWork(() => findTask(ref))
+  const parent = useWork((s) => parentOf(task, s.tasks))
   const loaded = useWork((s) => s.loaded)
   const [picking, setPicking] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
@@ -43,11 +48,21 @@ function TaskStrip({ thread, projectId, taskRef: ref }: Props & { taskRef: strin
     <div className="wk-taskbar" role="group" aria-label="Linked task">
       <TI icon={task?.kind === 'sheet' ? IconTable : IconChecklist} size={14} className="wk-taskbar-icon" />
       <span className="wk-taskbar-label">{thread ? 'Task' : 'New chat for'}</span>
+      {parent && (
+        <button type="button" className="wk-taskbar-parent" onClick={() => openTaskCard(parent.ref)} title={`Part of “${parent.title}”: open it`} aria-haspopup="dialog">
+          <span className="wk-taskbar-parent-name">{parent.title}</span><span aria-hidden>›</span>
+        </button>
+      )}
       <button type="button" className={`wk-taskbar-title ${task ? '' : 'gone'}`} onClick={task ? () => openTaskCard(task.ref) : undefined} title={task ? `${task.title}: edit it` : undefined} aria-haspopup={task ? 'dialog' : undefined}>
         {title}{task?.done ? ' (done)' : ''}
       </button>
       {task && <FolderChip folderId={task.folderId} short className="wk-taskbar-folder" />}
       {due && <span className={`wk-due ${due.tone}`}>{due.text}</span>}
+      {thread && onFollowUp && task?.kind === 'local' && (
+        <button type="button" className="wk-taskbar-btn" onClick={onFollowUp} title={parent ? `Add another part of “${parent.title}” and start its chat ($sub)` : 'Add what comes next as a sub-task and start its chat ($sub)'}>
+          <TI icon={IconSubtask} size={14} />Follow-up
+        </button>
+      )}
       {thread && task?.kind === 'local' && !task.done && (
         <button type="button" className="wk-taskbar-btn" onClick={() => completeTask(task.ref)} title="Mark the task done">
           <TI icon={IconCircleCheck} size={14} />Done

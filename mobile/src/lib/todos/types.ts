@@ -113,6 +113,12 @@ export interface T3SnoozeSent {
   connected?: false
 }
 
+/** How many sub-tasks a parent has, and how many of them are done. */
+export interface TodoSubtaskCounts { total: number; done: number }
+
+/** POST /api/todos/:id/follow-up: the parent, the task it came out of, the new sub-task, and whether a parent was made for it. */
+export interface TodoFollowUp { parent: Todo; original: Todo; task: Todo; wrapped: boolean }
+
 /** Tasks off the board, counted by GET /api/todos/board rather than listed. */
 export interface TodoBoardCounts { archived: number; deleted: number }
 
@@ -144,6 +150,10 @@ export interface Todo {
   ventureTag: VentureTag | null
   /** The chat project or folder the task is filed under; null is unfiled, shown as "Personal". */
   folderId?: string | null
+  /** The task this one is a sub-task of (one level deep), or null. Absent from a bridge older than sub-tasks. */
+  parentId?: string | null
+  /** A parent's sub-tasks, counted (binned ones left out, archived ones in); null when it has none. */
+  subtasks?: TodoSubtaskCounts | null
   status: TodoStatus
   priority: 1 | 2 | 3 | 4
   dueDate: string | null
@@ -190,7 +200,7 @@ export interface TodoQuery {
 export type TodoPatch = Partial<Pick<Todo,
   'title' | 'description' | 'area' | 'ventureTag' | 'priority' | 'dueDate' | 'dueWhen' |
   'recurrence' | 'position'
->> & { tags?: string[]; folderId?: string | null }
+>> & { tags?: string[]; folderId?: string | null; parentId?: string | null }
 
 export interface TodoConflict {
   id?: string

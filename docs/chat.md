@@ -2279,6 +2279,29 @@ is being added still adds it, says so, and stays where he went. Files still uplo
 it, as they hold a pick. It is offered wherever the `$` places are (a chat not started yet,
 not a ghost chat); the iPhone app has the rest of the `$` menu but no New task row yet.
 
+#### Follow-ups with `$sub`
+
+In a started chat linked to a local task, `$sub` (also `$subtask`, `$follow`, `$followup`,
+`$next`, from three letters) offers **Follow-up task**, and the
+task strip over the composer has a **Follow-up** button and the + menu "Follow-up task, then
+chat about it" (`subtask` on `Composer`, wired in `ChatView.tsx`). Either turns the box into
+the follow-up's line, read as `$task`'s is (due day, priority; it is filed in the task's
+folder, so no folder chip), with two more chips: **under** the task it goes under (the
+task's parent when it has one, the task itself when it already has sub-tasks; otherwise a
+name to type for the new parent, left empty for the AI to name it), and **Done: <the chat's
+task>**, a toggle that starts on (off for a repeating task, which would roll; not shown when
+the chat's task is the parent, which stays open). The strip's button opens the line through
+the composer's handle (`startFollowUp` on `ComposerHandle`), and the box is emptied after
+Return only if it still holds the words sent. It works while a reply runs: the check where Send was
+adds the follow-up, ahead of queueing.
+
+Return calls the follow-up route (`followUpTask` in `web/src/work/state.ts`; docs/tasks.md
+→ Sub-tasks), empties this chat's box and starts a new chat for the follow-up in its folder,
+whose task strip names the parent and whose agent is told of the earlier chat (`LINKED
+TASK.`). A refusal keeps the line; leaving the chat meanwhile still adds it and says so. A
+wrapped parent is renamed by the AI within seconds; the web reads the tasks again at 5, 15
+and 40 s to show the name.
+
 #### More `$` actions: `$ghost`, a new folder, `$opus`, `$pin` and `$snooze`
 
 The `$` menu's **Quick actions** are New task, **Ghost chat** and **Pin it**; a bare `$`

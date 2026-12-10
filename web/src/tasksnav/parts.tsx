@@ -10,11 +10,12 @@ import T3ThreadItem from '../work/T3ThreadItem'
 import type { SidebarScope } from '../chat/sidebar'
 import ProjectIcon from '../chat/ProjectIcon'
 import { TI } from '../chat/ui'
-import { IconChevronDown, IconChevronUp, IconCircle, IconCircleCheck, IconTable, IconZzz, IconMessagePlus, IconUser, IconAlarmOff, IconRefresh } from './icons'
+import { IconChevronDown, IconChevronUp, IconCircle, IconCircleCheck, IconTable, IconZzz, IconMessagePlus, IconUser, IconAlarmOff, IconRefresh, IconSubtask } from './icons'
 import { SnoozeMenu } from '../todos/TaskMenus'
 import { wakeLabel } from '../todos/board'
 import { chatsByTask, dueLabel, folderOf, snoozeSubject, type WorkTask } from '../work/groups'
 import { completeTask, loadWork, snoozeTask, useWork } from '../work/state'
+import { nestSections, parentOf, progressLabel } from '../work/subtasks'
 import { useTaskContextMenu } from './TaskContextMenu'
 import { PERSONAL } from '../todos/folders'
 import { scopedTasks, snoozedTasks, taskActivity, taskSections, wakeOf, type TaskGroup, type TaskSectionId } from './lists'
@@ -132,16 +133,21 @@ export function SnoozeButton({ task, now, onOpenChange }: { task: WorkTask; now:
  * New chat (and Snooze on a sheet row). A click on the row starts a chat for it. Memoised, like the chat
  * rows: `d` (useTaskData) and `pick` stay the same objects while a reply streams.
  */
-export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = false, head = false }: {
+export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = false, head = false, sub = false }: {
   task: WorkTask; d: TaskData; pick: PickTask; compact?: boolean
   /** The head of a group, with its chats listed under it: no chat count. */
   head?: boolean
+  /** Drawn indented under its parent's row, so it names neither the parent nor the folder. */
+  sub?: boolean
 }) {
   const [menu, setMenu] = useState(false)
   const now = new Date(d.now)
   const chats = d.byTask.get(task.ref)
   const activity = taskActivity(chats, d.live)
   const selected = d.draftTaskId === task.ref
+  // A sub-task away from its parent's row names the parent where the folder goes (they share it).
+  const parent = sub ? null : parentOf(task, d.tasks)
+  const parts = progressLabel(task)
   const start = () => pick(task.ref)
   // The row picked for the chat being written stays in view (the list is long).
   const ref = useRef<HTMLDivElement>(null)
@@ -154,7 +160,7 @@ export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = 
   }, [selected])
   return (
     <div
-      ref={ref} className={`st-task ${compact ? 'compact' : ''} ${head ? 'head' : ''} ${selected ? 'on' : ''} ${menu || context.open ? 'menu-open' : ''} ${context.renaming ? 'renaming' : ''}`}
+      ref={ref} className={`st-task ${compact ? 'compact' : ''} ${head ? 'head' : ''} ${sub ? 'sub' : ''} ${selected ? 'on' : ''} ${menu || context.open ? 'menu-open' : ''} ${context.renaming ? 'renaming' : ''}`}
       onContextMenu={context.onContextMenu}
     >
       <TaskCheck task={task} />
@@ -164,7 +170,10 @@ export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = 
           {activity === 'live' ? <span className="vc-live-dot" aria-label="A chat is answering" /> : activity === 'waiting' ? <span className="vc-reply-dot" aria-label="A chat is waiting on you" /> : null}
         </span>
         <span className="st-task-sub">
-          <FolderTag task={task} projects={d.projects} />
+          {parent
+            ? <span className="st-folder st-parent" title={`Part of ${parent.title}`}><TI icon={IconSubtask} size={12} /><span>{parent.title}</span></span>
+            : !sub && <FolderTag task={task} projects={d.projects} />}
+          {parts && <span className="st-count st-parts" title={`${parts} sub-tasks done`}>{parts}</span>}
           {chats?.length && !head ? <span className="st-count">{chats.length} chat{chats.length === 1 ? '' : 's'}</span> : null}
         </span>
       </button>}
@@ -251,9 +260,10 @@ export function TaskSections({ d, pick, skip }: { d: TaskData; pick: PickTask; s
     try { localStorage.setItem(FOLDED_KEY, JSON.stringify(next)) } catch { /* private window */ }
     return next
   })
+  const nested = useMemo(() => nestSections(d.sections, skip), [d.sections, skip])
   return (
     <>
-      {d.sections.map((s) => {
+      {nested.sections.map((s) => {
         const tasks = skip ? s.tasks.filter((t) => !skip.has(t.ref)) : s.tasks
         if (!tasks.length) return null
         const shut = folded.includes(s.id)
@@ -267,7 +277,7 @@ export function TaskSections({ d, pick, skip }: { d: TaskData; pick: PickTask; s
               <span className="vc-shelf-rule" aria-hidden />
               <TI icon={shut ? IconChevronDown : IconChevronUp} size={13} />
             </button>
-            {rows.map((t) => <TaskLine key={t.ref} task={t} d={d} pick={pick} compact />)}
+            {rows.map((t) => <TaskLine key={t.ref} task={t} d={d} pick={pick} compact sub={nested.under.has(t.ref)} />)}
           </div>
         )
       })}

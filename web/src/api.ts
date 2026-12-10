@@ -2,7 +2,7 @@
 // with the BRIDGE_SECRET the user pastes once (kept in localStorage).
 
 import type {
-  IssueStatesResponse, SheetFeed, Todo, TodoBoardCounts, TodoExternalLink, TodoOutcome, TodoPatch,
+  IssueStatesResponse, SheetFeed, Todo, TodoBoardCounts, TodoExternalLink, TodoFollowUp, TodoOutcome, TodoPatch,
   TodoPreferences, TodoQuery, TodoStatus, T3SnoozeSent, T3ThreadSearch,
 } from './todos/types'
 import type {
@@ -547,6 +547,9 @@ export const getTodo = (id: string) =>
 // local: nothing shares one out since GitHub and sheet sharing were retired.
 export const createBoardTodo = (fields: TodoPatch & { title: string }) =>
   sendJSON('/api/todos/board', 'POST', fields) as Promise<{ todo: Todo }>
+/** Something that came out of a task, as a sub-task beside it (the task wrapped under a new parent when it has none). */
+export const followUpTodo = (id: string, fields: TodoPatch & { title: string; completeOriginal?: boolean; parentTitle?: string | null; fromThread?: string | null }) =>
+  sendJSON(`/api/todos/${encodeURIComponent(id)}/follow-up`, 'POST', fields) as Promise<TodoFollowUp>
 export const updateBoardTodo = (id: string, fields: TodoPatch) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}`, 'PATCH', fields) as Promise<{ todo: Todo }>
 export const moveBoardTodo = (id: string, status: TodoStatus, outcome?: TodoOutcome) =>

@@ -28,7 +28,7 @@ import { TI, ProviderLogo, useDismiss } from './ui'
 import {
   IconArrowUp, IconPlayerStopFilled, IconPlus, IconPaperclip, IconPhoto, IconMicrophone, IconWaveSine,
   IconSparkles, IconX, IconCheck, IconLoader2, IconCornerUpRight, IconPuzzle, IconPlaylistAdd, IconPlayerPlayFilled,
-  IconHome, IconChecklist, IconTable, IconFolder, IconFolderPlus, IconGhost2, IconGhostOff, IconPinned, IconZzz, IconArrowsDiagonalMinimize2, IconArrowsDiagonal, IconSquarePlus,
+  IconHome, IconChecklist, IconTable, IconFolder, IconFolderPlus, IconGhost2, IconGhostOff, IconPinned, IconZzz, IconArrowsDiagonalMinimize2, IconArrowsDiagonal, IconSquarePlus, IconSubtask,
 } from './icons'
 import { formatContextTokens } from './context'
 import type { ChatCommand } from '../studio'
@@ -57,6 +57,8 @@ export interface ComposerHandle {
    */
   setAttachments: (list: Attachment[], own?: (a: Attachment) => boolean) => void
   focus: () => void
+  /** Make the box the follow-up line (the task strip's Follow-up), when `subtask` is set. */
+  startFollowUp: () => void
 }
 
 export type FollowUp = 'queue' | 'steer'
@@ -138,7 +140,35 @@ export interface ComposerProps {
    * `destinations.onPick` (the words move to Home's regular draft); started, `onKeep`.
    */
   ghost?: { started: boolean; onKeep?: () => void }
+  /**
+   * A started chat linked to a local task: `$sub` (or the task strip's Follow-up)
+   * makes the box a follow-up's line, read as `$task` reads it. Enter files it as a
+   * sub-task of the chat's task (wrapping that task in a new parent when it has none)
+   * and resolves true once the follow-up's own chat is open.
+   */
+  subtask?: SubtaskLine
 }
+
+export interface SubtaskLine {
+  /** The chat: another chat on screen makes the box a message again. */
+  key: string
+  /** The chat's task. */
+  title: string
+  /** The task the follow-up goes under: the chat's task's parent, the chat's task when it has parts, or null (the follow-up makes one). */
+  parentTitle: string | null
+  /** The chat's task is a part, or will become one, so it can be checked off as the follow-up is added; not when it is the parent. */
+  canComplete: boolean
+  /** Where the follow-up is filed (the parent's folder). */
+  projectId: string | null
+  /** The chat's task repeats, so "mark it done" starts off (done, it would roll its next one). */
+  repeats: boolean
+  /** `text`: the box's words as sent, so the box is cleared only if they are still there. */
+  onCreate: (fields: NewTaskFields, opts: { completeOriginal: boolean; parentTitle?: string; text: string }) => Promise<boolean>
+}
+
+/** `$sub`, `$subtask`, `$follow`, `$followup`, `$next`, from three letters. */
+const SUB_WORDS = ['sub', 'subtask', 'sub-task', 'follow', 'followup', 'follow-up', 'next']
+const wantsSub = (term: string) => term.length >= 3 && SUB_WORDS.some((w) => w.startsWith(term.toLowerCase()))
 
 const coarse = () => window.matchMedia?.('(pointer: coarse)').matches
 const modKey = () => (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+')
@@ -163,11 +193,11 @@ let pasteCount = 0
 // The tasks are read only while the `$` menu is open (work/state.ts polls while watched).
 const noSubscribe = () => () => {}
 
-type MenuItem = { kind: 'dest'; d: Destination } | { kind: 'cmd'; c: ChatCommand }
-const itemKey = (it: MenuItem) => (it.kind === 'dest' ? it.d.key : it.c.cmd)
+type MenuItem = { kind: 'dest'; d: Destination } | { kind: 'cmd'; c: ChatCommand } | { kind: 'sub' }
+const itemKey = (it: MenuItem) => (it.kind === 'dest' ? it.d.key : it.kind === 'sub' ? '$sub' : it.c.cmd)
 const NO_PROVIDERS: ProviderRow[] = []
 const NO_CATALOGS: Record<string, ModelRow[]> = {}
-const itemGroup = (it: MenuItem) => (it.kind === 'dest' ? destGroup(it.d) : it.c.kind === 'agent' ? 'Your agent skills' : 'Totem skills')
+const itemGroup = (it: MenuItem) => (it.kind === 'dest' ? destGroup(it.d) : it.kind === 'sub' ? 'This chat’s task' : it.c.kind === 'agent' ? 'Your agent skills' : 'Totem skills')
 
 function DestIcon({ d }: { d: Destination }) {
   if (d.kind === 'home') return <TI icon={IconHome} size={16} />
@@ -266,7 +296,7 @@ const PlainBox = forwardRef<HTMLTextAreaElement, {
 })
 
 const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, ref) {
-  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, onVoice, busy, placeholder: idlePlaceholder = 'Ask Totem anything', autoFocus, compact, allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, rightSlot, leftSlot, compactSend, answering, above, destinations, ghost } = props
+  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, onVoice, busy, placeholder: idlePlaceholder = 'Ask Totem anything', autoFocus, compact, allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, rightSlot, leftSlot, compactSend, answering, above, destinations, ghost, subtask } = props
   const ed = useRef<PromptEditorHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const photoInput = useRef<HTMLInputElement>(null)
@@ -283,6 +313,10 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const [sel, setSel] = useState(0)
   // `$task`: the box is a new task's line until Enter makes it (newTask.ts).
   const [taskMode, setTaskMode] = useState(false)
+  // What the line makes: a new task for a new chat (`$task`), or a follow-up under the chat's task (`$sub`).
+  const [taskKind, setTaskKind] = useState<'task' | 'sub'>('task')
+  const [subDone, setSubDone] = useState(true)
+  const [subName, setSubName] = useState('')
   const [taskIgnore, setTaskIgnore] = useState<string[]>([])
   // A due day picked from the strip's date chip; it wins over one typed ("tomorrow").
   const [taskDue, setTaskDue] = useState<PickedDue | null>(null)
@@ -292,9 +326,11 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const [creating, setCreating] = useState(false)
   const projects = useChat((s) => s.projects)
   const canMakeTask = !!destinations?.onNewTask && allowCommands
-  const inTask = taskMode && canMakeTask && !answering && !queueEdit
-  // Another draft on screen, or the chat started: the box is a message again.
-  useEffect(() => { setTaskMode(false); setTaskIgnore([]); setTaskDue(null) }, [destinations?.draftKey, canMakeTask])
+  const canSub = !!subtask && allowCommands
+  const inTask = taskMode && (taskKind === 'sub' ? canSub : canMakeTask) && !answering && !queueEdit
+  const inSub = inTask && taskKind === 'sub'
+  // Another draft or chat on screen, or the chat started: the box is a message again.
+  useEffect(() => { setTaskMode(false); setTaskIgnore([]); setTaskDue(null) }, [destinations?.draftKey, canMakeTask, subtask?.key, canSub])
   // Words changed under it (typed on, sent) or another draft on screen, even with the same words: what it asked about is gone.
   const asking = confirming && confirming.value === value && destinations && confirming.draftKey === destinations.draftKey ? confirming : null
   useEffect(() => { if (confirming && !asking) setConfirming(null) }, [confirming, asking])
@@ -404,9 +440,12 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   }, [addAttachment, release])
 
   const focusBox = useCallback(() => { if (live.current) ed.current?.focus(); else plainBox.current?.focus() }, [])
+  // The handle's startFollowUp calls this render's startSub (it reads `subtask` and the box).
+  const startSubRef = useRef(() => {})
   useImperativeHandle(ref, () => ({
     addFiles, addAttachment: (a: Attachment) => addAttachment(a), takeAttachments, setAttachments,
     focus: focusBox,
+    startFollowUp: () => startSubRef.current(),
   }), [addFiles, addAttachment, takeAttachments, setAttachments, focusBox])
 
   function removeDraft(key: string) {
@@ -498,6 +537,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const action = actionFor(useModifierHeld(followUps))
   const here = destinations?.projectId ? projects.find((p) => p.id === destinations.projectId) : undefined
   const placeholder = answering ? answering.placeholder
+    : inSub ? 'What comes next, e.g. “Write the migration tomorrow p2”'
     : inTask ? (here ? `A task for ${here.name}, e.g. “Renew passport fri p1”` : 'A task, e.g. “Renew passport fri p1 #folder”')
     : followUps ? (actionFor(false) === 'steer' ? 'Steer this reply: add context or change course' : 'Queue a message for when this reply finishes')
     : idlePlaceholder
@@ -564,6 +604,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const matches: ChatCommand[] = query && !ghostOnly ? rankCommands(catalog, query.prefix, query.term, alone) : []
   // `$` in a chat not started yet: where it goes and which task it is for, before the `$` skills.
   const dollar = !!query && query.prefix === '$' && !!destinations && !ghostOnly
+  // `$sub` in a started chat with a local task: a follow-up under it.
+  const subRow = !!query && query.prefix === '$' && canSub && !destinations && !ghostOnly && wantsSub(query.term)
   const work = useSyncExternalStore(dollar ? subscribeWork : noSubscribe, getWork, getWork)
   const providers = useChat((s) => s.providers) || NO_PROVIDERS
   const catalogs = useChat((s) => s.models) || NO_CATALOGS
@@ -581,7 +623,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     }, query!.term, value.slice(query!.start + 1, query!.end))
       .filter((d) => d.kind !== 'new-task' || canMakeTask)
     : []
-  const items: MenuItem[] = menuRows(places, matches, query?.term ?? '')
+  const items: MenuItem[] = [...(subRow ? [{ kind: 'sub' } as const] : []), ...menuRows(places, matches, query?.term ?? '')]
   useEffect(() => { setSel(0) }, [value])
   useEffect(() => { if (!token) setDismissed(null) }, [token?.start])
   useEffect(() => {
@@ -607,6 +649,13 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   function chooseItem(it: MenuItem) {
     if (it.kind === 'cmd') { chooseCommand(it.c); return }
     if (!query) return
+    if (it.kind === 'sub') {
+      const { value: next, caret: pos } = stripToken(value, query.start, query.end)
+      setDismissed(null)
+      placeCaret(next, pos)
+      startSub()
+      return
+    }
     // Only a move waits for uploads: a model, pin, snooze or Keep leaves the files where they are.
     if (placeHeld && !stays(it.d)) return
     if (it.d.kind === 'leave-ghost' && it.d.started) {
@@ -681,21 +730,36 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   // Whatever is in the box already is the start of its title. Enter makes the task
   // where the chat is being started (or its #folder) and the chat view moves this
   // draft to a new chat for it, files and all; the box is then the chat's first message.
-  const readTask = (ignore: readonly string[]) => readNewTask(value, { now: new Date(), folders: folderNames(projects), ignore, projectId: destinations?.projectId ?? null })
+  const taskProject = taskKind === 'sub' ? subtask?.projectId ?? null : destinations?.projectId ?? null
+  const readTask = (ignore: readonly string[]) => readNewTask(value, { now: new Date(), folders: folderNames(projects), ignore, projectId: taskProject })
   const task = useMemo(() => {
     if (!inTask) return null
     const read = readTask(taskIgnore)
     return taskDue && read.fields ? { ...read, fields: { ...read.fields, ...taskDue } } : read
-  }, [inTask, value, projects, taskIgnore, taskDue, destinations?.projectId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const taskHeld = placeHeld || (taskBusy ? 'Adding the task' : '')
+  }, [inTask, value, projects, taskIgnore, taskDue, taskProject]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A follow-up moves no files: they stay with this chat's draft.
+  const taskHeld = (inSub ? '' : placeHeld) || (taskBusy ? 'Adding the task' : '')
   const taskReady = !!task?.fields && !taskHeld
 
   function startTask() {
+    setTaskKind('task')
     setTaskIgnore([])
     setTaskDue(null)
     setTaskMode(true)
     requestAnimationFrame(() => focusBox())
   }
+
+  function startSub() {
+    if (!subtask) return
+    setTaskKind('sub')
+    setSubDone(subtask.canComplete && !subtask.repeats)
+    setSubName('')
+    setTaskIgnore([])
+    setTaskDue(null)
+    setTaskMode(true)
+    requestAnimationFrame(() => focusBox())
+  }
+  startSubRef.current = startSub
 
   function leaveTask() {
     setTaskMode(false)
@@ -715,11 +779,15 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   }
 
   async function submitTask() {
-    if (!task?.fields || !destinations?.onNewTask) return
-    if (taskHeld) { if (placeHeld) pushError(`${placeHeld}, then add the task.`); return }
+    if (!task?.fields) return
+    if (inSub ? !subtask : !destinations?.onNewTask) return
+    if (taskHeld) { if (placeHeld && !inSub) pushError(`${placeHeld}, then add the task.`); return }
     setTaskBusy(true)
     try {
-      if (await destinations.onNewTask(task.fields)) { setTaskMode(false); setTaskIgnore([]); setTaskDue(null) }
+      const made = inSub
+        ? await subtask!.onCreate(task.fields, { completeOriginal: subtask!.canComplete && subDone, parentTitle: subtask!.parentTitle ? undefined : subName.trim() || undefined, text: value })
+        : await destinations!.onNewTask!(task.fields)
+      if (made) { setTaskMode(false); setTaskIgnore([]); setTaskDue(null) }
     } finally {
       setTaskBusy(false)
     }
@@ -844,7 +912,15 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                 {group !== prev && <div className="vc-menu-label">{group}</div>}
                 <button type="button" role="option" aria-selected={i === sel} aria-disabled={it.kind === 'dest' && !stays(it.d) && !!placeHeld} className={`vc-cmd ${i === sel ? 'active' : ''}`}
                   onMouseDown={(e) => { e.preventDefault(); chooseItem(it) }} onMouseEnter={() => setSel(i)}>
-                  {it.kind === 'dest' ? (
+                  {it.kind === 'sub' ? (
+                    <>
+                      <span className="vc-cmd-icon"><TI icon={IconSubtask} size={16} /></span>
+                      <span className="vc-cmd-text">
+                        <span className="vc-cmd-place">Follow-up task</span>
+                        <span className="vc-cmd-desc">{subtask?.parentTitle ? `Another part of “${subtask.parentTitle}”, with its own chat` : `A sub-task beside “${subtask?.title}”, with its own chat`}</span>
+                      </span>
+                    </>
+                  ) : it.kind === 'dest' ? (
                     <>
                       <span className="vc-cmd-icon"><DestIcon d={it.d} /></span>
                       <span className="vc-cmd-text">
@@ -869,9 +945,10 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
       )}
       <div className={`vc-box${inTask ? ' is-task' : ''}`}>
         {inTask && (
-          <NewTaskBar hints={task?.parsed.hints ?? []} picked={taskDue} folderId={task?.fields?.folderId ?? destinations?.projectId ?? null}
+          <NewTaskBar hints={task?.parsed.hints ?? []} picked={taskDue} folderId={task?.fields?.folderId ?? taskProject}
             typedFolder={!!task?.parsed.folderId} projects={projects} now={new Date()} busy={taskBusy}
-            onIgnore={(k) => setTaskIgnore((list) => [...list, k])} onPick={pickTaskDue} onMenuClosed={focusBox} onLeave={leaveTask} />
+            onIgnore={(k) => setTaskIgnore((list) => [...list, k])} onPick={pickTaskDue} onMenuClosed={focusBox} onLeave={leaveTask}
+            sub={inSub && subtask ? { of: subtask.title, parent: subtask.parentTitle, name: subName, onName: setSubName, done: subtask.canComplete ? subDone : null, onDone: setSubDone } : undefined} />
         )}
         {tray.length > 0 && (
           <div className="vc-tray">
@@ -951,6 +1028,11 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                       </button>
                     )}
                     {allowCommands && (catalog.length > 0 || destinations) && <div className="vc-menu-sep" />}
+                    {canSub && !inTask && (
+                      <button type="button" role="menuitem" onClick={() => { setMenu(false); startSub() }}>
+                        <TI icon={IconSubtask} size={17} /><span>Follow-up task, then chat about it</span>
+                      </button>
+                    )}
                     {canMakeTask && !inTask && (
                       <button type="button" role="menuitem" onClick={() => { setMenu(false); startTask() }}>
                         <TI icon={IconSquarePlus} size={17} /><span>New task, then chat about it</span>
@@ -1016,6 +1098,11 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                   <button type="button" className="vc-send" onClick={send} disabled={!sendable} aria-label="Update queued message" title={uploading ? 'Waiting for uploads' : 'Update queued message'}>
                     {uploading ? <TI icon={IconLoader2} size={18} className="vc-spin" /> : <TI icon={IconCheck} size={18} stroke={2.25} />}
                   </button>
+                ) : inTask ? (
+                  <button type="button" className="vc-send" onClick={() => void submitTask()} disabled={!taskReady}
+                    aria-label={inSub ? 'Add the follow-up and start its chat' : 'Add the task and start a chat'} title={taskHeld || (inSub ? 'Add the follow-up and start a chat for it' : 'Add the task and start a chat for it')}>
+                    {uploading || taskBusy ? <TI icon={IconLoader2} size={18} className="vc-spin" /> : <TI icon={IconCheck} size={18} stroke={2.25} />}
+                  </button>
                 ) : followUps && hasContent ? (
                   // T3 Code's follow-up button: what Enter does, and the other with Ctrl/⌘ (held, or on the click).
                   <button type="button" className="vc-send" onClick={(e) => followUpNow(e.metaKey || e.ctrlKey)} disabled={!sendable}
@@ -1025,11 +1112,6 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                       : action === 'queue' ? 'Queue message' : 'Steer message'}>
                     {uploading ? <TI icon={IconLoader2} size={18} className="vc-spin" />
                       : <span className="vc-morph" key={action}><TI icon={action === 'queue' ? IconPlaylistAdd : IconCornerUpRight} size={18} stroke={2.25} /></span>}
-                  </button>
-                ) : inTask ? (
-                  <button type="button" className="vc-send" onClick={() => void submitTask()} disabled={!taskReady}
-                    aria-label="Add the task and start a chat" title={taskHeld || 'Add the task and start a chat for it'}>
-                    {uploading || taskBusy ? <TI icon={IconLoader2} size={18} className="vc-spin" /> : <TI icon={IconCheck} size={18} stroke={2.25} />}
                   </button>
                 ) : busy ? (
                   <button type="button" className="vc-send stop" onClick={onStop} aria-label="Stop" title="Stop"><TI icon={IconPlayerStopFilled} size={14} /></button>

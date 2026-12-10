@@ -43,7 +43,7 @@ function route(url: string, method: string, body: any): Response {
   const path = url.split('?')[0]
   if (path === '/api/todos/board' && method === 'GET') return json({ todos, counts: { archived: 0, snoozed: 0, deleted: 0 } })
   if (path === '/api/todos/board' && method === 'POST') {
-    const created = task({ id: `new-${todos.length}`, title: body.title, folderId: body.folderId ?? null })
+    const created = task({ id: `new-${todos.length}`, title: body.title, folderId: body.folderId ?? null, parentId: body.parentId ?? null })
     todos = [...todos, created]
     return json({ todo: created })
   }
@@ -103,6 +103,33 @@ async function mount() {
 }
 
 describe('task card', () => {
+  it('lists a task’s sub-tasks, adds one under it, and a sub-task names its parent', async () => {
+    todos = [
+      task({ id: 'launch', title: 'Launch the site', subtasks: { total: 1, done: 0 } }),
+      task({ id: 'dns', title: 'Point the DNS', parentId: 'launch' }),
+    ]
+    const user = await mount()
+    // On the page the sub-task sits indented under its parent, and the parent counts its parts.
+    expect(row('Point the DNS').classList.contains('sub')).toBe(true)
+    expect(within(row('Launch the site')).getByText('0/1')).toBeVisible()
+
+    act(() => openTaskCard('launch'))
+    const card = await screen.findByRole('dialog', { name: 'Task: Launch the site' })
+    const parts = within(card).getByLabelText('Sub-tasks')
+    expect(within(parts).getByRole('button', { name: 'Point the DNS' })).toBeVisible()
+    await user.type(within(parts).getByLabelText('New sub-task of Launch the site'), 'Write the copy{Enter}')
+    await waitFor(() => expect(sent('POST', /\/api\/todos\/board$/)[0]?.body).toEqual({ title: 'Write the copy', parentId: 'launch' }))
+    await waitFor(() => expect(within(parts).getByRole('button', { name: 'Write the copy' })).toBeVisible())
+
+    await user.click(within(parts).getByRole('button', { name: 'Point the DNS' }))
+    const child = await screen.findByRole('dialog', { name: 'Task: Point the DNS' })
+    expect(within(child).getByRole('button', { name: /Part of Launch the site/ })).toBeVisible()
+    // One level: a sub-task has no sub-tasks of its own.
+    expect(within(child).queryByLabelText('Sub-tasks')).toBeNull()
+    // Filed with its parent, so its folder is shown, never picked (the bridge refuses a move).
+    expect(within(child).queryByRole('button', { name: /^Folder:/ })).toBeNull()
+  })
+
   it('edits a task’s due date and folder, and the Tasks page shows it at once', async () => {
     const user = await mount()
     act(() => openTaskCard('today'))

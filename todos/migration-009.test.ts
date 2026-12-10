@@ -64,7 +64,7 @@ function seed(db) {
 
 const snapshot = (db) => Object.fromEntries(TABLES.map((t) => [
   t,
-  db.prepare(`SELECT * FROM ${t} ORDER BY 1, 2`).all().map(({ folder_id, due_when, ...row }) => row), // folder_id, due_when: later migrations (013, 014)
+  db.prepare(`SELECT * FROM ${t} ORDER BY 1, 2`).all().map(({ folder_id, due_when, parent_id, ...row }) => row), // folder_id, due_when, parent_id: later migrations (013, 014, 015)
 ]))
 const counts = (db) => Object.fromEntries(TABLES.map((t) => [t, db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n]))
 

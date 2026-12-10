@@ -129,10 +129,11 @@ function TaskContextMenu({ task, point, onClose, onNewChat, onRename }: {
       ),
     }] : []),
     ...(snoozed ? [{ key: 'wake', label: 'Wake now', icon: SunIcon, onSelect: () => void snoozeTask(task.ref, null) }] : []),
-    {
+    // A sub-task is filed with its parent: moving the parent moves it.
+    ...(todo?.parentId ? [] : [{
       key: 'folder', label: 'Move to', icon: FolderIcon, detail: folder?.name || PERSONAL,
       submenu: (flyout: Flyout, done: () => void) => <Menu flyout={flyout} anchor={null} label={`File “${task.title}”`} items={folders()} onClose={done} width={240} />,
-    },
+    }]),
     'separator',
     task.done
       ? { key: 'reopen', label: task.kind === 'sheet' ? 'Put back on my list' : 'Reopen', icon: ArrowPathIcon, onSelect: () => void reopenTask(task.ref) }

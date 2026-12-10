@@ -108,3 +108,22 @@ test('a sheet link finds its row again after rows above it move, only when one r
   assert.equal(findSheetItem(items, 'local-id'), null)
   assert.equal(findSheetItem(undefined, 'sheet:0:9:aaaa1111'), null)
 })
+
+test('a linked sub-task names its parent and the other parts with their chats', () => {
+  const task = { id: 'b', title: 'Fix token refresh', status: 'todo', priority: 1, parentId: 'p' }
+  const family = {
+    parent: { id: 'p', title: 'Auth rework', status: 'todo' },
+    subtasks: [
+      { id: 'a', title: 'Set up auth', status: 'done', chats: [{ id: 'chat-1', title: 'Auth Setup' }] },
+      { id: 'b', title: 'Fix token refresh', status: 'todo', chats: [] },
+    ],
+  }
+  const block = linkedTaskBlock({ task, family })
+  assert.match(block, /one part of the larger task "Auth rework" \(id p, open\)/)
+  assert.match(block, /"Set up auth" \(id a, done; worked on in chat "Auth Setup" \(id chat-1\)\)/)
+  assert.match(block, /totem_threads_read/)
+  assert.doesNotMatch(block, /other parts:[^\n]*"Fix token refresh"/)
+  const parent = linkedTaskBlock({ task: { id: 'p', title: 'Auth rework', status: 'todo', priority: 1 }, family })
+  assert.match(parent, /It has sub-tasks: "Set up auth"/)
+  assert.equal(linkedTaskBlock({ task, family: null }).includes('part of'), false)
+})

@@ -11,6 +11,7 @@ import IconFlagFilled from '@tabler/icons-react/dist/esm/icons/IconFlagFilled.mj
 import IconSunrise from '@tabler/icons-react/dist/esm/icons/IconSunrise.mjs'
 import IconSunHigh from '@tabler/icons-react/dist/esm/icons/IconSunHigh.mjs'
 import IconMoon from '@tabler/icons-react/dist/esm/icons/IconMoon.mjs'
+import IconSubtask from '@tabler/icons-react/dist/esm/icons/IconSubtask.mjs'
 import type { DueWhen } from './types'
 
 type SvgProps = React.SVGProps<SVGSVGElement>
@@ -25,6 +26,7 @@ export const IssueOpenIcon = tabler(IconCircleDot, 1.75)
 export const IssueClosedIcon = tabler(IconCircleCheck, 1.75)
 export const SheetIcon = tabler(IconTable)
 export const FlagSolidIcon = tabler(IconFlagFilled)
+export const SubtaskIcon = tabler(IconSubtask)
 
 export const DUE_WHEN_ICON: Record<DueWhen, IconComponent> = {
   morning: tabler(IconSunrise),
