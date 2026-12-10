@@ -678,6 +678,17 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 /* `$pin` / `$snooze` picked for a new chat: named above the box until it is sent. */
 .vc-start-opts { padding: 2px 4px 6px; }
 .vc-newtask-help { margin-left: auto; color: var(--vc-faint); }
+.vc-newtask-chip.under { min-width: 0; max-width: 100%; padding-right: 8px; color: var(--vc-soft); }
+.vc-newtask-chip.under b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
+.vc-newtask-chip.under input { min-width: 0; max-width: 22ch; border: 0; padding: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
+.vc-newtask-chip.under input::placeholder { color: var(--vc-faint); font-style: italic; }
+.vc-newtask-chip.done-toggle { position: relative; min-width: 0; max-width: 100%; padding-right: 8px; cursor: pointer; color: var(--vc-soft); }
+.vc-newtask-chip.done-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.vc-newtask-chip.done-toggle:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vc-newtask-box { flex: none; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--vc-soft); }
+.vc-newtask-chip.done-toggle.on .vc-newtask-box { background: var(--green); box-shadow: none; }
+.vc-newtask-chip.done-toggle.on .vc-newtask-box svg { color: var(--bg); }
+.vc-newtask-of { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .vc-newtask-help { display: none; } }
 .vc-plus-wrap { position: relative; }
 .vc-plus-menu { bottom: calc(100% + 8px); left: -4px; width: 300px; }

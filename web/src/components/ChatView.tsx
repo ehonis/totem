@@ -7,7 +7,7 @@ import {
   useChat, initChat, send, stop, steer, queueMessage, updateQueue, setActive, setThreadModel, keepThread, threadChoice, draftFor, type DraftPick,
   threadTitle, providerById, loadCapabilities, loadProviders, ensureModels, getState, takeVoiceRequest, regenerateTitle,
   openProject, threadProject, projectById, setProjectContext, unsettleThread, wakeThread, markRead, setMembers,
-  loadFiles, openArtifact, openFile, openResource, takePendingFile, respondToApproval, openThread, loadEarlier,
+  loadFiles, openArtifact, openFile, openResource, takePendingFile, respondToApproval, openThread, loadEarlier, startTaskDraft,
 } from '../chat/store'
 import { compactBeforeSendTokens, contextSnapshot, isCompactionTurn, latestContext } from '../chat/context'
 import ContextMeter from '../chat/ContextMeter'
@@ -22,6 +22,8 @@ import { attentionOf } from '../chat/attention'
 import ProjectHome from '../chat/ProjectHome'
 import ProjectCard from '../chat/ProjectCard'
 import TaskBar from '../work/TaskBar'
+import { findTask, followUpTask, useWork } from '../work/state'
+import type { SubtaskLine } from '../chat/Composer'
 import { PinnedTask } from '../work/TaskCard'
 import ProjectIcon from '../chat/ProjectIcon'
 import Composer, { type ComposerHandle, type FollowUpPayload } from '../chat/Composer'
@@ -659,6 +661,39 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       <button type="button" className="vc-btn sm ghost" onClick={removeMissing}>Remove</button>
     </div>
   ) : null
+  // A follow-up out of this chat's task (`$sub`, or the strip's Follow-up): a sub-task
+  // filed under it (todos/service.ts followUp), then a new chat for the sub-task, whose
+  // agent is told of this one (linkedTaskBlock). Only for a local task in a started chat.
+  const linkedRef = active && !empty && !temporary ? active.taskId || null : null
+  // Read without loading or polling the task list in a chat with no task.
+  const linkedTask = useWork(() => (linkedRef ? findTask(linkedRef) : null), !!linkedRef)
+  const linkedParent = useWork(() => (linkedTask?.todo?.parentId ? findTask(linkedTask.todo.parentId) : null), !!linkedRef)
+  const openSub = useCallback(() => composer.current?.startFollowUp(), [])
+  const inputNow = useRef(input)
+  inputNow.current = input
+  // A task with parts of its own takes the follow-up under it, and stays open.
+  const isParent = !!linkedTask?.todo?.subtasks?.total && !linkedTask.todo.parentId
+  const subtask: SubtaskLine | undefined = linkedTask?.kind === 'local' && active ? {
+    key: active.id,
+    title: linkedTask.title,
+    parentTitle: isParent ? linkedTask.title : linkedParent?.title ?? null,
+    canComplete: !isParent && !linkedTask.done,
+    projectId: linkedTask.folderId ?? null,
+    repeats: !!linkedTask.todo?.recurrence,
+    onCreate: async (fields, { text, ...opts }) => {
+      const from = active.id
+      const made = await followUpTask(linkedTask.ref, fields, { ...opts, fromThread: from })
+      if (!made) return false
+      // He moved on while it was being added: it is made, and he stays where he is.
+      if (getState().activeId !== from) { pushToast(`Added “${made.task.title}” under “${made.parent.title}”.`, 'info'); return true }
+      // The words were the follow-up's title: this chat's box is empty again, unless
+      // something else was typed there meanwhile.
+      if (inputNow.current === text) setInput('')
+      startTaskDraft(made.task.ref, made.task.folderId ?? null)
+      requestAnimationFrame(() => composer.current?.focus())
+      return true
+    },
+  } : undefined
   // How full this chat's context is on the account it would send on (context.ts).
   const contextShown = active && !empty ? contextSnapshot(latestContext(messages, choice.provider)) : null
   const composerEl = (
@@ -687,7 +722,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       followUp={followUp}
       queueEdit={editing ? { onSave: saveQueueEdit } : undefined}
       onResume={!busy && active?.queueHeld && queue.length && activeId ? () => { void updateQueue(activeId, { action: 'resume' }) } : undefined}
-      above={<div className="vc-above">{missingEl}{optsEl}<TaskBar thread={active && !empty ? active : null} draftTaskId={active ? null : draftTaskId} projectId={project?.id || null} />{queueEl}</div>}
+      above={<div className="vc-above">{missingEl}{optsEl}<TaskBar thread={active && !empty ? active : null} draftTaskId={active ? null : draftTaskId} projectId={project?.id || null} onFollowUp={subtask ? openSub : undefined} />{queueEl}</div>}
       onVoice={() => setVoice(true)}
       busy={busy}
       autoFocus={visible}
@@ -696,6 +731,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       destinations={active ? undefined : destinations}
       // `$regular` / `$back` / `$keep`: out of a ghost chat, before it starts or after.
       ghost={temporary ? { started: !!active, onKeep: active ? () => keepThread(active.id) : undefined } : undefined}
+      subtask={subtask}
       maxUploadBytes={caps?.maxUploadBytes}
       onAuthError={onAuthError}
     />

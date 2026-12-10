@@ -402,6 +402,8 @@ test('returns canonical DTOs and supports core list filters', () => {
     area: 'Ventures',
     ventureTag: 'Globex',
     folderId: null,
+    parentId: null,
+    subtasks: null,
     status: 'todo',
     priority: 4,
     dueDate: '2026-09-20',

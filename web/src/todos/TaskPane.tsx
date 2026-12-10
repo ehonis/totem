@@ -29,7 +29,7 @@ import { TaskChats } from '../work/TaskCard'
 import { T3Threads } from '../work/T3Threads'
 import { folderLabel } from './folders'
 import { useChat } from '../chat/store'
-import { IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon } from './taskIcons'
+import { IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon, SubtaskIcon } from './taskIcons'
 
 function when(iso: string) {
   return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -103,6 +103,7 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
   const titleRef = useRef<HTMLTextAreaElement>(null)
   const descRef = useRef<HTMLTextAreaElement>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
+  const parent = useMemo(() => (todo.parentId ? board.todos.find((item) => item.id === todo.parentId) ?? null : null), [board.todos, todo.parentId])
 
   async function save(patch: Parameters<TaskBoard['update']>[1]) {
     const saved = await board.update(todo, patch)
@@ -137,6 +138,11 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
         <button type="button" className="tk-icon-btn" aria-label="Close" title="Close (Esc)" onClick={onClose}><Hi icon={XMarkIcon} size={17} /></button>
       </div>
 
+      {parent && (
+        <button type="button" className="tk-pane-parent" title="Open the task this is part of" onClick={() => onOpenTask(parent.id)}>
+          <Hi icon={SubtaskIcon} size={13} />Part of <span>{parent.title}</span>
+        </button>
+      )}
       <textarea
         ref={titleRef}
         className="tk-pane-title"
@@ -177,9 +183,12 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
             ))}
           </div>
         </Row>
-        <Row label="Folder">
-          <FolderField folderId={todo.folderId} title={todo.title} className="tk-prop-btn tk-folder-btn" onPick={(folderId) => void save({ folderId })} />
-        </Row>
+        {/* A sub-task is filed with its parent: moving the parent moves it. */}
+        {todo.parentId ? <StaticFolder folderId={todo.folderId} /> : (
+          <Row label="Folder">
+            <FolderField folderId={todo.folderId} title={todo.title} className="tk-prop-btn tk-folder-btn" onPick={(folderId) => void save({ folderId })} />
+          </Row>
+        )}
         <Row label="Repeat">
           <button type="button" className={`tk-prop-btn${todo.recurrence ? '' : ' is-empty'}`} aria-label={`Repeat: ${todo.recurrence ? repeatWords(todo.recurrence) : 'does not repeat'}`} aria-haspopup="menu" onClick={(event) => setMenu({ kind: 'repeat', anchor: event.currentTarget })}>
             <Hi icon={RepeatIcon} size={14} />{todo.recurrence ? `Every ${repeatWords(todo.recurrence).replace(/^every /, '')}` : 'Does not repeat'}
@@ -202,6 +211,8 @@ export function TaskDetail({ todo, board, now, issue, focusNotes, onClose, onOpe
           </ol>
         )}
       </section>
+
+      {!todo.parentId && <Subtasks todo={todo} board={board} onOpen={onOpenTask} />}
 
       <TaskChats taskRef={todo.id} />
       <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => board.linkT3(todo, link, title)} onUnlink={(thread) => board.unlinkT3(todo, thread.id)} onSnooze={(thread, until) => board.snoozeT3(todo, thread.id, until)} />
@@ -316,6 +327,50 @@ function NoteComposer({ onAdd, inputRef, initial, onDraft }: {
       />
       <button type="submit" className="btn compact" disabled={!draft.trim() || busy}>Add</button>
     </form>
+  )
+}
+
+/**
+ * A task's sub-tasks (one level: a sub-task has none of its own), each with its check,
+ * and a line to add one. Finishing the task finishes the open ones too (todos/service.ts).
+ */
+function Subtasks({ todo, board, onOpen }: { todo: Todo; board: TaskBoard; onOpen: (id: string) => void }) {
+  const kids = useMemo(() => board.todos
+    .filter((item) => item.parentId === todo.id && !item.deletedAt)
+    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || a.createdAt.localeCompare(b.createdAt)), [board.todos, todo.id])
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const done = kids.filter((kid) => kid.status === 'done').length
+  async function add() {
+    const title = draft.trim()
+    if (!title || busy) return
+    setBusy(true)
+    if (await board.create({ title, parentId: todo.id })) setDraft('')
+    setBusy(false)
+  }
+  return (
+    <section className="tk-pane-section" aria-label="Sub-tasks">
+      <h3>Sub-tasks{kids.length > 0 && <span>{done}/{kids.length}</span>}</h3>
+      {kids.map((kid) => {
+        const kidDone = kid.status === 'done'
+        return (
+          <div className="tk-related tk-subtask" key={kid.id}>
+            <CheckCircle checked={kidDone || board.ticking.has(kid.id)} notDoing={kidDone && kid.outcome === 'not_doing'} label={kidDone ? `Reopen ${kid.title}` : `Complete ${kid.title}`} onToggle={() => void (kidDone ? board.reopen(kid) : board.complete(kid))} />
+            <button type="button" className={`tk-related-open${kidDone ? ' done' : ''}`} onClick={() => onOpen(kid.id)}>{kid.title}</button>
+          </div>
+        )
+      })}
+      <form className="tk-subtask-add" onSubmit={(event) => { event.preventDefault(); void add() }}>
+        <Hi icon={PlusIcon} size={13} />
+        <input
+          aria-label={`New sub-task of ${todo.title}`}
+          placeholder="Add a sub-task"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setDraft(''); event.currentTarget.blur() } }}
+        />
+      </form>
+    </section>
   )
 }
 
@@ -515,7 +570,7 @@ export function ShelfPane({ kind, board, onClose }: { kind: 'archive' | 'deleted
           {kind === 'archive' && <Row label="Outcome"><span className="tk-prop-static">{open.outcome === 'not_doing' ? 'Not doing' : 'Done'}</span></Row>}
           <Row label="Due"><span className="tk-prop-static">{open.dueDate ? dateLabel(open.dueDate) : 'No date'}</span></Row>
           <Row label="Priority"><span className="tk-prop-static">{priorityName(open.priority)}</span></Row>
-          <ArchivedFolder folderId={open.folderId} />
+          <StaticFolder folderId={open.folderId} />
         </div>
         {open.notes.length > 0 && (
           <section className="tk-pane-section" aria-label="Notes">
@@ -551,7 +606,8 @@ export function ShelfPane({ kind, board, onClose }: { kind: 'archive' | 'deleted
   )
 }
 
-function ArchivedFolder({ folderId }: { folderId: string | null | undefined }) {
+/** The folder, shown but not changed here: an archived task's, or a sub-task's (its parent's). */
+function StaticFolder({ folderId }: { folderId: string | null | undefined }) {
   const projects = useChat((state) => state.projects)
   return <Row label="Folder"><span className="tk-prop-static">{folderLabel(folderId, projects)}</span></Row>
 }

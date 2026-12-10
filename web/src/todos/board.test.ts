@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  afterDone, buildList, clearScope, SECTION_ORDER, compareListItems, rollsOnCompletion, sectionFor, sheetAsTaskPriority, sheetDone, sheetDoneToday, sheetMarkOf, sheetName, sheetSnoozed, SHEET_PRIORITY_WORD, urgency, withSheetMark,
+  afterDone, buildList, clearScope, dueSummary, SECTION_ORDER, compareListItems, rollsOnCompletion, sectionFor, sheetAsTaskPriority, sheetDone, sheetDoneToday, sheetMarkOf, sheetName, sheetSnoozed, SHEET_PRIORITY_WORD, urgency, withSheetMark,
   type ListItem, type TaskList,
 } from './board'
 import type { SheetFeed, SheetItem, Todo } from './types'
@@ -59,6 +59,43 @@ describe('buildList', () => {
     expect(shape(list)).toEqual(['today: now', 'overdue: late', 'upcoming: soon', 'nodate: none'])
     expect(SECTION_ORDER).toEqual(['today', 'overdue', 'upcoming', 'nodate'])
     expect(list.completed).toEqual([])
+  })
+
+  it('draws open sub-tasks right after their parent, the family where its soonest due puts it', () => {
+    const list = buildList([
+      todo({ id: 'p' }),
+      todo({ id: 'b', parentId: 'p', dueDate: '2026-11-09' }),
+      todo({ id: 'a', parentId: 'p', dueDate: '2026-11-04' }),
+      todo({ id: 'done-kid', parentId: 'p', status: 'done', completedAt: '2026-11-03T10:00:00.000Z' }),
+      todo({ id: 'solo', dueDate: '2026-11-04', priority: 4 }),
+      todo({ id: 'other' }),
+    ], [], { now: NOW })
+    expect(shape(list)).toEqual(['today: solo p a b', 'nodate: other'])
+    const today = list.sections[0].items
+    expect(today.map((i) => (i.kind === 'task' && i.sub ? idOf(i) : null)).filter(Boolean)).toEqual(['a', 'b'])
+    expect(list.completed.map((t) => t.id)).toEqual(['done-kid'])
+  })
+
+  it('counts each task by its own due day, not the day its family is drawn under', () => {
+    const due = dueSummary([
+      todo({ id: 'p' }),
+      todo({ id: 'a', parentId: 'p', dueDate: '2026-11-04' }),
+      todo({ id: 'b', parentId: 'p', dueDate: '2026-11-09' }),
+      todo({ id: 'late', dueDate: '2026-11-02' }),
+      todo({ id: 'gone', dueDate: '2026-11-04', deletedAt: '2026-11-03T10:00:00.000Z' }),
+      todo({ id: 'done', dueDate: '2026-11-04', status: 'done', completedAt: '2026-11-04T09:00:00.000Z' }),
+    ], [], NOW)
+    expect(due).toEqual({ overdue: 1, today: 1, nextDue: '2026-11-09' })
+  })
+
+  it('a sub-task whose parent is finished or gone stands on its own', () => {
+    const list = buildList([
+      todo({ id: 'p', status: 'done', completedAt: '2026-11-03T10:00:00.000Z' }),
+      todo({ id: 'kid', parentId: 'p' }),
+      todo({ id: 'orphan', parentId: 'missing', dueDate: '2026-11-04' }),
+    ], [], { now: NOW })
+    expect(shape(list)).toEqual(['today: orphan', 'nodate: kid'])
+    expect(list.sections.flatMap((s) => s.items).some((i) => i.kind === 'task' && i.sub)).toBe(false)
   })
 
   it('omits empty sections and returns nothing for nothing', () => {

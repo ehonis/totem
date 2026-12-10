@@ -8,7 +8,7 @@
 // bridge says no, and told to the Tasks page, which reads again.
 import { useSyncExternalStore } from 'react'
 import * as todoApi from '../api'
-import { AuthError, getSheetFeed, getTodo, getTodoBoard } from '../api'
+import { ApiError, AuthError, getSheetFeed, getTodo, getTodoBoard } from '../api'
 import { WAKE_FRESH } from '../wake'
 import { pushError, pushToast } from '../toast'
 import { getState as chatState } from '../chat/store'
@@ -26,6 +26,7 @@ const fileSheetRow = announcing('work', todoApi.fileSheetRow, { sheet: true })
 const markSheetRow = announcing('work', todoApi.markSheetRow, { sheet: true })
 const linkT3Thread = announcing('work', todoApi.linkT3Thread)
 const unlinkT3Thread = announcing('work', todoApi.unlinkT3Thread)
+const followUpBoardTodo = announcing('work', todoApi.followUpTodo)
 const snoozeT3Thread = announcing('work', todoApi.snoozeT3Thread)
 
 export interface WorkState {
@@ -86,8 +87,11 @@ function subscribe(fn: () => void) {
   }
 }
 
-export function useWork<T>(select: (s: WorkState) => T): T {
-  return useSyncExternalStore(subscribe, () => select(state))
+const idle = () => () => {}
+
+/** `watch` false reads the store without keeping it loaded and polled (a chat with no task). */
+export function useWork<T>(select: (s: WorkState) => T, watch = true): T {
+  return useSyncExternalStore(watch ? subscribe : idle, () => select(state))
 }
 
 /** App's sign-out, for a 401 on any of these reads. */
@@ -122,6 +126,8 @@ export function loadWork(): Promise<void> {
       if (changes !== before) { again = true; return }
       const now = new Date()
       const todos = board.todos.filter((t) => !t.deletedAt).map((t) => local(t, now))
+      // The board answers for what it lists: a read of one of them still out is older.
+      for (const t of todos) if (extraReads.has(t.ref)) extraReads.set(t.ref, extraReads.get(t.ref)! + 1)
       const keep = state.tasks.filter((t) => t.kind === 'local' && fetchedExtra.has(t.ref) && !todos.some((l) => l.ref === t.ref))
       // Only a fresh read or "not set up" says which rows the sheet has. A read that failed, or a
       // stale one with no last good list behind it (the bridge has not read the sheet since it
@@ -142,6 +148,9 @@ export function loadWork(): Promise<void> {
         error: '',
       }))
       loadedAt = Date.now()
+      // The tasks only a chat names (archived, say) are read again too: a parent's move, trip
+      // to the bin or restore changes them on the bridge, and the board does not carry them.
+      for (const ref of fetchedExtra) if (!purged.has(ref) && !todos.some((l) => l.ref === ref)) void refreshExtra(ref)
     } catch (e) {
       if (e instanceof AuthError) { onAuthError(); return }
       set({ loaded: true, error: (e instanceof Error && e.message) || 'Tasks could not be read.' })
@@ -153,6 +162,34 @@ export function loadWork(): Promise<void> {
   return inflight
 }
 
+// Each extra task's latest read: an older answer (or one the board has answered since) never draws.
+const extraReads = new Map<string, number>()
+// Extra tasks the bridge no longer has (purged from the bin): not read again.
+const purged = new Set<string>()
+
+/**
+ * A task the board does not list, read (again): drawn, or dropped while it is in the bin.
+ * It stays tracked, so the next read of the board reads it again (back from the bin, say).
+ */
+function refreshExtra(ref: string) {
+  const seq = (extraReads.get(ref) ?? 0) + 1
+  extraReads.set(ref, seq)
+  const before = changes
+  return getTodo(ref)
+    .then(({ todo }) => {
+      if (extraReads.get(ref) !== seq || changes !== before) return
+      set((s) => {
+        const rest = s.tasks.filter((t) => t.ref !== ref)
+        return { tasks: todo.deletedAt ? rest : [...rest, local(todo)] }
+      })
+    })
+    .catch((e) => {
+      // Purged from the bin: gone for good, so off the list and never read again.
+      if (e instanceof ApiError && e.status === 404) { purged.add(ref); set((s) => ({ tasks: s.tasks.filter((t) => t.ref !== ref) })) }
+      // Unreachable: keep what is drawn until the next read.
+    })
+}
+
 /** A task by ref; a local one the board does not list is read in the background. */
 export function findTask(stored: string | undefined | null): WorkTask | null {
   if (!stored) return null
@@ -161,9 +198,7 @@ export function findTask(stored: string | undefined | null): WorkTask | null {
   if (found) return found
   if (state.loaded && !ref.startsWith('sheet:') && !fetchedExtra.has(ref)) {
     fetchedExtra.add(ref)
-    getTodo(ref)
-      .then(({ todo }) => { if (!todo.deletedAt) set((s) => ({ tasks: [...s.tasks.filter((t) => t.ref !== ref), local(todo)] })) })
-      .catch(() => { /* gone: the strip says so */ })
+    void refreshExtra(ref)
   }
   return null
 }
@@ -191,6 +226,8 @@ export async function updateTask(ref: string, patch: TodoPatch): Promise<Todo | 
   try {
     const { todo } = await updateBoardTodo(ref, patch)
     if (edits.get(ref) === seq) replaceTask(local(todo))
+    // A parent's folder moves its sub-tasks on the bridge: read them again.
+    if ('folderId' in patch && todo.subtasks?.total) void loadWork()
     return todo
   } catch (e) {
     if (edits.get(ref) === seq) replaceTask(before)
@@ -287,17 +324,22 @@ export async function completeTask(ref: string) {
   const before = state.tasks.find((t) => t.ref === ref)
   if (before?.kind === 'sheet' && !before.done) { await markSheet(ref, 'done'); return }
   if (!before || before.kind !== 'local' || before.done) return
+  // Finishing a parent finishes its open sub-tasks on the bridge too, and reopening it brings them back.
+  const kids = state.tasks.filter((t) => t.kind === 'local' && !t.done && t.todo?.parentId === ref)
   replaceTask({ ...before, done: true })
+  for (const kid of kids) replaceTask({ ...kid, done: true })
   try {
     const { todo } = await moveBoardTodo(ref, 'done')
     replaceTask({ ...local(todo), done: true })
+    const also = kids.length ? `, with ${kids.length} sub-task${kids.length === 1 ? '' : 's'}` : ''
     // A repeating task rolled its next occurrence on the bridge, which only rolls once:
     // reopening this one would leave two open copies, so it gets no Undo (board.ts afterDone).
-    if (before.todo && rollsOnCompletion(before.todo)) pushToast(`Done: ${quote(before.title)}. The next one is on your list.`, 'info')
-    else pushToast(`Done: ${quote(before.title)}`, 'info', { action: { label: 'Undo', onClick: () => { void reopenTask(ref) } } })
+    if (before.todo && rollsOnCompletion(before.todo)) pushToast(`Done: ${quote(before.title)}${also}. The next one is on your list.`, 'info')
+    else pushToast(`Done: ${quote(before.title)}${also}`, 'info', { action: { label: 'Undo', onClick: () => { void reopenTask(ref) } } })
     void loadWork()
   } catch (e) {
     replaceTask(before)
+    for (const kid of kids) replaceTask(kid)
     fail(e, 'The task could not be marked done.')
   }
 }
@@ -310,6 +352,8 @@ export async function reopenTask(ref: string) {
   try {
     const { todo } = await moveBoardTodo(ref, 'todo')
     replaceTask({ ...local(todo), done: false })
+    // Its parent, or the parts finished with it, came back on the bridge too.
+    if (todo.parentId || todo.subtasks?.total) void loadWork()
   } catch (e) {
     replaceTask(before)
     fail(e, 'The task could not be reopened.')
@@ -328,10 +372,13 @@ export async function deleteTask(ref: string) {
   if (!before || before.kind !== 'local') return
   changes += 1
   set((s) => ({ tasks: s.tasks.filter((t) => t.ref !== ref) }))
+  // A parent goes to the bin with its sub-tasks, and comes back with them.
+  const family = Boolean(before.todo?.subtasks?.total || before.todo?.parentId)
   try {
     await deleteBoardTodo(ref)
+    if (family) void loadWork()
     pushToast('Moved to the recycle bin', 'info', {
-      action: { label: 'Undo', onClick: () => { void restoreBoardTodo(ref).then(({ todo }) => replaceTask(local(todo))).catch((e) => fail(e, 'The task could not be restored.')) } },
+      action: { label: 'Undo', onClick: () => { void restoreBoardTodo(ref).then(({ todo }) => { replaceTask(local(todo)); if (family) void loadWork() }).catch((e) => fail(e, 'The task could not be restored.')) } },
     })
   } catch (e) {
     replaceTask(before)
@@ -353,6 +400,57 @@ export async function createTask(fields: { title: string; dueDate?: string | nul
     return task
   } catch (e) {
     fail(e, 'The task could not be added.')
+    return null
+  }
+}
+
+/** A sub-task under a task, filed with it. Returns it, or null on failure. */
+export async function addSubtask(parentRef: string, fields: { title: string; dueDate?: string | null; dueWhen?: Todo['dueWhen']; priority?: Todo['priority'] | null }): Promise<WorkTask | null> {
+  try {
+    const { todo } = await createBoardTodo({
+      title: fields.title,
+      parentId: parentRef,
+      ...(fields.dueDate ? { dueDate: fields.dueDate, ...(fields.dueWhen ? { dueWhen: fields.dueWhen } : {}) } : {}),
+      ...(fields.priority ? { priority: fields.priority } : {}),
+    })
+    const task = local(todo)
+    replaceTask(task)
+    void loadWork()
+    return task
+  } catch (e) {
+    fail(e, 'The sub-task could not be added.')
+    return null
+  }
+}
+
+/**
+ * Something that came out of a task, as a sub-task beside it: the bridge wraps a task
+ * with no parent under a new one first, named after it until the title model names it
+ * (read again a few times while that lands). `completeOriginal` checks the task off too.
+ */
+export async function followUpTask(
+  ref: string,
+  fields: { title: string; dueDate?: string | null; dueWhen?: Todo['dueWhen']; priority?: Todo['priority'] | null },
+  opts: { completeOriginal?: boolean; parentTitle?: string | null; fromThread?: string | null } = {},
+): Promise<{ task: WorkTask; parent: WorkTask; wrapped: boolean } | null> {
+  try {
+    const result = await followUpBoardTodo(ref, {
+      title: fields.title,
+      ...(fields.dueDate ? { dueDate: fields.dueDate, ...(fields.dueWhen ? { dueWhen: fields.dueWhen } : {}) } : {}),
+      ...(fields.priority ? { priority: fields.priority } : {}),
+      ...(opts.completeOriginal ? { completeOriginal: true } : {}),
+      ...(opts.parentTitle ? { parentTitle: opts.parentTitle } : {}),
+      ...(opts.fromThread ? { fromThread: opts.fromThread } : {}),
+    })
+    const parent = local(result.parent)
+    replaceTask(parent)
+    replaceTask(local(result.original))
+    const task = local(result.task)
+    replaceTask(task)
+    if (result.wrapped && !opts.parentTitle) for (const ms of [5_000, 15_000, 40_000]) setTimeout(() => { void loadWork() }, ms)
+    return { task, parent, wrapped: result.wrapped }
+  } catch (e) {
+    fail(e, 'The follow-up could not be added.')
     return null
   }
 }

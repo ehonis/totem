@@ -126,6 +126,62 @@ on fri"), and on its own as today's ("tonight", "this morning", "this evening", 
 text.
 Agents set it with `dueWhen` on `totem_create_task`/`totem_update_task` (`tasks__*`).
 
+## Sub-tasks
+
+A task can have sub-tasks, one level deep (`parentId`, the `parent_id` column, migration
+015): a sub-task has none of its own, and a task with sub-tasks cannot itself become one
+(`SUBTASK_DEPTH`). A sub-task is always filed in its parent's folder: filing it, moving the
+parent, or a create that names another folder all end there, and a patch that tries to move
+only the sub-task is refused (`SUBTASK_FOLDER`), so the web shows a sub-task's folder without
+a picker (task card, pane) and its right-click menu has no Move to. Every task carries `subtasks`, its parts
+counted as `{ total, done }` (null with none; binned ones are not counted).
+
+- **Finishing** a parent finishes its open sub-tasks with the same outcome (done or not
+  doing), and they do not roll: a repeating sub-task rolls only when finished on its own,
+  and its next occurrence stays under the parent. Reopening a parent reopens the sub-tasks
+  finished with it (the same `completedAt`), not one checked off on its own before, so
+  Undo is one reopen. An open sub-task under a finished or archived parent (reopened, added,
+  moved under it, restored or unarchived on its own) brings the parent back. Bulk
+  operations do the same as the single calls.
+- **Archive and the recycle bin** take a parent's sub-tasks with it; restoring the parent
+  brings back the ones that went with it (same timestamp; archiving or binning it again
+  keeps the first time), and a sub-task restored on its
+  own whose parent is gone stands alone. The archive sweep never takes a sub-task alone
+  while its parent is on the list: it waits and goes with the parent, at the same moment.
+  A bulk operation handles parents before their sub-tasks, whatever order the ids came in.
+- **Follow-up** (`POST /api/todos/:id/follow-up`, `followUp` in `todos/service.ts`, one
+  write, `todo.follow-up` in the action log): adds a new task beside the one named. If the
+  task has a parent, the new one joins it; if it already has sub-tasks, the new one goes
+  under it; otherwise the task is **wrapped**: a new parent is made in its place (its
+  folder, area and position) with the task as its first sub-task and the new one as its
+  second. `completeOriginal` finishes the named task (never the parent). A wrapped parent
+  is titled with `parentTitle` when one is sent; without it, it starts with the task's own
+  title and the bridge names it in the background (`nameTaskGroup` in `bridge.ts`, the
+  chat-title model over `todos/group-name.ts`'s prompt), only while the title is still the
+  placeholder, so a rename by the owner wins.
+- **On the page** a sub-task sits indented under its parent (`withSubtasks` in `board.ts`,
+  shared with the app): a family is placed by its soonest open due day, its sub-tasks
+  ordered as any list is; a finished sub-task goes to Completed and one whose parent is
+  finished stands alone. A parent's row shows its count ("1/3"). The pane names a sub-task's
+  parent ("Part of …") and lists a task's sub-tasks with their checks and an add line; a
+  task's card does the same, with New chat on each sub-task.
+- **Chats panel** (By task): a sub-task is drawn under its parent's row when both are
+  listed (`nestSections` in `web/src/work/subtasks.ts`), else it names its parent where the
+  folder goes. The composer's task strip names a sub-task's parent before its title.
+- **From a chat**: `$sub` (also `$follow`, `$next`) or the strip's Follow-up button turns
+  the composer into a follow-up's line (docs/chat.md → Follow-ups with `$sub`).
+- **Agents** set `parentId` on `totem_create_task`/`totem_update_task` (`tasks__*`); null
+  takes a task out. A chat linked to a sub-task or a parent is told the family in its
+  `LINKED TASK.` block, with the chats on the parent and on each part, so its agent can read the earlier chat
+  (`totem_threads_read`).
+- The iPhone app reads the shared files, so its list keeps a sub-task next to its parent;
+  it does not draw the indent, the count or the follow-up line yet.
+- **Rolling back** to a release before migration 015 opens the database and ignores
+  `parent_id`, so families stop cascading. Changes made while rolled back are not put right
+  on upgrading again: a parent moved or finished then leaves its sub-tasks where they were. A JSON export (format 4) taken
+  with sub-tasks carries the column, which only a release with migration 015 restores, as
+  with `folder_id` (013) and `due_when` (014) before it.
+
 ## Snooze options
 
 A sheet row's snooze menu (the Tasks page's row and pane, the chats panel's task rows, a

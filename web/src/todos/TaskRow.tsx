@@ -13,7 +13,7 @@ import { SHEET_PRIORITY_WORD, sheetAsTaskPriority, sheetMarkOf, wakeLabel, type 
 import { dueMark as sharedDueMark, type DueMark } from './format'
 import { priorityLabel, type IssueState, type SheetHiddenItem, type SheetItem, type Todo } from './types'
 import { FolderChip } from '../work/FolderField'
-import { DUE_WHEN_ICON, FlagSolidIcon, IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon } from './taskIcons'
+import { DUE_WHEN_ICON, FlagSolidIcon, IssueClosedIcon, IssueOpenIcon, RepeatIcon, SheetIcon, SnoozeIcon, SubtaskIcon } from './taskIcons'
 
 /** Where a row is drawn: a due group, the snoozed fold (sheet rows), or Completed. */
 export type RowPlace = SectionKey | 'snoozed' | 'completed'
@@ -69,9 +69,11 @@ export function CheckCircle({ checked, notDoing, label, onToggle }: { checked: b
 
 export function TaskRow({
   todo, place, ticking, issue, folderLabel, selectMode, selected, onToggle, onSelect, onTools,
-  active, open, now, rowRef, onFocusRow, onOpen, flash,
+  active, open, now, rowRef, onFocusRow, onOpen, flash, sub = false,
 }: RowCommon & {
   todo: Todo
+  /** Drawn under its parent, indented (board.ts withSubtasks). */
+  sub?: boolean
   place: RowPlace
   ticking: boolean
   issue?: IssueState
@@ -90,7 +92,8 @@ export function TaskRow({
   const due = dueMark(todo.dueDate, place, now, todo.dueWhen)
   const prio = todo.priority > 1 ? priorityLabel(todo.priority) : null
   const link = todo.issueLink
-  const spoken = [todo.title, due?.text, prio, folderLabel, todo.recurrence ? `repeats ${repeatWords(todo.recurrence)}` : null].filter(Boolean).join(', ')
+  const parts = todo.subtasks && todo.subtasks.total > 0 ? todo.subtasks : null
+  const spoken = [todo.title, sub ? 'sub-task' : null, parts ? `${parts.done} of ${parts.total} sub-tasks done` : null, due?.text, prio, folderLabel, todo.recurrence ? `repeats ${repeatWords(todo.recurrence)}` : null].filter(Boolean).join(', ')
 
   return (
     <div
@@ -100,7 +103,7 @@ export function TaskRow({
       aria-label={spoken}
       tabIndex={active ? 0 : -1}
       data-row={todo.id}
-      className={`tk-row${active ? ' active' : ''}${open ? ' open' : ''}${checked ? ' checked' : ''}${ticking ? ' ticking' : ''}${flash ? ' flash' : ''}${selected ? ' selected' : ''}`}
+      className={`tk-row${sub ? ' sub' : ''}${active ? ' active' : ''}${open ? ' open' : ''}${checked ? ' checked' : ''}${ticking ? ' ticking' : ''}${flash ? ' flash' : ''}${selected ? ' selected' : ''}`}
       onFocus={(event) => { if (event.target === event.currentTarget) onFocusRow() }}
       onClick={() => (selectMode ? onSelect() : onOpen())}
     >
@@ -116,7 +119,8 @@ export function TaskRow({
       <span role="gridcell" className="tk-marks">
         {due && <DueMarkView due={due} />}
         {prio && <span className={`tk-mark tk-prio tk-prio-${prio.slice(1)}`} title={`${prio} priority`}><Hi icon={FlagSolidIcon} size={12} />{prio}</span>}
-        {folderLabel !== null && <FolderChip folderId={todo.folderId} className="tk-mark tk-folder-mark" />}
+        {parts && <span className={`tk-mark tk-parts${parts.done === parts.total ? ' all' : ''}`} title={`${parts.done} of ${parts.total} sub-tasks done`}><Hi icon={SubtaskIcon} size={13} />{parts.done}/{parts.total}</span>}
+        {folderLabel !== null && !sub && <FolderChip folderId={todo.folderId} className="tk-mark tk-folder-mark" />}
         {todo.recurrence && <span className="tk-mark" title={`Repeats ${repeatWords(todo.recurrence)}`}><Hi icon={RepeatIcon} size={13} /><span className="sr-only">Repeats</span></span>}
         {todo.notes.length > 0 && <span className="tk-mark" title={`${todo.notes.length} note${todo.notes.length === 1 ? '' : 's'}`}><Hi icon={ChatBubbleLeftIcon} size={12} />{todo.notes.length}</span>}
         {link && (

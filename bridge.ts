@@ -121,6 +121,7 @@ import { claudeRecordSteps, createAntigravitySubagentWatch, createCliAgentWatch,
 import { manualModelFor, newChatChoice, turnModelFields } from './chat/route.ts'
 import { chatReach, limitReach, reachRules, browserRules, WORK_RULES, COMPUTER_RULES } from './chat/reach.ts'
 import { THREAD_ICONS, parseTitleReply, cleanIcon } from './chat/thread-icons.ts'
+import { groupNamePrompt, parseGroupName } from './todos/group-name.ts'
 import { createBrowserManager } from './browser/manager.ts'
 import { attachBrowserSocket, panelOwner, BROWSER_WS_PATH } from './browser/socket.ts'
 import { createHostStore } from './hosts/store.ts'
@@ -10519,7 +10520,7 @@ const memoryStatsFor = (path, driver) => memoryFileStats(path, {
 // `readOnly` are the files the chat may read but not write (the parent's memory).
 // A chat's linked task (thread.taskId, chat/task-link.ts): a local task, or a
 // shared sheet row read from the feed's cache. A task gone since is left out.
-async function linkedTaskContext(taskId) {
+async function linkedTaskContext(taskId, threadId = null) {
   if (!taskId) return ''
   if (taskId.startsWith('sheet:')) {
     // The feed's two-minute cache usually answers; a cold read of Drive gets three
@@ -10529,7 +10530,30 @@ async function linkedTaskContext(taskId) {
   }
   const task = todoService.get(taskId)
   if (!task || task.deletedAt) return ''
-  return linkedTaskBlock({ task, folder: task.folderId ? folderPath(await projectStore.list(), task.folderId) : null })
+  return linkedTaskBlock({ task, folder: task.folderId ? folderPath(await projectStore.list(), task.folderId) : null, family: await taskFamily(task, threadId) })
+}
+
+// A sub-task's parent and the parts beside it (or a parent's parts), and the chats linked
+// to each, newest first, leaving out the chat asking. Null for a task on its own.
+async function taskFamily(task, threadId = null) {
+  const parentId = task.parentId || (task.subtasks ? task.id : null)
+  if (!parentId) return null
+  const parent = task.parentId ? todoService.get(parentId) : task
+  if (!parent || parent.deletedAt) return null
+  const subtasks = todoService.subtasks(parentId)
+  const ids = new Set([parent.id, ...subtasks.map((t) => t.id)])
+  const byTask = new Map()
+  const summaries: any[] = await threadStore.summaries().catch(() => [])
+  for (const t of summaries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))) {
+    if (!t.taskId || !ids.has(t.taskId) || t.id === threadId || !t.messageCount) continue
+    const list = byTask.get(t.taskId) || []
+    list.push({ id: t.id, title: t.title || '' })
+    byTask.set(t.taskId, list)
+  }
+  return {
+    parent: { id: parent.id, title: parent.title, status: parent.status, outcome: parent.outcome, chats: byTask.get(parent.id) || [] },
+    subtasks: subtasks.map((t) => ({ id: t.id, title: t.title, status: t.status, outcome: t.outcome, chats: byTask.get(t.id) || [] })),
+  }
 }
 
 async function chatProjectContext(projectId, driver) {
@@ -11100,7 +11124,7 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
   const othersCount = chatSettings.totemsInChat ? totemList.filter((j) => j.id !== totemId && !memberJobs.includes(j)).length : 0
   const groupRule = MCP_MODE === 'gateway' && !voice ? totemsChatRule({ chatId: threadId, members: memberJobs, others: othersCount }) : ''
   // The task this chat works toward (Chats panel → Tasks), read fresh each turn.
-  const taskCtx = voice ? '' : await linkedTaskContext(thread.taskId).catch(() => '')
+  const taskCtx = voice ? '' : await linkedTaskContext(thread.taskId, thread.id).catch(() => '')
   // A voice hand-off says where the request came from, and what else he said in that conversation.
   const handoffCtx = handoff ? voiceHandoffBlock(handoff.earlier) : ''
   // What this chat still waits on (chat/waits.ts), so a turn of his can cancel what it makes unnecessary.
@@ -18748,7 +18772,27 @@ todoHttpHandler = createTodoHttpHandler({ service: todoService, commands: todoCo
     status: 'ok',
     summary: `${state === 'done' ? 'Marked done in Totem' : state === 'snoozed' ? `Snoozed until ${until}` : 'Back in the list'}: ${title || ref} (the sheet is unchanged)`,
   }),
+  onFollowUp: (r) => { if (r.wrapped && !r.parentTitle) void nameTaskGroup(r.parent.id, r.fromThread) },
 } as any)
+
+// A parent a follow-up made starts with its first sub-task's title; the chat-title model
+// names the larger piece of work in the background (todos/group-name.ts). Written only
+// while the parent still has that first title, so the owner's rename always wins.
+async function nameTaskGroup(parentId, fromThread = null) {
+  try {
+    const parent = todoService.get(parentId)
+    if (!parent || parent.deletedAt) return
+    const placeholder = parent.title
+    const titles = todoService.subtasks(parentId).map((t) => t.title)
+    const thread: any = validThreadId(fromThread) ? await threadStore.get(fromThread).catch(() => null) : null
+    const name = parseGroupName(await runTitleModel(groupNamePrompt({ titles, chatTitle: thread?.title || null })))
+    const now = todoService.get(parentId)
+    if (!name || !now || now.deletedAt || now.title !== placeholder || name === placeholder) return
+    await todoCommands.update(parentId, { title: name }, { actor: 'system', reason: 'name the task a follow-up grouped' })
+  } catch (e) {
+    log(`tasks: naming a new parent failed (${e?.message || e})`)
+  }
+}
 todoMcpTools = createTodoMcpTools({ service: todoService, commands: todoCommands, folders: taskFolderContext } as any)
 adoptTaskFolders().catch((e) => log(`task folders: the move from areas to folders failed (${e.message}); it runs again at the next start`))
 

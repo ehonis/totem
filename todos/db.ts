@@ -17,6 +17,7 @@ import * as noDoingMigration from './migrations/011-no-doing.ts';
 import * as retireSheetSyncMigration from './migrations/012-retire-sheet-sync.ts';
 import * as foldersMigration from './migrations/013-folders.ts';
 import * as dueWhenMigration from './migrations/014-due-when.ts';
+import * as parentMigration from './migrations/015-parent.ts';
 
 const FORMAT_VERSION = 4;
 // Older formats a restore still accepts. A table added since (`since` on TABLES)
@@ -53,7 +54,8 @@ const TABLES = [
   { name: 'todo_preferences', orderBy: 'key' },
   { name: 'todo_relations', orderBy: 'left_todo_id, right_todo_id' },
   { name: 'todo_tags', orderBy: 'todo_id, tag_id' },
-  { name: 'todos', orderBy: 'id' },
+  // Sub-tasks point at their parent (one level), so parents are written first.
+  { name: 'todos', orderBy: 'parent_id IS NOT NULL, id' },
 ];
 
 const RESTORE_ORDER = [
@@ -115,7 +117,7 @@ const MIGRATIONS: TodoMigration[] = [
   initialMigration, exhaustedOutboxMigration, goalsMigration, outcomeMigration,
   goalAbandonedMigration, listsMigration, goalWeekMondayMigration, freeVentureTagsMigration,
   rolledFromMigration, recsMigration, noDoingMigration, retireSheetSyncMigration, foldersMigration,
-  dueWhenMigration,
+  dueWhenMigration, parentMigration,
 ];
 
 function enableWal(db) {

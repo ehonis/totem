@@ -4,6 +4,9 @@
 // box back into a message. The due chip is always there ("Add date" until one is
 // typed or picked) and opens the Tasks page's due menu: a picked date wins over a
 // typed one.
+//
+// As a follow-up (`sub`) it says which task the new one goes under, and whether the
+// chat's own task is marked done with it; the folder is the parent's, so not shown.
 import React, { useRef, useState } from 'react'
 import type { Project } from './types'
 import type { Hint } from '../todos/parse'
@@ -14,13 +17,26 @@ import { FolderIcon } from '../work/FolderField'
 import { DueMenu } from '../todos/TaskMenus'
 import type { DueWhen } from '../todos/types'
 import { TI } from './ui'
-import { IconChecklist, IconCalendar, IconFlag, IconLoader2, IconX } from './icons'
+import { IconChecklist, IconCalendar, IconFlag, IconLoader2, IconX, IconSubtask, IconCheck } from './icons'
 
 export interface PickedDue { dueDate: string | null; dueWhen: DueWhen | null }
 
+/** The line is a follow-up: a sub-task of the chat's task (todos/service.ts followUp). */
+export interface SubLine {
+  /** The chat's task. */
+  of: string
+  /** The task it already belongs to; null when this follow-up makes one, named by `name` or the AI. */
+  parent: string | null
+  name: string
+  onName: (name: string) => void
+  /** Mark the chat's task done as the follow-up is added; null when it is the parent, which stays open. */
+  done: boolean | null
+  onDone: (done: boolean) => void
+}
+
 const PRIORITY = { 4: 'P1', 3: 'P2', 2: 'P3', 1: 'P4' } as const
 
-export default function NewTaskBar({ hints, picked, folderId, typedFolder, projects, now, busy, onIgnore, onPick, onMenuClosed, onLeave }: {
+export default function NewTaskBar({ hints, picked, folderId, typedFolder, projects, now, busy, onIgnore, onPick, onMenuClosed, onLeave, sub }: {
   hints: readonly Hint[]
   /** A due day picked from the chip's menu; it wins over a typed one. Null when none was picked. */
   picked: PickedDue | null
@@ -37,6 +53,7 @@ export default function NewTaskBar({ hints, picked, folderId, typedFolder, proje
   /** The due menu closed: the caret goes back to the box. */
   onMenuClosed: () => void
   onLeave: () => void
+  sub?: SubLine
 }) {
   const folder = folderFor(folderId, projects)
   const keep = (e: React.MouseEvent) => e.preventDefault()
@@ -45,10 +62,10 @@ export default function NewTaskBar({ hints, picked, folderId, typedFolder, proje
   const dueButton = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
   return (
-    <div className="vc-newtask" aria-label="New task">
+    <div className={`vc-newtask${sub ? ' is-sub' : ''}`} aria-label={sub ? 'New follow-up task' : 'New task'}>
       <span className="vc-newtask-tag">
-        {busy ? <TI icon={IconLoader2} size={14} className="vc-spin" /> : <TI icon={IconChecklist} size={14} />}
-        New task
+        {busy ? <TI icon={IconLoader2} size={14} className="vc-spin" /> : <TI icon={sub ? IconSubtask : IconChecklist} size={14} />}
+        {sub ? 'Follow-up' : 'New task'}
         <button type="button" aria-label="Write a message instead" title="Write a message instead" onMouseDown={keep} onClick={onLeave} disabled={busy}>
           <TI icon={IconX} size={11} />
         </button>
@@ -82,7 +99,26 @@ export default function NewTaskBar({ hints, picked, folderId, typedFolder, proje
           </button>
         </span>
       ))}
-      <span className="vc-newtask-chip folder" title={typedFolder ? undefined : 'Where this chat is; type #folder for another'}>
+      {sub && (
+        <span className="vc-newtask-chip under" title={sub.parent ? `Goes under “${sub.parent}” with “${sub.of}”` : `“${sub.of}” and this one go under a new task`}>
+          under
+          {sub.parent ? <b>{sub.parent}</b> : (
+            <input
+              aria-label="Name the task they go under" placeholder="a name the AI picks" value={sub.name} size={Math.max(16, sub.name.length + 1)}
+              onChange={(e) => sub.onName(e.target.value)} disabled={busy}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); onMenuClosed() } }}
+            />
+          )}
+        </span>
+      )}
+      {sub && sub.done !== null && (
+        <label className={`vc-newtask-chip done-toggle${sub.done ? ' on' : ''}`} title={`Mark “${sub.of}” done as this is added`}>
+          <input type="checkbox" checked={sub.done} onChange={(e) => sub.onDone(e.target.checked)} disabled={busy} />
+          <span className="vc-newtask-box">{sub.done && <TI icon={IconCheck} size={10} />}</span>
+          <span className="vc-newtask-of">Done: {sub.of}</span>
+        </label>
+      )}
+      {!sub && <span className="vc-newtask-chip folder" title={typedFolder ? undefined : 'Where this chat is; type #folder for another'}>
         <FolderIcon project={folder} size={12} />
         {folderLabel(folderId, projects)}
         {typedFolder && (() => {
@@ -93,8 +129,8 @@ export default function NewTaskBar({ hints, picked, folderId, typedFolder, proje
             </button>
           )
         })()}
-      </span>
-      <span className="vc-newtask-help">↵ adds it and starts a chat</span>
+      </span>}
+      <span className="vc-newtask-help">↵ adds it and starts {sub ? 'its' : 'a'} chat</span>
       {menu && (
         <DueMenu
           anchor={dueButton.current} now={now} dueDate={due?.dueDate ?? null} dueWhen={due?.dueWhen ?? null} status="todo"

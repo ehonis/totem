@@ -55,7 +55,7 @@ const TABLE_ORDERS = {
   todo_preferences: 'key',
   todo_relations: 'left_todo_id, right_todo_id',
   todo_tags: 'todo_id, tag_id',
-  todos: 'id',
+  todos: 'parent_id IS NOT NULL, id',
 };
 
 const FIXTURE_AT = '2026-09-11T12:00:00.000Z';
@@ -214,6 +214,7 @@ function expectedCompleteSnapshot() {
     rolled_from: null,
     folder_id: null,
     due_when: null,
+    parent_id: null,
   });
   return {
     formatVersion: 4,
@@ -271,6 +272,7 @@ function expectedCompleteSnapshot() {
       { version: 12, applied_at: FIXTURE_AT },
       { version: 13, applied_at: FIXTURE_AT },
       { version: 14, applied_at: FIXTURE_AT },
+      { version: 15, applied_at: FIXTURE_AT },
     ],
     sync_outbox: [
       {
@@ -412,7 +414,7 @@ test('migrates an empty database once and enables WAL and foreign keys', () => {
   assert.deepEqual(
     db.prepare('SELECT version FROM schema_migrations ORDER BY version').all()
       .map(({ version }) => version),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
   );
   assert.deepEqual(
     db.prepare(`
@@ -426,7 +428,7 @@ test('migrates an empty database once and enables WAL and foreign keys', () => {
   closeTodoDatabase(db);
 
   const reopened = openTodoDatabase({ file: dbFile });
-  assert.equal(reopened.prepare('SELECT count(*) AS n FROM schema_migrations').get().n, 14);
+  assert.equal(reopened.prepare('SELECT count(*) AS n FROM schema_migrations').get().n, 15);
   closeTodoDatabase(reopened);
 });
 
@@ -445,7 +447,7 @@ test('concurrent openers serialize migration checks and apply each version once'
   assert.deepEqual(
     db.prepare('SELECT version FROM schema_migrations ORDER BY version').all()
       .map(({ version }) => version),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
   );
   closeTodoDatabase(db);
 });

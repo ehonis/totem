@@ -5,18 +5,21 @@ import { ThreadItem } from '../chat/ThreadList'
 import { TI } from '../chat/ui'
 import {
   IconArrowBackUp, IconArrowUpRight, IconCalendar, IconChevronDown, IconChevronUp, IconCircle, IconCircleCheck, IconExternalLink, IconFlag, IconFolder,
-  IconMessage, IconPlus, IconRepeat, IconTable, IconTrash, IconX, IconZzz,
+  IconMessage, IconPlus, IconRepeat, IconSubtask, IconTable, IconTrash, IconX, IconZzz,
 } from '../chat/icons'
+import { IconMessagePlus } from '../tasksnav/icons'
 import { SHEET_PRIORITY_WORD, wakeLabel } from '../todos/board'
 import { dueText } from '../todos/format'
 import { DueMenu, PriorityMenu, priorityName, RepeatMenu, SnoozeMenu } from '../todos/TaskMenus'
 import { repeatWords } from '../todos/TaskRow'
 import '../todos/todos.css'
 import { chatsByTask, resolveRef, snoozeSubject, type WorkTask } from './groups'
-import { closeTaskCard, newTaskChat, openTaskChat, pinTask, showInTasks, useTaskCard } from './card'
+import { closeTaskCard, newTaskChat, openTaskCard, openTaskChat, pinTask, showInTasks, useTaskCard } from './card'
+import { parentOf, subtasksOf } from './subtasks'
 import { FolderField } from './FolderField'
+import { folderLabel } from '../todos/folders'
 import { usePhone, usePinFold } from '../chat/pins'
-import { completeTask, deleteTask, findTask, getWork, linkT3, loadWork, reopenTask, setTaskFolder, snoozeT3, snoozeTask, unlinkT3, updateTask, useWork } from './state'
+import { addSubtask, completeTask, deleteTask, findTask, getWork, linkT3, loadWork, reopenTask, setTaskFolder, snoozeT3, snoozeTask, unlinkT3, updateTask, useWork } from './state'
 import { T3Threads } from './T3Threads'
 import './work.css'
 
@@ -184,6 +187,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
   const [menu, setMenu] = useState<{ kind: MenuKind; anchor: HTMLElement } | null>(null)
   const now = new Date()
   const todo = task.todo
+  const projects = useChat((s) => s.projects)
   const sheet = task.sheet
   const pinned = mode === 'pinned'
 
@@ -201,6 +205,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
   }, [title.bind.value, folded])
   const open = (kind: MenuKind) => (event: React.MouseEvent<HTMLButtonElement>) => setMenu({ kind, anchor: event.currentTarget })
 
+  const parent = useWork((s) => parentOf(task, s.tasks))
   const head = (
     <div className="wk-card-head">
       {todo ? (
@@ -241,12 +246,20 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
       {...(pinned ? { role: 'complementary' } : { role: 'dialog', 'aria-modal': true })}
       aria-label={label}
     >
+      {parent && !folded && (
+        <button type="button" className="wk-card-parent" onClick={() => openTaskCard(parent.ref)} title="Open the task this is part of">
+          <TI icon={IconSubtask} size={13} />Part of <span>{parent.title}</span>
+        </button>
+      )}
       {head}
       {!folded && (
         <>
           <div className="wk-card-rows">
             <CardRow icon={IconFolder} label="Folder">
-              <FolderField folderId={task.folderId} title={task.title} onPick={(id) => void setTaskFolder(task.ref, id)} className="wk-card-value" align="end" />
+              {/* A sub-task is filed with its parent: moving the parent moves it. */}
+              {todo?.parentId
+                ? <span className="wk-card-value is-static" title="Filed with the task it is part of"><span>{folderLabel(task.folderId, projects)}</span></span>
+                : <FolderField folderId={task.folderId} title={task.title} onPick={(id) => void setTaskFolder(task.ref, id)} className="wk-card-value" align="end" />}
             </CardRow>
             {todo ? (
               <>
@@ -284,6 +297,7 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
             />
           ) : sheet?.notes ? <p className="wk-card-notes">{sheet.notes}</p> : null}
 
+          {todo && !todo.parentId && <TaskSubtasks task={task} onLeave={leave} />}
           <TaskChats taskRef={task.ref} onLeave={leave} />
           {todo && <T3Threads threads={todo.t3Threads ?? []} onLink={(link, title) => linkT3(task.ref, link, title)} onUnlink={(thread) => unlinkT3(task.ref, thread.id)} onSnooze={(thread, until) => snoozeT3(task.ref, thread.id, until)} />}
 
@@ -307,6 +321,55 @@ function CardBody({ task, mode, cardRef, onClose, folded = false, onFold, flash 
       {todo && menu?.kind === 'priority' && <PriorityMenu anchor={menu.anchor} priority={todo.priority} title={todo.title} onClose={() => setMenu(null)} onPriority={(priority) => void updateTask(task.ref, { priority })} />}
       {todo && menu?.kind === 'repeat' && <RepeatMenu anchor={menu.anchor} recurrence={todo.recurrence} title={todo.title} onClose={() => setMenu(null)} onRepeat={(recurrence) => void updateTask(task.ref, { recurrence })} />}
       {menu?.kind === 'snooze' && snoozeable && <SnoozeMenu anchor={menu.anchor} now={now} todo={snoozeable} onClose={() => setMenu(null)} onSnooze={(until) => void snoozeTask(task.ref, until)} onWake={() => void snoozeTask(task.ref, null)} />}
+    </div>
+  )
+}
+
+/**
+ * A task's sub-tasks (one level), each with its check, a click to its card and a new
+ * chat for it, and a line to add one. Finishing the task finishes the open ones too.
+ */
+function TaskSubtasks({ task, onLeave }: { task: WorkTask; onLeave?: () => void }) {
+  const tasks = useWork((s) => s.tasks)
+  const kids = useMemo(() => subtasksOf(task.ref, tasks), [task.ref, tasks])
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const done = kids.filter((k) => k.done).length
+  async function add() {
+    const title = draft.trim()
+    if (!title || busy) return
+    setBusy(true)
+    if (await addSubtask(task.ref, { title })) setDraft('')
+    setBusy(false)
+  }
+  return (
+    <div className="wk-card-section" aria-label="Sub-tasks">
+      <div className="wk-card-section-head">
+        <TI icon={IconSubtask} size={14} />
+        <span>Sub-tasks{kids.length ? <span className="wk-card-count">{done}/{kids.length}</span> : null}</span>
+      </div>
+      {kids.map((k) => (
+        <div key={k.ref} className={`wk-card-sub ${k.done ? 'done' : ''}`}>
+          <button type="button" className={`wk-check prio-${k.priority} ${k.done ? 'done' : ''}`} onClick={() => void (k.done ? reopenTask(k.ref) : completeTask(k.ref))} aria-label={k.done ? `Reopen “${k.title}”` : `Mark “${k.title}” done`} title={k.done ? 'Reopen' : 'Mark done'}>
+            <TI icon={IconCircle} size={16} className="wk-check-off" />
+            <TI icon={IconCircleCheck} size={16} className="wk-check-on" />
+          </button>
+          <button type="button" className="wk-card-sub-title" onClick={() => openTaskCard(k.ref)} title={`${k.title}: open it`}>{k.title}</button>
+          {!k.done && (
+            <button type="button" className="vc-icon-btn sm" onClick={() => { onLeave?.(); newTaskChat(k.ref) }} aria-label={`New chat for “${k.title}”`} title="New chat for this sub-task">
+              <TI icon={IconMessagePlus} size={14} />
+            </button>
+          )}
+        </div>
+      ))}
+      <form className="wk-card-sub-add" onSubmit={(e) => { e.preventDefault(); void add() }}>
+        <TI icon={IconPlus} size={14} />
+        <input
+          aria-label={`New sub-task of ${task.title}`} placeholder="Add a sub-task" value={draft} disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape' && draft) { e.stopPropagation(); setDraft('') } }}
+        />
+      </form>
     </div>
   )
 }

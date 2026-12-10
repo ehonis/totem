@@ -27,6 +27,7 @@ export function createTodoCommands({
 
   return {
     create: async (input: Record<string, any> = {}, context?) => service.create(cleanSyncTarget(input), context),
+    followUp: async (id, input: Record<string, any> = {}, context?) => service.followUp(id, cleanSyncTarget(input), context),
     async update(id, patch: Record<string, any> = {}, context?) {
       // A syncTarget is checked (and refused) before the patch is validated, so it is
       // named for what it is rather than as an unknown field, and nothing is written.

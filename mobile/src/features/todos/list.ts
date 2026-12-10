@@ -8,7 +8,7 @@ import type { SheetFeed, SheetItem, Todo, TodoQuery } from '../../lib/todos/type
 import { trimUrl } from './issueLink.ts'
 import { inScope, type Folder, type TaskScope } from './folders.ts'
 import {
-  SECTION_TITLE, buildList, clearScope, completedRows, dayKey, sectionFor, sheetAsTaskPriority, sheetName, urgency,
+  SECTION_TITLE, buildList, clearScope, completedRows, dayKey, dueSummary, sectionFor, sheetAsTaskPriority, sheetName, urgency,
   type BoardRow, type ListItem, type SectionKey,
 } from '../../lib/todos/board.ts'
 
@@ -128,9 +128,8 @@ const itemDue = (item: ListItem) => ({ dueDate: item.kind === 'task' ? item.todo
 
 /** Open tasks and sheet rows due today or already late, unfiltered: the "N left today" in the status line. */
 export function leftToday(todos: readonly Todo[], sheet: readonly SheetItem[], now: Date): number {
-  return buildList(todos, sheet, { now }).sections
-    .filter((section) => section.key === 'overdue' || section.key === 'today')
-    .reduce((sum, section) => sum + section.items.length, 0)
+  const due = dueSummary(todos, sheet, now)
+  return due.overdue + due.today
 }
 
 /** The earliest date among rows drawn under Upcoming, task or sheet row. */

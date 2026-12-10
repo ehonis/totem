@@ -11,7 +11,12 @@ import { dateKey, dueWhenRank, isDayKey } from './format.ts'
 /* ------------------------------------------------------------------ */
 
 export type SectionKey = 'overdue' | 'today' | 'upcoming' | 'nodate'
-export type ListItem = { kind: 'task'; todo: Todo } | { kind: 'sheet'; item: SheetItem }
+/**
+ * A row of the list. A sub-task of an open parent is drawn right after its parent
+ * (`sub`), and the parent is placed by `lead`: the soonest due of itself and its open
+ * sub-tasks, so a family sits together where its next deadline is.
+ */
+export type ListItem = { kind: 'task'; todo: Todo; sub?: boolean; lead?: Todo } | { kind: 'sheet'; item: SheetItem }
 export interface ListSection { key: SectionKey; items: ListItem[] }
 export interface TaskList {
   /** In this order, each only when it has something in it. */
@@ -112,12 +117,12 @@ export function urgency(item: ListItem): number {
 }
 
 const dueOf = (item: ListItem) => {
-  const due = item.kind === 'task' ? item.todo.dueDate : item.item.dueDate
+  const due = item.kind === 'task' ? (item.lead ?? item.todo).dueDate : item.item.dueDate
   return isDayKey(due) ? due : null
 }
 
 /** A task's part of the due day as a rank (morning first, any time last); a sheet row has none. */
-const whenOf = (item: ListItem) => dueWhenRank(item.kind === 'task' ? item.todo.dueWhen : null)
+const whenOf = (item: ListItem) => dueWhenRank(item.kind === 'task' ? (item.lead ?? item.todo).dueWhen : null)
 
 /**
  * The order inside a section: due day (earliest first), then the part of the day
@@ -170,18 +175,72 @@ export function buildList(todos: readonly Todo[], sheet: readonly SheetItem[], o
   const today = dateKey(opts.now)
   const buckets: Record<SectionKey, ListItem[]> = { overdue: [], today: [], upcoming: [], nodate: [] }
   const completed: Todo[] = []
+  const kids = openSubtasks(todos)
   for (const todo of todos) {
     if (setAside(todo)) continue
-    if (todo.status === 'done') completed.push(todo)
-    else buckets[sectionFor(todo.dueDate, today)].push({ kind: 'task', todo })
+    if (todo.status === 'done') { completed.push(todo); continue }
+    if (todo.parentId && kids.has(todo.parentId)) continue
+    const family = kids.get(todo.id)
+    const lead = family ? soonest([todo, ...family]) : todo
+    buckets[sectionFor(lead.dueDate, today)].push(lead === todo ? { kind: 'task', todo } : { kind: 'task', todo, lead })
   }
   for (const item of sheet) buckets[sectionFor(item.dueDate, today)].push({ kind: 'sheet', item })
   return {
     sections: SECTION_ORDER
       .filter((key) => buckets[key].length > 0)
-      .map((key) => ({ key, items: buckets[key].sort(compareListItems) })),
+      .map((key) => ({ key, items: withSubtasks(buckets[key].sort(compareListItems), kids) })),
     completed: byFinished(completed),
   }
+}
+
+/**
+ * Open tasks and sheet rows counted by their own due day, and the first day ahead with
+ * any due: the status line's "N left today" and "next due". A family is drawn under the
+ * day its first part is due (`buildList`), but each task counts for itself.
+ */
+export function dueSummary(todos: readonly Todo[], sheet: readonly SheetItem[], now: Date): { overdue: number; today: number; nextDue: string | null } {
+  const today = dateKey(now)
+  const out = { overdue: 0, today: 0, nextDue: null as string | null }
+  const count = (dueDate: string | null) => {
+    const section = sectionFor(dueDate, today)
+    if (section === 'overdue') out.overdue += 1
+    else if (section === 'today') out.today += 1
+    else if (section === 'upcoming' && dueDate && (!out.nextDue || dueDate < out.nextDue)) out.nextDue = dueDate
+  }
+  for (const todo of todos) if (!setAside(todo) && todo.status !== 'done') count(todo.dueDate)
+  for (const item of sheet) count(item.dueDate)
+  return out
+}
+
+/** Each open parent's open sub-tasks (a sub-task whose parent is done, binned or archived stands on its own). */
+function openSubtasks(todos: readonly Todo[]): Map<string, Todo[]> {
+  const open = new Set(todos.filter((todo) => !setAside(todo) && todo.status !== 'done').map((todo) => todo.id))
+  const out = new Map<string, Todo[]>()
+  for (const todo of todos) {
+    if (setAside(todo) || todo.status === 'done' || !todo.parentId || !open.has(todo.parentId)) continue
+    const list = out.get(todo.parentId) ?? []
+    list.push(todo)
+    out.set(todo.parentId, list)
+  }
+  return out
+}
+
+/** The task of a family that is due first (by day, then part of the day), as the list orders them. */
+function soonest(family: readonly Todo[]): Todo {
+  return [...family].sort((a, b) => compareListItems({ kind: 'task', todo: a }, { kind: 'task', todo: b }))[0]
+}
+
+/** The section's rows with each parent's open sub-tasks right after it, in the list's own order. */
+function withSubtasks(items: readonly ListItem[], kids: ReadonlyMap<string, Todo[]>): ListItem[] {
+  const out: ListItem[] = []
+  for (const item of items) {
+    out.push(item)
+    const family = item.kind === 'task' ? kids.get(item.todo.id) : undefined
+    if (!family) continue
+    const rows: ListItem[] = family.map((todo) => ({ kind: 'task', todo, sub: true }))
+    out.push(...rows.sort(compareListItems))
+  }
+  return out
 }
 
 /* ------------------------------------------------------------------ */

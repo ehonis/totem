@@ -28,6 +28,7 @@ const UPDATE_FIELDS = new Set([
   'area',
   'ventureTag',
   'folderId',
+  'parentId',
   'priority',
   'dueDate',
   'dueWhen',
@@ -228,6 +229,16 @@ function folderId(value) {
   return value;
 }
 
+// The task a sub-task sits under: a task id, or null. Whether it may (one level deep,
+// a live task) is the service's to say once it can read the database (checkParent).
+function parentIdValue(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !value.trim() || value.length > 128) {
+    throw domainError('INVALID_PARENT', 'parentId must be a task id, or null.', { details: { parentId: value } });
+  }
+  return value.trim();
+}
+
 function fieldValue(input, defaults, field, fallback?) {
   if (Object.hasOwn(input, field) && input[field] !== undefined) return input[field];
   if (Object.hasOwn(defaults, field)) return defaults[field];
@@ -266,6 +277,7 @@ function normalizedTodo(input, defaults: Record<string, any> = {}, allowedVentur
     area,
     ventureTag,
     folderId: folderId(fieldValue(input, defaults, 'folderId', null)),
+    parentId: parentIdValue(fieldValue(input, defaults, 'parentId', null)),
     status: status(fieldValue(input, defaults, 'status', 'todo')),
     priority: priority(fieldValue(input, defaults, 'priority', 1)),
     dueDate,
@@ -541,6 +553,10 @@ export function createTodoService({
       area: row.area,
       ventureTag: row.venture_tag,
       folderId: row.folder_id ?? null,
+      // The task this one is a sub-task of, or null. One level: a parent has no parent.
+      parentId: row.parent_id ?? null,
+      // A parent's sub-tasks, counted (binned ones left out, archived ones in), or null when it has none.
+      subtasks: subtaskCounts(row.id),
       status: storedStatus(row.status),
       priority: row.priority,
       dueDate: row.due_date,
@@ -566,6 +582,67 @@ export function createTodoService({
       t3Threads: t3ThreadsOf(rows),
       syncState: syncStateFor(row.id, links),
     };
+  }
+
+  const countSubtasks = db.prepare(`
+    SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'done') AS done
+    FROM todos WHERE parent_id = ? AND deleted_at IS NULL
+  `);
+  function subtaskCounts(id) {
+    const row = countSubtasks.get(id);
+    return row && Number(row.total) > 0 ? { total: Number(row.total), done: Number(row.done) } : null;
+  }
+
+  const firstSubtask = db.prepare('SELECT id FROM todos WHERE parent_id = ? AND deleted_at IS NULL LIMIT 1');
+  const hasSubtasks = id => Boolean(firstSubtask.get(id));
+  const subtaskIds = db.prepare('SELECT id FROM todos WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position, created_at, id');
+  // Binned parts count too: one restored later keeps its place.
+  const lastPosition = db.prepare('SELECT MAX(position) AS position FROM todos WHERE parent_id = ?');
+  /** Where a new sub-task goes: after its parent's others (lists break a position tie by id, which is random). */
+  const nextSubtaskPosition = parentId => (lastPosition.get(parentId)?.position ?? -1) + 1;
+
+  /** A parent's sub-tasks out of the bin, archived ones included, in list order. */
+  function subtasks(parentId) {
+    return subtaskIds.all(parentId).map(row => get(row.id));
+  }
+
+  /**
+   * An open sub-task under a finished or archived parent brings the parent back: a
+   * parent is done only when its parts are, and a part on the list needs its parent there.
+   */
+  function reviveParent(parentId, at) {
+    const parent = parentId ? getTodoRow.get(parentId) : null;
+    if (!parent || parent.deleted_at || (parent.status !== 'done' && !parent.archived_at)) return;
+    db.prepare(`
+      UPDATE todos SET status = 'todo', completed_at = NULL, outcome = NULL, archived_at = NULL, updated_at = ?
+      WHERE id = ?
+    `).run(at, parentId);
+    // Out of the archive, it brings back the parts that went there with it.
+    if (parent.archived_at) {
+      db.prepare('UPDATE todos SET archived_at = NULL, updated_at = ? WHERE parent_id = ? AND archived_at = ?')
+        .run(at, parentId, parent.archived_at);
+    }
+  }
+
+  /**
+   * The row a task may be filed under, or null for none. One level deep: the parent is
+   * a task that is not in the bin and not a sub-task itself, and a task with sub-tasks
+   * of its own cannot become one.
+   */
+  function checkParent(parentId, selfId = null) {
+    if (!parentId) return null;
+    if (parentId === selfId) throw domainError('INVALID_PARENT', 'A task cannot be its own sub-task.', { details: { parentId } });
+    const parent = getTodoRow.get(parentId);
+    if (!parent || parent.deleted_at) {
+      throw domainError('UNKNOWN_PARENT', 'There is no task with that id to put it under.', { details: { parentId } });
+    }
+    if (parent.parent_id) {
+      throw domainError('SUBTASK_DEPTH', 'That task is a sub-task itself; sub-tasks go one level deep.', { details: { parentId } });
+    }
+    if (selfId && hasSubtasks(selfId)) {
+      throw domainError('SUBTASK_DEPTH', 'This task has sub-tasks of its own, so it cannot be a sub-task.', { details: { parentId } });
+    }
+    return parent;
   }
 
   function issueLinkFor(links) {
@@ -717,10 +794,10 @@ export function createTodoService({
   function insertTodo(input, timestamps, { rolledFrom = null }: Record<string, any> = {}) {
     return db.prepare(`
       INSERT INTO todos (
-        id, title, description, area, venture_tag, folder_id, status, priority, due_date,
+        id, title, description, area, venture_tag, folder_id, parent_id, status, priority, due_date,
         due_when, recurrence, snoozed_until, position, created_at, updated_at, completed_at,
         archived_at, deleted_at, rolled_from
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (rolled_from) WHERE rolled_from IS NOT NULL DO NOTHING
     `).run(
       timestamps.id,
@@ -729,6 +806,7 @@ export function createTodoService({
       input.area,
       input.ventureTag,
       input.folderId ?? null,
+      input.parentId ?? null,
       input.status,
       input.priority,
       input.dueDate,
@@ -758,7 +836,7 @@ export function createTodoService({
   function create(input: Record<string, any> = {}, context?) {
     assertNoSnooze(input.snoozedUntil);
     const normalized = normalizedTodo(input, {}, ventureTagNames());
-    assertFolderExists(normalized.folderId);
+    if (!normalized.parentId) assertFolderExists(normalized.folderId);
     const tags = normalizedTags(input.tags) ?? [];
     const at = currentTimestamp();
     const id = requiredString(makeId(), 'id');
@@ -770,6 +848,11 @@ export function createTodoService({
       summary: `Created todo "${normalized.title}"`,
       result: 'created',
     }, () => {
+      // A sub-task is filed where its parent is, whatever folder came with it. Checked
+      // inside the write, so the parent cannot change between the check and the insert.
+      const parent = checkParent(normalized.parentId);
+      if (parent) normalized.folderId = parent.folder_id ?? null;
+      if (parent && !Object.hasOwn(input, 'position')) normalized.position = nextSubtaskPosition(parent.id);
       insertTodo(normalized, {
         id,
         createdAt: at,
@@ -779,7 +862,77 @@ export function createTodoService({
         deletedAt: null,
       });
       for (const tag of tags) addTagToTodo(id, tag, at);
+      if (parent && !completedAt) reviveParent(parent.id, at);
       return get(id);
+    });
+  }
+
+  /**
+   * Something that came out of a task, added as a sub-task beside it: under the task's
+   * parent when it has one, under the task itself when it already has sub-tasks, and
+   * otherwise the task is wrapped first: a parent is made above it (`parentTitle`, else
+   * its own title, which the bridge may rename) and it becomes the parent's first
+   * sub-task. `completeOriginal` checks the task off too (never the parent). One write,
+   * one audit line. Returns { parent, original, task, wrapped }.
+   */
+  function followUp(id, input: Record<string, any> = {}, context?) {
+    const original = requireTodo(id);
+    if (original.deletedAt) throw notFound(id);
+    if (!input || Array.isArray(input) || typeof input !== 'object') {
+      throw domainError('INVALID_TODO_INPUT', 'A follow-up must be an object.');
+    }
+    assertNoSnooze(input.snoozedUntil);
+    const { parentTitle: rawParentTitle, completeOriginal, parentId: _ignored, folderId: _folder, ...fields } = input;
+    const next = normalizedTodo({ ...fields, status: 'todo' }, {}, ventureTagNames());
+    const parentTitle = rawParentTitle == null || rawParentTitle === '' ? null : requiredString(rawParentTitle, 'parentTitle');
+    const tags = normalizedTags(fields.tags) ?? [];
+    const at = currentTimestamp();
+    return mutate({
+      action: 'todo.follow-up',
+      target: id,
+      context,
+      summary: result => `${result.wrapped
+        ? `Put "${original.title}" under a new task "${result.parent.title}" and added "${result.task.title}" beside it`
+        : `Added "${result.task.title}" under "${result.parent.title}"`}${result.completed ? `, and checked off "${original.title}"` : ''}`,
+      result: 'created',
+    }, () => {
+      const row = getTodoRow.get(id);
+      if (!row || row.deleted_at) throw notFound(id);
+      const current = getTodoRow.get(row.parent_id ?? '');
+      let parentId = current && !current.deleted_at ? current.id : null;
+      let wrapped = false;
+      if (!parentId && hasSubtasks(id)) parentId = id;
+      if (!parentId) {
+        wrapped = true;
+        parentId = requiredString(makeId(), 'id');
+        insertTodo({
+          title: parentTitle ?? original.title,
+          description: '',
+          area: original.area,
+          ventureTag: original.ventureTag,
+          folderId: original.folderId ?? null,
+          parentId: null,
+          status: 'todo',
+          priority: 1,
+          dueDate: null,
+          dueWhen: null,
+          recurrence: null,
+          position: original.position,
+        }, { id: parentId, createdAt: at, updatedAt: at, completedAt: null, archivedAt: null, deletedAt: null });
+        db.prepare('UPDATE todos SET parent_id = ?, updated_at = ? WHERE id = ?').run(parentId, at, id);
+      }
+      const parent = getTodoRow.get(parentId);
+      const taskId = requiredString(makeId(), 'id');
+      // Listed after the parts already there, the task it came out of included.
+      const position = Object.hasOwn(fields, 'position') ? next.position : nextSubtaskPosition(parentId);
+      insertTodo({ ...next, position, folderId: parent.folder_id ?? null, parentId }, {
+        id: taskId, createdAt: at, updatedAt: at, completedAt: null, archivedAt: null, deletedAt: null,
+      });
+      for (const tag of tags) addTagToTodo(taskId, tag, at);
+      reviveParent(parentId, at);
+      const completed = completeOriginal === true && row.status !== 'done' && id !== parentId;
+      if (completed) applyStatusChange(get(id), 'done', at, 'completed');
+      return { parent: get(parentId), original: get(id), task: get(taskId), wrapped, completed };
     });
   }
 
@@ -842,6 +995,7 @@ export function createTodoService({
       if (existing) return get(existing.todo_id);
 
       const normalized = normalizedTodo(input);
+      checkParent(normalized.parentId);
       const fallbackAt = currentTimestamp();
       const createdAt = timestamp(input.createdAt ?? fallbackAt, 'createdAt', { nullable: false });
       const updatedAt = timestamp(input.updatedAt ?? createdAt, 'updatedAt', { nullable: false });
@@ -894,24 +1048,40 @@ export function createTodoService({
     assertNoSnooze(patch.snoozedUntil);
     const before = requireTodo(id);
     const normalized = normalizedTodo(patch, before, ventureTagNames());
-    assertFolderExists(normalized.folderId, before.folderId);
+    // A sub-task is filed with its parent: put under one, it moves to the parent's
+    // folder; moved on its own, it is refused (move the parent, and its sub-tasks go too).
+    const parent = Object.hasOwn(patch, 'parentId')
+      ? checkParent(normalized.parentId, id)
+      : (normalized.parentId ? getTodoRow.get(normalized.parentId) : null);
+    if (parent && !parent.deleted_at) {
+      const home = parent.folder_id ?? null;
+      if (!Object.hasOwn(patch, 'parentId') && Object.hasOwn(patch, 'folderId') && normalized.folderId !== home) {
+        throw domainError('SUBTASK_FOLDER', 'A sub-task is filed with its parent: move the parent, and its sub-tasks go with it.', {
+          details: { folderId: normalized.folderId, parentId: normalized.parentId },
+        });
+      }
+      normalized.folderId = home;
+    } else {
+      assertFolderExists(normalized.folderId, before.folderId);
+    }
     const tags = normalizedTags(patch.tags);
     return { before, normalized, tags };
   }
 
   function update(id, patch: Record<string, any> = {}, context?) {
-    const { normalized, tags } = validateUpdate(id, patch);
     const at = currentTimestamp();
     return mutate({
       action: 'todo.update',
       target: id,
       context,
-      summary: `Updated todo "${normalized.title}"`,
+      summary: todo => `Updated todo "${todo.title}"`,
       result: 'updated',
     }, () => {
+      // Inside the write, so the parent it names cannot change between the check and the save.
+      const { before, normalized, tags } = validateUpdate(id, patch);
       db.prepare(`
         UPDATE todos SET
-          title = ?, description = ?, area = ?, venture_tag = ?, folder_id = ?, priority = ?,
+          title = ?, description = ?, area = ?, venture_tag = ?, folder_id = ?, parent_id = ?, priority = ?,
           due_date = ?, due_when = ?, recurrence = ?, position = ?, updated_at = ?
         WHERE id = ?
       `).run(
@@ -920,6 +1090,7 @@ export function createTodoService({
         normalized.area,
         normalized.ventureTag,
         normalized.folderId,
+        normalized.parentId,
         normalized.priority,
         normalized.dueDate,
         normalized.dueWhen,
@@ -929,6 +1100,14 @@ export function createTodoService({
         id,
       );
       if (tags !== undefined) replaceTodoTags(id, tags, at);
+      // A parent's sub-tasks are filed with it.
+      db.prepare(`
+        UPDATE todos SET folder_id = ?, updated_at = ?
+        WHERE parent_id = ? AND folder_id IS NOT ?
+      `).run(normalized.folderId, at, id, normalized.folderId);
+      if (normalized.parentId && normalized.parentId !== before.parentId && before.status !== 'done' && !before.archivedAt) {
+        reviveParent(normalized.parentId, at);
+      }
       return get(id);
     });
   }
@@ -947,7 +1126,7 @@ export function createTodoService({
     );
   }
 
-  function applyStatusChange(todo, nextStatus, at, outcome) {
+  function applyStatusChange(todo, nextStatus, at, outcome, { roll = true }: Record<string, any> = {}) {
     const done = nextStatus === 'done';
     db.prepare(`
       UPDATE todos SET status = ?, completed_at = ?, outcome = ?, updated_at = ? WHERE id = ?
@@ -959,6 +1138,27 @@ export function createTodoService({
       at,
       todo.id,
     );
+    if (done && todo.status !== 'done') {
+      // Finishing a parent finishes what is still open under it, the same way. A
+      // repeating sub-task does not roll: the work it belonged to is over.
+      const open = db.prepare(`
+        SELECT id FROM todos WHERE parent_id = ? AND status != 'done' AND deleted_at IS NULL ORDER BY id
+      `).all(todo.id);
+      for (const child of open) applyStatusChange(get(child.id), 'done', at, outcome ?? todo.outcome ?? 'completed', { roll: false });
+    }
+    if (!done && todo.status === 'done' && !todo.parentId && todo.completedAt) {
+      // Reopening a parent brings back the parts that were finished with it (the same
+      // moment), not one checked off on its own before.
+      db.prepare(`
+        UPDATE todos SET status = 'todo', completed_at = NULL, outcome = NULL, updated_at = ?
+        WHERE parent_id = ? AND status = 'done' AND completed_at = ? AND deleted_at IS NULL
+      `).run(at, todo.id, todo.completedAt);
+    }
+    if (!done && todo.status === 'done' && todo.parentId && !todo.archivedAt && !todo.deletedAt) {
+      // A sub-task back on the list brings its finished parent back with it, or it would stand alone.
+      reviveParent(todo.parentId, at);
+    }
+    if (!roll) return;
     // Abandoning a repeating task ends the series. Rolling the next occurrence would
     // put back exactly the thing just declared not worth doing.
     if (done && (outcome ?? todo.outcome) === 'not_doing') return;
@@ -980,6 +1180,7 @@ export function createTodoService({
       area: todo.area,
       ventureTag: todo.ventureTag,
       folderId: todo.folderId,
+      parentId: todo.parentId ?? null,
       status: 'todo',
       priority: todo.priority,
       dueDate: nextOccurrence({
@@ -1171,20 +1372,21 @@ export function createTodoService({
       summary: `Applied ${operation} to ${ids.length} todos`,
       result: operation,
     }, () => {
-      const todos = ids.map(requireTodo);
+      // Parents first, so a family moves as the single calls move it whatever order the ids
+      // came in (a sub-task restored before its binned parent would be cut loose).
+      const todos = ids.map(requireTodo).sort((a, b) => Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)));
       if (operation === 'move' || operation === 'complete' || operation === 'notDoing') {
         for (const todo of todos) assertCanChangeCompletion(todo, value);
         const outcome = operation === 'notDoing' ? 'not_doing' : undefined;
-        for (const todo of todos) applyStatusChange(todo, value, at, outcome);
+        // Read each again: finishing a parent may already have finished one listed after it.
+        for (const todo of todos) applyStatusChange(get(todo.id), value, at, outcome);
       } else if (operation === 'priority') {
         const statement = db.prepare('UPDATE todos SET priority = ?, updated_at = ? WHERE id = ?');
         for (const todo of todos) statement.run(value, at, todo.id);
       } else if (operation === 'archive' || operation === 'unarchive') {
-        const statement = db.prepare('UPDATE todos SET archived_at = ?, updated_at = ? WHERE id = ?');
-        for (const todo of todos) statement.run(operation === 'archive' ? at : null, at, todo.id);
+        for (const todo of todos) applyLifecycle(todo.id, 'archived_at', operation === 'archive' ? at : null, at);
       } else if (operation === 'delete' || operation === 'softDelete' || operation === 'restore') {
-        const statement = db.prepare('UPDATE todos SET deleted_at = ?, updated_at = ? WHERE id = ?');
-        for (const todo of todos) statement.run(operation === 'restore' ? null : at, at, todo.id);
+        for (const todo of todos) applyLifecycle(todo.id, 'deleted_at', operation === 'restore' ? null : at, at);
       } else if (operation === 'addTag') {
         for (const todo of todos) addTagToTodo(todo.id, value, at);
       } else if (operation === 'removeTag') {
@@ -1204,9 +1406,48 @@ export function createTodoService({
       summary: `${verb} todo "${todo.title}"`,
       result,
     }, () => {
-      db.prepare(`UPDATE todos SET ${column} = ?, updated_at = ? WHERE id = ?`).run(value(at), at, id);
+      applyLifecycle(id, column, value(at), at);
       return get(id);
     });
+  }
+
+  /** Puts a task in or out of the archive or the bin (`column`), with its family. Returns the parts it moved. */
+  function applyLifecycle(id, column, value, at) {
+    const row = getTodoRow.get(id);
+    const was = row[column];
+    // Archived or binned again, it keeps its first time, which its sub-tasks carry too.
+    const next = value && was ? was : value;
+    db.prepare(`UPDATE todos SET ${column} = ?, updated_at = ? WHERE id = ?`).run(next, at, id);
+    // A parent's sub-tasks go to the archive or the bin with it, and come back with it:
+    // only the ones that went with it (the same moment), not one put away on its own before.
+    // A part already in the bin stays there, out of the archive, so restoring it brings it back.
+    const binned = column === 'archived_at' ? ' AND deleted_at IS NULL' : '';
+    let parts = 0;
+    if (next) {
+      parts = db.prepare(`UPDATE todos SET ${column} = ?, updated_at = ? WHERE parent_id = ? AND ${column} IS NULL${binned}`).run(next, at, id).changes;
+    } else if (was) {
+      parts = db.prepare(`UPDATE todos SET ${column} = NULL, updated_at = ? WHERE parent_id = ? AND ${column} = ?`).run(at, id, was).changes;
+    }
+    if (next) return parts;
+    if (!row.parent_id) {
+      // Back with a part that is open (reopened while put away), it is open too.
+      const now = getTodoRow.get(id);
+      if (now.status === 'done' && !now.archived_at && !now.deleted_at && db.prepare(`
+        SELECT 1 FROM todos WHERE parent_id = ? AND status != 'done' AND archived_at IS NULL AND deleted_at IS NULL LIMIT 1
+      `).get(id)) {
+        db.prepare("UPDATE todos SET status = 'todo', completed_at = NULL, outcome = NULL, updated_at = ? WHERE id = ?").run(at, id);
+      }
+      return parts;
+    }
+    const parent = getTodoRow.get(row.parent_id);
+    if (column === 'deleted_at' && (!parent || parent.deleted_at || parent.parent_id)) {
+      // A sub-task taken out of the bin on its own, whose parent is gone or has become a
+      // sub-task since, comes back as a task of its own.
+      db.prepare('UPDATE todos SET parent_id = NULL WHERE id = ?').run(id);
+    } else if (row.status !== 'done' && !getTodoRow.get(id).archived_at && !getTodoRow.get(id).deleted_at) {
+      reviveParent(row.parent_id, at);
+    }
+    return parts;
   }
 
   const archive = (id, context?) => lifecycle(
@@ -1236,11 +1477,16 @@ export function createTodoService({
         SELECT id FROM todos
         WHERE status = 'done' AND completed_at IS NOT NULL AND completed_at < ?
           AND archived_at IS NULL AND deleted_at IS NULL
+          -- A finished sub-task stays beside its parent while the parent is on the list, and
+          -- goes to the archive with it, at the same moment, so unarchiving it brings it back.
+          AND NOT EXISTS (
+            SELECT 1 FROM todos parent WHERE parent.id = todos.parent_id
+              AND parent.deleted_at IS NULL AND parent.archived_at IS NULL
+          )
         ORDER BY id
       `).all(cutoff).map(row => row.id);
-      const statement = db.prepare('UPDATE todos SET archived_at = ?, updated_at = ? WHERE id = ?');
-      for (const id of ids) statement.run(at, at, id);
-      return ids.length;
+      // Each row, and the parts that went with it.
+      return ids.reduce((count, id) => count + 1 + applyLifecycle(id, 'archived_at', at, at), 0);
     });
   }
 
@@ -1997,7 +2243,9 @@ export function createTodoService({
   return {
     list,
     get,
+    subtasks,
     create,
+    followUp,
     importRecord,
     validateUpdate,
     update,

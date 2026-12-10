@@ -142,6 +142,11 @@ button.tk-chip-pick { padding-right: 6px; }
 .tk-row:focus-visible { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 75%, transparent); }
 .tk-row.flash { animation: tk-flash 1.3s ease-out; }
 @keyframes tk-flash { 0%, 30% { background: color-mix(in srgb, var(--accent) 24%, transparent); } 100% { background: transparent; } }
+/* A sub-task sits under its parent, indented past the parent's check, with a hairline down to it. */
+.tk-row.sub { margin-left: 22px; }
+.tk-row.sub::before { content: ''; position: absolute; left: -10px; top: -4px; bottom: 50%; width: 8px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: 6px; pointer-events: none; }
+.tk-parts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tk-parts.all { color: var(--accent); }
 .tk-lead { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
 .tk-title { flex: 1; min-width: 0; display: flex; align-items: baseline; font-size: 13.5px; line-height: 1.35; }
 .tk-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .2s ease; }
@@ -305,6 +310,13 @@ button.tk-chip-pick { padding-right: 6px; }
 }
 .tk-related-open:hover { color: var(--accent); }
 .tk-related-open.done { color: var(--muted); text-decoration: line-through; }
+.tk-subtask { gap: 8px; }
+.tk-subtask-add { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-left: 5px; color: var(--muted); }
+.tk-subtask-add input { flex: 1; min-width: 0; border: 0; padding: 4px 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.tk-subtask-add input::placeholder { color: var(--muted); }
+.tk-pane-parent { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; margin: 0 0 -4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.tk-pane-parent span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.tk-pane-parent:hover span { color: var(--accent); }
 .tk-pane-meta { margin: auto 0 0; padding-top: 8px; color: var(--muted); font-size: 11.5px; }
 .tk-sheet-notes { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tk-open-sheet { align-self: flex-start; gap: 6px; text-decoration: none; }
@@ -358,6 +370,8 @@ button.tk-chip-pick { padding-right: 6px; }
   .tk-row .tk-title { flex-basis: calc(100% - 40px); font-size: 15px; font-weight: 500; line-height: 20px; }
   .tk-title-text { white-space: normal; }
   .tk-marks { flex-basis: 100%; max-width: none; flex-wrap: wrap; gap: 3px 12px; padding-left: 36px; font-size: 12.5px; }
+  .tk-row.sub { margin-left: 18px; }
+  .tk-row.sub::before { left: -12px; top: -10px; bottom: auto; height: 30px; }
   .tk-row .tk-folder-mark { background: none; padding: 0; }
   .tk-marks:empty { display: none; }
   .tk-keys { display: none; }

@@ -197,6 +197,9 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     pushToast(text, 'info', { duration: UNDO_MS, action: { label: 'Undo', onClick: () => { void undo() } } })
 
   const find = (id: string) => latest.current.todos.find((todo) => todo.id === id)
+  // A change to a parent or a sub-task moves the others on the bridge (finishing, reopening,
+  // the bin): the list is read again rather than guessed at.
+  const inFamily = (todo: Todo) => !!todo.parentId || !!todo.subtasks?.total
 
   /**
    * Put a task back as it was before a finish or a not-doing: a move back to To do,
@@ -209,6 +212,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
       let saved: Todo | undefined
       if (now.status === 'done' && before.status !== 'done') saved = (await moveBoardTodo(before.id, 'todo')).todo
       if (saved) replace(saved)
+      if (inFamily(before)) void loadBoard()
     } catch (cause) {
       fail(cause, 'The task could not be put back.')
       void loadBoard()
@@ -219,6 +223,8 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     const before = find(todo.id) ?? todo
     if (before.status === 'done' || ticking.has(todo.id)) return
     const ids = new Set(latest.current.todos.map((item) => item.id))
+    // A parent's open sub-tasks are finished with it on the bridge, and reopening it brings them back.
+    const kids = latest.current.todos.filter((item) => item.parentId === todo.id && item.status !== 'done' && !item.deletedAt)
     setTicking((current) => new Set(current).add(todo.id))
     const beat = new Promise((resolve) => setTimeout(resolve, beatMs))
     try {
@@ -226,9 +232,10 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
       replace(saved)
       set((current) => ({ recentDone: [...current.recentDone.filter((item) => item.id !== saved.id), { id: saved.id, completedAt: saved.completedAt ?? new Date().toISOString(), outcome: saved.outcome }] }))
       // A repeating task rolled its next occurrence on the bridge: read it in.
-      const after = rollsOnCompletion(before) ? (await loadBoard()) ?? latest.current.todos : latest.current.todos
+      const after = rollsOnCompletion(before) || inFamily(before) ? (await loadBoard()) ?? latest.current.todos : latest.current.todos
       const next = afterDone(before, ids, after)
-      if (next.kind === 'undo') undoable(`Done: ${quote(before.title)}`, () => putBack(before))
+      const also = kids.length ? `, with ${kids.length} sub-task${kids.length === 1 ? '' : 's'}` : ''
+      if (next.kind === 'undo') undoable(`Done: ${quote(before.title)}${also}`, () => putBack(before))
       else pushToast(next.dueDate ? `Done. The next ${quote(before.title)} is due ${dateLabel(next.dueDate)}.` : `Done: ${quote(before.title)}`, 'info')
     } catch (cause) {
       fail(cause, 'The task could not be completed.')
@@ -241,35 +248,40 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     const before = find(todo.id) ?? todo
     replace({ ...before, status: 'todo', outcome: null, completedAt: null })
     set((current) => ({ recentDone: current.recentDone.filter((item) => item.id !== todo.id) }))
-    try { replace((await moveBoardTodo(todo.id, 'todo')).todo) } catch (cause) {
+    try {
+      replace((await moveBoardTodo(todo.id, 'todo')).todo)
+      if (inFamily(before)) void loadBoard()
+    } catch (cause) {
       replace(before)
       fail(cause, 'The task could not be reopened.')
     }
-  }, [fail, replace, set])
+  }, [fail, loadBoard, replace, set])
 
   const notDoing = useCallback(async (todo: Todo) => {
     const before = find(todo.id) ?? todo
     replace({ ...before, status: 'done', outcome: 'not_doing', completedAt: new Date().toISOString() })
     try {
       replace((await moveBoardTodo(todo.id, 'done', 'not_doing')).todo)
+      if (inFamily(before)) void loadBoard()
       undoable(`Not doing ${quote(before.title)}`, () => putBack(before))
     } catch (cause) {
       replace(before)
       fail(cause, 'The task could not be marked as not doing.')
     }
-  }, [fail, putBack, replace])
+  }, [fail, loadBoard, putBack, replace])
 
   const restore = useCallback(async (todo: Todo) => {
     try {
       const { todo: saved } = await restoreBoardTodo(todo.id)
       replace(saved)
       set((current) => ({ counts: { ...current.counts, deleted: Math.max(0, current.counts.deleted - 1) } }))
+      if (inFamily(saved)) void loadBoard()
       return saved
     } catch (cause) {
       fail(cause, 'The task could not be restored.')
       return null
     }
-  }, [fail, replace, set])
+  }, [fail, loadBoard, replace, set])
 
   const remove = useCallback(async (todo: Todo) => {
     const before = find(todo.id) ?? todo
@@ -277,6 +289,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     try {
       await deleteBoardTodo(todo.id)
       set((current) => ({ counts: { ...current.counts, deleted: current.counts.deleted + 1 } }))
+      if (inFamily(before)) void loadBoard()
       undoable('Moved to the recycle bin', () => restore(before))
     } catch (cause) {
       replace(before)
@@ -300,6 +313,8 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
     try {
       const { todo: saved } = await updateBoardTodo(todo.id, patch)
       if (edits.current.get(todo.id) === seq) replace(saved)
+      // A parent's folder moves its sub-tasks on the bridge: read them again.
+      if ('folderId' in patch && saved.subtasks?.total) void loadBoard()
       return saved
     } catch (cause) {
       if (edits.current.get(todo.id) === seq) {
@@ -314,7 +329,7 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
       else pushError(`The ${fieldName(keys)} was not saved: ${message(cause, 'the bridge refused it')}`)
       return null
     }
-  }, [replace])
+  }, [loadBoard, replace])
 
   /**
    * Mark a sheet row done or snoozed for the owner only, or put it back with null.
@@ -366,12 +381,14 @@ export function useTaskBoard({ onAuthError, now = () => new Date(), beatMs = DON
       const { todo } = await createBoardTodo(fields)
       replace(todo)
       setRevealId(todo.id)
+      // Its parent's count changed on the bridge.
+      if (todo.parentId) void loadBoard()
       return todo
     } catch (cause) {
       fail(cause, 'The task could not be added.')
       return null
     }
-  }, [fail, replace])
+  }, [fail, loadBoard, replace])
 
   const linkIssue = useCallback(async (todo: Todo, url: string | null) => {
     try {
