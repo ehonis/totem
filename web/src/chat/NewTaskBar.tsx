@@ -32,6 +32,8 @@ export interface SubLine {
   /** Mark the chat's task done as the follow-up is added; null when it is the parent, which stays open. */
   done: boolean | null
   onDone: (done: boolean) => void
+  /** A new chat's line: this chat starts on the follow-up, rather than a chat of its own. */
+  startsThisChat?: boolean
 }
 
 const PRIORITY = { 4: 'P1', 3: 'P2', 2: 'P3', 1: 'P4' } as const
@@ -130,7 +132,7 @@ export default function NewTaskBar({ hints, picked, folderId, typedFolder, proje
           )
         })()}
       </span>}
-      <span className="vc-newtask-help">↵ adds it and starts {sub ? 'its' : 'a'} chat</span>
+      <span className="vc-newtask-help">↵ adds it and starts {sub?.startsThisChat ? 'this chat on it' : sub ? 'its chat' : 'a chat'}</span>
       {menu && (
         <DueMenu
           anchor={dueButton.current} now={now} dueDate={due?.dueDate ?? null} dueWhen={due?.dueWhen ?? null} status="todo"

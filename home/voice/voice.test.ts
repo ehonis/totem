@@ -218,6 +218,27 @@ test('the model client streams text and tool calls, and keeps the key out of err
   )
 })
 
+test('the model is asked with thinking off and room to answer, and a server without reasoning_effort is asked again without it', async () => {
+  const { fetch, requests } = fakeModel(() => say('Okay.'))
+  const out = await streamCompletion({ url: 'http://p/v1', model: 'm', messages: [], fetch })
+  assert.equal(out.text, 'Okay.')
+  assert.equal(requests[0].body.reasoning_effort, 'none')
+  assert.ok(requests[0].body.max_tokens >= 1024)
+
+  const old = fakeModel((body) => (body.reasoning_effort ? { status: 422, text: 'Unrecognized request argument supplied: reasoning_effort' } : say('Hi there.')))
+  assert.equal((await streamCompletion({ url: 'http://old/v1', model: 'm', messages: [], fetch: old.fetch })).text, 'Hi there.')
+  assert.equal(old.requests.length, 2)
+  assert.equal(old.requests[1].body.reasoning_effort, undefined)
+  // The refusal is remembered: the next call goes straight to the request without it.
+  assert.equal((await streamCompletion({ url: 'http://old/v1', model: 'm', messages: [], fetch: old.fetch })).text, 'Hi there.')
+  assert.equal(old.requests.length, 3)
+  assert.equal(old.requests[2].body.reasoning_effort, undefined)
+
+  const other = fakeModel(() => ({ status: 400, text: 'bad messages' }))
+  await assert.rejects(streamCompletion({ url: 'http://p/v1', model: 'm', messages: [], fetch: other.fetch }), /400: bad messages/)
+  assert.equal(other.requests.length, 1)
+})
+
 // ---- the tool loop ----------------------------------------------------------------
 
 test('a device command goes through the allowlist to HA and is answered "Okay." in one model call', async () => {
@@ -232,6 +253,18 @@ test('a device command goes through the allowlist to HA and is answered "Okay." 
   assert.match(system, /Bedroom lamp \(light\.bedroom_lamp\)/)
   assert.match(system, /TODAY: Thursday 2026-11-26/)
   assert.doesNotMatch(system, /sensor\.bedroom_temperature|input_text\.totem/, 'only what the lane can switch is listed')
+})
+
+test('a command that worked with a preamble beside it is still "Okay." in one model call', async () => {
+  const preamble = sse([
+    { choices: [{ delta: { content: "I'll turn off the lamp." } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'home_control', arguments: JSON.stringify({ domain: 'light', service: 'turn_off', entity_id: ['light.bedroom_lamp'] }) } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+  ])
+  const { lane, model } = laneWith(() => preamble)
+  const answer = await lane.converse({ text: 'can you turn off the lamp' })
+  assert.equal(answer.speech, SPEECH.ok)
+  assert.equal(model.requests.length, 1)
 })
 
 test('a fact: the tool result goes back to the model, and its one sentence is the answer', async () => {

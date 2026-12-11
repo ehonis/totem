@@ -11,7 +11,7 @@ import {
 } from './draftsShared'
 import { drafts, useDraftState, useMissingUploads, setShownDraft, takeOpenedDraft, openDraft } from './draftsWeb'
 import { placeAfter, stripTyped, type Destination } from './destinations'
-import { createTask, taskHome } from '../work/state'
+import { createTask, followUpTask, taskHome } from '../work/state'
 import type { NewTaskFields } from './newTask'
 import { pushError, pushToast } from '../toast'
 import type { ComposerHandle, FollowUpPayload } from './Composer'
@@ -53,6 +53,9 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   atRef.current = at
 
   const setInput = useCallback((v: string) => drafts.write(keyRef.current, { text: v }, atRef.current), [])
+  // Where the draft on screen is: a draft moved to another task keeps its key, so a
+  // request that finishes later checks both before it moves the draft again.
+  const whereNow = () => `${keyRef.current}|${placeKey(atRef.current.place, !!atRef.current.temporary)}`
 
   // --- New chat --------------------------------------------------------------
   // "New chat" (anywhere) and arriving at a place from a chat or another place show
@@ -137,12 +140,33 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
    */
   const newTask = async (fields: NewTaskFields) => {
     const key = draftKey
+    const where = whereNow()
     const task = await createTask(fields, fields.folderId)
     if (!task) return false
     drafts.write(key, { text: '' }, at)
     // He moved on while it was being added: the task is made, and he stays where he is.
-    if (keyRef.current !== key) { pushToast(`Added “${task.title}” to your tasks.`, 'info'); return true }
+    if (whereNow() !== where) { pushToast(`Added “${task.title}” to your tasks.`, 'info'); return true }
     placeDraft({ taskId: task.ref, projectId: fields.folderId })
+    requestAnimationFrame(() => composer.current?.focus())
+    return true
+  }
+
+  /**
+   * `$sub` in a new chat for a task: the box's words were the follow-up's title. Add it
+   * under the task (todos/service.ts followUp), then this draft starts on the follow-up
+   * instead, files and all; its box is emptied if it still holds the words sent. Moved on
+   * meanwhile (another chat, or this draft to another task), it is added and nothing moves.
+   * False when the bridge refused it: the words stay.
+   */
+  const followUpDraft = async (ref: string, fields: NewTaskFields, opts: { completeOriginal: boolean; parentTitle?: string; text: string }) => {
+    const key = draftKey
+    const place = at
+    const where = whereNow()
+    const made = await followUpTask(ref, fields, { completeOriginal: opts.completeOriginal, parentTitle: opts.parentTitle })
+    if (!made) return false
+    if (whereNow() !== where) { pushToast(`Added “${made.task.title}” under “${made.parent.title}”.`, 'info'); return true }
+    if (drafts.get().drafts[key]?.text === opts.text) drafts.write(key, { text: '' }, place)
+    placeDraft({ taskId: made.task.ref, projectId: made.task.folderId ?? null }, false, key)
     requestAnimationFrame(() => composer.current?.focus())
     return true
   }
@@ -228,7 +252,7 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   const keepEdit = (threadId: string, text: string, files: Attachment[]) => keepEditIn(drafts, threadId, text, files, atRef.current)
 
   return {
-    draftKey, input: rec?.text || '', setInput, askFresh, startIn, startForTask, pickDestination, newTask, takeForSend, fromDraft, onDiscarded,
+    draftKey, input: rec?.text || '', setInput, askFresh, startIn, startForTask, pickDestination, newTask, followUpDraft, takeForSend, fromDraft, onDiscarded,
     onAttachmentsChange, showEditFiles, missingFiles, removeMissing, keepEdit,
   }
 }

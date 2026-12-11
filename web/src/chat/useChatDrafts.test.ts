@@ -23,7 +23,8 @@ vi.mock('./api', () => ({ holdUploads: vi.fn(async () => ({ held: [], missing: [
 vi.mock('../toast', () => ({ pushToast: vi.fn(), pushError: vi.fn() }))
 const createTask = vi.fn()
 const createProject = vi.fn()
-vi.mock('../work/state', () => ({ taskHome: () => null, createTask: (...args: unknown[]) => createTask(...args) }))
+const followUpTask = vi.fn()
+vi.mock('../work/state', () => ({ taskHome: () => null, createTask: (...args: unknown[]) => createTask(...args), followUpTask: (...args: unknown[]) => followUpTask(...args) }))
 
 const { useChatDrafts } = await import('./useChatDrafts')
 const { drafts } = await import('./draftsWeb')
@@ -103,6 +104,50 @@ describe('$task: a task made in the composer', () => {
     expect(await hook().newTask(fields)).toBe(false)
     expect(drafts.get().drafts[home].text).toBe('Renew passport')
     expect(store.startTaskDraft).not.toHaveBeenCalled()
+  })
+})
+
+describe('$sub in a new chat for a task', () => {
+  const fields = { title: 'Send the quote', dueDate: null, dueWhen: null, priority: null, folderId: null }
+  const made = { task: { ref: 'tB', title: 'Send the quote', folderId: null }, parent: { ref: 'tP', title: 'Vendor email' }, wrapped: true }
+  const forTask = () => renderHook(({ task }) => useChatDrafts({
+    activeId: null, active: null, scopeProject: undefined, draftTaskId: task, draftKind: 'regular', setDraftKind: () => {},
+    composer: { current: null }, slot: '', visible: false, editing: false, onEditFiles: () => {},
+  }), { initialProps: { task: 'tA' } })
+
+  it('adds the follow-up under the task and starts this chat on it, its box empty', async () => {
+    fake.threads = []
+    const key = drafts.keyAt({ kind: 'task', id: 'tA' })
+    drafts.write(key, { text: 'Send the quote tomorrow' }, { place: { kind: 'task', id: 'tA' } })
+    followUpTask.mockResolvedValueOnce(made)
+    vi.mocked(store.startTaskDraft).mockClear()
+    const view = forTask()
+    expect(await view.result.current.followUpDraft('tA', fields, { completeOriginal: true, text: 'Send the quote tomorrow' })).toBe(true)
+    expect(followUpTask).toHaveBeenLastCalledWith('tA', fields, { completeOriginal: true, parentTitle: undefined })
+    expect(drafts.get().drafts[key]).toBeUndefined()
+    expect(store.startTaskDraft).toHaveBeenLastCalledWith('tB', null)
+  })
+
+  it('moves nothing when the draft went to another task while it was being added', async () => {
+    fake.threads = []
+    // A second new chat for the task (New chat while one had words) has a key of its own, kept when it moves.
+    drafts.write(drafts.keyAt({ kind: 'task', id: 'tA' }), { text: 'an earlier thought' }, { place: { kind: 'task', id: 'tA' } })
+    const key = drafts.fresh({ kind: 'task', id: 'tA' })
+    const view = forTask()
+    expect(view.result.current.draftKey).toBe(key)
+    view.result.current.setInput('Send the quote')
+    let answer: (v: typeof made) => void = () => {}
+    followUpTask.mockReturnValueOnce(new Promise((r) => { answer = r }))
+    const pending = view.result.current.followUpDraft('tA', fields, { completeOriginal: true, text: 'Send the quote' })
+    // He picks task C in the chats panel meanwhile: the draft goes with him, key and words.
+    view.result.current.startForTask('tC')
+    view.rerender({ task: 'tC' })
+    expect(view.result.current.draftKey).toBe(key)
+    vi.mocked(store.startTaskDraft).mockClear()
+    answer(made)
+    expect(await pending).toBe(true)
+    expect(store.startTaskDraft).not.toHaveBeenCalled()
+    expect(drafts.get().drafts[key]?.text).toBe('Send the quote')
   })
 })
 

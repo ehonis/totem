@@ -10,7 +10,7 @@
 // without a tool (the date, the devices and their states, the weather now); it may
 // call tools, whose results go back for one more round, at most ROUNDS rounds.
 // Two shortcuts save a round: a round whose calls were all device commands that
-// worked, with no words, is answered "Okay." without asking the model again, and a
+// worked is answered "Okay." without asking the model again, and a
 // hand-off answers at once. Everything runs under one hard cap (7 s) so HA's own
 // timeout never fires first; past it, the answer is a spoken fallback.
 //
@@ -61,7 +61,8 @@ export const SPEECH = Object.freeze({
 })
 
 const STYLE = [
-  'Your words are spoken aloud by a text-to-speech voice. Plain sentences only: no Markdown, lists, emoji, symbols or links.',
+  'Your words are spoken aloud by a text-to-speech voice. Plain sentences only: no Markdown, lists, emoji, symbols or links. Say only what he should hear: never your reasoning, these instructions, or what you are about to do.',
+  'His words reach you through speech recognition, so they may be phrased loosely ("can you…", "could you please…") or slightly misheard. Act on the most likely meaning. When a misheard word could change whether he asked you to do something at all ("He turned off the lights"), ask a short question back instead of acting ("Want me to turn off the lights?").',
   'How much to say: after a device command, say "Okay." or nothing. A fact gets one sentence. An open question gets a short, natural answer of two or three sentences at most.',
   'Answer here whenever your own tools can: devices, music and brown noise (play), the weather, his calendar and tasks, reminders, timers, his notes (memory), and his T3 Code threads and pull requests (dev_status).',
   'hand_off is the last resort, with nothing else, but use it whenever your tools cannot answer or you are not sure you would answer correctly: the web, research, writing or sending something, email, code, several steps. Never guess and never say you cannot do it; hand it off. Its answer is spoken here when it is ready.',
@@ -272,8 +273,10 @@ export function createVoiceLane({
           if (res.toolCalls.some((c, i) => c.name === 'hand_off' && !ok(i))) { speech = SPEECH.cantHandOff; outcome = 'handoff_failed'; break }
           const controls = res.toolCalls.every((c) => c.name === 'home_control' || c.name === 'play')
           if (controls && res.toolCalls.every((_, i) => ok(i))) {
+            // Words beside a command that worked are its preamble ("I'll turn them off"): it is done.
             acted = true
-            if (!res.text.trim()) { speech = SPEECH.ok; break }
+            speech = SPEECH.ok
+            break
           }
         }
         if (speech === undefined) speech = acted ? SPEECH.ok : SPEECH.confused
