@@ -308,7 +308,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   const onEditFiles = useCallback((files: Attachment[]) => setQueueEdit((e) => (e ? { ...e, files } : e)), [])
   // What the composer shows: an open chat's own draft, or the new-chat draft its place shows now.
   const {
-    draftKey, input, setInput, askFresh, startIn, startForTask, pickDestination, newTask, takeForSend, fromDraft, onDiscarded,
+    draftKey, input, setInput, askFresh, startIn, startForTask, pickDestination, newTask, followUpDraft, takeForSend, fromDraft, onDiscarded,
     onAttachmentsChange, showEditFiles, missingFiles, removeMissing, keepEdit,
   } = useChatDrafts({
     activeId, active, scopeProject, draftTaskId, draftKind, setDraftKind, composer, visible, editing, onEditFiles,
@@ -663,8 +663,9 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   ) : null
   // A follow-up out of this chat's task (`$sub`, or the strip's Follow-up): a sub-task
   // filed under it (todos/service.ts followUp), then a new chat for the sub-task, whose
-  // agent is told of this one (linkedTaskBlock). Only for a local task in a started chat.
-  const linkedRef = active && !empty && !temporary ? active.taskId || null : null
+  // agent is told of this one (linkedTaskBlock). In a new chat for a task, the new chat
+  // starts on the sub-task instead (followUpDraft). Only for a local task.
+  const linkedRef = temporary ? null : active ? (!empty ? active.taskId || null : null) : visible ? draftTaskId : null
   // Read without loading or polling the task list in a chat with no task.
   const linkedTask = useWork(() => (linkedRef ? findTask(linkedRef) : null), !!linkedRef)
   const linkedParent = useWork(() => (linkedTask?.todo?.parentId ? findTask(linkedTask.todo.parentId) : null), !!linkedRef)
@@ -673,14 +674,16 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   inputNow.current = input
   // A task with parts of its own takes the follow-up under it, and stays open.
   const isParent = !!linkedTask?.todo?.subtasks?.total && !linkedTask.todo.parentId
-  const subtask: SubtaskLine | undefined = linkedTask?.kind === 'local' && active ? {
-    key: active.id,
+  const subtask: SubtaskLine | undefined = linkedTask?.kind === 'local' ? {
+    // A new chat's draft keeps its key when moved to another task: the line is that task's.
+    key: active ? active.id : `${draftKey}|${linkedTask.ref}`,
     title: linkedTask.title,
     parentTitle: isParent ? linkedTask.title : linkedParent?.title ?? null,
     canComplete: !isParent && !linkedTask.done,
     projectId: linkedTask.folderId ?? null,
     repeats: !!linkedTask.todo?.recurrence,
     onCreate: async (fields, { text, ...opts }) => {
+      if (!active) return followUpDraft(linkedTask.ref, fields, { ...opts, text })
       const from = active.id
       const made = await followUpTask(linkedTask.ref, fields, { ...opts, fromThread: from })
       if (!made) return false

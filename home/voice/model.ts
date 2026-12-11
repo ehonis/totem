@@ -16,6 +16,9 @@ export class VoiceModelError extends Error {
   }
 }
 
+// Endpoints and models that refused `reasoning_effort`: asked without it from then on.
+const NO_REASONING_EFFORT = new Set<string>()
+
 /** `…/v1` or a full `…/chat/completions` URL, as the endpoint to POST to. */
 export function completionsUrl(base) {
   const url = String(base || '').trim().replace(/\/+$/, '')
@@ -28,26 +31,38 @@ export function completionsUrl(base) {
  * `toolCalls` is `[{ id, name, arguments }]` with `arguments` still a string.
  * `onText(delta)` sees the words as they come.
  */
-export async function streamCompletion({ url, key, model, messages, tools, signal, fetch: fetchImpl = globalThis.fetch, maxTokens = 300, onText = () => {}, now = () => Date.now() }: { url: string; key?: string; model: string; messages: any[]; tools?: readonly any[]; signal?: AbortSignal; fetch?: typeof globalThis.fetch; maxTokens?: number; onText?: (delta: string) => void; now?: () => number }) {
+export async function streamCompletion({ url, key, model, messages, tools, signal, fetch: fetchImpl = globalThis.fetch, maxTokens = 1024, onText = () => {}, now = () => Date.now() }: { url: string; key?: string; model: string; messages: any[]; tools?: readonly any[]; signal?: AbortSignal; fetch?: typeof globalThis.fetch; maxTokens?: number; onText?: (delta: string) => void; now?: () => number }) {
   const endpoint = completionsUrl(url)
   if (!endpoint) throw new VoiceModelError('the voice model is not set up')
   const scrub = (text) => scrubWith([key], String(text ?? ''))
   const started = now()
+  const refused = `${endpoint} ${model}`
+  const post = (reasoning) => fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...(key ? { authorization: `Bearer ${key}` } : {}) },
+    body: JSON.stringify({ model, messages, stream: true, max_tokens: maxTokens, ...(reasoning ? { reasoning_effort: 'none' } : {}), ...(tools?.length ? { tools, tool_choice: 'auto' } : {}) }),
+    signal,
+  })
   let res
+  let detail = null
   try {
-    res = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...(key ? { authorization: `Bearer ${key}` } : {}) },
-      body: JSON.stringify({ model, messages, stream: true, max_tokens: maxTokens, ...(tools?.length ? { tools, tool_choice: 'auto' } : {}) }),
-      signal,
-    })
+    res = await post(!NO_REASONING_EFFORT.has(refused))
+    if (!res.ok) {
+      detail = await res.text().catch(() => '')
+      // A server that does not take `reasoning_effort` refuses the request; ask it again without.
+      if ((res.status === 400 || res.status === 422) && /reasoning/i.test(detail) && !NO_REASONING_EFFORT.has(refused)) {
+        NO_REASONING_EFFORT.add(refused)
+        res = await post(false)
+        detail = null
+      }
+    }
   } catch (e) {
     if (signal?.aborted) throw signal.reason ?? e
     throw new VoiceModelError(`the voice model did not answer: ${scrub(e?.message || e)}`)
   }
   if (!res.ok) {
-    let detail = ''
-    try { detail = (await res.text()).slice(0, 200) } catch {}
+    if (detail === null) detail = await res.text().catch(() => '')
+    detail = detail.slice(0, 200)
     throw new VoiceModelError(`the voice model answered ${res.status}${detail ? `: ${scrub(detail)}` : ''}`, { status: res.status })
   }
 

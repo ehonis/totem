@@ -10550,10 +10550,9 @@ async function taskFamily(task, threadId = null) {
     list.push({ id: t.id, title: t.title || '' })
     byTask.set(t.taskId, list)
   }
-  return {
-    parent: { id: parent.id, title: parent.title, status: parent.status, outcome: parent.outcome, chats: byTask.get(parent.id) || [] },
-    subtasks: subtasks.map((t) => ({ id: t.id, title: t.title, status: t.status, outcome: t.outcome, chats: byTask.get(t.id) || [] })),
-  }
+  // A part's T3 Code threads (todos/t3-threads.ts) count as chats it was worked on in.
+  const member = (t) => ({ id: t.id, title: t.title, status: t.status, outcome: t.outcome, chats: byTask.get(t.id) || [], t3Threads: t.t3Threads || [] })
+  return { parent: member(parent), subtasks: subtasks.map(member) }
 }
 
 async function chatProjectContext(projectId, driver) {

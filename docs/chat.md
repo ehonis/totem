@@ -2281,8 +2281,8 @@ not a ghost chat); the iPhone app has the rest of the `$` menu but no New task r
 
 #### Follow-ups with `$sub`
 
-In a started chat linked to a local task, `$sub` (also `$subtask`, `$follow`, `$followup`,
-`$next`, from three letters) offers **Follow-up task**, and the
+In a chat linked to a local task, started or new, `$sub` (also `$subtask`, `$follow`, `$followup`,
+`$next`, from three letters) offers **Follow-up task** (first, above a new chat's places), and the
 task strip over the composer has a **Follow-up** button and the + menu "Follow-up task, then
 chat about it" (`subtask` on `Composer`, wired in `ChatView.tsx`). Either turns the box into
 the follow-up's line, read as `$task`'s is (due day, priority; it is filed in the task's
@@ -2298,7 +2298,17 @@ adds the follow-up, ahead of queueing.
 Return calls the follow-up route (`followUpTask` in `web/src/work/state.ts`; docs/tasks.md
 → Sub-tasks), empties this chat's box and starts a new chat for the follow-up in its folder,
 whose task strip names the parent and whose agent is told of the earlier chat (`LINKED
-TASK.`). A refusal keeps the line; leaving the chat meanwhile still adds it and says so. A
+TASK.`). A refusal keeps the line; leaving the chat meanwhile still adds it and says so.
+
+In a new chat for a task (one started from the task, not sent yet), Return adds the follow-up
+the same way and this chat starts on it instead (`followUpDraft` in `useChatDrafts.ts`, as
+`$task` does): its draft moves to the follow-up, files and all, so uploads hold it as they hold
+a `$` move, a file added while it is being added is refused with a word (as on a `$task`
+line, whose move is the same), and the box empties if it still holds the words sent. If he
+moved on meanwhile (another chat, or this draft to another task), it is added and nothing moves. That is how a task whose work
+happened elsewhere (a T3 Code thread, a call) gets its next step before any chat here. The new
+chat's agent is told the family, with each part's chats and T3 Code threads (`familyLines` in
+`chat/task-link.ts`), so it can read what was done. A
 wrapped parent is renamed by the AI within seconds; the web reads the tasks again at 5, 15
 and 40 s to show the name.
 

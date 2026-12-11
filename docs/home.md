@@ -433,7 +433,14 @@ the token nor the model key appears in a response, a log line or the Voice chat.
 ### The fast lane
 
 One direct streaming call to the model (`home/voice/model.ts`), never an agent CLI: a CLI's
-start-up alone is longer than a spoken answer may take. The prompt carries what most
+start-up alone is longer than a spoken answer may take. The call asks for thinking off
+(`reasoning_effort: "none"`; a server whose 400 or 422 names it is asked again without it, and
+from then on) and up to 1,024
+tokens: with thinking on, Haiku spent 200 to 350 hidden tokens a request and, under the old
+300-token cap, often said nothing at all, which came out as "Sorry, I couldn't work that
+out." The prompt also tells it his words come through speech recognition, loosely phrased or
+slightly misheard: act on the likeliest meaning, but ask back when a misheard word could
+change whether he asked for anything at all. The prompt carries what most
 questions need without a tool: the date block every prompt carries, the devices Totem can
 switch (light, switch, scene, script, media player) with their states, the weather now, and
 the room the satellite is in. **The satellite's own parts are not the room's devices**: a
@@ -467,7 +474,7 @@ duration is always bounded), announce, `tts`, automation, `input_*` or button, a
 The allowlist still applies after it.
 
 The loop: at most four model calls. A round whose calls were all device commands that
-worked, with no words, is answered "Okay." without asking the model again; a hand-off
+worked is answered "Okay." without asking the model again; a hand-off
 answers at once. Everything runs under one **7 s cap** so HA's own 8 s never fires first.
 The cap's signal goes into every tool, and a tool that would act (a device command, a task,
 a reminder, a timer, a hand-off) checks it first: one asked after the cap does nothing, so

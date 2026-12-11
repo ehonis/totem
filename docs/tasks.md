@@ -169,10 +169,11 @@ counted as `{ total, done }` (null with none; binned ones are not counted).
   listed (`nestSections` in `web/src/work/subtasks.ts`), else it names its parent where the
   folder goes. The composer's task strip names a sub-task's parent before its title.
 - **From a chat**: `$sub` (also `$follow`, `$next`) or the strip's Follow-up button turns
-  the composer into a follow-up's line (docs/chat.md → Follow-ups with `$sub`).
+  the composer into a follow-up's line, in a started chat or a new one for the task (which
+  then starts on the follow-up; docs/chat.md → Follow-ups with `$sub`).
 - **Agents** set `parentId` on `totem_create_task`/`totem_update_task` (`tasks__*`); null
   takes a task out. A chat linked to a sub-task or a parent is told the family in its
-  `LINKED TASK.` block, with the chats on the parent and on each part, so its agent can read the earlier chat
+  `LINKED TASK.` block, with the chats and T3 Code threads on the parent and on each part, so its agent can read the earlier chat
   (`totem_threads_read`).
 - The iPhone app reads the shared files, so its list keeps a sub-task next to its parent;
   it does not draw the indent, the count or the follow-up line yet.

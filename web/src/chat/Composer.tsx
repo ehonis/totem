@@ -141,16 +141,17 @@ export interface ComposerProps {
    */
   ghost?: { started: boolean; onKeep?: () => void }
   /**
-   * A started chat linked to a local task: `$sub` (or the task strip's Follow-up)
+   * A chat for a local task, started or not: `$sub` (or the task strip's Follow-up)
    * makes the box a follow-up's line, read as `$task` reads it. Enter files it as a
    * sub-task of the chat's task (wrapping that task in a new parent when it has none)
-   * and resolves true once the follow-up's own chat is open.
+   * and resolves true once the follow-up's own chat is open (a new chat's draft moves
+   * to it, files and all).
    */
   subtask?: SubtaskLine
 }
 
 export interface SubtaskLine {
-  /** The chat: another chat on screen makes the box a message again. */
+  /** The chat, or the new chat's draft: another one on screen makes the box a message again. */
   key: string
   /** The chat's task. */
   title: string
@@ -366,6 +367,9 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   valueRef.current = value
   const draftsRef = useRef(drafts)
   draftsRef.current = drafts
+  // A task line about to move this draft to the new task's chat (`$task`, `$sub` in a new
+  // chat) takes no file until it has: the move carries only the files already uploaded.
+  const uploadsHeld = useRef(false)
   // Answers to the agent's questions go by their own path, which reads no chips: files stay in the tray.
   const chipsOff = useRef(false)
   chipsOff.current = !!answering
@@ -375,6 +379,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
    * was (T3 Code's rule: a file always, an image only once there is text to sit in).
    */
   const upload = useCallback((file: Blob, name: string, kind?: 'text', textPreview?: string) => {
+    if (uploadsHeld.current) { pushError(`Adding the task: attach ${name} once its chat opens.`); return }
     if (file.size > maxUploadBytes) { pushError(`${name} is larger than ${Math.round(maxUploadBytes / 1e6)} MB`); return }
     const key = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const isImage = /^image\//.test(file.type)
@@ -604,8 +609,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const matches: ChatCommand[] = query && !ghostOnly ? rankCommands(catalog, query.prefix, query.term, alone) : []
   // `$` in a chat not started yet: where it goes and which task it is for, before the `$` skills.
   const dollar = !!query && query.prefix === '$' && !!destinations && !ghostOnly
-  // `$sub` in a started chat with a local task: a follow-up under it.
-  const subRow = !!query && query.prefix === '$' && canSub && !destinations && !ghostOnly && wantsSub(query.term)
+  // `$sub` in a chat for a local task, started or not: a follow-up under it, first in the menu.
+  const subRow = !!query && query.prefix === '$' && canSub && !ghostOnly && wantsSub(query.term)
   const work = useSyncExternalStore(dollar ? subscribeWork : noSubscribe, getWork, getWork)
   const providers = useChat((s) => s.providers) || NO_PROVIDERS
   const catalogs = useChat((s) => s.models) || NO_CATALOGS
@@ -737,8 +742,11 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     const read = readTask(taskIgnore)
     return taskDue && read.fields ? { ...read, fields: { ...read.fields, ...taskDue } } : read
   }, [inTask, value, projects, taskIgnore, taskDue, taskProject]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A follow-up moves no files: they stay with this chat's draft.
-  const taskHeld = (inSub ? '' : placeHeld) || (taskBusy ? 'Adding the task' : '')
+  // A follow-up out of a started chat moves no files: they stay with this chat's draft.
+  // Out of a new chat it moves the draft, files and all, so uploads hold it as `$task`'s.
+  const movesDraft = !inSub || !!destinations
+  const taskHeld = (movesDraft ? placeHeld : '') || (taskBusy ? 'Adding the task' : '')
+  uploadsHeld.current = taskBusy && movesDraft
   const taskReady = !!task?.fields && !taskHeld
 
   function startTask() {
@@ -781,7 +789,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   async function submitTask() {
     if (!task?.fields) return
     if (inSub ? !subtask : !destinations?.onNewTask) return
-    if (taskHeld) { if (placeHeld && !inSub) pushError(`${placeHeld}, then add the task.`); return }
+    if (taskHeld) { if (placeHeld && movesDraft) pushError(`${placeHeld}, then add the task.`); return }
     setTaskBusy(true)
     try {
       const made = inSub
@@ -917,7 +925,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                       <span className="vc-cmd-icon"><TI icon={IconSubtask} size={16} /></span>
                       <span className="vc-cmd-text">
                         <span className="vc-cmd-place">Follow-up task</span>
-                        <span className="vc-cmd-desc">{subtask?.parentTitle ? `Another part of “${subtask.parentTitle}”, with its own chat` : `A sub-task beside “${subtask?.title}”, with its own chat`}</span>
+                        <span className="vc-cmd-desc">{`${subtask?.parentTitle ? `Another part of “${subtask.parentTitle}”` : `A sub-task beside “${subtask?.title}”`}${destinations ? ', and this chat starts on it' : ', with its own chat'}`}</span>
                       </span>
                     </>
                   ) : it.kind === 'dest' ? (
@@ -948,7 +956,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
           <NewTaskBar hints={task?.parsed.hints ?? []} picked={taskDue} folderId={task?.fields?.folderId ?? taskProject}
             typedFolder={!!task?.parsed.folderId} projects={projects} now={new Date()} busy={taskBusy}
             onIgnore={(k) => setTaskIgnore((list) => [...list, k])} onPick={pickTaskDue} onMenuClosed={focusBox} onLeave={leaveTask}
-            sub={inSub && subtask ? { of: subtask.title, parent: subtask.parentTitle, name: subName, onName: setSubName, done: subtask.canComplete ? subDone : null, onDone: setSubDone } : undefined} />
+            sub={inSub && subtask ? { of: subtask.title, parent: subtask.parentTitle, name: subName, onName: setSubName, done: subtask.canComplete ? subDone : null, onDone: setSubDone, startsThisChat: !!destinations } : undefined} />
         )}
         {tray.length > 0 && (
           <div className="vc-tray">
@@ -1030,7 +1038,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                     {allowCommands && (catalog.length > 0 || destinations) && <div className="vc-menu-sep" />}
                     {canSub && !inTask && (
                       <button type="button" role="menuitem" onClick={() => { setMenu(false); startSub() }}>
-                        <TI icon={IconSubtask} size={17} /><span>Follow-up task, then chat about it</span>
+                        <TI icon={IconSubtask} size={17} /><span>{destinations ? 'Follow-up task, and start this chat on it' : 'Follow-up task, then chat about it'}</span>
                       </button>
                     )}
                     {canMakeTask && !inTask && (
@@ -1100,7 +1108,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
                   </button>
                 ) : inTask ? (
                   <button type="button" className="vc-send" onClick={() => void submitTask()} disabled={!taskReady}
-                    aria-label={inSub ? 'Add the follow-up and start its chat' : 'Add the task and start a chat'} title={taskHeld || (inSub ? 'Add the follow-up and start a chat for it' : 'Add the task and start a chat for it')}>
+                    aria-label={inSub ? (destinations ? 'Add the follow-up and start this chat on it' : 'Add the follow-up and start its chat') : 'Add the task and start a chat'} title={taskHeld || (inSub ? (destinations ? 'Add the follow-up and start this chat on it' : 'Add the follow-up and start a chat for it') : 'Add the task and start a chat for it')}>
                     {uploading || taskBusy ? <TI icon={IconLoader2} size={18} className="vc-spin" /> : <TI icon={IconCheck} size={18} stroke={2.25} />}
                   </button>
                 ) : followUps && hasContent ? (

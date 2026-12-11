@@ -127,3 +127,20 @@ test('a linked sub-task names its parent and the other parts with their chats', 
   assert.match(parent, /It has sub-tasks: "Set up auth"/)
   assert.equal(linkedTaskBlock({ task, family: null }).includes('part of'), false)
 })
+
+test('a part worked on in T3 Code names its threads, and says how to read them', () => {
+  const task = { id: 'b', title: 'Reply to the vendor', status: 'todo', priority: 1, parentId: 'p' }
+  const family = {
+    parent: { id: 'p', title: 'Vendor email', status: 'todo', chats: [], t3Threads: [] },
+    subtasks: [
+      { id: 'a', title: 'Follow up with Dana', status: 'done', chats: [], t3Threads: [{ environmentId: 'env-1', threadId: 'th-9', title: 'Draft the email' }] },
+      { id: 'b', title: 'Reply to the vendor', status: 'todo', chats: [], t3Threads: [] },
+    ],
+  }
+  const block = linkedTaskBlock({ task, family })
+  assert.match(block, /"Follow up with Dana" \(id a, done; worked on in T3 Code thread "Draft the email" \(environment env-1, thread th-9\)\)/)
+  assert.match(block, /totem_threads_read, or a T3 Code thread with the T3 Code tools,/)
+  const plain = linkedTaskBlock({ task, family: { ...family, subtasks: family.subtasks.map((t) => ({ ...t, t3Threads: [], chats: t.id === 'a' ? [{ id: 'c1', title: 'Chat' }] : [] })) } })
+  assert.doesNotMatch(plain, /T3 Code/)
+  assert.match(plain, /totem_threads_read instead/)
+})

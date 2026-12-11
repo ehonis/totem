@@ -5,8 +5,8 @@ import type { Editor } from '@tiptap/core'
 import type { Project } from './types'
 import type { ComposerHandle, SubtaskLine } from './Composer'
 
-// `$sub` in a started chat linked to a local task: the box becomes a follow-up's line,
-// and Enter hands it to the chat view, which files it under the chat's task.
+// `$sub` in a chat linked to a local task, started or new: the box becomes a follow-up's
+// line, and Enter hands it to the chat view, which files it under the chat's task.
 
 const projects = [
   { id: 'lp', name: 'Work - Acme', instructions: '', createdAt: 0, updatedAt: 2 },
@@ -33,9 +33,11 @@ const line = (over: Partial<SubtaskLine> = {}): SubtaskLine => ({
   onCreate: vi.fn(async () => true), ...over,
 })
 
-function Harness({ subtask, onSend = () => {}, busy = false, handle }: { subtask?: SubtaskLine; onSend?: () => void; busy?: boolean; handle?: React.Ref<ComposerHandle> }) {
+type Destinations = NonNullable<React.ComponentProps<typeof Composer>['destinations']>
+
+function Harness({ subtask, onSend = () => {}, busy = false, handle, destinations }: { subtask?: SubtaskLine; onSend?: () => void; busy?: boolean; handle?: React.Ref<ComposerHandle>; destinations?: Destinations }) {
   const [value, setValue] = useState('')
-  return <Composer ref={handle} value={value} onChange={setValue} onSend={onSend} onStop={() => {}} busy={busy} subtask={subtask} />
+  return <Composer ref={handle} value={value} onChange={setValue} onSend={onSend} onStop={() => {}} busy={busy} subtask={subtask} destinations={destinations} />
 }
 
 const type = async (text: string) => {
@@ -141,6 +143,42 @@ describe('composer $sub', () => {
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
     expect(sub.onCreate).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('New follow-up task')).toBeTruthy()
+  })
+
+  it('works in a new chat for a task too, first among the places, and moves nothing until Enter', async () => {
+    const sub = line({ key: 'new:draft-1' })
+    const destinations: Destinations = { projectId: 'harbor', taskId: 't-1', onPick: vi.fn(), onNewTask: vi.fn(async () => true), draftKey: 'new:draft-1' }
+    const onSend = vi.fn()
+    render(<Harness subtask={sub} destinations={destinations} onSend={onSend} />)
+    const box = await type('$sub')
+    expect(screen.getAllByRole('option')[0].textContent).toContain('Follow-up task')
+    expect(screen.getAllByRole('option')[0].textContent).toContain('and this chat starts on it')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(destinations.onPick).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Add the follow-up and start this chat on it')).toBeTruthy()
+    expect(screen.getByLabelText('New follow-up task').textContent).toContain('Done: Fix token refresh')
+    await type('Reply to the vendor tomorrow')
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+    expect(onSend).not.toHaveBeenCalled()
+    expect(destinations.onNewTask).not.toHaveBeenCalled()
+    expect(sub.onCreate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Reply to the vendor', folderId: 'harbor' }), { completeOriginal: true, parentTitle: undefined, text: 'Reply to the vendor tomorrow' })
+    expect(screen.queryByLabelText('New follow-up task')).toBeNull()
+  })
+
+  it('takes no file while the follow-up is moving a new chat’s draft', async () => {
+    let answer: (v: boolean) => void = () => {}
+    const sub = line({ key: 'new:draft-1', onCreate: vi.fn(() => new Promise<boolean>((r) => { answer = r })) })
+    const destinations: Destinations = { projectId: 'harbor', taskId: 't-1', onPick: vi.fn(), draftKey: 'new:draft-1' }
+    const handle = createRef<ComposerHandle>()
+    render(<Harness subtask={sub} destinations={destinations} handle={handle} />)
+    await type('')
+    act(() => { handle.current!.startFollowUp() })
+    const box = await type('Call the bank')
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+    expect(sub.onCreate).toHaveBeenCalledTimes(1)
+    act(() => { handle.current!.addFiles([new File(['x'], 'statement.pdf', { type: 'application/pdf' })]) })
+    expect(screen.queryByText('statement.pdf')).toBeNull()
+    await act(async () => { answer(true) })
   })
 
   it('offers nothing in a chat with no local task', async () => {

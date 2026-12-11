@@ -16,7 +16,8 @@ import './work.css'
 // chat's top right, TaskCard.tsx, or opens it as a sheet on a phone), its folder
 // and due day, Mark done, and the link to change or drop it. On a new chat started
 // from a task it says so, with × to start a plain chat instead. A sub-task names its
-// parent before its title, and Follow-up opens the composer's line for the next part.
+// parent before its title, and Follow-up opens the composer's line for the next part
+// (in a new chat too: the chat then starts on that part).
 
 interface Props {
   /** The open chat, once it has messages. */
@@ -25,9 +26,13 @@ interface Props {
   draftTaskId: string | null
   /** The chat's project, where a task made from the picker is filed. */
   projectId: string | null
-  /** Turns the composer into a follow-up's line (Composer `subtask`); only for a local task in a started chat. */
+  /** Turns the composer into a follow-up's line (Composer `subtask`); only for a local task. */
   onFollowUp?: () => void
 }
+
+const followUpTitle = (started: boolean, parent?: string) => started
+  ? (parent ? `Add another part of “${parent}” and start its chat ($sub)` : 'Add what comes next as a sub-task and start its chat ($sub)')
+  : (parent ? `Add another part of “${parent}” and start this chat on it ($sub)` : 'Add what comes next as a sub-task and start this chat on it ($sub)')
 
 /** Nothing (and no task reads) unless the chat has a task. */
 export default function TaskBar(props: Props) {
@@ -58,8 +63,8 @@ function TaskStrip({ thread, projectId, onFollowUp, taskRef: ref }: Props & { ta
       </button>
       {task && <FolderChip folderId={task.folderId} short className="wk-taskbar-folder" />}
       {due && <span className={`wk-due ${due.tone}`}>{due.text}</span>}
-      {thread && onFollowUp && task?.kind === 'local' && (
-        <button type="button" className="wk-taskbar-btn" onClick={onFollowUp} title={parent ? `Add another part of “${parent.title}” and start its chat ($sub)` : 'Add what comes next as a sub-task and start its chat ($sub)'}>
+      {onFollowUp && task?.kind === 'local' && (
+        <button type="button" className="wk-taskbar-btn" onClick={onFollowUp} title={followUpTitle(!!thread, parent?.title)}>
           <TI icon={IconSubtask} size={14} />Follow-up
         </button>
       )}
