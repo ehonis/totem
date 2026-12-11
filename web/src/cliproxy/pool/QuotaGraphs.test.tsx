@@ -189,3 +189,13 @@ it('lists each seat\'s usable, weekly and 5-hour levels on the combined chart', 
     clock.mockRestore()
   }
 })
+
+it('keeps the view picker when no seat has a 5-hour limit', async () => {
+  const weeklyOnly = [{ ...accounts[0], meters: [accounts[0].meters[1]] }] as ProxyAccount[]
+  vi.mocked(getProxyHistory).mockResolvedValueOnce({ supported: true, samples: [
+    { t: now - 3600_000, accountId: weeklyOnly[0].id, provider: 'claude', source: 'active', windows: { seven_day: { used: 50, resetAtMs: now + 3 * 86400_000, windowMinutes: 10080 } } },
+  ] } as never)
+  render(<QuotaGraphs accounts={weeklyOnly} onAuthError={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Weekly' }))
+  expect(await screen.findByRole('article', { name: 'Claude pool' })).toBeTruthy()
+})

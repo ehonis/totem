@@ -117,7 +117,7 @@ export function providerPoolCards({
       ratios: [{ type, ratio: linked.ratio }],
       fable: fable && display(fable),
     };
-  }).filter((card) => card.model.accountCount > 0);
+  }).filter((card) => card.model.accountCount > 0 || card.weekly.accountCount > 0);
 }
 
 /** The provider cards, or one card adding them together when `together` and there are two. */

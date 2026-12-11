@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { poolInputsFor } from './poolInputs'
+import { lacksFiveHourWindow, poolInputsFor } from './poolInputs'
+import { providerPoolCards } from './poolCards'
+import { FORECAST_DEFAULTS } from './poolSettings'
 import { buildLinkedPoolModels } from './poolLinked'
 import { buildPoolModel } from './poolModel'
 import type { ProxyAccount, ProxyHistorySample } from '../api'
@@ -184,5 +186,62 @@ describe('Totem quota graph inputs', () => {
     expect(linked.fiveHour.burnPerHour).toBeGreaterThan(0)
     expect(linked.weekly.current).toBe(88)
     expect(linked.weekly.recorded[0].v).toBe(92)
+  })
+
+  describe('a plan with no 5-hour limit', () => {
+    const week = { used: 40, resetAtMs: reset + 48 * HOUR_MS, windowMinutes: 10080 }
+    const five = { used: 10, resetAtMs: reset, windowMinutes: 300 }
+    const sample = (accountId: string, source: 'active' | 'passive', t: number, withFive: boolean, provider = 'claude'): ProxyHistorySample => ({
+      t, accountId, provider, source, windows: withFive ? { five_hour: five, seven_day: week } : { seven_day: week },
+    } as ProxyHistorySample)
+    const big = account({ id: 'claude:proxy:big', plan: 'Max 20x', planSize: 20 })
+    const small = account({ id: 'claude:proxy:small' })
+
+    it('is read from the latest usage check, not from request headers', () => {
+      expect(lacksFiveHourWindow('claude', [sample(big.id, 'active', now - HOUR_MS, false)])).toBe(true)
+      expect(lacksFiveHourWindow('claude', [sample(big.id, 'active', now - 2 * HOUR_MS, true), sample(big.id, 'active', now - HOUR_MS, false)])).toBe(true)
+      expect(lacksFiveHourWindow('claude', [sample(big.id, 'active', now - 2 * HOUR_MS, false), sample(big.id, 'active', now - HOUR_MS, true)])).toBe(false)
+      expect(lacksFiveHourWindow('claude', [sample(big.id, 'passive', now - HOUR_MS, false)])).toBe(false)
+      expect(lacksFiveHourWindow('claude', [])).toBe(false)
+      expect(lacksFiveHourWindow('codex', [sample('codex:proxy:c', 'active', now - HOUR_MS, false, 'codex')])).toBe(false)
+      expect(lacksFiveHourWindow('antigravity', [sample('antigravity:proxy:g', 'active', now - HOUR_MS, false, 'antigravity')])).toBe(false)
+    })
+
+    it('counts its weekly spending in the forecast pace', () => {
+      const weekOnly = (t: number, used: number) => ({ t, accountId: big.id, provider: 'claude', source: 'active', windows: { seven_day: { used, resetAtMs: reset + 48 * HOUR_MS, windowMinutes: 10080 } } }) as ProxyHistorySample
+      const idle = (t: number) => ({ t, accountId: small.id, provider: 'claude', source: 'active', windows: { five_hour: { used: 0, resetAtMs: null, windowMinutes: 300 }, seven_day: { used: 100, resetAtMs: reset + 72 * HOUR_MS, windowMinutes: 10080 } } }) as ProxyHistorySample
+      const history = [0, 1, 2, 3].flatMap((h) => [weekOnly(now - (3 - h) * HOUR_MS, 10 + 5 * h), idle(now - (3 - h) * HOUR_MS)])
+      const live = account({ id: big.id, plan: 'Max 20x', meters: [{ key: 'weekly_all:', remainingPct: 75, windowMinutes: 10080, resetsAt: reset + 48 * HOUR_MS }] })
+      const capped = account({ id: small.id, meters: [{ key: 'session:', remainingPct: 100, windowMinutes: 300 }, { key: 'weekly_all:', remainingPct: 0, windowMinutes: 10080, resetsAt: reset + 72 * HOUR_MS }] })
+      const linked = buildLinkedPoolModels(
+        poolInputsFor('claude', [live, capped], history, 'weekly'),
+        poolInputsFor('claude', [live, capped], history, 'five-hour'),
+        { now, burnWindowHours: 3, futureFactor: 1, recordedFromMs: now - 4 * HOUR_MS, projectToMs: now + 4 * HOUR_MS },
+      )
+      // 5 points an hour of the Max 20x seat, which is 100% of this pool.
+      expect(linked.weekly.burnPerHour).toBeCloseTo(5, 0)
+      expect(linked.weekly.projected.find((p) => p.t === now + 2 * HOUR_MS)?.v).toBeCloseTo(65, 0)
+    })
+
+    it('leaves the account out of the 5-hour pool, where the Max 5x alone is then 100%, and keeps it in the weekly one', () => {
+      const history = [
+        sample(big.id, 'active', now - HOUR_MS, false),
+        sample(big.id, 'passive', now - HOUR_MS / 2, true),
+        sample(small.id, 'active', now - HOUR_MS, true),
+      ]
+      expect(poolInputsFor('claude', [big, small], history, 'weekly')).toHaveLength(2)
+      const fiveInputs = poolInputsFor('claude', [big, small], history, 'five-hour')
+      expect(fiveInputs).toHaveLength(1)
+      const cards = providerPoolCards({
+        accounts: [big, small],
+        samples: history,
+        now,
+        settings: { ...FORECAST_DEFAULTS, window: 'five-hour' },
+        range: { startMs: now - 6 * HOUR_MS, endMs: now + 6 * HOUR_MS },
+      })
+      const claude = cards.find((c) => c.type === 'claude')!
+      expect(claude.model.capacity).toBe(100)
+      expect(claude.weekly.capacity).toBe(150)
+    })
   })
 })
