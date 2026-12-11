@@ -97,7 +97,7 @@ export function windowCommand(cmd: WindowCmd, args?: Record<string, unknown>): P
  * above everything on macOS. Anything you can click inside them (buttons,
  * links, fields) still clicks.
  */
-const DRAG_REGIONS = '.sh-rail, .sh-panel-head, .sh-mbar, .vc-top, .vc-art-head, .vt-top, .app.shell > .main, .app.shell, .auth-shell'
+const DRAG_REGIONS = '.sh-rail, .sh-panel-head, .sh-mbar, .vc-top, .vc-art-head, .vt-top, .term-tabs, .term-tabs-scroll, .app.shell > .main, .app.shell, .auth-shell'
 const INTERACTIVE = 'button, a, input, select, textarea, label, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="menuitem"], [role="tab"], [tabindex]:not([tabindex="-1"])'
 
 /** The element a press lands on moves the window when it is a drag region itself or plain content inside one. */
