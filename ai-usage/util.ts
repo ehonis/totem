@@ -40,7 +40,7 @@ export function pct(value) {
   if (value === null || value === undefined) return null;
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
-  // Round to 1dp: Cursor reports raw ratios like 37.56666666666666.
+  // Round to 1dp: Grok Build reports raw ratios like 37.56666666666666.
   return Math.round(Math.min(100, Math.max(0, n)) * 10) / 10;
 }
 

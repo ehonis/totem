@@ -6,7 +6,7 @@
 //   live     — Claude Code reads stream-json on stdin for the whole run, so the
 //              message goes straight into the running turn (`priority: "now"`
 //              cuts off the tool in flight). The streamer registers `deliver`.
-//   restart  — Codex, Cursor and OpenCode run one turn per process with stdin
+//   restart  — Codex, Grok Build and OpenCode run one turn per process with stdin
 //              closed. The run kills the attempt and resumes the same session
 //              with the steer as the next message (`interrupt`).
 //

@@ -4,7 +4,7 @@
 //
 // A healthy Claude account first (signed in, not out of usage), the chosen one before
 // the rest, on Opus (Sonnet when Opus is spent); else Codex on its own default model;
-// else a Claude account that looks unwell; Cursor and OpenCode never. Every one runs
+// else a Claude account that looks unwell; Grok Build and OpenCode never. Every one runs
 // at Full access like any chat (docs/home.md → Voice).
 
 /** The model a voice hand-off runs on: the strongest Claude, and Sonnet once its Opus allowance is spent. */

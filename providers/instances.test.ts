@@ -22,7 +22,7 @@ import {
 
 const DRIVERS = ['cursor', 'codex', 'claude', 'opencode']
 const DEFS = {
-  cursor: { name: 'Cursor', cli: 'cursor-agent', authPaths: ['/home/x/.config/cursor/auth.json'] },
+  cursor: { name: 'Grok Build', cli: 'cursor-agent', authPaths: ['/home/x/.config/cursor/auth.json'] },
   codex: { name: 'Codex', cli: 'codex', authPaths: [] },
   claude: { name: 'Claude Code', cli: 'claude', authPaths: [] },
   opencode: { name: 'OpenCode', cli: 'opencode', authPaths: [] },

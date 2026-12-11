@@ -109,7 +109,7 @@ function AccountRow({ account, saving, onPatch }: { account: Account; saving: bo
 }
 
 // Manually point at a profile auto-discovery doesn't find (a Claude/Codex home
-// outside ~, a second Cursor login). Cursor takes its auth.json; the rest take
+// outside ~, a second Grok Build login). Grok Build takes its auth.json; the rest take
 // the profile directory.
 const PATH_HINT: Record<string, string> = {
   claude: '~/.t3-something (or the dir holding .credentials.json)',
@@ -159,7 +159,7 @@ function AddAccountForm({ backend, saving, onPatch }: { backend: string; saving:
   )
 }
 
-// One service (Claude / Codex / Cursor): its card title, subscription facts the
+// One service (Claude / Codex / Grok Build): its card title, subscription facts the
 // vendor doesn't publish, and the profiles polled underneath it.
 function BackendCard({ backend, saving, onPatch }: { backend: Backend; saving: boolean; onPatch: (patch: any) => void }) {
   const patchProvider = (patch: any) => onPatch({ providers: { [backend.id]: patch } })
@@ -318,12 +318,12 @@ export default function AiUsageSettings({ onAuthError, onChanged }: { onAuthErro
           </em>
         </label>
         <label className="usage-set-field">
-          <span>Cursor quota polling</span>
+          <span>Grok Build quota polling</span>
           <button
             type="button"
             role="switch"
             aria-checked={Boolean(data.cursorUsage)}
-            aria-label="Cursor quota polling"
+            aria-label="Grok Build quota polling"
             disabled={saving || data.cursorUsageFromEnv}
             className={`switch ${data.cursorUsage ? 'on' : ''}`}
             onClick={() => patch({ cursorUsage: !data.cursorUsage })}
@@ -333,7 +333,7 @@ export default function AiUsageSettings({ onAuthError, onChanged }: { onAuthErro
           <em className="muted">
             {data.cursorUsageFromEnv
               ? 'Set by AI_USAGE_CURSOR on the server.'
-              : 'Uses Cursor\'s private usage endpoint with the token cursor-agent stores. Off unless you turn it on.'}
+              : 'Uses Grok Build\'s private usage endpoint with the token cursor-agent stores. Off unless you turn it on.'}
           </em>
         </label>
       </div>

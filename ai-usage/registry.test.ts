@@ -1,7 +1,7 @@
 // Run with: node --test ai-usage/registry.test.ts
 //
 // Claude quota polling uses Claude Code's built-in OAuth client and writes its
-// rotated token back; Cursor polling calls Cursor's private usage endpoint. A fresh
+// rotated token back; Grok Build polling calls Grok Build's private usage endpoint. A fresh
 // install must do neither until asked; an install that already had them keeps them.
 import test from 'node:test'
 import assert from 'node:assert/strict'

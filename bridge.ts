@@ -402,8 +402,8 @@ const {
   NEWS_AI_QUERY = 'artificial intelligence when:1d',
   NEWS_WORLD_QUERY = 'world news when:1d',
   NEWS_MAX_ITEMS = '5',
-  // Usage tab: billing facts the box can't read locally (Cursor plan, and the
-  // subscription renewal dates that Claude/Cursor don't store on disk). Codex's
+  // Usage tab: billing facts the box can't read locally (Grok Build plan, and the
+  // subscription renewal dates that Claude/Grok Build don't store on disk). Codex's
   // plan + renewal come straight from its auth token, so it needs no override.
   CURSOR_PLAN = 'Pro',
   CLAUDE_SUB_RENEWS_AT = '',
@@ -571,9 +571,9 @@ const FALLBACK_PROVIDER = 'opencode'
 const PROVIDER_DEFS = {
   cursor: {
     id: 'cursor',
-    name: 'Cursor',
+    name: 'Grok Build',
     cli: 'cursor-agent',
-    description: 'Cursor Agent CLI. Streams web chat tokens and exposes Cursor model selection.',
+    description: 'Grok Build CLI. Streams web chat tokens and exposes Grok Build model selection.',
     authCommand: 'cursor-agent login',
     statusCommand: 'cursor-agent status',
     statusArgs: ['status'],
@@ -993,7 +993,7 @@ function normalizeProviderModels(value) {
 
 // Strip param brackets and whitespace from a model spec, leaving a bare model id
 // (e.g. "composer-2.5[fast=true]" -> "composer-2.5"). Used for the non-Cursor CLIs
-// whose --model/-m flags take a plain id with no Cursor-style parameters.
+// whose --model/-m flags take a plain id with none of Grok Build's bracket parameters.
 function bareModelId(spec) {
   return String(spec || '').trim().split('[')[0].trim()
 }
@@ -3337,7 +3337,7 @@ function extractAssistantText(event) {
 function normalizeCursorModelSpec(model, fallback = null) {
   const spec = String(model || '').trim()
   if (!spec) return fallback
-  // Cursor model ids are simple tokens; parameter overrides use the documented
+  // Grok Build model ids are simple tokens; parameter overrides use the documented
   // bracket form, e.g. composer-2.5[fast=true].
   if (spec.length > 180 || !/^[A-Za-z0-9._:-]+(?:\[[A-Za-z0-9_=,.:/-]+\])?$/.test(spec)) {
     throw new Error('invalid cursor model')
@@ -3351,7 +3351,7 @@ function normalizeCursorModelSpec(model, fallback = null) {
 function spawnCursorStream(text, { label = 'request', onActivity, onTool, onText, onSession, signal, cursorModel, access = null, instance, resume, browser = null, timeoutMs = TIMEOUT }: any = {}) {
   const account = instance || instanceFor('cursor')
   return new Promise<any>((resolve) => {
-    // --force lets Cursor run commands without asking. A Supervised chat goes
+    // --force lets Grok Build run commands without asking. A Supervised chat goes
     // without it, so commands are refused.
     const args = ['-p', '--output-format', 'stream-json', '--stream-partial-output', ...(access === 'supervised' ? [] : ['--force']), text]
     if (cursorModel) args.splice(args.length - 1, 0, '--model', cursorModel)
@@ -4440,7 +4440,7 @@ const SKILLS_DIR = process.env.SKILLS_DIR || join(HERE, 'data', 'skills')
 const SKILL_SEED_DIR = join(HERE, 'skills', 'seeds')
 
 const skillStore = createSkillStore({ dir: SKILLS_DIR, seedDir: SKILL_SEED_DIR, log })
-// The owner's Claude Code / Codex / Cursor skills, read-only, so chat can cite them
+// The owner's Claude Code / Codex / Grok Build skills, read-only, so chat can cite them
 // (skills/agent-skills.ts). Totem's own skills win a name both use.
 const agentSkills = createAgentSkillCatalog({ roots: defaultSkillRoots({ cwd: AGENT_CWD }), log })
 
@@ -4524,7 +4524,7 @@ const variablesForSkill = (id) => [...SKILL_VAR_NAMES, ...(SKILL_CONTEXT_VARS[id
 // diff; applying it only fills the textarea, and Save is still Save.
 // ---------------------------------------------------------------------------
 
-// Only providers that can be made read-only. Cursor and OpenCode expose no
+// Only providers that can be made read-only. Grok Build and OpenCode expose no
 // equivalent, and "pick any model" is not worth handing a shell to a model that
 // has just been fed a document full of orders.
 const REVISE_PROVIDERS = ['codex', 'claude']
@@ -6079,7 +6079,7 @@ async function buildGithubRepos({ refresh = false } = {}) {
 }
 
 // ---- AI usage ------------------------------------------------------------
-// Discovers every Claude/Codex/Cursor profile on this box and polls each vendor's
+// Discovers every Claude/Codex/Grok Build profile on this box and polls each vendor's
 // real rate-limit endpoint, in this process. Idle cadence is ~90s; a live
 // dashboard stream flips it to 15s; a Totem agent turn refreshes that backend
 // immediately (plus one follow-up, because vendors lag the spend).
@@ -6090,7 +6090,7 @@ const aiUsage: any = new AiUsagePoller({
 
 /**
  * Tell the quota poller that this provider just ran. Fire-and-forget: the
- * agent reply must not wait on Cursor/Claude/Codex usage APIs. OpenCode is
+ * agent reply must not wait on Grok Build/Claude/Codex usage APIs. OpenCode is
  * unmetered and `noteProviderUse` no-ops it.
  *
  * Declared next to the poller rather than inside `runAgent` so every agent
@@ -6219,7 +6219,7 @@ async function buildAiUsageSettings() {
             backend: a.backend,
             label: a.label,
             displayName: a.displayName,
-            // Claude/Codex profiles are a directory; Cursor's is the auth file.
+            // Claude/Codex profiles are a directory; Grok Build's is the auth file.
             path: a.source === 'cliproxy' ? 'CLIProxy' : (a.home || a.authFile || '').replace(HOME, '~'),
             discovered: a.discovered !== false,
             hidden: a.hidden,
@@ -6343,7 +6343,7 @@ async function updateAiUsageSettings(patch: any = {}) {
     if (!dir) throw new Error('profile path is required')
     if (name.includes(':')) throw new Error('name cannot contain ":"')
     const accounts = (config.accounts ?? []).filter((a) => !(a.backend === backend && a.label === name))
-    // Cursor keeps its token in a single auth.json; the others take a home dir.
+    // Grok Build keeps its token in a single auth.json; the others take a home dir.
     accounts.push({ backend, label: name, ...(backend === 'cursor' ? { authFile: dir } : { home: dir }) })
     config.accounts = accounts
   }
@@ -7998,7 +7998,7 @@ async function syncCursorMcp(manifest, instance = instanceFor('cursor')) {
   const mcpServers = { ...(cfg.mcpServers || cfg.servers || {}) }
   for (const [id, server] of Object.entries(manifest.servers || {})) {
     mcpServers[id] = cursorServerConfig(server)
-    // Cursor gives MCP servers only a handful of environment variables, so a chat
+    // Grok Build gives MCP servers only a handful of environment variables, so a chat
     // run's browser token (TOTEM_BROWSER_TOKEN) reaches the gateway only by
     // interpolation. Outside a run it interpolates to nothing.
     if (id === GATEWAY_ID) mcpServers[id].env = { ...(mcpServers[id].env || {}), TOTEM_BROWSER_TOKEN: '${env:TOTEM_BROWSER_TOKEN}', TOTEM_BROWSER_URL: '${env:TOTEM_BROWSER_URL}' }
@@ -8381,7 +8381,7 @@ async function reconcileGatewayPaths() {
     const synced = await runProviderSync(gatewayManifest(), stale)
     gatewayStatusCache = { ts: 0, data: null }
     // Said from the config as it now reads: a sync can write the file and still
-    // report a problem (Cursor's `mcp enable`).
+    // report a problem (Grok Build's `mcp enable`).
     for (const r of synced) {
       let args = null
       try { args = await configuredGatewayArgs(instanceFor(r.provider)) } catch {}
@@ -9098,7 +9098,7 @@ async function runMcpConnectionAction({ provider, id, action }: any) {
   let result = null
   if (action === 'approve') {
     if (providerId !== 'cursor') {
-      result = { ok: false, provider: providerId, id: serverId, action, message: 'Approval is only automated for Cursor right now.' }
+      result = { ok: false, provider: providerId, id: serverId, action, message: 'Approval is only automated for Grok Build right now.' }
     } else {
       const enable = await execFileCapture('cursor-agent', ['mcp', 'enable', serverId], { timeout: 15000 })
       const tools = await execFileCapture('cursor-agent', ['mcp', 'list-tools', serverId], { timeout: 15000 })
@@ -9641,7 +9641,7 @@ const QUESTION_CALL_TIMEOUT_MS = 24 * 60 * 60_000
 /**
  * The tools a run's /agent-mcp grant lists. Codex is told to approve exactly
  * these (browserArgs), and the gateway's `browser` filter (mcp-gateway.ts) must
- * pass every name, or Cursor and OpenCode never see it.
+ * pass every name, or Grok Build and OpenCode never see it.
  */
 function agentMcpTools(access) {
   return [
@@ -9787,7 +9787,7 @@ function browserArgs(driver, access) {
       env: { TOTEM_BROWSER_TOKEN: access.token, TOTEM_RUN_TOKEN: access.token, ...voiceRunEnv(access) },
     }
   }
-  // Cursor and OpenCode reach it through the gateway's `browser` builtin, which
+  // Grok Build and OpenCode reach it through the gateway's `browser` builtin, which
   // reads the run's token from the environment it inherits.
   return { args: [], env: { TOTEM_BROWSER_TOKEN: access.token, TOTEM_BROWSER_URL: access.url, TOTEM_RUN_TOKEN: access.token, ...voiceRunEnv(access) } }
 }
@@ -9896,7 +9896,7 @@ function parseCursorModels(stdout = '') {
   return models
 }
 
-// Cursor's CLI lists its full effort/speed param matrix (140+ ids), but its editor
+// Grok Build's CLI lists its full effort/speed param matrix (140+ ids), but its editor
 // only surfaces a curated headline set. We mirror that: any cursor model NOT in
 // this set is hidden from the chat picker by default (still visible/toggleable in
 // the Providers manager). The user can unhide any, and their saved config wins.
@@ -10024,7 +10024,7 @@ async function listCodexModels(instance) {
 
 // OpenCode enumerates its models via `opencode models`, one `provider/model` slug
 // per line (the set depends on which provider logins are configured). Cached for
-// 10 minutes like the Cursor catalog.
+// 10 minutes like the Grok Build catalog.
 const AGY_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max']
 const AGY_EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i
 
@@ -10099,7 +10099,7 @@ async function listOpenCodeModels() {
 const modelCatalogCache = new Map() // instance id -> { ts, data }
 const MODEL_CATALOG_TTL_MS = 10 * 60 * 1000
 
-// The base model catalog for one account: Cursor, Codex, and OpenCode are read
+// The base model catalog for one account: Grok Build, Codex, and OpenCode are read
 // live; Claude uses the alias seeds above. Always returns objects shaped
 // { id, name, recommended, current }.
 async function baseModelCatalog(provider) {
@@ -10170,9 +10170,9 @@ async function resolveModelChoice(provider, model, effort, { strict = true } = {
     log(`refusing to run "${wantedModel}" through codex — using its default instead`)
     wantedModel = ''
   }
-  // Cursor and OpenCode enumerate hundreds of ids and accept ones we do not list,
+  // Grok Build and OpenCode enumerate hundreds of ids and accept ones we do not list,
   // so their model passes through untouched — the RAW spec, not bareModelId, since
-  // a Cursor id may legitimately carry parameters (`composer-2.5[fast=true]`) that
+  // a Grok Build id may legitimately carry parameters (`composer-2.5[fast=true]`) that
   // stripping would silently discard. Neither takes a reasoning level.
   if (!takesReasoning(provider)) {
     if (wantedEffort && strict) throw modelChoiceError(`${provider} does not expose reasoning levels — omit reasoning`, [])
@@ -10205,7 +10205,7 @@ async function resolveModelChoice(provider, model, effort, { strict = true } = {
   }
 }
 
-// Cursor's model catalog is the same regardless of which provider is the default,
+// Grok Build's model catalog is the same regardless of which provider is the default,
 // so it's cached on its own and reused across requests.
 async function listCursorModels() {
   if (chatModelsCache.data && Date.now() - chatModelsCache.ts < 10 * 60 * 1000) return chatModelsCache.data
@@ -10259,7 +10259,7 @@ async function listChatModels(requestedProvider) {
   // A saved preference for a model the provider no longer offers is a leftover,
   // not a custom id — Codex and Claude Code both publish a closed catalog, so
   // anything outside it cannot be run. Dropping it here keeps the picker and
-  // totem_list_models from advertising something that would fail on use. Cursor
+  // totem_list_models from advertising something that would fail on use. Grok Build
   // and OpenCode keep their custom entries: their catalogs genuinely are open.
   const prefs = (config.models[provider] || [])
     .filter((pref) => !takesReasoning(provider) || byId.has(pref.id))
@@ -10287,7 +10287,7 @@ async function listChatModels(requestedProvider) {
   for (const m of catalog) {
     if (seen.has(m.id)) continue
     seen.add(m.id)
-    // Cursor's catalog is huge, so default everything outside the curated editor
+    // Grok Build's catalog is huge, so default everything outside the curated editor
     // set to hidden; the user can unhide any in the Providers manager.
     const hidden = driverOf(provider) === 'cursor' && !CURSOR_DEFAULT_MODELS.has(m.id)
     merged.push({ id: m.id, name: m.name || m.id, recommended: !!m.recommended, current: !!m.current, custom: false, hidden, favorite: false, efforts: m.efforts || [], defaultEffort: m.defaultEffort || null, ...(m.note ? { note: m.note } : {}) })
@@ -10971,7 +10971,7 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
   // The account and model come from the composer's picker.
   const requested = normalizeProviderId(body.provider, '')
   // A new voice hand-off's chat runs on a healthy Claude account on Opus (Sonnet when
-  // Opus is spent), else Codex, else an unwell Claude account; Cursor and OpenCode never
+  // Opus is spent), else Codex, else an unwell Claude account; Grok Build and OpenCode never
   // (docs/home.md → Voice). Later turns keep the chat's account and model like any chat.
   const newHandoff = !!handoff && !existing
   const provider = newHandoff ? await voiceHandoffProvider(config, chooseChatProvider(config, requested, { kind })) : chooseChatProvider(config, requested, { kind })
@@ -11134,7 +11134,7 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
   const streamLive = streamingEnabled(provider, config)
   // The browser, computer use and the hour: every dashboard or app chat, a voice
   // hand-off's included; never a Realtime voice turn (`voice`, chat/voice.ts).
-  // Cursor and OpenCode reach the browser only through the gateway (browserArgs).
+  // Grok Build and OpenCode reach the browser only through the gateway (browserArgs).
   const browserReachable = browserReady() && (driver === 'claude' || driver === 'codex' || MCP_MODE === 'gateway')
   // On another computer: no computer use (it is this server's Codex that has it).
   const reach = chatReach({ channel: 'web', voice, driver, browserReady: browserReachable, computerUseAvailable: !hostRun && await computerUseAvailable(provider), body })
@@ -11467,7 +11467,7 @@ async function setUpChatTurn(body, { idle = null, handoff = null, hostApproved =
         // Offered on every chat run, so the agent can decide. Offering is a token:
         // Chromium starts only when a preview_* tool needs a page (browser/manager.ts).
         // Questions for the owner (chat/questions.ts) ride on the same endpoint;
-        // Cursor and OpenCode reach it only through the gateway.
+        // Grok Build and OpenCode reach it only through the gateway.
         const canAsk = !voice && (driver === 'claude' || driver === 'codex' || MCP_MODE === 'gateway')
         // A chart shown inline (chat/visuals.ts): stored as an upload, added to
         // this reply where it was called, and saved at once so a reload has it.
@@ -12959,12 +12959,12 @@ async function handleConnectionIconsApi(req, res, path) {
 //   Codex      (~/.codex)    — plan + REAL renewal date from the auth id_token
 //                              JWT; live 5-hour + weekly rate-limit windows +
 //                              token totals from the newest session rollout JSONL.
-//   Cursor     (~/.cursor)   — plan, REAL billing-cycle renewal, and live
-//                              included-usage quota from the Cursor usage-summary
+//   Grok Build (~/.cursor)    — plan, REAL billing-cycle renewal, and live
+//                              included-usage quota from the Grok Build usage-summary
 //                              API (Bearer token from ~/.config/cursor/auth.json,
 //                              the CLI login); plus AI-edit counts + lines-by-source
 //                              from the local ai-tracking DB.
-// Subscription prices are small catalogs below. Codex + Cursor renewal dates are
+// Subscription prices are small catalogs below. Codex + Grok Build renewal dates are
 // real (from token/API); Claude doesn't publish one, so .env CLAUDE_SUB_RENEWS_AT
 // fills it (CURSOR_SUB_RENEWS_AT / CURSOR_PLAN are only fallbacks if the API is down).
 const HOME = homedir()
@@ -13003,11 +13003,11 @@ function claudePrice(model = '') {
   return CLAUDE_PRICE_PER_MTOK.opus // opus-tier default
 }
 
-// Cursor plan display names + USD/month per membershipType from the usage API.
+// Grok Build plan display names + USD/month per membershipType from the usage API.
 const CURSOR_PLANS = {
   free: { name: 'Free', priceUsd: 0 },
   pro: { name: 'Pro', priceUsd: 20 },
-  pro_student: { name: 'Pro (Student)', priceUsd: 0 }, // Cursor gives students Pro free
+  pro_student: { name: 'Pro (Student)', priceUsd: 0 }, // Grok Build gives students Pro free
   pro_plus: { name: 'Pro+', priceUsd: 60 },
   ultra: { name: 'Ultra', priceUsd: 200 },
   business: { name: 'Business', priceUsd: 40 },
@@ -13155,8 +13155,8 @@ async function cursorUsage(instance = instanceFor('cursor')) {
   const out: any = { id: instance.id, name: instance.name, driver: 'cursor', source: '~/.cursor' }
   out.billing = 'monthly'
   out.usage = { windows: [], units: null, message: null, aiEdits: null, linesBySource: null, lastActivity: null }
-  // Live included-usage quota + plan + billing cycle via Cursor's authenticated
-  // usage-summary API (token from the Cursor CLI login). Same source the Cursor
+  // Live included-usage quota + plan + billing cycle via Grok Build's authenticated
+  // usage-summary API (token from the Grok Build CLI login). Same source the Grok Build
   // dashboard / `find-usage` skill uses.
   const token = readJsonSafe(join(HOME, '.config', 'cursor', 'auth.json'))?.accessToken
   let s = null
@@ -13198,7 +13198,7 @@ async function cursorUsage(instance = instanceFor('cursor')) {
     out.plan = CURSOR_PLAN || null
     out.priceUsd = /pro/i.test(CURSOR_PLAN || '') ? 20 : null
     out.renewsAt = CURSOR_SUB_RENEWS_AT || null
-    out.usage.note = 'Live quota unavailable — Cursor CLI not logged in (token at ~/.config/cursor/auth.json)'
+    out.usage.note = 'Live quota unavailable — Grok Build CLI not logged in (token at ~/.config/cursor/auth.json)'
   }
   // Local AI-edit activity (secondary signal) from the on-box tracking DB.
   try {
@@ -13674,7 +13674,7 @@ function mcpInstructions() {
     'Pass correlationId to follow one item from proposal through approval to result. Check these',
     'before telling the owner you cannot see what a command did.',
     '',
-    'The default order of preference is ChatGPT (Codex), then Claude, then Cursor, then opencode.',
+    'The default order of preference is ChatGPT (Codex), then Claude, then Grok Build, then opencode.',
     'Follow totem_pick_provider\'s recommendation rather than reaching further down the list while',
     'something higher up has headroom.',
     '',
@@ -13773,7 +13773,7 @@ async function buildMcpState() {
 // pass-through to Totem's other app connections. The registry shape is the
 // extension point — new capability is an entry here, not new plumbing.
 // ---- Choosing where delegated work runs ------------------------------------
-// The default order for delegated work: Codex, Claude, Cursor, then opencode, the
+// The default order for delegated work: Codex, Claude, Grok Build, then opencode, the
 // free platform default that runAgent() already falls back to when a paid provider
 // throttles. It expresses which subscription background work should spend first;
 // change it to suit your own plans.
@@ -13796,6 +13796,7 @@ const PROVIDER_ALIASES = {
   chatgpt: 'codex', openai: 'codex', gpt: 'codex', 'gpt-5': 'codex', 'chat-gpt': 'codex',
   anthropic: 'claude', 'claude-code': 'claude', claudecode: 'claude',
   'cursor-agent': 'cursor', cursoragent: 'cursor',
+  'grok-build': 'cursor', grokbuild: 'cursor', 'grok build': 'cursor',
   oc: 'opencode', 'open-code': 'opencode',
 }
 function resolveProviderAlias(id) {
@@ -14265,7 +14266,7 @@ const MCP_TOOLS = [
   {
     name: 'totem_list_models',
     description:
-      'List the agent backends (Cursor, Codex, Claude Code, OpenCode) Totem can run on, which are '
+      'List the agent backends (Grok Build, Codex, Claude Code, OpenCode) Totem can run on, which are '
       + 'enabled, which expose a model picker, and their model catalogs. Call this before naming a '
       + 'provider or model rather than assuming one exists.',
     inputSchema: {
@@ -14276,7 +14277,7 @@ const MCP_TOOLS = [
       },
       additionalProperties: false,
     },
-    // Cursor alone advertises ~190 models. Handing all of them to a cloud model
+    // Grok Build alone advertises ~190 models. Handing all of them to a cloud model
     // costs thousands of tokens to answer "which backends can you run on", so the
     // default is a shortlist: models the owner curated as favorites, plus the ones the
     // provider marks recommended/current. Never a silent cap — the response says
@@ -14404,7 +14405,7 @@ const MCP_TOOLS = [
     name: 'totem_pick_provider',
     description:
       'Decide which coding agent should run a piece of delegated work. Returns the owner\'s priority order '
-      + '(ChatGPT/codex, then Claude, then Cursor, then opencode), each provider\'s live login state, and '
+      + '(ChatGPT/codex, then Claude, then Grok Build, then opencode), each provider\'s live login state, and '
       + 'how much of its subscription quota is left, with a recommendation. ALWAYS call this before '
       + 'totem_queue_prompt — never assume a provider is available or has headroom. Note "chatgpt" is the '
       + 'provider id `codex` here: the Codex CLI runs on the owner\'s ChatGPT plan.',
@@ -16786,7 +16787,7 @@ function mcpClientFromUserAgent(ua = '') {
   const s = String(ua)
   if (/chatgpt|openai/i.test(s)) return 'ChatGPT'
   if (/claude/i.test(s)) return 'Claude'
-  if (/cursor/i.test(s)) return 'Cursor'
+  if (/cursor|grok[- ]?build/i.test(s)) return 'Grok Build'
   return 'unknown'
 }
 
@@ -18022,7 +18023,7 @@ const server = http.createServer(async (req: http.IncomingMessage & { approvedBy
         const rel = new URL(req.url, 'http://x').searchParams.get('path') || ''
         return send(res, 200, await readBrainNote(rel))
       }
-      // Live quota for every Claude/Codex/Cursor profile on this box.
+      // Live quota for every Claude/Codex/Grok Build profile on this box.
       // ?refresh=1 makes it re-auth and re-poll before answering.
       if (req.method === 'GET' && path === '/api/ai-usage') {
         const refresh = /^(1|true|yes)$/i.test(new URL(req.url, 'http://x').searchParams.get('refresh') || '')
@@ -18974,7 +18975,7 @@ const notifyStore = createNotifyStore({
 // the gate then sends.
 //
 // Headlines are text from the open web going to an agent, so: only on a backend
-// that honours `readOnly` (Claude, Codex; Cursor and OpenCode have no such
+// that honours `readOnly` (Claude, Codex; Grok Build and OpenCode have no such
 // switch), never falling back to one that does not, and fenced as data.
 const READ_ONLY_DRIVERS = new Set(['claude', 'codex'])
 async function sameStoryModelCheck({ candidate, earlier }) {
@@ -19498,7 +19499,7 @@ const journalTranscriber = createTranscriber({
  * five facts, which is a different job from answering a phone request quickly. Empty
  * settings mean "use the default", so an untouched install behaves exactly as before.
  *
- * Cursor takes its model as `cursorModel` (its ids can carry parameters like
+ * Grok Build takes its model as `cursorModel` (its ids can carry parameters like
  * `composer-2.5[fast=true]`, which `bareModelId` would strip); everything else takes
  * `model`. Getting that mapping wrong silently runs the default model.
  */

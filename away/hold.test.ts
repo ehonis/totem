@@ -266,14 +266,14 @@ test('a usage fact already pushed is not pushed again after a trip longer than i
   // held; the 168-hour key window ends on Nov 9, the hold lets go on Nov 10.
   const h = await harness({ spans: [{ id: 'a', start: '2026-11-02', end: '2026-11-09', label: 'Trip', kind: 'trip' }] });
   h.setNow(at('2026-11-02T03:00:00Z'));
-  await h.enqueue({ category: 'usage.blocked', title: 'Cursor window spent', dedupeKey: 'usage:cursor:w1', deliverAt: h.now() });
+  await h.enqueue({ category: 'usage.blocked', title: 'Grok Build window spent', dedupeKey: 'usage:cursor:w1', deliverAt: h.now() });
   await h.drain();
   h.setNow(at('2026-11-02T15:00:00Z'));
-  await h.enqueue({ category: 'usage.blocked', title: 'Cursor window spent (again)', dedupeKey: 'usage:cursor:w1', deliverAt: h.now() });
+  await h.enqueue({ category: 'usage.blocked', title: 'Grok Build window spent (again)', dedupeKey: 'usage:cursor:w1', deliverAt: h.now() });
   await h.drain();
   h.setNow(at('2026-11-10T12:00:00Z'));
   await h.drain();
-  assert.deepEqual(h.sent, ['Cursor window spent']);
+  assert.deepEqual(h.sent, ['Grok Build window spent']);
   assert.equal((await h.store.listQueue({ state: 'suppressed' })).length, 1);
 });
 

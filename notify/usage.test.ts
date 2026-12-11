@@ -88,7 +88,7 @@ test('a long window about to roll over mostly unspent is worth one quiet word', 
   const [fact] = facts(account({
     id: 'cursor:cursor-default',
     backend: 'cursor',
-    displayName: 'Cursor',
+    displayName: 'Grok Build',
     meters: [meter({ key: 'total', label: 'Included usage', usedPct: 11, windowMinutes: 30 * 24 * 60, resetsAt: NOW + 20 * HOUR })],
   }))
   assert.equal(fact.kind, 'usage.idle')
@@ -99,7 +99,7 @@ test('a long window about to roll over mostly unspent is worth one quiet word', 
 test('an unreadable account and an unlimited plan both stay silent', async () => {
   // A dead login is a Settings problem, not something to act on from a phone.
   assert.deepEqual(kinds(account({ status: 'expired', meters: [meter({ usedPct: 99 })] })), [])
-  // Cursor's unlimited plans report percentages that cap nothing.
+  // Grok Build's unlimited plans report percentages that cap nothing.
   assert.deepEqual(kinds(account({ unlimited: true, meters: [meter({ usedPct: 99 })] })), [])
   assert.deepEqual(kinds(account({ meters: [meter({ usedPct: null })] })), [])
 })
@@ -140,7 +140,7 @@ test('reset times read like a person said them', async () => {
 const cursorSpent = (resetsAt) => account({
   id: 'cursor:cursor-default',
   backend: 'cursor',
-  displayName: 'Cursor',
+  displayName: 'Grok Build',
   meters: [
     meter({ key: 'total', label: 'Included usage', usedPct: 100, windowMinutes: 30 * 24 * 60, resetsAt }),
     meter({ key: 'auto', label: 'Auto models', usedPct: 100, windowMinutes: 30 * 24 * 60, resetsAt }),
@@ -149,10 +149,10 @@ const cursorSpent = (resetsAt) => account({
 })
 
 test('every meter of one account spent until the same reset is one fact', async () => {
-  const all = facts(cursorSpent(NOW + 10 * DAY))
+  const all = usageFacts({ accounts: [cursorSpent(NOW + 10 * DAY)], now: NOW, tz: TZ, nameOf: (a) => a.displayName })
   assert.equal(all.length, 1)
   assert.equal(all[0].kind, 'usage.spent')
-  assert.match(all[0].body, /^Cursor: the included usage, auto models and named api models are used up, resets/)
+  assert.match(all[0].body, /^Grok Build: the included usage, auto models and named api models are used up, resets/)
 })
 
 test('a spent fact is keyed by its window, not by the day it was planned', async () => {

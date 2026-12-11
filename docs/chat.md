@@ -254,10 +254,10 @@ URLs are never stored; `signThread` adds them on the way out.
 `command: 'compact'` is a `/compact` turn (Context window and compaction).
 
 `stats` is what the agent CLI reported for the reply, read from its stream by `chat/stats.ts`
-(Claude's and Cursor's `result` event, Codex's `turn.completed`, OpenCode's `step_finish`) and summed
+(Claude's and Grok Build's `result` event, Codex's `turn.completed`, OpenCode's `step_finish`) and summed
 across a steered or retried run. `input` counts every prompt token, `cached` the part read from
 cache; `output` every generated token, `reasoning` the thinking among them. `tps` is output over
-the CLI's API time when it reports one (Claude, Cursor), else over the run after the first token,
+the CLI's API time when it reports one (Claude, Grok Build), else over the run after the first token,
 tool waits included. A field the CLI did not report is absent, never zero. The dashboard shows it,
 with the turn's setting and effort, when the owner hovers or taps the line under a reply
 (`web/src/chat/TurnStats.tsx`).
@@ -322,7 +322,7 @@ its output, never the reply's billed `stats`:
 | Claude | each top-level `assistant` event's `message.usage` (input + cache creation + cache read + output), live | T3's catalog (`claudeContextWindow`), else `result.modelUsage[model].contextWindow` |
 | Codex | the session's rollout file (`token_count`: `last_token_usage.total_tokens`), tailed from where it ended while the turn runs; `codex exec --json` does not carry it | `model_context_window` |
 | OpenCode | the last `step_finish` (input + cache + output) | unknown: tokens only |
-| Cursor | not reported | no meter |
+| Grok Build | not reported | no meter |
 
 **Compaction** is the CLI's own: Claude Code and Codex compact a full session themselves. Totem
 shows it where it happened ("Context compacted 967k → 412k tokens", `CompactionMark.tsx`; Claude's
@@ -436,7 +436,7 @@ a random placeholder while every `<context`/`<totem_context` tag (any case) anyw
 prompt is escaped (the words, a file pasted in or sent without a chip, an earlier message, a steer
 and the restarted request around it), then the blocks go back. So only Totem's blocks open one,
 while `<Context.Provider>` stays as written, and a prompt with no block is not touched at all. A
-steer that restarts the reply (Codex, Cursor, OpenCode) is projected once: its note follows the
+steer that restarts the reply (Codex, Grok Build, OpenCode) is projected once: its note follows the
 message's own request (`after` in `chatPrompt`) and its blocks are held by the same seal. Attachments no token names are listed as they always were
 (`attachmentBlock`). A replayed transcript, including a handoff to another account, uses the
 same inline form with no paths (`inlineRefs`).
@@ -741,7 +741,7 @@ Claude Code's AskUserQuestion takes at most 4 questions of 2–4 options, Codex'
 `request_user_input` at most 3 and only in Plan mode (which `codex exec` never
 reaches). Totem serves its own `ask_questions` instead (`chat/questions.ts`),
 with no limit on questions or options, on each run's `/agent-mcp` endpoint
-beside the browser. Claude and Codex get it directly; Cursor and OpenCode as
+beside the browser. Claude and Codex get it directly; Grok Build and OpenCode as
 `browser__ask_questions` through the gateway (only with the gateway on). Claude
 Code's own AskUserQuestion is denied on those runs. Voice turns, the phone
 shortcut, jobs and totems don't get it.
@@ -767,7 +767,7 @@ The typical case: a chat working a ticket replies to the customer, then waits on
 ticket's notes in the helpdesk app and drafts the next step when the customer answers.
 
 **The tools.** On each chat run's `/agent-mcp` beside `ask_questions` (Claude and
-Codex directly; Cursor and OpenCode as `browser__wait_for`, `browser__list_waits`,
+Codex directly; Grok Build and OpenCode as `browser__wait_for`, `browser__list_waits`,
 `browser__cancel_wait` through the gateway). Offered to every dashboard and app chat
 run except voice turns, a totem's own chat (it has its schedule and watches) and a
 chat on another computer (only the owner starts a turn there). Below Auto access a
@@ -927,7 +927,7 @@ that chat (`chat/inbox-outcome.ts`, `web/src/chat/InboxCardRow.tsx`,
 `web/src/chat/inboxCards.ts`; the app's copies under `mobile/src/`).
 
 - **Which chat.** Every chat run's `/agent-mcp` token is also given to its CLI as
-  `TOTEM_RUN_TOKEN` (Codex is told to pass it to the gateway with `env_vars`; Cursor
+  `TOTEM_RUN_TOKEN` (Codex is told to pass it to the gateway with `env_vars`; Grok Build
   only has `TOTEM_BROWSER_TOKEN`, the same token). The gateway sends it as
   `x-totem-run` on its calls to `/mcp`, and the bridge maps a live token to its
   thread and run (`session.chat`). The stagers a chat can reach (email, message,
@@ -983,7 +983,7 @@ arrows and Enter, stars, "Legacy models" for the ones the Providers tab hides), 
 column on the right with the current model's effort levels (its default marked, the one in use
 checked), and a footer with Standard/Fast on the left and the chat's access (below) as a
 dropdown on the right. The Reasoning column shows only for a model with effort levels, and the
-speed toggle only where Totem can send a speed, which today is Cursor's Composer
+speed toggle only where Totem can send a speed, which today is Grok Build's Composer
 (`[fast=true|false]`); Codex and Claude Code runs are sent no speed. Picking a model or an effort
 closes the panel; speed and access apply and leave it open. On a phone-width screen the panel is
 full width and the effort levels become a row under the list. The rules are in
@@ -1013,7 +1013,7 @@ that decides:
 
 | Run | Browser | Computer use | Time budget |
 |---|---|---|---|
-| Dashboard or app chat (`POST /api/chat`) | Offered, when Chromium is installed and `BROWSER_ENABLED` isn't `false` (Cursor and OpenCode also need the gateway on, their only way to it) | When the chat's account is Codex and its probe found desktop tools; any other account simply has none (no error, no switch to Codex) | An hour (`CHAT_TASK_TIMEOUT_MS`) |
+| Dashboard or app chat (`POST /api/chat`) | Offered, when Chromium is installed and `BROWSER_ENABLED` isn't `false` (Grok Build and OpenCode also need the gateway on, their only way to it) | When the chat's account is Codex and its probe found desktop tools; any other account simply has none (no error, no switch to Codex) | An hour (`CHAT_TASK_TIMEOUT_MS`) |
 | Voice turn (`voice: true`) | No | No | 15 minutes (`CHAT_TIMEOUT_MS`) |
 | Phone shortcut (`/ask`, `http` channel) | Never (`limitReach` in `runAgent` drops it) | Never | `AGENT_TIMEOUT_MS` |
 | Jobs and totems | Only a totem whose own `browser` switch is on (docs/totems.md) | Never | Their own `timeoutMs` |
@@ -1042,7 +1042,7 @@ Approvals); every other CLI runs in print mode and cannot, so for them "ask" mea
 "refuse". Only chats pass an access mode; jobs and phone requests keep each CLI's
 defaults.
 
-| Access | Claude Code | Codex | Cursor |
+| Access | Claude Code | Codex | Grok Build |
 |---|---|---|---|
 | Supervised | `--permission-mode default`, named outright so the account's own `defaultMode` cannot turn it into Auto (writes outside the paths the prompt names ask first) | `--sandbox read-only` | no `--force` |
 | Auto-accept edits | `--permission-mode acceptEdits` | `AGENT_SANDBOX` | `--force` |
@@ -1116,7 +1116,7 @@ snapshot shape, served per run from `/agent-mcp` with a token bound to the chat.
 | `![…](/path.png)` in a reply → upload | `browser/shots.ts` |
 | Endpoint, tokens, CLI flags | "Agent browser" block in `bridge.ts` |
 | Who gets it, and the prompt rules (`browserRules`, `reachRules`) | `chat/reach.ts` |
-| Gateway path for Cursor / OpenCode | `browser` builtin in `mcp-gateway.ts` |
+| Gateway path for Grok Build / OpenCode | `browser` builtin in `mcp-gateway.ts` |
 | Live panel | `web/src/chat/BrowserPanel.tsx`, `browserStream.ts`, `browserInput.ts` |
 | Header chip and its "…" row | `web/src/chat/HeaderPanels.tsx` |
 
@@ -1243,7 +1243,7 @@ owner and the agent don't fight over it.
 
 The agent hands the page over with `preview_handoff({ reason })` (`browser/handoff.ts`,
 served on `/agent-mcp` beside the browser tools, so the gateway's `preview_*` filter
-passes it to Cursor and OpenCode too). The panel opens, phone included, with a "Your
+passes it to Grok Build and OpenCode too). The panel opens, phone included, with a "Your
 turn" banner and Done / Skip; the owner gets a push if he isn't looking. The call waits
 like `ask_questions`: it holds the run's clock, Done or Skip answers it
 (`POST /api/chat/browser/handoff`), and it gives up after Codex's live window or when
@@ -1337,7 +1337,7 @@ agent writes one self-contained HTML page and:
 
 Who gets them: a dashboard or app chat run that is offered the agent browser (Chromium
 installed, `BROWSER_ENABLED` not `false`) and can reach `/agent-mcp` (Claude and Codex
-directly; Cursor and OpenCode with the gateway on). Never one without the browser (next
+directly; Grok Build and OpenCode with the gateway on). Never one without the browser (next
 section says why), voice turns, the phone shortcut, jobs or totems. `filesRule` tells the
 agent a chart to look at is not a file.
 
@@ -1801,7 +1801,7 @@ chat's conclusions reach the next.
   file and tells the agent to read it when the request may depend on earlier decisions,
   facts or preferences, to read it before changing it, and to read it again when the
   summary has changed since it last did (another chat or a totem run wrote it; the
-  resumed session's copy is stale). Codex's sandbox limits writes, not reads, and Cursor
+  resumed session's copy is stale). Codex's sandbox limits writes, not reads, and Grok Build
   reads anywhere. Claude gets `Read(…)` allow rules for every path it may write and for
   the parent's memory, so a Supervised chat does not stop to ask. OpenCode asks before
   touching a path outside its working folder (`external_directory`) and `opencode run`
@@ -2091,7 +2091,7 @@ back. The log is live while the agent runs and is saved with the reply.
   read from the log for the card's title. The model comes from `-m`/`--model`/`-c model=` at
   once and from the log when found. It reads
   `CODEX_HOME`/`CLAUDE_CONFIG_DIR` from the parent account's environment, the same one the
-  child inherits. Cursor, OpenCode and Gemini keep no log Totem reads, so their card shows only
+  child inherits. Grok Build, OpenCode and Gemini keep no log Totem reads, so their card shows only
   what they printed.
 
 Each part is a tool part with an `agent` field (steps capped at 400). `agent` stream events

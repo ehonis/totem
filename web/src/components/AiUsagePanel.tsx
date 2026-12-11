@@ -1,7 +1,7 @@
 /**
  * Live AI quota, rendered from the in-process poller's snapshot.
  *
- * The bridge owns the hard part — discovering every Claude/Codex/Cursor profile
+ * The bridge owns the hard part — discovering every Claude/Codex/Grok Build profile
  * on the box, polling vendors, and pushing `GET /api/ai-usage/stream` whenever
  * the snapshot changes (see bridge.ts ▸ ai-usage). This panel is just that
  * stream, drawn in Totem's skin. Re-poll remains as a force credential refresh,
@@ -16,7 +16,7 @@ import { useAiUsageLive } from '../useAiUsageLive'
 import { ProductIcon, relTime } from '../usageMeta'
 import { Hi, ArrowPathIcon, ArrowTopRightOnSquareIcon, WarnIcon } from '../icons'
 
-const BACKEND_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' }
+const BACKEND_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Grok Build' }
 
 // Keyed off remaining headroom, matching the poller's thresholds exactly.
 const SEVERITIES = [

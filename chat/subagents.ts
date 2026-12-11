@@ -33,7 +33,7 @@ const STEP_OUTPUT = 3000
 const AGENT_PROMPT = 6000
 const AGENT_SUMMARY = 6000
 
-export const AGENT_PROVIDERS = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', cursor: 'Cursor', opencode: 'OpenCode', gemini: 'Gemini' }
+export const AGENT_PROVIDERS = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', cursor: 'Grok Build', opencode: 'OpenCode', gemini: 'Gemini' }
 export const agentLabel = (provider) => AGENT_PROVIDERS[provider] || String(provider || 'Agent')
 
 /** Claude Code's tools that start a sub-agent. */

@@ -82,7 +82,7 @@ describe('effortFor and speedFor', () => {
     expect(effortFor(undefined, { effort: 'low' })).toBeNull()
   })
 
-  it("offers speed only where Totem can send it (Cursor's Composer)", () => {
+  it("offers speed only where Totem can send it (Grok Build's Composer)", () => {
     expect(speedFor('cursor', { modelId: 'composer-2.5', speed: 'fast' })).toBe('fast')
     expect(speedFor('cursor', { modelId: 'composer-2.5', speed: 'default' })).toBe('standard')
     expect(speedFor('cursor', { modelId: 'composer-2.5-fast', speed: 'default' })).toBeNull()
@@ -98,7 +98,7 @@ describe('ModelPicker in the composer', () => {
     const s = getState() as any
     s.providers = [
       { id: 'codex', name: 'Codex', driver: 'codex', supportsModelPicker: true, default: true },
-      { id: 'cursor', name: 'Cursor', driver: 'cursor', supportsModelPicker: true },
+      { id: 'cursor', name: 'Grok Build', driver: 'cursor', supportsModelPicker: true },
     ]
     s.defaultProvider = 'codex'
     s.defaultModel = 'gpt-6.1-sol'
@@ -188,7 +188,7 @@ describe('ModelPicker in the composer', () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ modelSettings: expect.objectContaining({ modelId: 'gpt-6.1-sol' }) }))
   })
 
-  it("shows Standard/Fast for Cursor's Composer", () => {
+  it("shows Standard/Fast for Grok Build's Composer", () => {
     const onChange = vi.fn()
     render(<ModelPicker provider="cursor" settings={{ modelId: 'composer-2.5', speed: 'fast', effort: 'default', context: 'default' }} onChange={onChange} traits />)
     fireEvent.click(screen.getByRole('button', { name: /Composer 2.5/ }))

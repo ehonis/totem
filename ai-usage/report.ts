@@ -24,7 +24,7 @@ export const GAP_HOURS = 6;
 /** Most recent hits listed per window; the counts always cover all of them. */
 const HITS_LISTED = 25;
 
-const PROVIDER_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
+const PROVIDER_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Grok Build' };
 
 // What CLIProxy records per provider (cliproxy/history.ts). `all` windows cap the
 // whole account; `model` ones cap one model (Fable's weekly allowance).
@@ -567,7 +567,7 @@ export function limitReport(samples, { from, to, now = Date.now(), tz, names = n
       name: String(a.displayName || a.label || a.id),
       reason: a.source !== 'cliproxy'
         ? (a.backend === 'cursor'
-          ? 'Cursor is read live only; no history is recorded for it.'
+          ? 'Grok Build is read live only; no history is recorded for it.'
           : 'Not a CLIProxy login, so only live readings exist (usage__get_current).')
         : 'No readings from this login in the range.',
     }));

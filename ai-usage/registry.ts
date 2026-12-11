@@ -30,7 +30,7 @@ const DEFAULTS = {
   // file. Off unless asked for: AI_USAGE_CLAUDE_OAUTH=true, this setting, or an
   // install that already had it running (see ensureUsageOptIns).
   claudeOAuthUsage: false,
-  // Cursor quota polling (providers/cursor.ts) calls Cursor's private, undocumented
+  // Grok Build quota polling (providers/cursor.ts) calls Grok Build's private, undocumented
   // usage endpoint with the token cursor-agent stores. Same rules: AI_USAGE_CURSOR,
   // this setting, or an install that already had it running.
   cursorUsage: false,
@@ -56,7 +56,7 @@ export function optInFromEnv(key) {
 
 /** Is Claude quota polling on? The env var wins over the stored setting. */
 export const claudeOAuthEnabled = (config) => optInEnabled(config, 'claudeOAuthUsage');
-/** Is Cursor quota polling on? The env var wins over the stored setting. */
+/** Is Grok Build quota polling on? The env var wins over the stored setting. */
 export const cursorUsageEnabled = (config) => optInEnabled(config, 'cursorUsage');
 
 /**
@@ -80,7 +80,7 @@ export async function ensureUsageOptIns({ existingInstall }) {
 }
 
 /** Default display name for a backend when the config doesn't override it. */
-export const BACKEND_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' };
+export const BACKEND_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Grok Build' };
 
 export const configPath = () => process.env.AI_USAGE_CONFIG ?? CONFIG_PATH;
 

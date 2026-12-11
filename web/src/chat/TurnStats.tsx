@@ -21,7 +21,7 @@ function setting(m: ChatMessage) {
 
 export function turnRows(m: ChatMessage, modelName?: string, account?: string): [string, string][] {
   const s = m.stats || {}
-  // Cursor carries effort and speed inside the model id ("composer-2.5[fast=true,effort=high]").
+  // Grok Build carries effort and speed inside the model id ("composer-2.5[fast=true,effort=high]").
   const spec = m.model?.includes('[') ? parseModelSpec(m.model) : null
   const effort = m.effort || (spec && spec.effort !== 'default' ? spec.effort : '')
   const rows: [string, string][] = [['Setting', setting(m)]]

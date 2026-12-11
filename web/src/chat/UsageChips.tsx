@@ -70,7 +70,7 @@ function AccountRow({ account, siblings, delay }: { account: UsageAccount; sibli
   const label = stateLabel(account, now)
   const tone = accountTone(account)
   const meters = account.state === 'disabled' ? [] : mainMeters(account)
-  // Two windows of the same length (Cursor's monthly ones) are told apart by name.
+  // Two windows of the same length (Grok Build's monthly ones) are told apart by name.
   const keys = meters.map(shortWindow)
   const tag = (m: (typeof meters)[number], i: number) => (keys.length > 1 && keys[0] === keys[1] ? m.label.replace(/ (limit|usage)$/i, '').split(' ')[0] : keys[i])
   // Claude's Fable tier is a weekly cap of its own, on the line under the weekly window.

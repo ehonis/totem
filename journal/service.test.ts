@@ -243,7 +243,7 @@ test('a failed ingest is recorded, notified, and re-runnable', async () => {
 })
 
 test('a timed-out agent run fails the entry instead of filing an empty digest', async () => {
-  // Cursor answers a SIGKILLed run with prose, not an error. Before the guard this
+  // Grok Build answers a SIGKILLed run with prose, not an error. Before the guard this
   // produced a green "Digested" card that had filed absolutely nothing.
   const h = await harness({ ingest: async () => 'Agent timed out after 180 seconds. Try a narrower request.' })
   const entry = await h.service.createFromText({ text: 'A very long day.' })

@@ -287,7 +287,7 @@ test('a finished chat is summed up by its answer, not the narration before it', 
 test('a hand-picked model only runs on the account it was picked on', () => {
   // Same account: kept.
   assert.deepEqual(manualModelFor({ requested: 'codex', provider: 'codex', model: 'gpt-6.1-sol', effort: 'high' }), { model: 'gpt-6.1-sol', effort: 'high' })
-  // A temporary chat held to the default account: a Codex model means nothing on Cursor.
+  // A temporary chat held to the default account: a Codex model means nothing on Grok Build.
   assert.deepEqual(manualModelFor({ requested: 'codex', provider: 'cursor', model: 'gpt-6.1-sol', effort: 'high' }), { model: null, effort: null })
   // A request that names no account keeps its model, as before.
   assert.deepEqual(manualModelFor({ requested: '', provider: 'cursor', model: 'composer-2.5', effort: null }), { model: 'composer-2.5', effort: null })

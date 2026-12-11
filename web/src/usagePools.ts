@@ -69,7 +69,7 @@ export interface ProviderGroup {
 }
 
 const ORDER: Record<string, number> = { claude: 0, codex: 1, antigravity: 2, cursor: 3 }
-const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' }
+const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Grok Build' }
 
 /** Model-scoped windows only badge an account; the main ones decide its headroom. */
 export const isScopedMeter = (m: UsageMeter) =>

@@ -1,10 +1,10 @@
-// skills/agent-skills.ts — the owner's agent skills (Claude Code, Codex, Cursor,
+// skills/agent-skills.ts — the owner's agent skills (Claude Code, Codex, Grok Build,
 // OpenCode, the shared ~/.agents folder), found on disk so chat can cite them.
 //
 // These are not Totem skills. Totem never edits, seeds or schedules them; it
 // reads each SKILL.md so the composer can offer `/name` anywhere in a message,
 // and so a message that cites one carries the skill's instructions to whichever
-// agent CLI answers it. Codex and Cursor do not load Claude's skills, and none of
+// agent CLI answers it. Codex and Grok Build do not load Claude's skills, and none of
 // them expand `/name` written mid-sentence, so the bridge inlines the text itself.
 //
 // The layout every one of these tools uses: <root>/<name>/SKILL.md, with
@@ -34,7 +34,7 @@ export function defaultSkillRoots({ env = process.env, home = homedir(), cwd = '
   roots.push({ dir: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'skills'), source: 'Claude Code' })
   roots.push({ dir: join(env.CODEX_HOME || join(home, '.codex'), 'skills'), source: 'Codex' })
   roots.push({ dir: join(home, '.agents', 'skills'), source: 'Agents' })
-  roots.push({ dir: join(home, '.cursor', 'skills'), source: 'Cursor' })
+  roots.push({ dir: join(home, '.cursor', 'skills'), source: 'Grok Build' })
   roots.push({ dir: join(home, '.config', 'opencode', 'skills'), source: 'OpenCode' })
   roots.push({ dir: join(home, '.config', 'opencode', 'skill'), source: 'OpenCode' })
   if (cwd) {

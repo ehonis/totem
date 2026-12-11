@@ -42,7 +42,7 @@ process.stdin.on('data', (d) => {
     const line = buf.slice(0, i); buf = buf.slice(i + 1)
     if (line === 'sleep') { setInterval(() => {}, 1000); continue }
     if (line === 'orphan') {
-      // A tool in a session of its own, as Cursor starts shell commands.
+      // A tool in a session of its own, as Grok Build starts shell commands.
       const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
       console.log(JSON.stringify({ type: 'orphan', pid: c.pid }))
       setInterval(() => {}, 1000)

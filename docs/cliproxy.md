@@ -101,7 +101,7 @@ reading instead.
 ## What the limits show
 
 While the proxy is set up, its Claude and Codex logins replace this machine's own (ids
-`claude:proxy:<credential file>`); Cursor is unaffected. Each account has a state:
+`claude:proxy:<credential file>`); Grok Build is unaffected. Each account has a state:
 
 | State | When |
 |---|---|

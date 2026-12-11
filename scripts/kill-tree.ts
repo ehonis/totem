@@ -1,6 +1,6 @@
 // Kill an agent CLI and everything it started.
 //
-// SIGKILL on the CLI alone leaves its tools running: Cursor starts each shell
+// SIGKILL on the CLI alone leaves its tools running: Grok Build starts each shell
 // command in a session of its own, so when cursor-agent dies the command is
 // reparented to init and carries on (a `sleep 40` outlived a Stop by its full 40
 // seconds; a build or a delete would too). Stop and steering both end runs

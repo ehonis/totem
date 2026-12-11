@@ -544,7 +544,7 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
   runs on Sonnet (`claude-sonnet-5-5`) instead. An account with no reading of its own (CLIProxy
   pools the logins, and their rows carry no home) goes by the pool: Sonnet when every Claude
   login that reports an Opus meter has it at 0%. With no healthy Claude account, Codex runs it
-  on its own default model, at full access; with neither, an unwell Claude account. Cursor and
+  on its own default model, at full access; with neither, an unwell Claude account. Grok Build and
   OpenCode never do: a hand-off with only them is refused before any chat is made, and the
   speaker says "I can't hand that off right now."
 - **No skill command** is expanded on the hand-off turn, and no skill is looked up from its

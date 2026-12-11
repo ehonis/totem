@@ -578,7 +578,7 @@ test('what the agent is told', () => {
   assert.equal(wakesSinceOwner([{ role: 'user', wake: {} }, { role: 'user', command: 'compact' }, { role: 'user', wake: {} }]), 2, 'a /compact Totem ran is not the owner')
 })
 
-test('Cursor and OpenCode reach every wait tool through the gateway\'s browser filter', async () => {
+test('Grok Build and OpenCode reach every wait tool through the gateway\'s browser filter', async () => {
   const { WAIT_TOOL_NAMES } = await import('./waits.ts')
   const src = await readFile(new URL('../mcp-gateway.ts', import.meta.url), 'utf8')
   const m = /browser: \{ filter: \/(.+?)\/, strip/.exec(src)

@@ -17,7 +17,7 @@ hold **account ids**. The migration is free because **the default account of a d
 driver's own id** — a `provider-config.json` that says `"defaultProvider": "codex"` is already
 naming a valid account, so nothing is rewritten on upgrade.
 
-Only **claude** and **codex** take extra accounts. Cursor and OpenCode are one login each on this
+Only **claude** and **codex** take extra accounts. Grok Build and OpenCode are one login each on this
 box and the UI doesn't offer to add a second.
 
 ## How a login is isolated

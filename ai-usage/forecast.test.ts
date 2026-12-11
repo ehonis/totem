@@ -187,18 +187,18 @@ test('at the same start, the plan prefers a login whose week would reset unused'
   assert.match(out.best.why, /~70% of its week would otherwise reset unused at 2026-11-12 16:00/)
 })
 
-test('logins without history are projected idle, and Cursor and switched-off logins are only listed', () => {
+test('logins without history are projected idle, and Grok Build and switched-off logins are only listed', () => {
   const local = { ...login('local', { five: 50, weekly: 50 }), id: 'codex:default', backend: 'codex', source: 'local', plan: 'Pro', planSize: 1 }
   local.meters = [
     { key: 'primary', label: '5-hour', usedPct: 50, remainingPct: 50, resetsAt: now + H, windowMinutes: 300 },
     { key: 'secondary', label: 'weekly', usedPct: 50, remainingPct: 50, resetsAt: now + 50 * H, windowMinutes: 10080 },
   ]
   const off = { ...login('off', { five: 100, weekly: 100 }), disabled: true }
-  const cursor = { id: 'cursor:default', backend: 'cursor', displayName: 'Cursor', source: 'local', meters: [{ key: 'included', label: 'Included usage', usedPct: 10, resetsAt: now + 400 * H, windowMinutes: 43200 }] }
+  const cursor = { id: 'cursor:default', backend: 'cursor', displayName: 'Grok Build', source: 'local', meters: [{ key: 'included', label: 'Included usage', usedPct: 10, resetsAt: now + 400 * H, windowMinutes: 43200 }] }
   const out = buildForecast(snap([local, off, cursor]), [], { now, tz })
   assert.match(out.accounts[0].summary, /no recorded history, projected idle/)
   assert.equal(out.accounts[0].pooled, false)
-  assert.deepEqual(out.unprojected.map((x) => [x.name, x.reason.split(' ')[0]]), [['off', 'switched'], ['Cursor', 'no']])
+  assert.deepEqual(out.unprojected.map((x) => [x.name, x.reason.split(' ')[0]]), [['off', 'switched'], ['Grok Build', 'no']])
 })
 
 test('times parse as ISO with an offset or as local wall time in the owner\'s zone', () => {

@@ -305,7 +305,7 @@ interface ModelRowProps {
 }
 
 // A single manageable model row: star (favorite/pin), reorder, and hide controls,
-// mirroring the Cursor model-settings layout. Hidden models read dimmed; favorites
+// mirroring the Grok Build model-settings layout. Hidden models read dimmed; favorites
 // show a filled star and sort to the top of the chat picker.
 function ModelRow({ model, index, count, saving, onFavorite, onMove, onHide, onRemove }: ModelRowProps) {
   return (
@@ -607,7 +607,7 @@ function ProviderDetail({
           />
         </SettingRow>
         {/* Only Claude and Codex read a config directory Totem can point
-            somewhere else; offering the field to Cursor or OpenCode would be a
+            somewhere else; offering the field to Grok Build or OpenCode would be a
             box that silently does nothing. */}
         {provider.multiAccount && (
           <SettingRow label={homeLabel} hint={homeHint}>

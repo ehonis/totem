@@ -437,7 +437,7 @@ export const syncStrava = (opts: { full?: boolean; pages?: number } = {}) => sen
 export const getStravaStats = () => getJSON('/api/strava/stats')
 export const getStravaGear = () => getJSON('/api/strava/gear')
 
-// Live rate-limit windows for every Claude/Codex/Cursor profile on the box.
+// Live rate-limit windows for every Claude/Codex/Grok Build profile on the box.
 // The poller pushes updates over `/api/ai-usage/stream`; this GET is the
 // snapshot the stream starts from, and `refresh=true` forces a credential
 // refresh + re-poll (the Re-poll button) rather than waiting for the next cycle.

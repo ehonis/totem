@@ -30,7 +30,7 @@ const days = (fallback) => ({
   description: `Days back from now, at most ${HISTORY_MAX_DAYS} (all CLIProxy keeps). Default ${fallback}.`,
 });
 
-const WHEN = 'Use for questions about AI subscription usage, quotas, rate limits or hitting limits (Claude, Codex, Antigravity, Cursor).';
+const WHEN = 'Use for questions about AI subscription usage, quotas, rate limits or hitting limits (Claude, Codex, Antigravity, Grok Build).';
 const SCHEDULE = 'Use before scheduling or starting AI work (a totem, a job, sub-agents, a long run) to pick when and on which provider it fits.';
 
 // The forecast's tuning, shared by both forecast tools. Defaults match the CLIProxy tab's graphs.
@@ -77,7 +77,7 @@ export const USAGE_MCP_TOOL_DEFINITIONS = Object.freeze([
     description:
       `${WHEN} Recorded quota readings for the CLIProxy Claude and Codex logins over the last days (default 7, at most `
       + `${HISTORY_MAX_DAYS}), per account, bucketed so the answer stays small: each point is the highest used % of each `
-      + 'window in that bucket. Cursor and logins outside CLIProxy have no history. For how often a cap was hit, call '
+      + 'window in that bucket. Grok Build and logins outside CLIProxy have no history. For how often a cap was hit, call '
       + 'usage__limit_report instead of counting points.',
     inputSchema: {
       type: 'object',
@@ -155,7 +155,7 @@ export const USAGE_MCP_TOOL_DEFINITIONS = Object.freeze([
       summary: { type: 'array', items: S, description: 'One line per provider pool or standalone login.' },
       providers: LIST('{ provider, pooled, accounts[], capacityPoolPct, usableNowPoolPct, pacePoolPctPerHour, weekAveragePoolPctPerHour, allCappedAt, allCappedInHours, blockedSpans[{ from, to, fromInHours, hours }], unservedPoolPct, spare[{ accountId, name, pct, before }], summary }'),
       accounts: LIST('{ accountId, provider, name, plan, source, pooled, poolShare, state, usableNowPct, binding, weeklyPerFiveHourPoint, windows[{ window, remainingPct, resetsAt, resetsInHours, startsOnFirstUse, pacePctPerHour, weekAveragePctPerHour, spentNow, runsOutAt, runsOutInHours, unusedAtResetPct }], modelCaps[], spareBeforeResetPct, fiveHourSparePct, summary }'),
-      unprojected: LIST('Logins with nothing to project (switched off, or a monthly cycle like Cursor), with their windows.'),
+      unprojected: LIST('Logins with nothing to project (switched off, or a monthly cycle like Grok Build), with their windows.'),
       method: { type: 'array', items: S, description: 'How the projection was made. Pass it on with the numbers.' },
       error: S,
     }, ['summary', 'providers', 'accounts']),

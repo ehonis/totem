@@ -47,7 +47,7 @@ export const CHANNEL_META: Record<string, any> = {
 // first; any other id falls through with a generic label/color.
 export const PROVIDER_ORDER = ['cursor', 'codex', 'claude', 'antigravity', 'opencode']
 export const PROVIDER_META: Record<string, any> = {
-  cursor: { label: 'Cursor', color: '#5b8cff' },
+  cursor: { label: 'Grok Build', color: '#5b8cff' },
   codex: { label: 'Codex', color: '#f3f4f6' },
   claude: { label: 'Claude Code', color: '#d97757' },
   opencode: { label: 'OpenCode', color: '#f0506e' },

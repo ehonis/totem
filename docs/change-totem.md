@@ -12,7 +12,7 @@ with git and `gh`.
 
 1. The owner asks in a chat (or cites `/change-totem`). A dashboard chat run on **Full access**,
    whose bridge runs from a git checkout, has two tools on its `/agent-mcp` endpoint (and as
-   `browser__change_*` through the gateway for Cursor and OpenCode), plus one prompt line saying
+   `browser__change_*` through the gateway for Grok Build and OpenCode), plus one prompt line saying
    where the live checkout is and that it is off limits. Supervised, Auto-accept edits and Auto
    chats don't get them: the checks run the change's own code with network, which is only as
    much as a Full-access agent can already do from its shell. Whether other modes should get

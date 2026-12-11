@@ -1,4 +1,4 @@
-// Model choice per thread. Cursor's model ids take bracket parameters
+// Model choice per thread. Grok Build's model ids take bracket parameters
 // (`composer-2.5[fast=true,effort=high]`); Codex/Claude/OpenCode take a bare id,
 // with reasoning effort sent alongside.
 import type { ModelRow, ModelSettings, ProviderRow } from './types'
@@ -75,7 +75,7 @@ export function defaultSettingsFor(provider: ProviderRow | undefined, defaultPro
 
 /**
  * Settings for a model picked from the picker. The default's speed and context
- * belong to the default's model: Cursor takes bracket params only on Composer and
+ * belong to the default's model: Grok Build takes bracket params only on Composer and
  * spells them into the id everywhere else (`gpt-5.3-codex-fast`), so `auto` or
  * `gpt-5.2` carrying `[fast=true]` is refused outright.
  */

@@ -18,7 +18,7 @@
 // plan and the push is re-worded at delivery rather than sent stale. See
 // notify/revalidate.ts.
 //
-// AND A KEY PER WINDOW, NOT PER DAY. A monthly Cursor window spent on the 23rd
+// AND A KEY PER WINDOW, NOT PER DAY. A monthly Grok Build window spent on the 23rd
 // stays spent until the 3rd, and the digest's usual key ("this subject, today")
 // made that eleven days of the same push, three times a day: one per meter. So a
 // fact here names the reset window it is about (`dedupeKey`, kept until the
@@ -37,7 +37,7 @@ const DAY_MINUTES = 24 * 60
 // Which window a reset time belongs to: the reset, to the nearest quarter hour.
 // A vendor reports the same reset a few seconds apart on two polls, and resets
 // land on whole hours (Claude), on midnight, or on a fixed minute of a billing
-// day (Cursor), so the rounding's split points (7½ minutes either side of a
+// day (Grok Build), so the rounding's split points (7½ minutes either side of a
 // quarter) fall where no vendor reports. Two consecutive resets of one meter are a
 // whole window apart, so they never share an id. A meter with no reset time falls
 // back to the day, which is the old behaviour.
@@ -134,7 +134,7 @@ export function usageFacts({
     for (const meter of account.meters || []) {
       const used = Number(meter.usedPct)
       if (!Number.isFinite(used)) continue
-      // Cursor's unlimited plans report percentages that cap nothing.
+      // Grok Build's unlimited plans report percentages that cap nothing.
       if (meter.unlimited || account.unlimited) continue
 
       const label = meter.label || 'limit'
@@ -250,7 +250,7 @@ export function usageFacts({
   return out
 }
 
-// One account, one window, every meter of it that is used up: "Cursor: the
+// One account, one window, every meter of it that is used up: "Grok Build: the
 // included usage, auto models and named api models are used up, resets
 // Tuesday." Identified by the account and the window, not the meter, so a
 // fourth meter running out in the same window is not news either.

@@ -183,7 +183,7 @@ export function normalizeSettings(input: Record<string, any> = {}) {
     // An unknown provider is dropped rather than persisted: a typo here would
     // otherwise fail every future digest at spawn time with "unknown agent provider".
     provider: JOURNAL_PROVIDERS.includes(provider) ? provider : '',
-    // The model is deliberately NOT validated against a catalog. Cursor and
+    // The model is deliberately NOT validated against a catalog. Grok Build and
     // OpenCode accept ids this process never enumerates, and the catalogs move on
     // their own; `resolveModelChoice` already corrects a stale id at run time for
     // the two providers that can be checked. Length is the only real guard.

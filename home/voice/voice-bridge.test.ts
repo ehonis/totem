@@ -437,7 +437,7 @@ test('with only Codex, a hand-off runs at full access on Codex\'s own model', { 
   }
 })
 
-test('with only Cursor or OpenCode, a hand-off is refused out loud', { timeout: 60_000 }, async () => {
+test('with only Grok Build or OpenCode, a hand-off is refused out loud', { timeout: 60_000 }, async () => {
   for (const driver of ['cursor', 'opencode']) {
     writeFileSync(join(B.root, 'data', 'provider-config.json'), JSON.stringify({
       defaultProvider: driver, enabledProviders: [driver], instances: { [driver]: { driver, config: { binaryPath: B.fakeClaude } } },

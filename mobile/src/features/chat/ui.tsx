@@ -113,7 +113,7 @@ const KINDS: Record<string, IconType> = {
   generate_image: IconPhoto,
 }
 
-const AGENT_NAMES: Record<string, string> = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', cursor: 'Cursor', opencode: 'OpenCode', gemini: 'Gemini' }
+const AGENT_NAMES: Record<string, string> = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', cursor: 'Grok Build', opencode: 'OpenCode', gemini: 'Gemini' }
 /** The name a sub-agent's CLI goes by. */
 export const agentName = (provider?: string) => AGENT_NAMES[provider || ''] || provider || 'Agent'
 

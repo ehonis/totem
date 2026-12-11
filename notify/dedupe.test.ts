@@ -1,6 +1,6 @@
 // Run with: node --test notify/dedupe.test.ts
 //
-// The gate exists because of real duplicates: a Cursor window spent for eleven
+// The gate exists because of real duplicates: a Cursor (now Grok Build) window spent for eleven
 // days that pushed three times a day, a model launch that arrived once from the
 // AI feed and again from the front-page feed, and one launch under two headlines.
 // The fixtures below are synthetic, in the same shapes.
@@ -90,13 +90,13 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 /* ------------------------------------------------------------ usage state */
 
-// One Cursor account, three meters, all spent until the same monthly reset: the
+// One Grok Build account, three meters, all spent until the same monthly reset: the
 // shape the poller reports.
 const RESET = T0 + 11 * DAY
 const cursor = (resetsAt = RESET) => ({
   id: 'cursor:cursor-default',
   backend: 'cursor',
-  displayName: 'Cursor',
+  displayName: 'Grok Build',
   status: 'ok',
   meters: [
     { key: 'total', label: 'Included usage', usedPct: 100, windowMinutes: 30 * 24 * 60, resetsAt },
@@ -124,7 +124,7 @@ async function digestDay(h, accounts, at) {
   }
 }
 
-test('a spent Cursor window pushes once across polls, days and a restart', async () => {
+test('a spent Grok Build window pushes once across polls, days and a restart', async () => {
   const h = await harness()
   for (let day = 0; day < 4; day += 1) {
     if (day === 2) h.restart()
