@@ -2289,8 +2289,8 @@ the follow-up's line, read as `$task`'s is (due day, priority; it is filed in th
 folder, so no folder chip), with two more chips: **under** the task it goes under (the
 task's parent when it has one, the task itself when it already has sub-tasks; otherwise a
 name to type for the new parent, left empty for the AI to name it), and **Done: <the chat's
-task>**, a toggle that starts on (off for a repeating task, which would roll; not shown when
-the chat's task is the parent, which stays open). The strip's button opens the line through
+task>**, a toggle that starts off, so adding a follow-up never finishes the task unless he
+ticks it (not shown when the chat's task is the parent, which stays open). The strip's button opens the line through
 the composer's handle (`startFollowUp` on `ComposerHandle`), and the box is emptied after
 Return only if it still holds the words sent. It works while a reply runs: the check where Send was
 adds the follow-up, ahead of queueing.

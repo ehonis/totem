@@ -681,7 +681,6 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     parentTitle: isParent ? linkedTask.title : linkedParent?.title ?? null,
     canComplete: !isParent && !linkedTask.done,
     projectId: linkedTask.folderId ?? null,
-    repeats: !!linkedTask.todo?.recurrence,
     onCreate: async (fields, { text, ...opts }) => {
       if (!active) return followUpDraft(linkedTask.ref, fields, { ...opts, text })
       const from = active.id

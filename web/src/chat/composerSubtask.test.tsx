@@ -29,7 +29,7 @@ const { default: Composer } = await import('./Composer')
 afterEach(cleanup)
 
 const line = (over: Partial<SubtaskLine> = {}): SubtaskLine => ({
-  key: 'chat-1', title: 'Fix token refresh', parentTitle: null, canComplete: true, projectId: 'harbor', repeats: false,
+  key: 'chat-1', title: 'Fix token refresh', parentTitle: null, canComplete: true, projectId: 'harbor',
   onCreate: vi.fn(async () => true), ...over,
 })
 
@@ -51,7 +51,7 @@ const type = async (text: string) => {
 }
 
 describe('composer $sub', () => {
-  it('offers a follow-up for $sub, and Enter files it with the chat’s task marked done', async () => {
+  it('offers a follow-up for $sub, and Enter files it leaving the chat’s task open', async () => {
     const sub = line()
     const onSend = vi.fn()
     render(<Harness subtask={sub} onSend={onSend} />)
@@ -62,19 +62,19 @@ describe('composer $sub', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     const bar = screen.getByLabelText('New follow-up task')
     expect(bar.textContent).toContain('Done: Fix token refresh')
-    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
     await type('Write the migration p2')
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
     expect(onSend).not.toHaveBeenCalled()
     expect(sub.onCreate).toHaveBeenCalledWith(
       { title: 'Write the migration', dueDate: null, dueWhen: null, priority: 3, folderId: 'harbor' },
-      { completeOriginal: true, parentTitle: undefined, text: 'Write the migration p2' },
+      { completeOriginal: false, parentTitle: undefined, text: 'Write the migration p2' },
     )
     expect(screen.queryByLabelText('New follow-up task')).toBeNull()
   })
 
-  it('takes a name for the new parent, and leaves a repeating task open by default', async () => {
-    const sub = line({ repeats: true })
+  it('takes a name for the new parent', async () => {
+    const sub = line()
     render(<Harness subtask={sub} />)
     const box = await type('$follow')
     fireEvent.keyDown(box, { key: 'Enter' })
@@ -93,6 +93,7 @@ describe('composer $sub', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(screen.getByLabelText('New follow-up task').textContent).toMatch(/under\s*Auth cleanup/)
     expect(screen.queryByLabelText('Name the task they go under')).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox'))
     await type('Ship it')
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
     expect(sub.onCreate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Ship it' }), { completeOriginal: true, parentTitle: undefined, text: 'Ship it' })
@@ -161,7 +162,7 @@ describe('composer $sub', () => {
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
     expect(onSend).not.toHaveBeenCalled()
     expect(destinations.onNewTask).not.toHaveBeenCalled()
-    expect(sub.onCreate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Reply to the vendor', folderId: 'harbor' }), { completeOriginal: true, parentTitle: undefined, text: 'Reply to the vendor tomorrow' })
+    expect(sub.onCreate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Reply to the vendor', folderId: 'harbor' }), { completeOriginal: false, parentTitle: undefined, text: 'Reply to the vendor tomorrow' })
     expect(screen.queryByLabelText('New follow-up task')).toBeNull()
   })
 
