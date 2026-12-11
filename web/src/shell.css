@@ -304,6 +304,9 @@ html[data-desktop="windows"] .app.shell > .main:has(> .productivity) { backgroun
 html[data-desktop="windows"] .vc-split:not(.has-artifact) .vc-top,
 html[data-desktop="windows"] .vc-split.has-artifact .vc-art-head { padding-right: calc(10px + var(--wc-w)); }
 html[data-desktop="windows"] .auth-shell { padding-top: var(--wc-h); }
+/* An open terminal is the rightmost column, so the window controls sit over its
+   tab bar: keep its + and × clear of them and the bar as tall as the controls. */
+html[data-desktop="windows"] .term-tabs { min-height: var(--wc-h); padding-right: calc(6px + var(--wc-w)); }
 
 @media (min-width: 721px) {
   html[data-desktop="macos"] .app.shell { padding-top: 40px; }

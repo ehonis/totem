@@ -80,6 +80,35 @@ test('the Mac app keeps its traffic lights in a title strip above the panels', {
   } finally { await browser.close() }
 })
 
+// The Windows app draws its own minimize/maximize/close at the window's top right
+// (components/WindowControls.tsx). An open terminal is the rightmost column, so its
+// tab bar runs under them: its + and × once sat on top of the window's buttons.
+test('the Windows window controls never cover the terminal\'s buttons', { skip: !executablePath }, async () => {
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage()
+    const css = await Promise.all(['styles.css', 'shell.css'].map((p) => readFile(new URL(`../web/src/${p}`, import.meta.url), 'utf8')))
+    await page.setContent(`<html data-desktop="windows"><style>${css.join('\n')} html,body{height:100%;margin:0}</style><body><div class="app shell term-open" style="height:100%">
+      <nav class="sh-rail">Totem</nav>
+      <main class="main"><section class="view">Page</section></main>
+      <aside class="term-panel"><div class="term-tabs"><div class="term-tabs-scroll"><button class="term-tab active"><span class="term-tab-label">zsh</span></button></div>
+        <button class="term-icon-btn">+</button><button class="term-icon-btn">×</button></div></aside>
+      <div class="wc"><button class="wc-btn">_</button><button class="wc-btn">□</button><button class="wc-btn wc-close">×</button></div>
+    </div></body></html>`)
+    for (const width of [1600, 1000, 720, 420]) {
+      await page.setViewportSize({ width, height: 800 })
+      const hits = await page.evaluate(() => {
+        const wc = [...document.querySelectorAll('.wc-btn')].map((b) => b.getBoundingClientRect())
+        return [...document.querySelectorAll('.term-tabs button')].filter((b) => {
+          const r = b.getBoundingClientRect()
+          return wc.some((w) => r.left < w.right && r.right > w.left && r.top < w.bottom && r.bottom > w.top)
+        }).map((b) => b.textContent)
+      })
+      assert.deepEqual(hits, [], `${width}px: terminal buttons under the window controls`)
+    }
+  } finally { await browser.close() }
+})
+
 // Productivity's panel never scrolls: each tab's own root is a `.view` that does.
 // Habits once rendered a bare `.pk-page`, and a long habit list was cut off with no
 // way down on desktop. These are the roots each view renders (components/*View.tsx);
