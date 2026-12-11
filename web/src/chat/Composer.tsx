@@ -161,8 +161,6 @@ export interface SubtaskLine {
   canComplete: boolean
   /** Where the follow-up is filed (the parent's folder). */
   projectId: string | null
-  /** The chat's task repeats, so "mark it done" starts off (done, it would roll its next one). */
-  repeats: boolean
   /** `text`: the box's words as sent, so the box is cleared only if they are still there. */
   onCreate: (fields: NewTaskFields, opts: { completeOriginal: boolean; parentTitle?: string; text: string }) => Promise<boolean>
 }
@@ -316,7 +314,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const [taskMode, setTaskMode] = useState(false)
   // What the line makes: a new task for a new chat (`$task`), or a follow-up under the chat's task (`$sub`).
   const [taskKind, setTaskKind] = useState<'task' | 'sub'>('task')
-  const [subDone, setSubDone] = useState(true)
+  const [subDone, setSubDone] = useState(false)
   const [subName, setSubName] = useState('')
   const [taskIgnore, setTaskIgnore] = useState<string[]>([])
   // A due day picked from the strip's date chip; it wins over one typed ("tomorrow").
@@ -760,7 +758,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   function startSub() {
     if (!subtask) return
     setTaskKind('sub')
-    setSubDone(subtask.canComplete && !subtask.repeats)
+    setSubDone(false)
     setSubName('')
     setTaskIgnore([])
     setTaskDue(null)
