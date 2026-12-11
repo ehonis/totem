@@ -8,6 +8,7 @@ import type { ProxyAccount, ProxyHistorySample } from '../api'
 import { HOUR_MS } from './poolModel'
 import { createCliproxySource } from '../../../../cliproxy/source.ts'
 import { normalizeHistory } from '../../../../cliproxy/history.ts'
+import { buildForecast, buildPlan } from '../../../../ai-usage/forecast.ts'
 const now = Date.UTC(2026, 10, 6)
 const reset = now + 4 * HOUR_MS
 const account = (extra = {}) =>
@@ -135,8 +136,32 @@ describe('Totem quota graph inputs', () => {
     const model = buildPoolModel(inputs, { now, burnWindowHours: 3, futureFactor: 1, projectToMs: now + HOUR_MS })
     expect(model.capacity).toBe(150)
     expect(model.current).toBe(150)
-    const codex = account({ id: 'codex:proxy:c', backend: 'codex', plan: 'Team', planSize: 1, meters: [{ key: 'primary', remainingPct: 100, windowMinutes: 300 }] })
-    expect(poolInputsFor('codex', [codex], [], 'five-hour')[0].size).toBe(1)
+  })
+  it('scales each Codex graph to a 115% pool for Pro and Team', () => {
+    const meters = [
+      { key: 'primary', remainingPct: 100, windowMinutes: 300, resetsAt: reset },
+      { key: 'secondary', remainingPct: 100, windowMinutes: 10080, resetsAt: reset + 48 * HOUR_MS },
+    ]
+    const accounts = [
+      account({ id: 'codex:proxy:pro', backend: 'codex', plan: 'Pro', planSize: 1, meters }),
+      account({ id: 'codex:proxy:team', backend: 'codex', plan: 'Team', planSize: 1, meters }),
+    ]
+    const models = buildLinkedPoolModels(
+      poolInputsFor('codex', accounts, [], 'weekly'),
+      poolInputsFor('codex', accounts, [], 'five-hour'),
+      { now, burnWindowHours: 3, futureFactor: 1, projectToMs: now + HOUR_MS },
+    )
+    for (const model of [models.weekly, models.fiveHour, models.combined]) {
+      expect(model.capacity).toBeCloseTo(115)
+      expect(model.current).toBeCloseTo(115)
+      expect(model.accounts.map((a) => a.share)).toEqual([100, 15])
+    }
+    const forecast = buildForecast({ accounts }, [], { now, tz: 'UTC' })
+    expect(forecast.providers[0].capacityPoolPct).toBe(115)
+    expect(forecast.providers[0].usableNowPoolPct).toBe(115)
+    const plan = buildPlan({ accounts }, [], { now, tz: 'UTC', size: 'full', reservePct: 0 })
+    expect(plan.best?.accountId).toBe(accounts[0].id)
+    expect(plan.tooBig).toMatchObject([{ accountId: accounts[1].id }])
   })
   it('feeds Antigravity active history into the linked pool model with recorded curve and burn rate', () => {
     const agy = account({

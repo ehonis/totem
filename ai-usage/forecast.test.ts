@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildForecast, buildPlan, paceOf, parseQuietHours, parseWhen, windowClass } from './forecast.ts'
+import { codexPlanWeight } from './poolPlanWeights.ts'
 
 const M = 60_000
 const H = 60 * M
@@ -176,6 +177,36 @@ test('a job bigger than any window is too big, scaled by plan size', () => {
   const huge = buildPlan(snap([max]), [], { now, tz, fiveHourPct: 150 })
   assert.equal(huge.fits, false)
   assert.match(huge.summary, /bigger than one 5-hour window on every login: split it/)
+})
+
+test('Codex plan labels map to monthly price weights', () => {
+  for (const [plan, monthlyPrice] of [
+    ['ChatGPT Pro', 200], ['pro_max', 200], ['promax', 200], ['  ChatGPT Pro Lite ', 100],
+    ['pro-lite', 100], ['prolite', 100], ['Team', 30],
+    ['Business', 25], ['Plus', 20], ['unknown', 20], [null, 20],
+  ] as const) {
+    assert.equal(codexPlanWeight(plan) * 20, monthlyPrice, String(plan))
+  }
+})
+
+test('a Codex price weight does not turn one point of usage into enough history for a burn ratio', () => {
+  const pro = {
+    ...login('pro', { five: 99, weekly: 98, plan: 'Pro', planSize: 1 }),
+    id: 'codex:proxy:pro.json',
+    backend: 'codex',
+  }
+  const samples = [{
+    accountId: pro.id,
+    provider: 'codex',
+    t: now - H,
+    windows: {
+      primary: { used: 0, windowMinutes: 300, resetAtMs: now + 3 * H },
+      secondary: { used: 0, windowMinutes: 10080, resetAtMs: now + 72 * H },
+    },
+  }]
+  const forecast = buildForecast(snap([pro]), samples, { now, tz })
+  assert.equal(forecast.providers[0].usableNowPoolPct, 99)
+  assert.equal(buildPlan(snap([pro]), samples, { now, tz, fiveHourPct: 60 }).best.startsNow, true)
 })
 
 test('at the same start, the plan prefers a login whose week would reset unused', () => {

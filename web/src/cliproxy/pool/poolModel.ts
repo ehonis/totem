@@ -2,8 +2,7 @@
  * Pool model: every account of one provider summed into a single "remaining"
  * pool, as recorded by the server and as projected forward at the current burn
  * rate. Accounts are weighted by plan size: the biggest plan counts as 100%, so
- * a plan half its size counts 50%. Claude sizes are price weights
- * (`claudePlanWeight`): Max 20x plus a Max 5x seat is a 150% pool.
+ * a plan half its size counts 50%. Claude and Codex plan sizes are weighted by price.
  *
  * Pure and React-free, so the maths is testable without a browser. Times are
  * epoch milliseconds. Inputs are each account's own remaining percent; every

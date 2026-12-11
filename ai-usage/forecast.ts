@@ -18,11 +18,12 @@
  *  - Quiet hours and off days, in the owner's time zone, spend nothing.
  *
  * Every percent is the account's own unless named "pool": a pool percent is one
- * 5-hour window of the provider's largest plan (Claude plans weighted by price,
- * as the graphs do: Pro 1, Max 5x 5, Max 20x 10).
+ * 5-hour window of the provider's largest plan, with Claude and Codex plans
+ * weighted by price as in the graphs.
  */
 
 import { isScopedMeter } from './pools.ts';
+import { codexPlanWeight } from './poolPlanWeights.ts';
 import { localParts, localStamp, providerLabel, resetMs } from './report.ts';
 
 const MINUTE = 60_000;
@@ -75,6 +76,7 @@ export function windowClass(minutes, key = '') {
 }
 
 function planWeight(account) {
+  if (account.backend === 'codex') return codexPlanWeight(account.plan);
   if (account.backend !== 'claude') return 1;
   const multiple = /(?:max\s*|max_)(\d+)x/i.exec(String(account.plan || ''));
   const size = finite(account.planSize) && account.planSize > 0 ? account.planSize : multiple ? Number(multiple[1]) : 1;
@@ -387,15 +389,17 @@ function groupsOf(accounts) {
 function fillRatios(accounts) {
   const byProvider = new Map();
   for (const a of accounts) {
-    const t = byProvider.get(a.provider) || { five: 0, weekly: 0 };
-    t.five += a.pace.five.long.gained * a.weight;
+    const t = byProvider.get(a.provider) || { five: 0, weekly: 0, fiveEvidence: 0 };
+    const gained = a.pace.five.long.gained;
+    t.five += gained * a.weight;
     t.weekly += a.pace.weekly.long.gained * a.weight;
+    t.fiveEvidence += a.provider === 'codex' ? gained : gained * a.weight;
     byProvider.set(a.provider, t);
   }
   for (const a of accounts) {
     if (a.ratio !== null) { a.ratioSource = 'measured'; continue; }
     const t = byProvider.get(a.provider);
-    if (t && t.five >= 5 && t.weekly > 0) { a.ratio = t.weekly / t.five; a.ratioSource = 'provider'; } else { a.ratio = FALLBACK_WEEKLY_PER_FIVE; a.ratioSource = 'assumed'; }
+    if (t && t.fiveEvidence >= 5 && t.weekly > 0) { a.ratio = t.weekly / t.five; a.ratioSource = 'provider'; } else { a.ratio = FALLBACK_WEEKLY_PER_FIVE; a.ratioSource = 'assumed'; }
   }
 }
 
@@ -583,7 +587,7 @@ function forecastMethod(o) {
     'A login serves only while both its 5-hour and weekly windows have room. Spending 5-hour points spends the week at the ratio its own last 7 days show (weeklyPerFiveHourPoint; "provider" borrows the provider\'s, "assumed" is 0.1).',
     'A 5-hour window that has not started, or has just reset, starts on first use; a weekly window resets on its schedule.',
     o.quietHours || o.offDays.length ? 'Quiet hours and off days spend nothing.' : 'No quiet hours were given, so the pace runs around the clock.',
-    'Pool percent is one 5-hour window of the provider\'s largest plan (Claude weighted by price: Pro 1, Max 5x 5, Max 20x 10). Every other percent is the login\'s own.',
+    '100 pool points represent one 5-hour window of the provider\'s largest plan. Claude and Codex plan shares are weighted by price. Every other percent is the login\'s own.',
     'unusedAtResetPct and spare are what the projection leaves in a window when it resets: capacity a scheduled job can use at no cost to the owner.',
   ];
 }

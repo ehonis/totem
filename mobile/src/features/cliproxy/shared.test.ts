@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const read = (path) => readFileSync(join(repo, path), 'utf8')
 
-const POOL = ['poolModel', 'poolLinked', 'poolMerge', 'poolInputs', 'poolFormat', 'poolText', 'poolSettings', 'poolZoom', 'poolChartLayout', 'poolCards']
+const POOL = ['poolModel', 'poolLinked', 'poolMerge', 'poolInputs', 'poolFormat', 'poolText', 'poolSettings', 'poolZoom', 'poolChartLayout', 'poolCards', 'poolPlanWeights']
 
 test('every pool file the app reads is the web’s, byte for byte', () => {
   for (const name of POOL) {
@@ -22,6 +22,7 @@ test('every pool file the app reads is the web’s, byte for byte', () => {
     assert.equal(read(app), read(web), `${app} has drifted from ${web}: copy it again`)
   }
   assert.equal(read('mobile/src/lib/usagePools.ts'), read('web/src/usagePools.ts'), 'mobile/src/lib/usagePools.ts has drifted from web/src/usagePools.ts')
+  assert.equal(read('web/src/cliproxy/pool/poolPlanWeights.ts'), read('ai-usage/poolPlanWeights.ts'))
   // The chart port's licence travels with it.
   assert.equal(read('mobile/src/lib/cliproxy/pool/LICENSE'), read('web/src/cliproxy/pool/LICENSE'))
 })

@@ -179,12 +179,13 @@ chart the hover lists each account's usable level beside its own weekly and 5-ho
 (`windowsByAccount` on the combined model), with the limit that sets the usable level
 underlined and a dash before an account's first reading. The headline,
 account stacks, reset labels and forecast agree at Now. Lockouts are not measured as token
-consumption: burn still comes from the raw window readings. Claude plans are weighted by
-price, not by the "Nx" in the tier name: Pro 1, Max 5x 5, Max 20x 10 (`claudePlanWeight` in
-`web/src/cliproxy/pool/poolInputs.ts`), and the most expensive plan present counts as 100%.
-A Team seat whose profile exposes a Max tier is weighted as that tier, so Max 20x plus a
-Max 5x seat is a 150% pool. Codex logins all count 100%. The capacity denominator still
-includes every plan's full share, so two equal seats remain a 200% pool.
+consumption: burn still comes from the raw window readings. Claude and Codex plans are
+weighted by price. The most expensive plan in each pool counts as 100%. Claude weights
+are Pro 1, Max 5x 5 and Max 20x 10, so Max 20x plus a Team seat with a Max 5x tier is a
+150% pool. The Codex weights use monthly prices of $200 for Pro or ProMax, $100 for
+ProLite, $30 for legacy Team and $25 for Business. Plus and unrecognized plans use the
+$20 weight. Pro plus a legacy Team seat is a 115% pool. Two seats of equal weight add
+up to 200%.
 
 Recorded capacity starts at each account/window's first observation. Adding a seat does
 not fill earlier history or create a reset marker. Inferred refills retain the original
