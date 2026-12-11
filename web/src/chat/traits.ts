@@ -42,11 +42,11 @@ export function effortFor(model: ModelRow | undefined, settings: Pick<ModelSetti
 }
 
 /**
- * Standard or Fast, for the models where Totem can ask for it: Cursor's Composer,
- * which takes `[fast=true|false]` (models.ts › buildCursorSpec). Cursor spells
+ * Standard or Fast, for the models where Totem can ask for it: Grok Build's Composer,
+ * which takes `[fast=true|false]` (models.ts › buildCursorSpec). Grok Build spells
  * speed into every other model's id, and Codex and Claude Code runs are not sent
  * a speed at all, so for those the toggle is not shown. A bare Composer id (no
- * `fast=`) runs at standard speed: Cursor lists the fast one as its own id
+ * `fast=`) runs at standard speed: Grok Build lists the fast one as its own id
  * (`composer-2.5-fast`), which needs no toggle.
  */
 export function speedFor(driver: string | undefined, settings: Pick<ModelSettings, 'modelId' | 'speed'>): 'standard' | 'fast' | null {

@@ -530,7 +530,7 @@ const BUILTIN_SERVERS = {
   // an inbox item; the span exists once the owner accepts it (away/mcp.ts).
   away: { filter: /^totem_away_(list|propose)$/, strip: 'totem_away_', description: "The owner's away spans (trips, days off), via the Totem bridge" },
   // usage__get_current / usage__get_history / usage__limit_report: AI subscription
-  // usage (Claude, Codex, Cursor) and how often each account hit a cap. Read-only;
+  // usage (Claude, Codex, Grok Build) and how often each account hit a cap. Read-only;
   // the poller and CLIProxy's history live in the bridge (ai-usage/mcp.ts).
   usage: { filter: /^totem_usage_(get_current|get_history|limit_report|forecast|plan)$/, strip: 'totem_usage_', description: 'AI subscription usage, quotas and limit hits, via the Totem bridge' },
   // home__*: the owner's Home Assistant: read entities, control devices through the
@@ -549,13 +549,13 @@ const BUILTIN_SERVERS = {
   // The chat's browser and ask_questions (bridge /agent-mcp). Only inside a chat
   // run: the bridge hands each run a token in TOTEM_BROWSER_TOKEN, which binds the
   // tools to that chat. Claude and Codex get /agent-mcp directly; this is how
-  // Cursor and OpenCode, which take no per-run MCP flag, reach the same tools.
+  // Grok Build and OpenCode, which take no per-run MCP flag, reach the same tools.
   browser: { filter: /^(preview_|ask_questions$|mark_chat_done$|wait_for$|list_waits$|cancel_wait$|change_(start|finish)$|html_(preview|render)$)/, strip: '', description: "The chat's browser, questions for the owner, waiting for something then waking the chat, inline charts and changes to Totem itself, via the Totem bridge" },
 }
 
 // Inside a chat run, which run is calling: a proposal it stages through the
 // bridge then remembers the chat that asked (chat/inbox-outcome.ts). The token
-// is the run's /agent-mcp key; Cursor passes only TOTEM_BROWSER_TOKEN, the same one.
+// is the run's /agent-mcp key; Grok Build passes only TOTEM_BROWSER_TOKEN, the same one.
 export function runHeader(env = process.env) {
   const token = [env.TOTEM_RUN_TOKEN, env.TOTEM_BROWSER_TOKEN].find((t) => t && !t.includes('${'))
   return token ? { 'x-totem-run': token } : {}
@@ -1070,7 +1070,7 @@ export class Gateway {
               'away__list reads the owner\'s trips and days off; away__propose only stages a new one in the ' +
               'Totem inbox for the owner to accept, so treat proposed dates as unconfirmed. ' +
               'For questions about AI subscription usage, quotas, rate limits or hitting limits (Claude, Codex, ' +
-              'Cursor), use usage__get_current for now, usage__get_history for the recorded readings and ' +
+              'Grok Build), use usage__get_current for now, usage__get_history for the recorded readings and ' +
               'usage__limit_report for how often and how long each account was capped; pass its method lines on ' +
               'with its numbers. Before scheduling or starting AI work (a totem, a job, sub-agents, a long run), ' +
               'call usage__plan with the job\'s size for when and on which provider it fits, or usage__forecast for ' +

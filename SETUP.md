@@ -105,11 +105,11 @@ with **Speak Text** on the reply.
 
 ## 5. MCP servers
 
-MCP servers are configured once in Totem's canonical manifest, then synced into Cursor, Codex,
+MCP servers are configured once in Totem's canonical manifest, then synced into Grok Build, Codex,
 Claude Code, and OpenCode from Settings → Connections. The default manifest path is
 `data/mcp-manifest.json` and is gitignored because imported env values can contain API tokens.
 
-To seed from an existing Cursor setup:
+To seed from an existing Grok Build setup:
 
 ```bash
 SECRET=$(grep '^BRIDGE_SECRET=' .env | cut -d= -f2-)
@@ -125,7 +125,7 @@ connection. Google Calendar (`@cocal/google-calendar-mcp`) and Plaud
 (`https://mcp.plaud.ai/mcp`) are typical configured servers. Local stdio servers should
 work immediately after sync if their env values are present. Remote/OAuth servers may need a
 provider-specific login after sync. Use the action buttons in Settings → Connections first; they can
-approve Cursor servers and start URL-based OAuth flows from the dashboard. If a provider CLI does not
+approve Grok Build servers and start URL-based OAuth flows from the dashboard. If a provider CLI does not
 emit a browser URL, the UI will show the command result and remaining limitation. If OAuth redirects
 to a dead localhost/127.0.0.1/Tailscale callback on another device, paste that full URL into the
 Connections tab's callback helper; the bridge will replay it locally on the Linux box.
@@ -141,7 +141,7 @@ opencode mcp list
 
 ## 6. Google Calendar MCP
 
-Google Calendar is registered in Cursor's MCP config as `google-calendar` using
+Google Calendar is registered in Grok Build's MCP config as `google-calendar` using
 `@cocal/google-calendar-mcp`.
 
 Secrets live in the repo-local, gitignored `secrets/` directory:
@@ -162,7 +162,7 @@ GOOGLE_OAUTH_CREDENTIALS="$PWD/secrets/google-calendar-oauth-client.json" \
   npx -y @cocal/google-calendar-mcp auth
 ```
 
-Then verify the MCP server is visible to the active Cursor backend:
+Then verify the MCP server is visible to the active Grok Build backend:
 
 ```bash
 cursor-agent mcp list-tools google-calendar

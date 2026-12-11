@@ -57,7 +57,7 @@ type ModelSettings = { modelId?: string; speed?: string; effort?: string; contex
 /**
  * A chat's stored choice ({ provider, modelSettings }) as startChatTurn's
  * fields. The bridge's twin of wireModel in web/src/chat/models.ts, defaults
- * included: Cursor takes its speed and context as bracket parameters on the id
+ * included: Grok Build takes its speed and context as bracket parameters on the id
  * (fast unless set otherwise), the other CLIs a bare id and an effort.
  */
 export function turnModelFields({ provider, modelSettings: ms }: { provider?: string; modelSettings?: ModelSettings | null } = {}, driver = ''): { provider?: string; model?: string; effort?: string; modelSettings?: ModelSettings } {

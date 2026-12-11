@@ -136,7 +136,7 @@ updater works. This needs a new desktop build.
 
 ## Limits today
 
-- Claude Code and Codex only. Cursor and OpenCode take their MCP servers from config
+- Claude Code and Codex only. Grok Build and OpenCode take their MCP servers from config
   files, which Totem does not write on another computer.
 - Codex there has no context meter and no live log for its sub-agents (both read files
   on the server's disk).

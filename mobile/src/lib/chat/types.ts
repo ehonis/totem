@@ -265,7 +265,7 @@ export interface ChatMessage {
   level?: number
   /** Older replies: the retired Auto power it ran at, 1..5. */
   power?: number
-  /** The reasoning effort it ran at (Cursor's is inside `model`). */
+  /** The reasoning effort it ran at (Grok Build's is inside `model`). */
   effort?: string
   /** What the CLI reported for this reply (chat/stats.mjs); absent = not reported. */
   stats?: TurnStatsData

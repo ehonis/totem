@@ -8,7 +8,7 @@
 //
 // Settings -> Providers: API keys for the agent CLIs.
 // Totem's AI is whichever agent CLI is configured (Codex, Claude Code, OpenCode,
-// Cursor). Each can run on a subscription login, which lives in the CLI's own
+// Grok Build). Each can run on a subscription login, which lives in the CLI's own
 // config, or on an API key read from its environment. This module holds the keys
 // entered in the dashboard and puts them into this process's environment, which
 // every spawned CLI inherits.
@@ -27,7 +27,7 @@ export const AI_KEYS = Object.freeze([
   { name: 'ANTHROPIC_API_KEY', label: 'Anthropic API key', providers: ['claude', 'opencode'] },
   { name: 'OPENAI_API_KEY', label: 'OpenAI API key', providers: ['codex', 'opencode'] },
   { name: 'GEMINI_API_KEY', label: 'Gemini API key', providers: ['antigravity', 'opencode'] },
-  { name: 'CURSOR_API_KEY', label: 'Cursor API key', providers: ['cursor'] },
+  { name: 'CURSOR_API_KEY', label: 'Grok Build API key', providers: ['cursor'] },
 ])
 
 export function maskSecret(value) {

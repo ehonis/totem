@@ -71,7 +71,7 @@ test('the digest agent is validated, but the model id is deliberately not', asyn
   const store = await fresh()
   const saved = await store.writeSettings({ provider: 'Claude', model: 'composer-2.5[fast=true]', effort: 'HIGH' })
   assert.equal(saved.provider, 'claude')
-  // Cursor ids carry parameters; validating against a catalog would reject ids the
+  // Grok Build ids carry parameters; validating against a catalog would reject ids the
   // CLI accepts, and resolveModelChoice already corrects a stale one at run time.
   assert.equal(saved.model, 'composer-2.5[fast=true]')
   assert.equal(saved.effort, 'high')

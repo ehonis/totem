@@ -176,7 +176,7 @@ categories are never held. Direct pushes do not consult holds.
 
 Where the duplicates came from, before the gate:
 
-- **Cursor usage, three times a day for eleven days.** The digest keyed a fact by
+- **Cursor (now Grok Build) usage, three times a day for eleven days.** The digest keyed a fact by
   "this subject, today", so a monthly window spent on the 23rd was new every
   morning, and each of the account's three meters was its own fact. A quota fact
   now names its window (`usage:<account>:spent:<window>`: the reset rounded to

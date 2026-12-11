@@ -613,7 +613,7 @@ blocked hours from the first reading at the cap to the reset; peak and average p
 and hours; per provider, how long every account was capped at once; coverage, gaps, accounts with
 no history, and a `method` list saying how each figure was counted). They read the poller's last
 snapshot and the same `/quota/history` the CLIProxy tab's graphs use: nothing refreshes a login or
-spends a vendor's rate limit, and no output carries a token, key or credential path. Cursor and
+spends a vendor's rate limit, and no output carries a token, key or credential path. Grok Build and
 logins outside CLIProxy are live-only. Code: `ai-usage/mcp.ts`, `ai-usage/report.ts`. Gateway:
 `usage__get_current`, `usage__get_history`, `usage__limit_report` (gateway 1.16.0);
 `serverInfo.version` **2.14.0**.
@@ -632,7 +632,7 @@ Two more for scheduling AI work (`ai-usage/forecast.ts`, gateway 1.17.0, `server
   difference: the default `pace: "blend"` runs the recent pace for 5 h and then each login's 7-day
   average, since a busy afternoon repeated around the clock for a week is a wall of caps that never
   comes. `pace: "recent"` matches the graphs. Quiet hours and off days (owner's time zone) spend
-  nothing. Logins outside CLIProxy have no history and are projected idle; Cursor's monthly cycle is
+  nothing. Logins outside CLIProxy have no history and are projected idle; Grok Build's monthly cycle is
   listed, not projected.
 - `totem_usage_plan` (`usage__plan`) takes a job's size (`small` 5, `medium` 20, `large` 50, `full`
   100, or `fiveHourPct`: % of one 5-hour window on the provider's largest plan; Claude plans are

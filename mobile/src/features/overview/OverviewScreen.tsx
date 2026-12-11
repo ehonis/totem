@@ -805,7 +805,7 @@ function SysHead({ label }: { label: string }) {
   )
 }
 
-// The web inverts the black Codex/Cursor/OpenCode marks; a tint does the same here.
+// The web inverts the black Codex/Grok Build/OpenCode marks; a tint does the same here.
 function ProviderLogo({ driver, name, size = 16 }: { driver?: string; name?: string; size?: number }) {
   const src = DRIVER_LOGOS[driver || '']
   if (!src) {

@@ -94,7 +94,7 @@ function ServiceCard({ s, quotaElsewhere }: { s: any; quotaElsewhere?: boolean }
         </>
       )}
 
-      {/* Cursor: auto vs API split + included-usage units + local activity */}
+      {/* Grok Build: auto vs API split + included-usage units + local activity */}
       {s.id === 'cursor' && (
         <>
           <div className="usage-stats">

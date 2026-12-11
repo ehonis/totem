@@ -14,7 +14,7 @@ my behalf against my real accounts — task manager, calendar, code repos, a pri
 "second brain," and a habit tracker — and replies in plain text. There is no hosted service
 in the middle: the box is reachable only over a private Tailscale network, authenticated with
 a single bearer token. The "intelligence" is whichever coding-agent CLI I already pay for
-(Cursor, Codex, Claude Code, or OpenCode), shelled out to per request, so there's no separate
+(Grok Build, Codex, Claude Code, or OpenCode), shelled out to per request, so there's no separate
 API bill.
 
 The important design idea: **it's a thin, boring bridge around agent CLIs I already have.**
@@ -69,7 +69,7 @@ Everything else (scheduled jobs, briefings) runs on the same code path.
 
 ### Why an agent CLI instead of an API key
 
-Cursor / Codex / Claude Code / OpenCode subscriptions include a headless mode
+Grok Build / Codex / Claude Code / OpenCode subscriptions include a headless mode
 (`-p`, `exec`, `run`). Shelling out to those means:
 
 - **No metered API bill.** I use the seat I already pay for.

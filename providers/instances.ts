@@ -35,7 +35,7 @@
  *     all of them. Without this, adding a second account would fork the MCP config
  *     and every synced server would have to be written twice.
  *
- * Only `claude` and `codex` take extra accounts. Cursor and OpenCode get exactly
+ * Only `claude` and `codex` take extra accounts. Grok Build and OpenCode get exactly
  * one instance each — they're a single login here and nothing wants a second.
  *
  * @module providers/instances

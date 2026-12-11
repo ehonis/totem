@@ -78,7 +78,7 @@ export const ACTIVITY_META: Record<string, any> = {
 // first; any other id falls through with a generic label/color.
 export const PROVIDER_ORDER = ['cursor', 'codex', 'claude', 'opencode']
 export const PROVIDER_META: Record<string, any> = {
-  cursor: { label: 'Cursor', color: '#5b8cff' },
+  cursor: { label: 'Grok Build', color: '#5b8cff' },
   codex: { label: 'Codex', color: '#f3f4f6' },
   claude: { label: 'Claude Code', color: '#d97757' },
   opencode: { label: 'OpenCode', color: '#f0506e' },
@@ -100,7 +100,7 @@ export function ProductIcon({ id, title }: { id: string; title?: string }) {
   )
 }
 
-// A used-percent meter (quota windows - Claude/Codex/Cursor).
+// A used-percent meter (quota windows - Claude/Codex/Grok Build).
 export function Meter({ label, pct, resetsAt }: { label: string; pct?: number | null; resetsAt?: number | null }) {
   const p = Math.max(0, Math.min(100, pct ?? 0))
   const cls = p >= 90 ? 'red' : p >= 70 ? 'amber' : ''

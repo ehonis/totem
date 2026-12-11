@@ -2,7 +2,7 @@
 
 Totem is a self-hosted personal assistant that runs on a machine you own. You reach it from a
 phone shortcut or a web dashboard; it answers and acts through whichever coding-agent CLI you
-already use (Codex, Claude Code, OpenCode or Cursor), against your own data: a local task
+already use (Codex, Claude Code, OpenCode or Grok Build), against your own data: a local task
 board, goals, habits, lists, a Markdown notes repo, Google Calendar, GitHub, and fitness
 services. It exists because the agent CLIs already know how to use tools and MCP servers, so a
 small bridge around them, plus a dashboard that reads data directly, makes a useful assistant
@@ -17,7 +17,7 @@ or an auth proxy in front of it, and its defaults reflect that. Formerly named V
 - **Two front doors.** `POST /ask` and `/ask-text` for an iOS Shortcut (plain-text replies,
   a receipt and a summary as push notifications, and a link to finish in the web chat when a
   request needs follow-up), and a React dashboard with streaming chat.
-- **Agent-agnostic AI.** Codex, Claude Code, OpenCode and Cursor CLIs, picked per install or
+- **Agent-agnostic AI.** Codex, Claude Code, OpenCode and Grok Build CLIs, picked per install or
   per chat, with several accounts per CLI (e.g. personal and work), per-account environments,
   live quota meters, and a fallback provider when one hits its usage limit.
 - **Productivity data, stored locally.** Tasks in SQLite (recurrence, archive, recycle bin,
@@ -88,7 +88,7 @@ There are no screenshots in the repository yet.
 ## Quick start
 
 Requirements: Linux or macOS, Node.js 22.18 or newer, pnpm, and git. For AI, at least one of the
-Codex, Claude Code, OpenCode or Cursor CLIs on the same machine, signed in or given an API key.
+Codex, Claude Code, OpenCode or Grok Build CLIs on the same machine, signed in or given an API key.
 
 1. Clone and install with [pnpm](https://pnpm.io). `corepack enable pnpm` once gives you the
    version the repo pins (on Node 25 and later, which no longer bundle Corepack, run

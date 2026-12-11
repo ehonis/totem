@@ -144,7 +144,7 @@ test('keychainCanStore refuses values past the security -i line limit', async ()
   });
 });
 
-test('Cursor: the access token is read from the macOS Keychain when there is no auth.json', async () => {
+test('Grok Build: the access token is read from the macOS Keychain when there is no auth.json', async () => {
   await onFakeMac({ [CURSOR_ACCESS_SERVICE]: 'cursor-token' }, async () => {
     const found = await cursor.discover();
     assert.deepEqual(found, [{ backend: 'cursor', keychain: CURSOR_ACCESS_SERVICE, label: 'cursor-default' }]);

@@ -119,7 +119,7 @@ against `Content-Length` before a byte is stored.
 default, meaning "whatever the Providers tab says"). Every other scheduled job simply takes the
 default, and for most that is right — but this one reads twenty minutes of rambling and has to come
 back with the right five facts, which is a different job from answering a phone request quickly. The
-picker in the settings modal is fed by `GET /api/agent-models`. Cursor takes its model as
+picker in the settings modal is fed by `GET /api/agent-models`. Grok Build takes its model as
 `cursorModel` (its ids can carry parameters like `composer-2.5[fast=true]`, which `bareModelId`
 would strip); everything else takes `model`. A reasoning level is only offered for codex and claude.
 The model id is deliberately **not** validated on save: cursor and opencode accept ids this process

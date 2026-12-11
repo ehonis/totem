@@ -12,7 +12,7 @@
 //                  only reports the turn's total): last_token_usage.total_tokens
 //                  over model_context_window
 //     OpenCode     the last step_finish: input + cache.read + cache.write + output
-//     Cursor       its CLI reports no context fill, so no meter
+//     Grok Build   its CLI reports no context fill, so no meter
 //
 //   Compaction is the CLI's own: Claude Code and Codex compact a session
 //   themselves when it fills. Totem shows it (a divider in the reply), drops the

@@ -147,7 +147,7 @@ test('at boot, every config still running mcp-gateway.mjs from this checkout mov
   const callLog = join(mkdtempSync(join(tmpdir(), 'totem-claude-calls-')), 'calls');
   t.after(() => rmSync(dirname(callLog), { recursive: true, force: true }));
   const { app, home, read, log, post } = await startBridge(t, {
-    // Cursor and OpenCode are not enabled: the config decides, not the Providers list.
+    // Grok Build and OpenCode are not enabled: the config decides, not the Providers list.
     // Two Codex accounts share one config.toml, which is synced once.
     enabled: ['codex', 'codex_work', 'claude'],
     config: { instances: { codex_work: { driver: 'codex', config: { shadowHomePath: '~/.codex-work' } } } },
@@ -185,7 +185,7 @@ test('at boot, every config still running mcp-gateway.mjs from this checkout mov
 });
 
 test('an MCP-off sent while the boot reconcile runs leaves no gateway behind', { timeout: 90_000 }, async (t) => {
-  // Cursor is synced before Codex, and a slow cursor-agent keeps the reconcile busy
+  // Grok Build is synced before Codex, and a slow cursor-agent keeps the reconcile busy
   // between the two while the switch arrives. Without a shared turn the reconcile
   // writes Codex's gateway back after the switch has cleared it.
   const { post, codexConfig, read } = await startBridge(t, {

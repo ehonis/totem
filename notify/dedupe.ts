@@ -2,7 +2,7 @@
 //
 // Two ways a phone hears the same thing twice, and one check for each:
 //
-//   * THE SAME KEY. A notification that names what it is about ("Cursor's
+//   * THE SAME KEY. A notification that names what it is about ("Grok Build's
 //     included usage is spent, this billing window") has a dedupe key, and a key
 //     that already went out inside its window does not go out again. The log of
 //     what was sent is a file, so a restart does not forget it: the queue used to

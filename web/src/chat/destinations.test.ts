@@ -194,7 +194,7 @@ describe('$opus, $pin and $snooze', () => {
       { id: 'claude-opus-4', name: 'Claude Opus 4', hidden: true },
     ] },
     { provider: provider('codex', 'Codex', 'codex'), models: [{ id: 'gpt-5.5-codex', name: 'GPT-5.5 Codex' }] },
-    { provider: provider('cursor', 'Cursor', 'cursor', false), models: [] },
+    { provider: provider('cursor', 'Grok Build', 'cursor', false), models: [] },
   ]
   const ctx = { projects, tasks, projectId: null, taskId: null, models, startOptions: true, now: new Date(2026, 10, 25, 10, 0) }
 

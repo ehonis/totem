@@ -40,7 +40,7 @@ export const WATCH_POLL_SECONDS = 15;
 export const USE_DEBOUNCE_MS = 1500;
 
 /**
- * Vendors (especially Cursor and Claude) often don't decrement the window the
+ * Vendors (especially Grok Build and Claude) often don't decrement the window the
  * instant a request finishes. One follow-up a few seconds later is what makes
  * the bar actually move after a turn rather than on the next idle poll.
  */
@@ -96,7 +96,7 @@ export class Poller extends EventEmitter {
     this.watchers = 0;
     this.fetchAccount = fetchAccount;
     this.timers = timers;
-    // backend -> in-flight pollBackend promise, so two Cursor refreshes share one trip
+    // backend -> in-flight pollBackend promise, so two Grok Build refreshes share one trip
     this.backendInFlight = new Map();
     // backend -> debounce timer id
     this.pendingUse = new Map();
@@ -282,7 +282,7 @@ export class Poller extends EventEmitter {
     if (this.inFlight && !only) return this.inFlight;
 
     const run = (async () => {
-      // The proxy is read alongside the local logins, so a slow proxy never holds Cursor up.
+      // The proxy is read alongside the local logins, so a slow proxy never holds Grok Build up.
       const proxyRead = !only || isProxyId(only) ? this.refreshProxy({ force: isProxyId(only) ? only : null }) : null;
       if (isProxyId(only)) {
         await proxyRead;
@@ -318,7 +318,7 @@ export class Poller extends EventEmitter {
 
   /**
    * Refresh every account for one backend and merge into the existing snapshot.
-   * Other backends stay as they were — a Cursor chat turn should not re-hit
+   * Other backends stay as they were — a Grok Build chat turn should not re-hit
    * Claude and Codex.
    */
   async pollBackend(backend) {

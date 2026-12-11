@@ -167,7 +167,7 @@ instead. Two defences, in order:
    usage-limit fallback to opencode is disabled for this channel — a throttled
    provider must not reroute the work to a CLI with no equivalent switch.
 
-That is why only **codex and claude** are offered. Cursor and OpenCode expose no
+That is why only **codex and claude** are offered. Grok Build and OpenCode expose no
 read-only mode, and "pick any model" is not worth handing a shell to a model that
 has just been fed a page of orders. Between them there are six current models and
 five or six reasoning levels each.
@@ -202,7 +202,7 @@ drawn as a chip in the sent message) so you can say what to use it on.
   (`chatSkillContext` in `bridge.ts`) adds the cited skill's instructions to the
   chat prompt (a Totem skill rendered with its variables, up to six per message)
   and the agent applies them to what the message asks.
-- **Agent skills** are the owner's Claude Code, Codex, Cursor and OpenCode skills,
+- **Agent skills** are the owner's Claude Code, Codex, Grok Build and OpenCode skills,
   found by `skills/agent-skills.ts` under `~/.claude/skills` (or
   `$CLAUDE_CONFIG_DIR/skills`, including skills synced from claude.ai),
   `~/.codex/skills` (or `$CODEX_HOME/skills`), `~/.agents/skills`,

@@ -5,7 +5,7 @@
 //   Claude Code  {type:'result', usage:{input_tokens, cache_creation_input_tokens,
 //                cache_read_input_tokens, output_tokens, output_tokens_details:{thinking_tokens}},
 //                total_cost_usd, duration_api_ms, ttft_ms}         one per turn
-//   Cursor       {type:'result', usage:{inputTokens, outputTokens, cacheReadTokens,
+//   Grok Build   {type:'result', usage:{inputTokens, outputTokens, cacheReadTokens,
 //                cacheWriteTokens}, duration_api_ms}                one per run
 //   Codex        {type:'turn.completed', usage:{input_tokens, cached_input_tokens,
 //                output_tokens, reasoning_output_tokens}}           one per turn

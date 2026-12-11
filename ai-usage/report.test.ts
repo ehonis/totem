@@ -151,11 +151,11 @@ test('busiest days and hours add up the rise of the 5-hour window', () => {
 
 test('accounts tracked live with no history are named, with why', () => {
   const report = limitReport([], { ...range, known: [
-    { id: 'cursor:default', backend: 'cursor', displayName: 'Cursor', source: 'local' },
+    { id: 'cursor:default', backend: 'cursor', displayName: 'Grok Build', source: 'local' },
     { id: 'codex:proxy:c.json', backend: 'codex', displayName: 'work', source: 'cliproxy' },
   ] })
   assert.equal(report.noHistory.length, 2)
-  assert.match(report.noHistory[0].reason, /Cursor is read live only/)
+  assert.match(report.noHistory[0].reason, /Grok Build is read live only/)
   assert.match(report.noHistory[1].reason, /No readings/)
   assert.deepEqual(report.summary, ['No usage history was recorded in this range.'])
 })
@@ -175,7 +175,7 @@ test('the live summary keeps names and numbers and leaves credentials behind; no
   const secret = 'sk-ant-oat01-' + 'x'.repeat(40)
   const snapshot = {
     updatedAt: now - 60_000,
-    providers: { claude: 'Claude', cursor: 'Cursor' },
+    providers: { claude: 'Claude', cursor: 'Grok Build' },
     proxy: { configured: true, reachable: true },
     accounts: [
       {

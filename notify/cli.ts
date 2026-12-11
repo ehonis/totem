@@ -70,7 +70,7 @@ async function readDatabase() {
 
 // Quota facts (notify/usage.ts) are deliberately absent. They read the poller's
 // last snapshot, which lives in the bridge process; collecting them here would
-// mean this command hitting Anthropic, OpenAI and Cursor to print a preview.
+// mean this command hitting Anthropic, OpenAI and Grok Build to print a preview.
 export async function collectFacts({ now, tz }) {
   const [habitsState, peopleMd, { goals, tasks }] = await Promise.all([
     readJson(HABITS_FILE, { habits: [], entries: {} }),

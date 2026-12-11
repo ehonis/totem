@@ -288,7 +288,7 @@ Gateway built-in `home` (`home__*`) and `/mcp` (`totem_home_*`), with full `MCP_
     one first; else on Codex, isolated (every server Codex would load off, as
     `codex mcp list` confirms, and apps, plugins, computer use and web search off), failing
     closed when that cannot be confirmed; else an
-    unwell Claude account. Cursor and OpenCode never run one ("I can't hand that off right
+    unwell Claude account. Grok Build and OpenCode never run one ("I can't hand that off right
     now"). The CLI accounts' own settings (Claude's `permissions.allow` or launch args,
     Codex's launch args) can still pre-approve; an owner step checks them before release.
   - No agent tool returns the Voice chat: it is left out of thread listing and search, and

@@ -1,5 +1,5 @@
 /**
- * Cursor accounts.
+ * Grok Build accounts.
  *
  * Auth lives in `~/.config/cursor/auth.json` ({ accessToken, refreshToken }),
  * written by `cursor-agent login`. Quota comes from the same endpoint the
@@ -25,7 +25,7 @@ const PLAN_LABELS = {
 };
 
 /**
- * Auto-discover Cursor auth files: the standard XDG location plus any
+ * Auto-discover Grok Build auth files: the standard XDG location plus any
  * `.config/cursor/auth.json` living inside a `~/.t3-` profile directory.
  */
 export async function discover() {
@@ -89,7 +89,7 @@ export async function fetchAccount(account) {
       return {
         ...base,
         status: 'expired',
-        error: 'Cursor token rejected. Re-login with: cursor-agent login',
+        error: 'Grok Build token rejected. Re-login with: cursor-agent login',
       };
     }
     return { ...base, status: 'error', error: err.message };
@@ -117,7 +117,7 @@ export async function fetchAccount(account) {
     meters.push(meter('ondemand', 'On-demand', (onDemand.used / onDemand.limit) * 100, cycleEnd, cycle));
   }
 
-  // Cursor is unusual: `isUnlimited` accounts still report percentages that
+  // Grok Build is unusual: `isUnlimited` accounts still report percentages that
   // don't cap anything, so flag it rather than silently showing a red bar.
   const notes = [];
   if (data.isUnlimited) notes.push('Plan is unlimited');
@@ -147,7 +147,7 @@ export async function fetchAccount(account) {
   };
 }
 
-/** Cursor tokens are long-lived; a plain refetch is the only refresh needed. */
+/** Grok Build tokens are long-lived; a plain refetch is the only refresh needed. */
 export async function forceRefresh(account) {
   await fetchAccount(account);
 }

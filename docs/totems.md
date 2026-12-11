@@ -65,7 +65,7 @@ A run is unattended, so nothing can approve a command while it runs: whatever it
 permissions refuse stays refused. By default (`access: null`) a run keeps the standard
 job limits: Claude Code in its account's own default permission mode with Edit/Write allowed only on
 the totem's memory and files folder (so `ssh`, system stats and reads outside
-`AGENT_CWD` are refused), Codex on `AGENT_SANDBOX` with network, Cursor with `--force`
+`AGENT_CWD` are refused), Codex on `AGENT_SANDBOX` with network, Grok Build with `--force`
 as before. **Full access** (`access: 'full'`, the switch beside Browser in the totem's
 settings and the builder's draft) runs it the way a Full access chat runs:
 `--permission-mode bypassPermissions` for Claude, `danger-full-access` for Codex. Claude's
@@ -83,7 +83,7 @@ Each run and ask may write its files folder, the totem chat's outputs folder
 that chat's Files panel.
 
 An agent holding `BRIDGE_SECRET` can set Full access through `PATCH /api/jobs`. That is
-not a new way out: it could already create a job with any prompt on Cursor, which always
+not a new way out: it could already create a job with any prompt on Grok Build, which always
 runs with `--force` (`docs/self-hosting.md` → What remains open).
 
 ## Waking on a change

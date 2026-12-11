@@ -65,7 +65,7 @@ function AddProfile({ backend, saving, onPatch }: { backend: string; saving: boo
     setLabel(''); setHome(''); setOpen(false)
   }
   return (
-    <Row title="Add a profile" description="A profile auto-discovery does not find. Cursor takes its auth.json; the rest take the profile directory." stacked>
+    <Row title="Add a profile" description="A profile auto-discovery does not find. Grok Build takes its auth.json; the rest take the profile directory." stacked>
       <View style={{ gap: 8 }}>
         <Field placeholder="Name (e.g. work)" value={label} onChangeText={setLabel} accessibilityLabel="Profile name" />
         <Field mono placeholder={PATH_HINT[backend] || '~/profile-dir'} value={home} onChangeText={setHome} accessibilityLabel="Profile path" />
@@ -187,11 +187,11 @@ export default function UsageTrackingScreen() {
               control={<Switch label="Claude quota polling" value={!!data.claudeOAuthUsage} disabled={saving || data.claudeOAuthFromEnv} onChange={(v) => patch({ claudeOAuthUsage: v })} />}
             />
             <Row
-              title="Cursor quota polling"
+              title="Grok Build quota polling"
               description={data.cursorUsageFromEnv
                 ? 'Set by AI_USAGE_CURSOR on the server.'
-                : 'Uses Cursor’s private usage endpoint with the token cursor-agent stores. Off unless you turn it on.'}
-              control={<Switch label="Cursor quota polling" value={!!data.cursorUsage} disabled={saving || data.cursorUsageFromEnv} onChange={(v) => patch({ cursorUsage: v })} />}
+                : 'Uses Grok Build’s private usage endpoint with the token cursor-agent stores. Off unless you turn it on.'}
+              control={<Switch label="Grok Build quota polling" value={!!data.cursorUsage} disabled={saving || data.cursorUsageFromEnv} onChange={(v) => patch({ cursorUsage: v })} />}
             />
           </Section>
           {(data.backends || []).map((b: any) => <BackendSection key={b.id} backend={b} saving={saving} onPatch={patch} />)}

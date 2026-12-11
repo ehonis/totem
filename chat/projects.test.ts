@@ -339,7 +339,7 @@ test('a chat starts on its folder\'s model, else its project\'s, else none (Sett
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-test('a stored chat choice becomes the turn\'s model fields, Cursor parameters included', () => {
+test('a stored chat choice becomes the turn\'s model fields, Grok Build parameters included', () => {
   assert.deepEqual(turnModelFields({ provider: 'claude', modelSettings: { modelId: 'claude-opus-5-5', effort: 'high' } }, 'claude'),
     { provider: 'claude', model: 'claude-opus-5-5', effort: 'high', modelSettings: { modelId: 'claude-opus-5-5', effort: 'high' } })
   assert.deepEqual(turnModelFields({ provider: 'codex', modelSettings: { modelId: 'gpt-6.1-sol', effort: 'default' } }, 'codex'),
@@ -366,8 +366,8 @@ test('a chat the bridge makes is stored with its place\'s model, named even when
     { id: 'clienta', name: 'Client A', parentId: 'work' },
     { id: 'bare', name: 'Bare' },
     { id: 'noid', name: 'No model', provider: 'claude', modelSettings: { modelId: '', effort: 'high' } },
-    { id: 'cur', name: 'Cursor', provider: 'cursor' },
-    { id: 'curq', name: 'Cursor, quality', provider: 'cursor', modelSettings: { speed: 'quality', effort: 'high' } },
+    { id: 'cur', name: 'Grok Build', provider: 'cursor' },
+    { id: 'curq', name: 'Grok Build, quality', provider: 'cursor', modelSettings: { speed: 'quality', effort: 'high' } },
   ]
   const choose = (projectId) => newChatChoice({ projects, projectId, config, driverOf, resolveModel })
 
@@ -380,9 +380,9 @@ test('a chat the bridge makes is stored with its place\'s model, named even when
   // An account picked with no model keeps its effort and gets the account's model.
   assert.deepEqual(await choose('noid'), { provider: 'claude', modelSettings: { modelId: 'claude-opus-5-5', effort: 'high' } })
   assert.deepEqual(asked.at(-1), ['claude', 'high'])
-  // Cursor's resolved spec comes back as settings.
+  // Grok Build's resolved spec comes back as settings.
   assert.deepEqual(await choose('cur'), { provider: 'cursor', modelSettings: settingsFromSpec('composer-2.5[fast=true]') })
-  // A Cursor default with its own speed and effort keeps them; only the model is filled in.
+  // A Grok Build default with its own speed and effort keeps them; only the model is filled in.
   assert.deepEqual(await choose('curq'), { provider: 'cursor', modelSettings: { modelId: 'composer-2.5', speed: 'quality', effort: 'high', context: 'default' } })
   assert.deepEqual(settingsFromSpec('composer-2.5[fast=true]'), { modelId: 'composer-2.5', speed: 'fast', effort: 'default', context: 'default' })
   // Nothing to name (an account whose CLI picks for itself): the account alone.
