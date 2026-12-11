@@ -392,10 +392,15 @@ function usableFiveHourHistory(
 }
 
 /** Shares (biggest plan = 100) over every account that has either window. */
+const hasData = (a: PoolAccountInput) => a.remaining !== null || a.samples.length > 0;
+const sizeOf = (a: PoolAccountInput) => (a.size && a.size > 0 ? a.size : 1);
+/** The biggest plan size among accounts with data: what 100 pool percent means for them. */
+const biggestPlan = (inputs: PoolAccountInput[]) =>
+  Math.max(1e-9, ...inputs.filter(hasData).map(sizeOf));
+
 function sharesOf(inputs: PoolAccountInput[]) {
-  const withData = inputs.filter((a) => a.remaining !== null || a.samples.length > 0);
-  const sizeOf = (a: PoolAccountInput) => (a.size && a.size > 0 ? a.size : 1);
-  const biggest = Math.max(1e-9, ...withData.map(sizeOf));
+  const withData = inputs.filter(hasData);
+  const biggest = biggestPlan(inputs);
   const shares = new Map<string, number>();
   for (const a of withData)
     shares.set(a.key, Math.max(shares.get(a.key) ?? 0, (100 * sizeOf(a)) / biggest));
@@ -531,9 +536,23 @@ export function buildLinkedPoolModels(
 
   // Demand in weekly account-percent of the biggest plan per hour. The 5-hour
   // limit moves several times faster than the weekly one, whose whole-percent
-  // ticks can read as zero over a short window, so its measured burn wins.
+  // ticks can read as zero over a short window, so its measured burn wins for
+  // the accounts that have one. An account with no 5-hour limit spends only
+  // its week, so its weekly burn is added. Each model's percent is relative to
+  // its own biggest plan, so both are rescaled to the joint pool's.
+  const jointBiggest = biggestPlan([...weeklyInputs, ...fiveInputs]);
+  const inJointPool = (burn: number | null, inputs: PoolAccountInput[]) =>
+    burn === null ? null : (burn * biggestPlan(inputs)) / jointBiggest;
+  const fiveKeys = new Set(fiveInputs.filter(hasData).map((a) => a.key));
+  const weeklyOnly = weeklyInputs.filter((a) => !fiveKeys.has(a.key));
+  const fivePart = inJointPool(fiveBase.burnPerHour, fiveInputs);
+  const weeklyOnlyPart = weeklyOnly.some(hasData)
+    ? inJointPool(buildPoolModel(weeklyOnly, recordedOnly).burnPerHour, weeklyOnly)
+    : null;
   const measured =
-    fiveBase.burnPerHour !== null ? fiveBase.burnPerHour / k : weeklyBase.burnPerHour;
+    fivePart === null && weeklyOnlyPart === null
+      ? inJointPool(weeklyBase.burnPerHour, weeklyInputs)
+      : (fivePart ?? 0) / k + (weeklyOnlyPart ?? 0);
   const demand = (measured ?? 0) * Math.max(0, futureFactor);
 
   /* ---------- simulation ---------- */

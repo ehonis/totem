@@ -38,6 +38,18 @@ function recordedWindow(provider: PoolProvider, sample: ProxyHistorySample, limi
 }
 
 /**
+ * Whether a Claude plan has no 5-hour limit: its latest usage-API sample lists the
+ * weekly window and no 5-hour one. Only `active` samples decide it, because a
+ * request's headers say nothing when a window is missing.
+ */
+export function lacksFiveHourWindow(provider: PoolProvider, samples: ProxyHistorySample[]): boolean {
+  if (provider !== 'claude') return false
+  let latest: ProxyHistorySample | null = null
+  for (const sample of samples) if (sample.source === 'active' && (!latest || sample.t > latest.t)) latest = sample
+  return !!latest && !!latest.windows.seven_day && !latest.windows.five_hour
+}
+
+/**
  * A Claude plan's share of the pool, by what it costs rather than by Anthropic's
  * "Nx" label: Pro $20 = 1, Max 5x $100 = 5, Max 20x $200 = 10. The model then
  * scales the most expensive plan to 100%, so Max 20x plus a Max 5x seat is a
@@ -63,6 +75,7 @@ export function poolInputsFor(
   }
   return accounts
     .filter((a) => a.source === 'cliproxy' && a.backend === provider && !a.disabled)
+    .filter((a) => limit !== 'five-hour' || !lacksFiveHourWindow(provider, byId.get(a.id) || []))
     .map((a) => {
       const live = liveWindow(provider, a.meters || [], limit)
       const remaining =
