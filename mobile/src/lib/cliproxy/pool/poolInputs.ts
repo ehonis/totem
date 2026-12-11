@@ -1,5 +1,6 @@
 import type { ProxyAccount, ProxyHistorySample } from '../api'
 import { FIVE_HOUR_MS, WEEK_MS, type PoolAccountInput } from './poolModel'
+import { codexPlanWeight } from './poolPlanWeights'
 import { isFableMeter, isScopedMeter, type UsageMeter } from '../../usagePools'
 
 export const POOL_PROVIDERS = ['claude', 'codex', 'antigravity'] as const
@@ -83,6 +84,9 @@ export function poolInputsFor(
         live?.remainingPct ??
         (live?.usedPct == null ? null : 100 - live.usedPct)
       const multiple = /(?:max\s*|max_)(\d+)x/i.exec(a.plan || '')
+      let size = 1
+      if (provider === 'claude') size = claudePlanWeight(a.planSize || (multiple ? Number(multiple[1]) : 1))
+      if (provider === 'codex') size = codexPlanWeight(a.plan)
       return {
         key: a.id,
         label: a.displayName || a.email || a.label,
@@ -93,7 +97,7 @@ export function poolInputsFor(
           : limit !== 'five-hour'
             ? WEEK_MS
             : FIVE_HOUR_MS,
-        size: provider === 'claude' ? claudePlanWeight(a.planSize || (multiple ? Number(multiple[1]) : 1)) : 1,
+        size,
         observedAtMs: live ? a.fetchedAt : null,
         samples: (byId.get(a.id) || []).flatMap((sample) => {
           const window = recordedWindow(provider, sample, limit)

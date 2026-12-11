@@ -635,8 +635,8 @@ Two more for scheduling AI work (`ai-usage/forecast.ts`, gateway 1.17.0, `server
   nothing. Logins outside CLIProxy have no history and are projected idle; Grok Build's monthly cycle is
   listed, not projected.
 - `totem_usage_plan` (`usage__plan`) takes a job's size (`small` 5, `medium` 20, `large` 50, `full`
-  100, or `fiveHourPct`: % of one 5-hour window on the provider's largest plan; Claude plans are
-  weighted by price as the graphs do) and optional `provider`, `notBefore`/`afterHours`,
+  100, or `fiveHourPct`: % of one 5-hour window on the provider's largest plan, with Claude and
+  Codex plans weighted by price as in the graphs) and optional `provider`, `notBefore`/`afterHours`,
   `deadline`/`withinHours` and `reservePct` (kept for the owner, default 10). It steps the same
   projection and returns the first login and time where both windows hold the job: `best`
   (`startAt` local, `startAtIso` for a scheduler, `startsNow`), up to three alternatives, `tooBig`
