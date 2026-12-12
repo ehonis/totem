@@ -36,5 +36,6 @@ export default defineConfig({
     emptyOutDir: false,
     target: ['es2022', 'chrome89', 'edge89', 'firefox89', 'safari15'],
   },
-  optimizeDeps: { esbuildOptions: { target: 'es2022' } },
+  // Keep the Office workers and WASM next to their modules in development.
+  optimizeDeps: { exclude: ['@silurus/ooxml', '@silurus/ooxml-legacy-office', '@silurus/ooxml-opendocument'], esbuildOptions: { target: 'es2022' } },
 })

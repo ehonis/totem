@@ -13,6 +13,8 @@
  * Kept free of React Native imports: its tests run under the bridge's `npm test`.
  */
 
+import { artifactKind } from './chat/filePreview.ts'
+
 export type LinkRoute =
   | { kind: 'file'; path: string }
   | { kind: 'resource'; path: string }
@@ -128,32 +130,33 @@ export function mimeOf(name: string): string {
   return MIME_BY_EXT[ext] || 'application/octet-stream'
 }
 
-export type FileView = 'text' | 'image' | 'pdf' | 'html' | 'save'
+export type FileView = 'text' | 'image' | 'pdf' | 'html' | 'opendocument' | 'office' | 'media' | 'archive' | 'binary'
 
-/**
- * How the app shows a file: text-like files read in the file sheet, pictures in
- * the viewer, a PDF in the viewer's web view (ui/BridgeWebView.tsx), the rest (a
- * zip, an Office file, for now an HTML page) as a download for the share sheet.
- */
 export function fileView(name: string, mime: string): FileView {
-  const type = (mime || '').toLowerCase()
-  if (/html|svg/.test(type) || /\.(x?html?|svgz?)(\.|$)/i.test(name)) return 'html'
-  if (/^image\//.test(type) || /\.(png|jpe?g|gif|webp|heic)$/i.test(name)) return 'image'
-  if (/pdf/.test(type) || /\.pdf$/i.test(name)) return 'pdf'
-  if (/^text\//.test(type) || /^application\/(json|xml)/.test(type) || /\.(md|markdown|csv|tsv|txt|json|log|ya?ml)$/i.test(name)) return 'text'
-  return 'save'
+  if (/html|svg/i.test(mime) || /\.(x?html?|svgz?)(\.|$)/i.test(name)) return 'html'
+  if (/opendocument/i.test(mime) || /\.(od[stp]|ot[stp])$/i.test(name)) return 'opendocument'
+  const kind = artifactKind(mime, name)
+  if (kind === 'doc' || kind === 'slides' || kind === 'sheet') return 'office'
+  if (kind === 'video' || kind === 'audio') return 'media'
+  if (kind === 'markdown' || kind === 'table') return 'text'
+  return kind
 }
 
-/**
- * The address the viewer's web view may load for a file, or null. Only a PDF on
- * the bridge's own origin: the bridge serves it inline, and the web view sends
- * the Access token with its first request. Never an HTML or SVG file: the bridge
- * serves those as downloads without a sandbox, and WebKit would run one as a page
- * on the bridge's origin (the web shows them in a sandboxed srcDoc frame instead).
- */
+const OFFICE_TYPES = new Set([
+  'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+])
+
+/** A filename or deep link alone can never route a page into WebKit. Check the bridge's HEAD too. */
 export function webViewSource(view: FileView, url: string, baseUrl: string, servedType: string): string | null {
   const served = String(servedType || '').split(';')[0].trim().toLowerCase()
-  return view === 'pdf' && served === 'application/pdf' && isBridgeUrl(url, baseUrl) ? url : null
+  if (!isBridgeUrl(url, baseUrl)) return null
+  if (view === 'pdf' && served === 'application/pdf') return url
+  if (view === 'office' && OFFICE_TYPES.has(served)) return url
+  if (view === 'media' && /^(audio|video)\//.test(served)) return url
+  return null
 }
 
 const UPLOAD_PATH = /^\/api\/chat\/uploads\/[A-Za-z0-9_-]{8,64}(\?[^#\s\\]*)?$/

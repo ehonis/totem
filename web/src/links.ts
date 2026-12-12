@@ -10,7 +10,7 @@
  *   external  another site → left alone: a new tab in a browser, the system
  *             browser in the desktop app (its link shim, desktop/src-tauri/src/lib.rs).
  *
- * In a browser only file links are taken over; everything else, and any click
+ * In a browser only file and chat upload links are taken over; everything else, and any click
  * with a modifier, keeps the browser's own behaviour (a new tab is still Totem).
  *
  * The desktop app's shim sends every link that opens a new tab, or leaves the
@@ -72,7 +72,11 @@ export function linkAction(click: LinkClick, env: { origin: string; desktop: boo
   if (click.download) return null
   const route = classifyLink(click.href, env.origin)
   if (!route) return null
-  if (!env.desktop) return click.button === 0 && !click.modified && route.kind === 'file' ? route : null
+  if (!env.desktop) {
+    if (click.button !== 0 || click.modified) return null
+    if (route.kind === 'resource' && new URL(route.url).pathname.startsWith('/api/chat/uploads/')) return route
+    return route.kind === 'file' ? route : null
+  }
   if (click.button > 1 || route.kind === 'external') return null
   // A plain click on an in-window page link already stays in the window.
   if (route.kind === 'app' && click.target !== '_blank' && !click.modified && click.button === 0) return null

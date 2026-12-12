@@ -1453,8 +1453,20 @@ T3 Code's files viewer, for a chat (`chat/files.ts`, `web/src/chat/FilesPanel.ts
 owner reads chats from other devices, so a path on the box means nothing to him until the
 bridge lists and serves it. The panel shows the chat's outputs folder
 (`data/chat-outputs/<thread>/`) as a tree; a file opens in the canvas, and every row
-downloads. Office files, images and zips become file cards too (`ARTIFACT_EXT`); the
-canvas shows those that it cannot render as a download.
+has a Download action. A plain click on a chat upload link, attachment, question answer
+file or project file opens the viewer too. Messages opens the same viewer in a dialog,
+with Markdown and HTML shown as source.
+
+- **Documents.** Word pages and PowerPoint slides scroll vertically. Excel has sheet tabs.
+  The web and desktop apps load the matching `@silurus/ooxml` viewer and its worker from
+  Totem on demand. The legacy Office and OpenDocument readers support a subset of those
+  formats. Document and archive previews accept files up to 32 MB.
+- **Text and data.** Markdown, HTML and delimited tables have Preview and Source views.
+  Larger files show the first 1 MB as source, with complete rows available as a table. ZIP and tar previews list up to 1,000 paths
+  and sizes without extracting files. An unfamiliar file opens as UTF-8 or as a hex
+  dump of up to 4 KB.
+- **Media.** Images and PDFs open in place. Audio and video use the browser's player
+  and codecs. Both uploads and signed file links support single byte ranges for seeking.
 
 - **What it may serve.** Anything under `CHAT_OUTPUTS_DIR` plus each folder in
   `FILES_ROOTS` (colon-separated, off by default), compared by real path so a symlink

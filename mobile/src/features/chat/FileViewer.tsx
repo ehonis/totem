@@ -1,13 +1,5 @@
 // Sheet detents: [1] (formSheet, grabber, corner radius 22; registered in src/app/_layout.tsx).
 //
-// A file from a chat that isn't text (FileSheet reads those): the phone's take on
-// the web's canvas. A picture shows here, drawn with the app's credentials; a PDF
-// in the app's one web view (ui/BridgeWebView.tsx), which sends the Access token
-// with its first request only and no bearer (the URL is signed); any other file,
-// and one the web view can't show, is offered to the share sheet (Save to Files,
-// AirDrop, another app), downloaded with the same credentials. The in-app browser
-// used to open these, and behind Cloudflare Access it showed Access's login page.
-//
 // The bearer and the Access token go only to the bridge's own origin
 // (lib/links.ts headersFor; bridgeFetch refuses any other). The `url` param can
 // arrive by deep link, so only a `/`-relative bridge path is taken (bridgePath).
@@ -75,7 +67,7 @@ export default function FileViewer() {
     try { await shareFile(url, name) } catch (e) { setShareError((e as Error)?.message || `Couldn’t download ${name}.`) } finally { setSharing(false) }
   }
 
-  // A tap on a link inside the PDF stops the web view (it never leaves the file):
+  // A tap on a link inside the document stops the web view (it never leaves the file):
   // reload the file, and open the link in the in-app browser if it goes to another site.
   const onLeave = (to?: string) => {
     setPageLoaded(false)
@@ -90,7 +82,7 @@ export default function FileViewer() {
   const size = probe.state === 'ok' ? probe.size : undefined
   const gone = !url ? `${name} can’t be opened from this link.`
     : probe.state === 'gone' ? probe.message : imageFailed ? `Couldn’t show ${name}.` : ''
-  // The header's Save or share sits over a picture or a PDF; the card below has its own.
+  // The header's Save or share sits over the preview; the card below has its own.
   const shown = !gone && probe.state === 'ok' && (view === 'image' || !!page)
 
   return (

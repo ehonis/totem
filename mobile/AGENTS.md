@@ -352,9 +352,10 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   on the box is signed by `/api/chat/files/link` and opened like a file, an `/api/` path is HEADed and
   opened, a dashboard path goes to its app screen (one the app has no screen for, like Dev or Messages,
   still opens in the in-app browser, as a notification's link does), mailto:/tel:/sms: go to
-  `Linking.openURL`, and other sites reach the browser. Text files read in `FileSheet`, the rest in `FileViewer`: a picture
-  through expo-image, a PDF in the app's one web view (`ui/BridgeWebView.tsx`, by its signed URL), anything else
-  as a download for the share sheet. Never load an HTML or SVG file in the web view by URL
+  `Linking.openURL`, and other sites reach the browser. `FileSheet` shows text, HTML and SVG source, OpenDocument text (from content.xml), tables, ZIP and tar listings, and a hex
+  preview for unknown binary formats (`lib/chat/filePreview.ts`, copied from the web). `FileViewer`
+  shows pictures through expo-image and opens PDFs, supported Office files and media in
+  `ui/BridgeWebView.tsx` after checking the served type. Save or share downloads the original. Never load an HTML or SVG file in the web view by URL
   (`webViewSource`): the bridge serves those as downloads without a sandbox, and WebKit would run one as a
   page on the bridge's origin. `Markdown`'s
   `onLinkPress` always returns false: left to `react-native-nitro-markdown`, mailto: and tel: went to

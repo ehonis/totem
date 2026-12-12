@@ -90,7 +90,7 @@ import { createThreadStore, validThreadId, validTaskRef, wakeOnOwnerMessage } fr
 import { createUploadHolds, createUploadStore, servedHeaders, textUploadIds, validUploadId } from './chat/uploads.ts'
 import { redactTokens } from './chat/redact.ts'
 import { readSnoozePresets, snoozePresetsError } from './chat/snooze-presets.ts'
-import { createFileAccess, chatFileRedirect, mimeFor as fileMime } from './chat/files.ts'
+import { createFileAccess, chatFileRedirect, streamFile, mimeFor as fileMime } from './chat/files.ts'
 import { fetchFavicon } from './chat/favicon.ts'
 import { createConnectionIconStore, validConnectionId } from './connections/icons.ts'
 import { archivedIn, createProjectStore, moveMemoryEntries, validProjectId } from './chat/projects.ts'
@@ -10365,7 +10365,7 @@ const CHAT_MEMORY_RULES =
   + 'line saying what (e.g. "Noted in memory: you ride a 54 cm Domane.") so he can correct it. Save the note before you '
   + 'write your answer; that line comes after the full answer, never in place of it.'
 
-const ARTIFACT_EXT = /\.(md|markdown|html?|csv|tsv|txt|json|ya?ml|svg|pdf|xml|ics|xlsx?|docx?|pptx|png|jpe?g|webp|zip)$/i
+const ARTIFACT_EXT = /\.(md|markdown|html?|csv|tsv|txt|json|ya?ml|svg|pdf|xml|ics|xlsx?|docx?|pptx?|od[stp]|png|jpe?g|webp|gif|avif|heic|heif|ico|bmp|mp[34]|m4[av]|mov|wav|webm|og[agv]|flac|opus|aac|mkv|avi|zip|tar)$/i
 const WRITE_KINDS = new Set(['write', 'edit', 'Write', 'Edit', 'MultiEdit', 'create_file', 'edit_file'])
 
 async function collectArtifacts({ threadId, since, parts }) {
@@ -12391,7 +12391,7 @@ async function handleChatApi(req, res, path) {
     try {
       // How the dashboard opens any file on the box: checked here, then read from the signed link.
       if (path === '/api/chat/files/link') return send(res, 200, await chatFiles.link(q.get('path')))
-      if (path === '/api/chat/files/raw') return await chatFiles.serve(res, q.get('path'), { download: q.has('download'), head: req.method === 'HEAD' })
+      if (path === '/api/chat/files/raw') return await chatFiles.serve(res, q.get('path'), { download: q.has('download'), head: req.method === 'HEAD', range: req.headers.range })
       // A chat with nothing saved yet has no folder; that is an empty list, not an error.
       if (thread && !existsSync(join(CHAT_OUTPUTS_DIR, thread))) return send(res, 200, { root: join(CHAT_OUTPUTS_DIR, thread), entries: [], truncated: false })
       return send(res, 200, await chatFiles.list(thread ? join(CHAT_OUTPUTS_DIR, thread) : q.get('path')))
@@ -17265,15 +17265,18 @@ const server = http.createServer(async (req: http.IncomingMessage & { approvedBy
     const u = new URL(req.url, 'http://x')
     const id = u.pathname.slice('/api/chat/uploads/'.length)
     if (!chatUploads.verify(id, u.searchParams.get('sig') || '') && !authorized(req)) return send(res, 401, { error: 'unauthorized' })
-    const file: any = req.method === 'HEAD' ? { meta: await chatUploads.meta(id) } : await chatUploads.read(id)
-    if (!file?.meta) return send(res, 404, { error: 'not found' })
-    // Inline or a download, and under which sandbox: chat/uploads.ts servedHeaders.
-    res.writeHead(200, {
-      ...servedHeaders(file.meta, { download: u.searchParams.has('download') }),
-      'content-length': file.buffer?.length ?? file.meta.size,
-      'cache-control': 'private, max-age=31536000, immutable',
-    })
-    return res.end(req.method === 'HEAD' ? undefined : file.buffer)
+    const meta = await chatUploads.meta(id)
+    if (!meta) return send(res, 404, { error: 'not found' })
+    try {
+      const file = await stat(meta.path)
+      return await streamFile(res, meta.path, file.size, req.method === 'HEAD', req.headers.range, {
+        ...servedHeaders(meta, { download: u.searchParams.has('download') }),
+        'cache-control': 'private, max-age=31536000, immutable',
+      })
+    } catch {
+      if (res.headersSent) return void res.destroy()
+      return send(res, 404, { error: 'not found' })
+    }
   }
 
   // A chat file opened from its signed link (chat/files.ts link()): the canvas,
@@ -17286,7 +17289,7 @@ const server = http.createServer(async (req: http.IncomingMessage & { approvedBy
     const file = q.get('path')
     if (chatFiles.verify(file, q.get('exp'), q.get('sig'))) {
       try {
-        return await chatFiles.serve(res, file, { download: q.has('download'), head: req.method === 'HEAD', signed: true })
+        return await chatFiles.serve(res, file, { download: q.has('download'), head: req.method === 'HEAD', range: req.headers.range, signed: true })
       } catch (e) {
         if (res.headersSent) return void res.destroy()
         return send(res, e.status || 500, { error: e.status ? e.message : 'internal error' })

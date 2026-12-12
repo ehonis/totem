@@ -23,9 +23,9 @@ import { IconAlertCircle,
   IconPlayerPause, IconBolt, IconDeviceDesktop, IconMicrophone, IconX, IconArrowForwardUp, IconArrowUpRight,
 } from './icons'
 import { readMessageAloud, speechSupported } from './speech'
-import { FileCard, ARTIFACT_PREVIEWABLE } from './ArtifactPanel'
+import { FileCard } from './ArtifactPanel'
 import { openArtifact, setActive } from './store'
-import { downloads, downloadUrl } from '../downloads'
+import { downloadUrl } from '../downloads'
 import { useSmoothText } from './smooth'
 import { useTextTicks } from './ticks'
 import { getChatCommands, subscribeChatCommands } from '../studio'
@@ -97,8 +97,7 @@ function openAttachment(a: Attachment, setLightbox: (s: { src: string; alt: stri
   if (!a.url) return
   if (a.kind === 'image') setLightbox({ src: a.url, alt: a.name })
   // Documents open in the canvas beside the chat, like the ones Totem makes.
-  else if (ARTIFACT_PREVIEWABLE.test(a.mime)) openArtifact({ uploadId: a.id, name: a.name, mime: a.mime, url: a.url, size: a.size })
-  else downloads.start(a.url, a.name)
+  else openArtifact({ uploadId: a.id, name: a.name, mime: a.mime, url: a.url, size: a.size })
 }
 
 // --- user ----------------------------------------------------------------------

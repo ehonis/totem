@@ -49,7 +49,8 @@ function show(f: OpenableFile) {
     return
   }
   const params = { id, name: f.name, mime: f.mime, url }
-  if (fileView(f.name, f.mime) === 'text') router.push({ pathname: '/chat/file', params })
+  const view = fileView(f.name, f.mime)
+  if (['text', 'archive', 'binary', 'html', 'opendocument'].includes(view)) router.push({ pathname: '/chat/file', params })
   else router.push({ pathname: '/chat/view', params })
 }
 

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const read = (path) => readFileSync(join(repo, path), 'utf8')
 // What each shared file may import: its siblings only, as `.ts` so node loads them.
-const SHARED = { 'drafts.ts': ['./types', './refs.ts'], 'draftsShared.ts': ['./types', './drafts.ts'], 'refs.ts': [] }
+const SHARED = { 'drafts.ts': ['./types', './refs.ts'], 'draftsShared.ts': ['./types', './drafts.ts'], 'refs.ts': [], 'filePreview.ts': [] }
 
 for (const [name, allowed] of Object.entries(SHARED)) {
   test(`${name} is the web’s, byte for byte`, () => {
