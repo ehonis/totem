@@ -136,3 +136,29 @@ test('the listing carries no links: a row signs its file when it is clicked', as
   assert.ok(entries.some((e) => e.path === B.page))
   assert.ok(entries.every((e) => e.url === undefined))
 })
+
+test('media seeks and bounded reads work on signed outputs and uploads', async () => {
+  const path = join(B.thread, 'recording.mp4')
+  writeFileSync(path, '0123456789')
+  const link = await get('/api/chat/files/link?path=' + encodeURIComponent(path), { headers: bearer })
+  const upload = await fetch(B.base + '/api/chat/uploads?name=recording.mp4', {
+    method: 'POST', headers: { ...bearer, 'content-type': 'application/octet-stream' }, body: '0123456789',
+  })
+  assert.equal(upload.status, 201)
+  for (const source of [link, upload]) {
+    const { url } = await source.json() as { url: string }
+    const range = (bytes: string) => get(url, { headers: { range: 'bytes=' + bytes } })
+    const part = await range('2-4')
+    assert.equal(part.status, 206)
+    assert.equal(part.headers.get('content-type'), 'video/mp4')
+    assert.match(part.headers.get('content-disposition'), /^inline/)
+    assert.equal(part.headers.get('content-range'), 'bytes 2-4/10')
+    assert.equal(await part.text(), '234')
+    assert.equal(await (await range('-2')).text(), '89')
+    assert.equal(await (await range('8-')).text(), '89')
+    assert.equal((await range('10-')).status, 416)
+    const download = await get(url + '&download=1')
+    assert.match(download.headers.get('content-disposition'), /^attachment/)
+    assert.equal(await download.text(), '0123456789')
+  }
+})

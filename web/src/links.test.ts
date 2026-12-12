@@ -55,7 +55,10 @@ describe('linkAction', () => {
     expect(linkAction(click(FILE, { modified: true }), web)).toBeNull()
     expect(linkAction(click(FILE, { button: 1 }), web)).toBeNull()
     expect(linkAction(click('/settings/general'), web)).toBeNull()
-    expect(linkAction(click('/api/chat/uploads/abc12345?sig=x'), web)).toBeNull()
+    expect(linkAction(click('/api/chat/uploads/abc12345?sig=x'), web)?.kind).toBe('resource')
+    expect(linkAction(click('/api/chat/uploads/abc12345?sig=x', { modified: true }), web)).toBeNull()
+    expect(linkAction(click('/api/chat/uploads/abc12345?sig=x', { download: true }), web)).toBeNull()
+    expect(linkAction(click('/api/other'), web)).toBeNull()
     expect(linkAction(click('https://example.org/'), web)).toBeNull()
   })
 

@@ -24,22 +24,66 @@ import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
 
 export const FILE_MIME = {
-  md: 'text/markdown', markdown: 'text/markdown', html: 'text/html', htm: 'text/html', csv: 'text/csv',
+  md: 'text/markdown', mdx: 'text/markdown', markdown: 'text/markdown', html: 'text/html', htm: 'text/html', csv: 'text/csv',
   tsv: 'text/tab-separated-values', txt: 'text/plain', log: 'text/plain', json: 'application/json', yml: 'text/yaml',
   yaml: 'text/yaml', svg: 'image/svg+xml', pdf: 'application/pdf', xml: 'application/xml', ics: 'text/calendar',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip',
+  ppt: 'application/vnd.ms-powerpoint', odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation',
+  avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp', heic: 'image/heic', heif: 'image/heif',
+  webm: 'video/webm', m4v: 'video/mp4', ogv: 'video/ogg', mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+  ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', oga: 'audio/ogg',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', mp4: 'video/mp4', mov: 'video/quicktime',
 }
 
-export const mimeFor = (path) => FILE_MIME[extname(path).slice(1).toLowerCase()] || 'application/octet-stream'
+export function mimeFor(path: string) {
+  const ext = extname(path).slice(1).toLowerCase()
+  return Object.hasOwn(FILE_MIME, ext) ? FILE_MIME[ext] : 'application/octet-stream'
+}
+
+const officeTypes = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].map(ext => FILE_MIME[ext]))
+export const inlineDocument = (mime: string) => officeTypes.has(mime) || /^(audio|video)\//.test(mime)
+
+function fileRange(size: number, header?: string) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header || '')
+  const headers: Record<string, string | number> = { 'accept-ranges': 'bytes', 'content-length': size }
+  if (!match || (!match[1] && !match[2]) || (match[1] && match[2] && Number(match[1]) > Number(match[2]))) {
+    return { status: 200, headers, start: 0, end: undefined }
+  }
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
+  if (start > end) {
+    headers['content-range'] = `bytes */${size}`
+    headers['content-length'] = 0
+    return { status: 416, headers, start: 0, end: undefined }
+  }
+  headers['content-range'] = `bytes ${start}-${end}/${size}`
+  headers['content-length'] = end - start + 1
+  return { status: 206, headers, start, end }
+}
+
+export async function streamFile(res, path: string, size: number, head: boolean, range: string | undefined, headers) {
+  const part = fileRange(size, head ? undefined : range)
+  res.writeHead(part.status, { ...headers, ...part.headers })
+  if (head || part.status === 416) return res.end()
+  await new Promise<void>((done, failed) => {
+    const s = createReadStream(path, { start: part.start, end: part.end })
+    const closed = () => { s.destroy(); done() }
+    res.once('close', closed)
+    s.once('close', () => res.off('close', closed))
+    s.on('error', failed)
+    s.on('end', done)
+    s.pipe(res)
+  })
+}
 
 // Served inline only when the browser shows it as a document rather than running
 // it: HTML and SVG from the bridge's own origin could script the dashboard, so
 // they always download (the panel previews them in a sandboxed frame instead).
-const INLINE = /^(image\/(png|jpeg|gif|webp)|text\/plain|application\/pdf|audio\/|video\/)/
+const INLINE = /^(image\/(png|jpeg|gif|webp|avif|bmp|x-icon|heic|heif)|text\/plain|application\/pdf)/
 
 /** How long a signed file link opens its file: long enough for a tab left open over a working day. */
 export const FILE_LINK_TTL_MS = 12 * 60 * 60 * 1000
@@ -131,33 +175,22 @@ export function createFileAccess({ roots = [], deny = [], maxEntries = 1000, key
    * signature rather than a sign-in: its path must still be its own real path, so
    * a folder swapped for a symlink after signing does not lead somewhere else.
    */
-  async function serve(res, path, { download = false, head = false, signed = false } = {}) {
+  async function serve(res, path, { download = false, head = false, signed = false, range = undefined } = {}) {
     const real = await resolve(path)
     if (signed && real !== path) throw fail(403, 'this link no longer points at its file')
     const st = await stat(real)
     if (!st.isFile()) throw fail(400, 'not a file')
     const mime = mimeFor(real)
     const name = basename(real)
-    const inline = !download && INLINE.test(mime)
-    res.writeHead(200, {
+    const inline = !download && (INLINE.test(mime) || inlineDocument(mime))
+    return streamFile(res, real, st.size, head, range, {
       'content-type': mime,
-      'content-length': st.size,
       'cache-control': 'private, no-cache',
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       'x-content-type-options': 'nosniff',
       // Shown on its own (a link opened in a tab), a file never runs as Totem; a PDF
       // keeps the browser's viewer, which a sandbox would block (chat/uploads.ts does the same).
       ...(inline && mime !== 'application/pdf' ? { 'content-security-policy': 'sandbox' } : {}),
-    })
-    if (head) return res.end()
-    await new Promise<void>((done, failed) => {
-      const s = createReadStream(real)
-      const closed = () => { s.destroy(); done() }
-      res.once('close', closed)
-      s.once('close', () => res.off('close', closed))
-      s.on('error', failed)
-      s.on('end', done)
-      s.pipe(res)
     })
   }
 

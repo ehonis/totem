@@ -12,10 +12,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { pushError } from '../toast'
-import { patchMessagePart, wakeOnOwnerMessage } from './store'
+import { openArtifact, patchMessagePart, wakeOnOwnerMessage } from './store'
 import { AttachmentChip } from './Message'
-import { ARTIFACT_PREVIEWABLE } from './ArtifactPanel'
-import { downloads } from '../downloads'
 import { allAnswers, allFiles, answerPreview, draftAnswered, pick, type Draft } from './questions'
 import type { Attachment, ChatMessage, QuestionsPart } from './types'
 import { TI } from './ui'
@@ -215,8 +213,7 @@ export function QuestionsRecord({ part }: { part: QuestionsPart }) {
               {!!part.attachments?.[q.id]?.length && (
                 <div className="vc-tray vc-q-files">
                   {part.attachments[q.id].map((f) => <AttachmentChip key={f.id} a={f} onOpen={f.url ? () => {
-                    if (f.kind === 'image' || ARTIFACT_PREVIEWABLE.test(f.mime)) window.open(f.url, '_blank', 'noopener')
-                    else downloads.start(f.url, f.name)
+                    openArtifact({ uploadId: f.id, name: f.name, mime: f.mime, url: f.url, size: f.size })
                   } : undefined} />)}
                 </div>
               )}

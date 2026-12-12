@@ -47,14 +47,14 @@ test('serves a spreadsheet as a download', async () => {
     const res: any = Object.assign(new PassThrough(), { headers: null, writeHead(code, h) { this.code = code; this.headers = h } })
     const chunks = []
     res.on('data', (c) => chunks.push(c))
-    await access.serve(res, join(outputs, 'thread-1', 'report.xlsx'))
+    await access.serve(res, join(outputs, 'thread-1', 'report.xlsx'), { download: true })
     assert.equal(res.code, 200)
     assert.match(res.headers['content-disposition'], /^attachment; filename="report.xlsx"/)
     assert.equal(Buffer.concat(chunks).toString(), 'xlsx')
   } finally { await rm(home, { recursive: true, force: true }) }
 })
 
-test('a download preflight returns file headers without reading a body', async () => {
+test('a spreadsheet preview is inline and sandboxed, with no body for HEAD', async () => {
   const { home, outputs, access } = await fixture()
   try {
     const res: any = Object.assign(new PassThrough(), { headers: null, writeHead(code, h) { this.code = code; this.headers = h } })
@@ -62,7 +62,8 @@ test('a download preflight returns file headers without reading a body', async (
     res.on('data', (c) => { bytes += c.length })
     await access.serve(res, join(outputs, 'thread-1', 'report.xlsx'), { head: true })
     assert.equal(res.headers['content-length'], 4)
-    assert.match(res.headers['content-disposition'], /report.xlsx/)
+    assert.match(res.headers['content-disposition'], /^inline;.*report.xlsx/)
+    assert.equal(res.headers['content-security-policy'], 'sandbox')
     assert.equal(bytes, 0)
   } finally { await rm(home, { recursive: true, force: true }) }
 })

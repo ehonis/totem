@@ -19,44 +19,54 @@ import { T } from '../../ui/Text'
 import { Press, Spinner } from '../../ui/kit'
 import { success, tap } from '../../ui/haptics'
 import { colors, fonts } from '../../theme'
-import { TI, vc } from './ui'
+import { TI, vc, formatBytes } from './ui'
 import { IconCopy, IconDownload, IconX } from './icons'
 import { refusal, shareFile } from './openLink'
-import { bridgePath, uploadPath } from '../../lib/links'
-
-function parseDelimited(text: string, sep: string) {
-  const rows: string[][] = []
-  let row: string[] = [], cell = '', q = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (q) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++ }
-      else if (c === '"') q = false
-      else cell += c
-    } else if (c === '"') q = true
-    else if (c === sep) { row.push(cell); cell = '' }
-    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = '' }
-    else if (c !== '\r') cell += c
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row) }
-  return rows.slice(0, 2000)
-}
+import { openDocumentText } from '../../lib/chat/openDocument'
+import { bridgePath, fileView, uploadPath } from '../../lib/links'
+import { ARCHIVE_LIMIT, TEXT_LIMIT, archiveEntries, artifactKind, textOrHexDump, parseDelimited, readPreviewBytes } from '../../lib/chat/filePreview'
 
 export default function FileSheet() {
   const { id, name = 'File', mime = '', url = '' } = useLocalSearchParams<{ id: string; name?: string; mime?: string; url?: string }>()
   const insets = useSafeAreaInsets()
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const view = fileView(name, mime)
   // The params can arrive by deep link: only a `/`-relative bridge path or an upload id.
   const src = url ? bridgePath(url) : uploadPath(id)
   useEffect(() => {
     if (!src) { setError(`${name} can’t be opened from this link.`); return }
-    bridgeFetch(src, { headers: authHeaders() })
-      .then(async (r) => { if (!r.ok) throw new Error(refusal({ status: r.status }, name)); setText(await r.text()) })
-      .catch((e) => setError(e.message))
-  }, [src, name])
-  const kind = /markdown/.test(mime) || /\.(md|markdown)$/i.test(name) ? 'markdown' : /csv|tab-separated/.test(mime) || /\.(csv|tsv)$/i.test(name) ? 'table' : 'text'
-  const rows = kind === 'table' && text != null ? parseDelimited(text, /\.tsv$/i.test(name) || /tab-separated/.test(mime) ? '\t' : ',') : []
+    const controller = new AbortController()
+    const limit = view === 'archive' || view === 'opendocument' ? ARCHIVE_LIMIT : TEXT_LIMIT
+    setNote('')
+    setText(null)
+    setError('')
+    bridgeFetch(src, { headers: { ...authHeaders(), Range: 'bytes=0-' + limit }, signal: controller.signal })
+      .then(async r => {
+        const bytes = await readPreviewBytes(r, limit, status => refusal({ status }, name))
+        if (controller.signal.aborted) return
+        if (view === 'opendocument') {
+          setNote('Text preview')
+          setText(openDocumentText(bytes))
+          return
+        }
+        if (view === 'archive') {
+          const { entries, truncated } = archiveEntries(bytes)
+          if (truncated) setNote('Showing the first 1,000 entries.')
+          setText(entries.map(entry => entry.name + '   ' + (entry.name.endsWith('/') ? '—' : formatBytes(entry.size))).join('\n'))
+          return
+        }
+        const { text, binary, truncated } = textOrHexDump(bytes, view === 'binary')
+        if (binary) setNote(truncated ? 'Hex preview of the first 4 KB' : 'Hex preview')
+        else if (truncated) setNote('Showing the first 1 MB')
+        setText(text)
+      })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message) })
+    return () => controller.abort()
+  }, [src, name, view])
+  const kind = view === 'text' ? artifactKind(mime, name) : 'text'
+  const table = kind === 'table' && text != null ? parseDelimited(text, /\.tsv$/i.test(name) || /tab-separated/.test(mime) ? '\t' : ',', !!note) : null
   // The header sits above the scroller, not in it: a drag on it (and on the grabber
   // over it) always moves the sheet, so the file closes from wherever it was read
   // to. Inside the scroller, a downward drag only scrolled back up until the top.
@@ -64,12 +74,12 @@ export default function FileSheet() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={st.head}>
         <T size={15} weight={600} numberOfLines={1} style={{ flex: 1 }}>{name}</T>
-        {text != null ? (
+        {text != null && !note ? (
           <Press style={st.btn} onPress={() => { Clipboard.setStringAsync(text).catch(() => {}); success() }} accessibilityLabel="Copy">
             <TI icon={IconCopy} size={18} color={colors.text} />
           </Press>
         ) : null}
-        {!error ? (
+        {src ? (
           <Press style={st.btn} onPress={() => { tap(); if (src) shareFile(src, name).catch((e) => pushError(e?.message || `Couldn’t download ${name}.`)) }} accessibilityLabel="Save or share">
             <TI icon={IconDownload} size={18} color={colors.text} />
           </Press>
@@ -79,10 +89,12 @@ export default function FileSheet() {
         </Press>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
-        {error ? <T muted style={{ padding: 20 }}>{error}</T> : text == null ? <View style={{ paddingTop: 40 }}><Spinner /></View> : kind === 'table' ? (
+        {table?.truncated ? <T muted style={{ padding: 16 }}>Showing part of this table.</T> : null}
+        {note ? <T muted style={{ padding: 16 }}>{note}</T> : null}
+        {error ? <T muted style={{ padding: 20 }}>{error}</T> : text == null ? <View style={{ paddingTop: 40 }}><Spinner /></View> : !text ? <T muted style={{ padding: 16 }}>{view === 'archive' ? 'This archive is empty.' : 'This file is empty.'}</T> : table ? (
           <ScrollView horizontal contentContainerStyle={{ padding: 16 }}>
             <View>
-              {rows.map((r, i) => (
+              {table.rows.map((r, i) => (
                 <View key={i} style={{ flexDirection: 'row' }}>
                   {r.map((c, j) => <T key={j} size={13.5} weight={i === 0 ? 600 : 400} style={[st.cell, i === 0 && { backgroundColor: '#1a1d26' }]} numberOfLines={3}>{c}</T>)}
                 </View>
@@ -91,7 +103,7 @@ export default function FileSheet() {
           </ScrollView>
         ) : (
           <View style={{ paddingHorizontal: 18, paddingTop: 8 }}>
-            {kind === 'markdown' ? <Markdown text={text} size={16} /> : <T selectable style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 20, color: '#cfd4de' }}>{text}</T>}
+            {kind === 'markdown' && !note ? <Markdown text={text} size={16} /> : <T selectable style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 20, color: '#cfd4de' }}>{text}</T>}
           </View>
         )}
       </ScrollView>

@@ -163,15 +163,22 @@ test('how each file kind is shown', () => {
   assert.equal(fileView('page.html', ''), 'html')
   assert.equal(fileView('x', 'text/html'), 'html', 'not read as text')
   assert.equal(fileView('logo.svg', 'image/svg+xml'), 'html', 'an SVG can run script: never drawn as a picture by URL')
-  assert.equal(fileView('bundle.zip', 'application/zip'), 'save')
-  assert.equal(fileView('deck.pptx', ''), 'save')
+  assert.equal(fileView('bundle.zip', 'application/zip'), 'archive')
+  assert.equal(fileView('deck.pptx', ''), 'office')
+  assert.equal(fileView('budget.ods', ''), 'opendocument')
+  assert.equal(fileView('report', 'application/vnd.oasis.opendocument.text'), 'opendocument')
   assert.equal(fileNameOf('/api/chat/files/raw?path=x'), 'raw')
   assert.equal(fileNameOf('/home/owner/a%20b.pdf'), 'a b.pdf')
 })
 
-test('the web view loads only a PDF, only from the bridge, only once the bridge says it is one', () => {
+test('the web view checks the bridge origin and served type before loading a file', () => {
   const pdf = 'https://totem.example.com/api/chat/files/raw?path=%2Fhome%2Fo%2Fr.pdf&exp=1&sig=2'
   assert.equal(webViewSource('pdf', pdf, BASE, 'application/pdf'), pdf)
+  assert.equal(webViewSource('office', pdf, BASE, 'application/vnd.ms-excel'), pdf)
+  assert.equal(webViewSource('media', pdf, BASE, 'video/mp4'), pdf)
+  assert.equal(webViewSource('media', pdf, BASE, 'text/html'), null)
+  assert.equal(webViewSource('office', pdf, BASE, 'image/svg+xml'), null)
+  assert.equal(webViewSource('office', 'https://elsewhere.example/file', BASE, 'application/msword'), null)
   assert.equal(webViewSource('pdf', pdf, BASE, 'Application/PDF; charset=binary'), pdf)
   assert.equal(webViewSource('pdf', 'https://evil.net/r.pdf', BASE, 'application/pdf'), null)
   assert.equal(webViewSource('pdf', 'https://evil.net\\@totem.example.com/r.pdf', BASE, 'application/pdf'), null)
@@ -180,7 +187,7 @@ test('the web view loads only a PDF, only from the bridge, only once the bridge 
   assert.equal(webViewSource('pdf', pdf, BASE, ''), null)
   // An HTML or SVG file would run as a page on the bridge's origin.
   assert.equal(webViewSource('html', 'https://totem.example.com/api/chat/uploads/u?sig=1', BASE, 'application/pdf'), null)
-  for (const view of ['text', 'image', 'save']) assert.equal(webViewSource(view, pdf, BASE, 'application/pdf'), null, view)
+  for (const view of ['text', 'image', 'archive', 'binary', 'office', 'media']) assert.equal(webViewSource(view, pdf, BASE, 'application/pdf'), null, view)
   for (const name of ['x.html.pdf', 'x.HTML', 'x.xhtml', 'x.svgz', 'x.svg.pdf']) assert.equal(fileView(name, ''), 'html', name)
 })
 

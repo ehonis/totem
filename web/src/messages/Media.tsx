@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { FileDialog } from '../chat/ArtifactPanel'
 import { downloadUrl } from '../downloads'
 import { Hi, DocumentIcon } from '../icons'
 import { attachmentUrl, type LinkCard as LinkCardData, type MessageAttachment } from './api'
@@ -60,15 +61,23 @@ function ImageTile({ a, onOpen, onLoad }: { a: MessageAttachment; onOpen: (id: n
 
 function FileCard({ a }: { a: MessageAttachment }) {
   const url = attachmentUrl(a.id)
-  const inline = /^application\/pdf/.test(a.mime || '')
+  const [preview, setPreview] = useState(false)
+  const name = a.name || 'Attachment'
   return (
-    <a className="msgs-file" href={inline ? url : downloadUrl(url)} target={inline ? '_blank' : undefined} rel="noreferrer" download={inline ? undefined : a.name || 'Attachment'}>
-      <span className="msgs-file-icon"><Hi icon={DocumentIcon} size={20} /></span>
-      <span className="msgs-file-text">
-        <span className="msgs-file-name">{a.name || 'Attachment'}</span>
-        <span className="msgs-file-size">{[(a.name || '').split('.').pop()?.toUpperCase(), fileSize(a.bytes)].filter(Boolean).join(' · ')}</span>
-      </span>
-    </a>
+    <div className="msgs-file">
+      <button type="button" className="msgs-file-open" onClick={() => setPreview(true)}>
+        <span className="msgs-file-icon"><Hi icon={DocumentIcon} size={20} /></span>
+        <span className="msgs-file-text">
+          <span className="msgs-file-name">{name}</span>
+          <span className="msgs-file-size">{[(a.name || '').split('.').pop()?.toUpperCase(), fileSize(a.bytes)].filter(Boolean).join(' · ')}</span>
+        </span>
+      </button>
+      <a href={downloadUrl(url)} download={name} aria-label={`Download ${name}`}><IconDownload size={18} /></a>
+      {preview && createPortal(
+        <FileDialog file={{ uploadId: String(a.id), name, url, mime: a.mime || '', size: a.bytes }} onClose={() => setPreview(false)} />,
+        document.body,
+      )}
+    </div>
   )
 }
 

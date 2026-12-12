@@ -17,5 +17,7 @@ it('uses tracked downloads for message files and preserves inline media previews
   }), { headers: { 'content-type': 'application/json' } }))
   render(<Thread chatId={1} summary={null} narrow={false} onBack={() => {}} onAuthError={() => {}} onChanged={() => {}} />)
   expect(await screen.findByRole('link', { name: /workshop.zip/ })).toHaveAttribute('download', 'workshop.zip')
-  expect(screen.getByRole('link', { name: /agenda.pdf/ })).not.toHaveAttribute('download')
+  expect(screen.getByRole('button', { name: /workshop.zip/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /agenda.pdf/ })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /agenda.pdf/ })).toHaveAttribute('download', 'agenda.pdf')
 })

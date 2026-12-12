@@ -15,6 +15,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
+import { inlineDocument, mimeFor } from './files.ts'
 import { VISUAL_CSP } from './visuals.ts'
 
 const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp|heic|heif|avif|bmp)$/i
@@ -36,10 +37,11 @@ const MIME_BY_EXT = {
  */
 export function servedHeaders(meta, { download = false } = {}) {
   const visual = meta.visual === true && meta.mime === 'text/html'
-  const pdf = meta.mime === 'application/pdf'
-  const inline = !download && (visual || pdf || /^(image\/|text\/plain)/.test(meta.mime))
+  const mime = meta.mime === 'application/octet-stream' ? mimeFor(meta.name) : meta.mime
+  const pdf = mime === 'application/pdf'
+  const inline = !download && (visual || pdf || inlineDocument(mime) || /^(image\/|text\/plain)/.test(mime))
   return {
-    'content-type': visual ? 'text/html; charset=utf-8' : meta.mime,
+    'content-type': visual ? 'text/html; charset=utf-8' : mime,
     'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${String(meta.name).replace(/"/g, '')}"`,
     'x-content-type-options': 'nosniff',
     ...(visual ? { 'content-security-policy': VISUAL_CSP, 'referrer-policy': 'no-referrer' } : inline && !pdf ? { 'content-security-policy': 'sandbox' } : {}),
@@ -94,7 +96,7 @@ export function createUploadStore({ dir, secret, maxBytes = 25 * 1024 * 1024, lo
     let fileName = safeFileName(name)
     const ext = extname(fileName).toLowerCase()
     let type = String(mime || '').split(';')[0].trim().toLowerCase()
-    if (!type || type === 'application/octet-stream') type = MIME_BY_EXT[ext] || 'application/octet-stream'
+    if (!type || type === 'application/octet-stream') type = MIME_BY_EXT[ext] || mimeFor(fileName)
     // A pasted image arrives as "image.png" or with no name at all; give it the
     // extension its type implies so codex can read it.
     if (!ext) {

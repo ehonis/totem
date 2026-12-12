@@ -1397,7 +1397,11 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
   background: var(--vc-surface); border: 1px solid var(--vc-line); color: var(--text); font-size: 14.5px;
 }
 .vc-art-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.vc-art-title:hover { background: var(--bg-3); }
+.vc-file-dialog { margin: auto; padding: 0; border: 0; border-radius: 16px; width: min(96vw, 1024px); height: 92dvh; color: var(--text); background: var(--bg); }
+.vc-file-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.vc-file-dialog .vc.vc-artifact { position: relative; }
+.vc-art-title:disabled { opacity: 1; cursor: default; }
+.vc-art-title:enabled:hover { background: var(--bg-3); }
 .vc-art-menu { top: calc(100% + 6px); left: 0; width: 340px; max-height: 60vh; overflow-y: auto; }
 .vc-art-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .vc-art-actions .vc-icon-btn { border: 1px solid var(--vc-line); border-radius: 50%; width: 38px; height: 38px; text-decoration: none; }
@@ -1433,10 +1437,26 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .vc-art-doc { max-width: 820px; margin: 0 auto; padding: 20px 36px 60px; font-size: 16px; line-height: 1.7; }
 .vc-art-doc .md h1 { font-size: 1.75em; margin-top: 8px; }
 .vc-art-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
-.vc-art-image { display: grid; place-items: center; padding: 24px; }
+.vc-art-image, .vc-art-media { display: grid; place-items: center; padding: 16px; min-height: 100%; }
+.vc-art-media { height: 100%; }
+.vc-art-media video, .vc-art-media audio { width: 100%; max-height: 100%; min-width: 0; }
+.vc-art-media audio { max-width: 540px; }
+.vc-art-reader { display: flex; flex-direction: column; height: 100%; }
+.vc-art-modes { display: flex; gap: 4px; padding: 0 14px 10px; }
+.vc-art-modes button { padding: 6px 12px; border-radius: 8px; background: transparent; color: var(--vc-soft); font-size: 13px; }
+.vc-art-modes button[aria-pressed="true"] { background: var(--bg-3); color: var(--text); }
+.vc-art-note { padding: 8px 16px; color: var(--vc-soft); font-size: 13px; }
+.vc-office { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.vc-office .vc-art-loading { position: absolute; inset: 0; z-index: 1; background: var(--bg-2); }
+.vc-source { display: flex; align-items: start; gap: 16px; margin: 0; padding: 14px 18px 48px; font: 13px/1.65 ui-monospace, monospace; tab-size: 4; white-space: pre; width: max-content; }
+.vc-source code { font: inherit; }
+.vc-source > span { user-select: none; text-align: right; color: var(--vc-faint); }
+.vc-archive table { width: 100%; }
+.vc-archive tr > :last-child { text-align: right; width: 1%; }
+.vc-art-table.vc-archive td:first-child { white-space: normal; overflow-wrap: anywhere; }
 .vc-art-image img { max-width: 100%; border-radius: 8px; }
 .vc-art-loading { padding: 40px; text-align: center; color: var(--vc-faint); }
-.vc-art-table { padding: 16px 20px 40px; overflow: auto; }
+.vc-art-table { padding: 16px 20px 40px; height: 100%; overflow: auto; }
 .vc-art-table table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .vc-art-table th, .vc-art-table td { border: 1px solid var(--vc-line); padding: 6px 10px; text-align: left; white-space: nowrap; }
 .vc-art-table th { position: sticky; top: 0; background: var(--bg-2); font-weight: 600; }

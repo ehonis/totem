@@ -298,6 +298,8 @@ img.msgs-avatar { object-fit: cover; background: var(--bg-3); }
   display: inline-flex; align-items: center; gap: 10px; max-width: 280px; padding: 9px 13px 9px 10px; border-radius: 16px;
   background: var(--msgs-theirs); color: var(--text); text-decoration: none;
 }
+.msgs-file-open { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; color: inherit; }
+.msgs-file > a { display: grid; place-items: center; padding: 6px; color: var(--msgs-soft); }
 .msgs-file:hover { filter: brightness(1.12); }
 .msgs-file-icon { display: grid; place-items: center; width: 34px; height: 40px; border-radius: 6px; background: var(--bg-2); color: var(--msgs-soft); flex: none; }
 .msgs-file-text { display: flex; flex-direction: column; min-width: 0; }

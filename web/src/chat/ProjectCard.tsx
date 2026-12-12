@@ -5,7 +5,7 @@ import {
 } from './store'
 import { memoryEntries } from './memoryEntries'
 import { uploadFile } from './api'
-import { ARTIFACT_PREVIEWABLE, artifactIcon } from './ArtifactPanel'
+import { artifactIcon } from './ArtifactPanel'
 import ModelPicker, { chipLabel } from './ModelPicker'
 import ProjectIcon, { PROJECT_ICONS } from './ProjectIcon'
 import { THREAD_ICONS } from './threadIcons.gen'
@@ -17,7 +17,6 @@ import {
 } from './icons'
 import { usePinFold } from './pins'
 import { pushError, pushToast } from '../toast'
-import { downloads } from '../downloads'
 import { LANDING_TIMEOUT_MS, landKey } from '../landing'
 import '../work/work.css'
 
@@ -246,8 +245,7 @@ function FilesSection({ project, maxUploadBytes }: { project: Project; maxUpload
   }
 
   function open(f: ProjectFile) {
-    if (ARTIFACT_PREVIEWABLE.test(f.mime) || f.kind === 'image') openArtifact({ uploadId: f.id, name: f.name, mime: f.mime, url: f.url, size: f.size })
-    else if (f.url) downloads.start(f.url, f.name)
+    if (f.url) openArtifact({ uploadId: f.id, name: f.name, mime: f.mime, url: f.url, size: f.size })
   }
 
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
