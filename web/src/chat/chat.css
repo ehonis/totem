@@ -269,7 +269,7 @@
   background: none; border: 0; color: var(--vc-faint);
 }
 .vc-act:hover, .vc-act.on { color: var(--text); background: var(--vc-raise); }
-.vc-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--vc-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.vc-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .vc-meta .vc-logo { opacity: .75; }
 @media (hover: none) { .vc-actions { opacity: 1; } }
 
@@ -319,7 +319,7 @@
   opacity: 1; transition: opacity .2s .1s;
 }
 .vc-turn-row { display: contents; }
-.vc-turn-k { color: var(--vc-faint); }
+.vc-turn-k { color: var(--muted); }
 .vc-turn-v { font-variant-numeric: tabular-nums; padding-right: 6px; }
 .vc-turn.up .vc-turn-panel {
   top: auto; bottom: -4px; padding: 10px 14px calc(var(--chip-h) + 6px);
@@ -441,7 +441,7 @@ body.panel-resizing .vc-assistant-body > .md, :root.window-resizing .vc-assistan
 }
 .vc-worklog-head:hover { color: var(--text); }
 .vc-worklog-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.vc-worklog-time { color: var(--vc-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.vc-worklog-time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .vc-chev { color: var(--vc-faint); transition: transform .15s; }
 .vc-chev.open { transform: rotate(90deg); }
 .vc-worklog-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px 7px; padding-left: 14px; border-left: 1px solid var(--vc-line); }
@@ -785,10 +785,18 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads-list .st-task { content-visibility: auto; }
 .vc-threads-empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
 .vc-thread-group { margin-top: 8px; }
-.vc-thread-group-label { padding: 6px 12px 4px; font-size: 12px; color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.vc-thread-group-label { padding: 6px 12px 4px; font-size: 12px; color: var(--muted); }
 .vc-thread { position: relative; display: flex; align-items: center; border-radius: 9px; }
 .vc-thread:hover, .vc-thread.menu-open { background: var(--bg-3); }
 .vc-thread.active { background: var(--bg-hover); }
+.sb-panel .vc-thread.active { background: var(--raise); }
+.sb-panel .vc-thread.active::before, .sb-panel .vc-draft.active::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px;
+  background: var(--accent); pointer-events: none;
+}
+.sb-panel .vc-thread.active .vc-thread-title { font-weight: 600; }
+.vc-thread-main:focus-visible { border-radius: 8px; }
+.sb-panel :is(.sb-card-main, .st-task-main):focus-visible { outline-offset: 1px; border-radius: 4px; }
 .vc-thread-main {
   display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; height: 34px; padding: 0 4px 0 12px;
   background: none; border: 0; color: color-mix(in srgb, var(--text) 86%, transparent); font-size: 13.5px; text-align: left;
@@ -832,7 +840,7 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 }
 .vc-thread-act:hover:not(:disabled) { color: var(--text); background: #ffffff10; }
 .vc-thread-act:disabled { opacity: .35; cursor: default; }
-.vc-thread-meta { flex: none; padding-left: 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.vc-thread-meta { flex: none; padding-left: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .vc-thread-meta.snoozed { color: var(--accent); }
 /* The agent marked the chat done (settle.ts offersSettle): one tap settles it. Gives way to the hover actions. */
 .vc-thread-done {
@@ -855,7 +863,7 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
   background: color-mix(in srgb, var(--amber) 8%, transparent);
 }
 .vc-draft:hover { background: color-mix(in srgb, var(--amber) 13%, transparent); }
-.vc-draft.active { background: var(--bg-hover); }
+.vc-draft.active { position: relative; background: var(--raise); }
 .vc-draft:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
 .vc-draft-head { display: flex; align-items: center; gap: 6px; height: 20px; min-width: 0; font-size: 12px; color: var(--muted); }
 .vc-draft-head > .ti, .vc-draft-head > .vc-proj-icon { flex: none; }
@@ -880,18 +888,18 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .vc-draft-missing { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; font-size: 12.5px; color: var(--amber); }
 .vc-draft-missing > span { flex: 1; min-width: 0; }
 /* A settled chat recedes until it's pointed at or open. */
-.vc-thread.shelf-settled:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main { color: color-mix(in srgb, var(--muted) 72%, transparent); }
+.vc-thread.shelf-settled:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main { color: var(--muted); }
 .vc-thread.shelf-settled:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main > :first-child,
-.vc-thread.shelf-snoozed:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main > :first-child { opacity: .45; filter: grayscale(1); }
+.vc-thread.shelf-snoozed:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main > :first-child { color: var(--muted); filter: grayscale(1); }
 .vc-shelf { margin-top: 10px; }
 /* The shelves sit at the bottom of the panel, under whatever is still in play. */
 .vc-threads-list > .vc-shelf.first { margin-top: auto; padding-top: 14px; }
 .vc-shelf-head {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px 4px 12px;
-  background: none; border: 0; font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--muted) 85%, transparent); text-align: left;
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px 5px 10px; border-radius: 8px;
+  background: none; border: 0; font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--text) 80%, transparent); text-align: left;
 }
 .vc-shelf-snoozed .vc-shelf-head { color: var(--accent); }
-.vc-shelf-head:hover { color: var(--text); }
+.vc-shelf-head:hover { color: var(--text); background: var(--bg-3); }
 .vc-shelf-rule { flex: 1; height: 1px; background: var(--line); }
 .vc-shelf-snoozed .vc-shelf-rule { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .vc-shelf-more {
@@ -912,9 +920,9 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .ts-dialog .ti { display: block; flex: none; }
 .ts-search { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-2); color: var(--muted); }
 .ts-search input { flex: 1; min-width: 0; height: 24px; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; }
-.ts-search input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.ts-search input::placeholder { color: var(--muted); }
 .ts-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 6px; scroll-padding: 6px; }
-.ts-section { padding: 8px 8px 4px; font-size: 11.5px; color: color-mix(in srgb, var(--muted) 85%, transparent); }
+.ts-section { padding: 8px 8px 4px; font-size: 12.5px; color: var(--muted); }
 .ts-empty { padding: 28px 8px; text-align: center; font-size: 13px; color: var(--muted); }
 .ts-row {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; border-radius: 8px;
@@ -925,39 +933,59 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .ts-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ts-title, .ts-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ts-title { font-size: 13.5px; }
-.ts-detail { font-size: 11.5px; color: color-mix(in srgb, var(--muted) 80%, transparent); }
-.ts-time { flex: none; min-width: 28px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted) 75%, transparent); }
+.ts-detail { font-size: 12.5px; color: var(--muted); }
+.ts-time { flex: none; min-width: 28px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--muted); }
 @media (max-width: 720px) {
   .ts-scrim { padding-top: calc(12px + env(safe-area-inset-top)); }
   .ts-search input { font-size: 16px; }
 }
 
 /* --- the chats panel, T3 Code's sidebar (ChatsNav.tsx, sidebar.ts) ---------------- */
+/* Keep the task rows and the chats on the same scale inside the shell. */
+.vc-threads.sb-panel { --vc-faint: var(--muted); }
+.sb-panel .tn-top { padding: 0 4px; }
+.sb-panel .tn-seg { background: var(--bg); }
+.sb-panel .tn-seg button { min-height: 30px; font-size: 13px; }
+.sb-panel .tn-seg button.on { background: var(--bg-hover); font-weight: 600; box-shadow: none; }
+.sb-panel .tn-next { border: 0; margin-top: 4px; padding-top: 0; }
+.sb-panel .st-task .st-task-name { font-size: 13.5px; }
+.sb-panel .st-task .st-task-sub, .sb-panel .st-task .wk-due { font-size: 12.5px; }
+.sb-panel .wk-due:not(.today, .overdue) { background: none; padding-inline: 0; }
+.sb-panel .tn-group-chats { border-color: var(--line-strong); }
+@media (hover: hover) {
+  /* Reserve space for the quick actions even on rows without a due date. */
+  .sb-panel .st-task:is(:hover, :focus-within, .menu-open) > .wk-due { display: none; }
+  .sb-panel .st-task:is(:hover, :focus-within, .menu-open) .st-task-acts { position: static; transform: none; }
+}
+@media (pointer: coarse) {
+  .sb-panel .tn-seg button, .sb-panel .vc-shelf-head, .sb-panel .sb-scope-btn { min-height: 40px; }
+}
+
 /* The scope button over the list: every chat, Home, or one project. */
-.sb-scope { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 4px; }
+.sb-scope { display: flex; align-items: center; gap: 2px; padding: 4px 2px; }
 .sb-scope-btn {
-  display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px;
-  background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 32px; padding: 0 8px; border-radius: 8px;
+  background: none; border: 0; color: color-mix(in srgb, var(--text) 80%, transparent); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
 }
 .sb-scope-btn:hover, .sb-scope-btn[aria-expanded="true"] { background: var(--bg-3); color: var(--text); }
 .sb-scope-btn.on { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .sb-scope-btn .ti, .sb-scope-btn .vc-proj-icon { flex: none; }
 .sb-scope-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-scope-chev { opacity: .6; }
+.sb-scope-chev { color: var(--muted); }
 .sb-list { padding-top: 2px; gap: 1px; }
 .sb-divider { height: 1px; margin: 5px 10px; background: color-mix(in srgb, var(--line) 80%, transparent); }
 /* A card: where it lives and what it is doing, then its title, then its task. */
 .vc-thread.sb-card { flex-direction: column; align-items: stretch; padding: 7px 8px 7px 10px; gap: 3px; }
 .sb-card .vc-thread-main.sb-card-main { flex-direction: column; align-items: stretch; height: auto; gap: 3px; padding: 0; }
 .sb-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.sb-place { height: 16px; font-size: 11.5px; color: color-mix(in srgb, var(--muted) 92%, transparent); }
-.sb-place .vc-proj-icon { color: color-mix(in srgb, var(--muted) 90%, transparent); }
+.sb-place { height: 16px; font-size: 12.5px; color: var(--muted); }
+.sb-place .vc-proj-icon { color: var(--muted); }
 .sb-place-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-pin { flex: none; color: var(--muted); }
-.sb-title-line { height: 20px; font-size: 13.5px; font-weight: 500; color: var(--text); }
+.sb-title-line { height: 20px; font-size: 14px; font-weight: 500; color: var(--text); }
 .sb-title-line .vc-thread-icon { margin-left: -1px; }
-.sb-status { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.sb-time { font-weight: 400; color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.sb-status { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sb-time, .sb-panel .sb-status.sb-t3-status { font-weight: 400; color: var(--muted); }
 .sb-working { color: #8ec5ff; }
 .sb-done { color: #6fdd8b; }
 .sb-woke { color: var(--amber); }
@@ -965,7 +993,7 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .sb-needs.questions { color: #a5b4fc; }
 .sb-needs.browser { color: #a5b4fc; }
 /* Read, and not waiting on anything: it recedes, as T3's read threads do. */
-.vc-thread.sb-card.receded:not(:hover):not(:focus-within):not(.menu-open) .sb-title-line { font-weight: 400; color: color-mix(in srgb, var(--text) 74%, transparent); }
+.vc-thread.sb-card.receded:not(:hover):not(:focus-within):not(.menu-open) .sb-title-line { font-weight: 400; color: color-mix(in srgb, var(--text) 84%, transparent); }
 .sb-meta { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 21px; }
 /* Settle on a card: at the title line's right end, over the card's button (a button can't
    hold one). It stays on hover, so the card never changes height under the pointer. */
@@ -975,44 +1003,46 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 /* The hover actions and "…" sit over the first line's right end, where the status was. */
 .sb-card .vc-thread-actions { position: absolute; top: 3px; right: 32px; }
 .sb-card .vc-thread-more { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; margin: 0; }
-.sb-card:hover .sb-status, .sb-card:focus-within .sb-status, .sb-card.menu-open .sb-status { visibility: hidden; }
-.sb-card:hover .sb-place, .sb-card:focus-within .sb-place, .sb-card.menu-open .sb-place { padding-right: 84px; }
+@media (hover: hover) {
+  .sb-card:is(:hover, :focus-within, .menu-open) .sb-status { display: none; }
+  .sb-card:is(:hover, :focus-within, .menu-open) .sb-place { padding-right: 84px; }
+  /* Discard draft adds a third quick action. */
+  .sb-card:is(:hover, :focus-within, .menu-open):has(.vc-thread-act:nth-child(3)) .sb-place { padding-right: 111px; }
+}
 /* The open chat's "…" waits for the pointer like the rest, so its status stays readable. */
 .sb-card.active:not(:hover):not(:focus-within):not(.menu-open) .vc-thread-more { opacity: 0; }
 @media (hover: none) {
   .sb-card .sb-place, .sb-card:hover .sb-place { padding-right: 26px; }
-  .sb-card:hover .sb-status { visibility: visible; }
   .sb-card.active .vc-thread-more { opacity: 1 !important; }
 }
 /* The chat's task (TaskBadge.tsx), T3's pull-request badge. */
 .sb-task {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 20px; padding: 0 6px 0 4px; margin-left: -4px;
-  border: 0; border-radius: 6px; background: none; font: inherit; font-size: 11.5px; color: color-mix(in srgb, var(--text) 72%, transparent); cursor: pointer;
+  border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12.5px; color: color-mix(in srgb, var(--text) 72%, transparent); cursor: pointer;
 }
 .sb-task:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
 .sb-task .ti { flex: none; }
 /* A shelf row: its title, and under it where the chat lives, dim (the shelves mix every project's chats). */
 .sb-shelf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .vc-thread-main:has(.sb-shelf-text) { height: auto; min-height: 34px; padding-block: 5px; }
-.sb-shelf-place { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 1.3; color: color-mix(in srgb, var(--text) 40%, transparent); }
+.sb-shelf-place { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
 /* On a touch screen the badge is a thumb's 44 px: 32 of its own and 6 each way. */
 @media (pointer: coarse) { .sb-task { position: relative; height: 32px; } .sb-task::after { content: ''; position: absolute; inset: -6px -4px; } }
 .sb-task-icon { color: var(--accent); }
 .sb-task.today .sb-task-icon { color: var(--amber); }
 .sb-task.overdue .sb-task-icon { color: #ff8aa0; }
 .sb-task.done .sb-task-icon { color: var(--green); }
-.sb-task.done .sb-task-title { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); color: var(--muted); }
+.sb-task.done .sb-task-title { text-decoration: line-through; color: var(--muted); }
 .sb-task.gone, .sb-task.loading { cursor: default; color: var(--muted); font-style: italic; }
 .sb-task.gone:hover, .sb-task.loading:hover { background: none; }
 .sb-task-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-task-due { flex: none; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted) 90%, transparent); }
+.sb-task-due { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
 .sb-task-due.today { color: #f3c969; }
 .sb-task-due.overdue { color: #ff9aac; }
 /* Shelf heads say how many they hold, open or folded. */
-.vc-shelf-count { font-weight: 400; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.vc-shelf-count { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
 .vc-shelf-working .vc-shelf-head { color: #8ec5ff; }
 .vc-shelf-working .vc-shelf-rule { background: color-mix(in srgb, #8ec5ff 28%, transparent); }
-.vc-shelf-working .vc-thread.sb-card:not(:hover):not(.active):not(.menu-open) { opacity: .86; }
 
 /* The top of a chat loaded a window at a time (history.ts), and a chat whose window is on its way. */
 .vc-history { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 30px; color: var(--vc-faint); font-size: 13px; }
@@ -1792,7 +1822,7 @@ button.vc-file-row:hover, .vc-file-row:hover { background: var(--vc-raise); }
 .vc-agent-group-state { font-size: 12px; color: var(--vc-faint); }
 .vc-agent-group-state.live { color: #6fa8ff; }
 .vc-agent-group-state.error { color: #ff7a8f; }
-.vc-agent-time { flex: none; font-size: 12.5px; color: var(--vc-faint); font-variant-numeric: tabular-nums; }
+.vc-agent-time { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .vc-agent-avatar {
   position: relative; flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
   background: var(--vc-raise); box-shadow: 0 0 0 2px var(--vc-surface);

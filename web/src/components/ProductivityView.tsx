@@ -6,31 +6,18 @@ import GoalsView from './GoalsView'
 import JournalView from './JournalView'
 import ListsView from './ListsView'
 import RecsView from './RecsView'
-import todosIcon from '../assets/connection-icons/totem-todos.svg'
-import googleCalendarIcon from '../assets/connection-icons/google-calendar.svg'
-import habitsIcon from '../assets/connection-icons/habits.svg'
-import goalsIcon from '../assets/connection-icons/goals.svg'
-import journalIcon from '../assets/connection-icons/journal.svg'
-import listsIcon from '../assets/connection-icons/lists.svg'
-// Tabler, imported deep and per-icon: the other tabs' art is in-house, but nothing
-// here had a recommendation, and icons are found, never drawn (AGENTS.md § Gotchas).
-import IconBulb from '@tabler/icons-react/dist/esm/icons/IconBulb.mjs'
+import { IconChecklist, IconFlame, IconTarget, IconListCheck, IconBulb, IconMicrophone2, IconCalendarEvent } from './overview/icons'
 import '../productivity/kit.css'
 
-// The productivity apps surfaced as manila-folder / browser-style tabs. This is the
-// single place that knows which apps exist - adding another todo or calendar
-// provider later is just one more entry (id + label + brand icon + view). An app
-// without brand art gives a `glyph` instead, drawn in its own colour.
-const APPS: Array<{ id: string; label: string; icon?: string; glyph?: { Icon: React.ComponentType<any>; color: string }; render: (p: any) => React.ReactNode }> = [
-  { id: 'todos', label: 'Tasks', icon: todosIcon, render: (p: any) => <TodosView {...p} /> },
-  { id: 'habits', label: 'Habits', icon: habitsIcon, render: (p: any) => <HabitsView {...p} /> },
-  { id: 'goals', label: 'Goals', icon: goalsIcon, render: (p: any) => <GoalsView {...p} /> },
-  { id: 'lists', label: 'Lists', icon: listsIcon, render: (p: any) => <ListsView {...p} /> },
-  { id: 'recs', label: 'Recs', glyph: { Icon: IconBulb, color: '#e3b341' }, render: (p: any) => <RecsView {...p} /> },
-  { id: 'journal', label: 'Journal', icon: journalIcon, render: (p: any) => <JournalView {...p} /> },
-  // Last, and just "Calendar": the provider is the icon's job, and the long label
-  // was pushing the tabs the owner actually opens off the side of a phone.
-  { id: 'calendar', label: 'Calendar', icon: googleCalendarIcon, render: (p: any) => <CalendarView {...p} /> },
+// Use the same glyphs as Overview's shortcuts to these tools.
+const APPS = [
+  { id: 'todos', label: 'Tasks', Icon: IconChecklist, View: TodosView },
+  { id: 'habits', label: 'Habits', Icon: IconFlame, View: HabitsView },
+  { id: 'goals', label: 'Goals', Icon: IconTarget, View: GoalsView },
+  { id: 'lists', label: 'Lists', Icon: IconListCheck, View: ListsView },
+  { id: 'recs', label: 'Recs', Icon: IconBulb, View: RecsView },
+  { id: 'journal', label: 'Journal', Icon: IconMicrophone2, View: JournalView },
+  { id: 'calendar', label: 'Calendar', Icon: IconCalendarEvent, View: CalendarView },
 ]
 
 interface ProductivityViewProps {
@@ -61,15 +48,13 @@ export default function ProductivityView({ app, onApp, onAuthError }: Productivi
             className={`app-tab ${active.id === a.id ? 'active' : ''}`}
             onClick={() => onApp(a.id)}
           >
-            {a.glyph
-              ? <a.glyph.Icon className="app-tab-ico" size={16} stroke={1.75} color={a.glyph.color} aria-hidden="true" />
-              : <img className="app-tab-ico" src={a.icon} alt="" aria-hidden="true" />}
+            <a.Icon className="app-tab-ico" size={17} stroke={1.75} aria-hidden="true" />
             <span>{a.label}</span>
           </button>
         ))}
       </div>
       <div className="app-panel">
-        {active.render({ onAuthError })}
+        <active.View onAuthError={onAuthError} />
       </div>
     </div>
   )

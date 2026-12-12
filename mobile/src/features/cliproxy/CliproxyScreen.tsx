@@ -48,15 +48,18 @@ function host(url: string | null) {
 
 function Meter({ m }: { m: any }) {
   const left = Math.max(0, Math.min(100, Math.round(m.remainingPct)))
+  const reset = m.refilled ? 'refilled' : m.resetsAt ? `resets ${whenLabel(m.resetsAt)}` : ''
   const tone = left < 2 ? colors.red : left < 25 ? colors.amber : colors.text
   return (
-    <View style={[st.meter, isScopedMeter(m) && { opacity: 0.75 }]} accessible accessibilityLabel={`${m.label}, ${left}% left${m.resetsAt ? `, resets ${whenLabel(m.resetsAt)}` : ''}`}>
+    <View style={st.meter} accessible accessibilityLabel={`${m.label}, ${left}% left${m.resetsAt ? `, resets ${whenLabel(m.resetsAt)}` : ''}`}>
       <View style={st.meterTop}>
-        <T size={13} numberOfLines={1} style={{ flexShrink: 1 }}>{m.label}</T>
-        <T size={13} weight={500} color={tone} style={st.num}>{`${left}% left`}</T>
+        <View style={st.meterDetails}>
+          <T size={13} muted={isScopedMeter(m)}>{m.label}</T>
+          {reset ? <T size={13} muted style={st.num}>{reset}</T> : null}
+        </View>
+        <T size={14} weight={600} color={tone} style={st.num}>{`${left}% left`}</T>
       </View>
-      <View style={st.bar}><View style={[st.fill, { width: `${left}%`, backgroundColor: tone === colors.text ? colors.text : tone }]} /></View>
-      <T size={11.5} muted style={st.num}>{m.refilled ? 'refilled' : m.resetsAt ? `resets ${whenLabel(m.resetsAt)}` : ' '}</T>
+      <View style={st.bar}><View style={[st.fill, { width: `${left}%`, backgroundColor: tone }]} /></View>
     </View>
   )
 }
@@ -71,15 +74,16 @@ function LoginCard({ account }: { account: ProxyAccount }) {
   const modelCooldowns = cooldowns.filter((c) => c.scope === 'model' && c.until > Date.now())
   const fileName = account.displayName !== account.email ? account.email : null
   const dot = STATE_COLOR[account.state || 'ok'] || colors.green
+  const stateColor = account.state === 'limited' || account.state === 'error' ? colors.red : account.servingRecently ? colors.green : colors.muted
   return (
-    <View style={[st.login, account.stale && { opacity: 0.7 }]}>
+    <View style={[st.login, account.stale && { borderStyle: 'dashed', borderColor: colors.muted }]}>
       <View style={st.loginHead}>
         <View style={[st.dot, account.state === 'disabled' ? { borderWidth: 1.5, borderColor: dot } : { backgroundColor: dot }]} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={15} weight={600} numberOfLines={1}>{account.displayName || who}</T>
-          {fileName || account.plan ? <T size={12} muted numberOfLines={1}>{[fileName, account.plan].filter(Boolean).join(' · ')}</T> : null}
+          <T size={15} weight={600}>{account.displayName || who}</T>
+          {fileName || account.plan ? <T size={13} muted>{[fileName, account.plan].filter(Boolean).join(' · ')}</T> : null}
         </View>
-        <T size={12.5} weight={500} color={account.state === 'limited' || account.state === 'error' ? colors.red : account.servingRecently ? colors.green : colors.muted}>{state}</T>
+        <T size={13} weight={600} style={st.state} color={stateColor}>{state}</T>
       </View>
       {account.authProblem ? <Notice tone="error">{account.statusReason || 'This login needs signing in again. Do it from the dashboard.'}</Notice> : null}
       {account.state === 'error' && !account.authProblem && account.error ? <Notice tone="error">{account.error}</Notice> : null}
@@ -89,7 +93,7 @@ function LoginCard({ account }: { account: ProxyAccount }) {
           {`${cooldown > Date.now() ? `Cooling down, back ${whenLabel(cooldown)}` : 'Cooling down'}${modelCooldowns.length ? ` · ${modelCooldowns.slice(0, 4).map((c) => c.model).join(', ')}` : ''}`}
         </Notice>
       ) : null}
-      <T size={11.5} muted>
+      <T size={13} muted style={st.num}>
         {[
           account.stale ? null : `${(account.successCount ?? 0).toLocaleString()} ok · ${(account.failedCount ?? 0).toLocaleString()} failed`,
           account.priority ? `priority ${account.priority}` : null,
@@ -138,7 +142,7 @@ function ProviderSection({ group }: { group: ProviderGroup }) {
       <View style={st.providerHead}>
         <ProviderLogo driver={group.backend} name={group.name} size={20} />
         <T size={17} weight={600}>{group.name}</T>
-        <T size={12.5} muted numberOfLines={2} style={{ flex: 1 }}>{poolSentence(group).replace(`${group.name}: `, '')}</T>
+        <T size={13} muted style={{ flex: 1 }}>{poolSentence(group).replace(`${group.name}: `, '')}</T>
       </View>
       {group.accounts.map((a) => <LoginCard key={a.id} account={a as ProxyAccount} />)}
     </View>
@@ -213,9 +217,9 @@ export default function CliproxyScreen() {
     )
   } else {
     body = (
-      <View style={{ gap: 20 }}>
+      <View style={{ gap: 12 }}>
         <View style={st.head}>
-          <T size={13} muted numberOfLines={1} style={{ flex: 1 }}>
+          <T size={13} muted style={{ flexGrow: 1, flexBasis: 120 }}>
             {`${accounts.length} login${accounts.length === 1 ? '' : 's'}${overview.url ? ` · ${host(overview.url)}` : ''}`}
           </T>
           <Btn compact icon={ArrowPathIcon} title={live.busy ? 'Refreshing…' : 'Refresh usage'} disabled={live.busy} onPress={() => { void live.forceRefresh() }} />
@@ -233,9 +237,9 @@ export default function CliproxyScreen() {
         {!groups.length && overview.reachable !== false ? <Notice>The proxy has no Claude or Codex logins yet. Add one from the dashboard.</Notice> : null}
         {accounts.length > 0 ? <QuotaGraphs graphs={graphs} onTouching={setScrollLocked} /> : null}
         {groups.map((g) => <ProviderSection key={g.backend} group={g} />)}
-        <T size={12} muted lineHeight={17}>
+        <T size={13} muted>
           Switching logins on or off, signing in, cooldown resets and reset grants are on the dashboard.{' '}
-          <T size={12} weight={600} color={colors.accent} onPress={() => openDashboard('/cliproxy')} accessibilityRole="link" suppressHighlighting>Open CLIProxy on the web</T>
+          <T size={13} weight={600} color={colors.accent} onPress={() => openDashboard('/cliproxy')} accessibilityRole="link" suppressHighlighting>Open CLIProxy on the web</T>
         </T>
       </View>
     )
@@ -255,15 +259,17 @@ export default function CliproxyScreen() {
 }
 
 const st = StyleSheet.create({
-  page: { paddingHorizontal: 16, paddingTop: 8, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  page: { paddingHorizontal: 16, paddingTop: 4, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   providerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   login: { gap: 12, padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.bg2 },
   loginHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  state: { maxWidth: '40%', textAlign: 'right' },
   dot: { width: 9, height: 9, borderRadius: 5 },
   meter: { gap: 5 },
   meterTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 },
-  bar: { height: 6, borderRadius: 3, backgroundColor: '#2a2f3c', overflow: 'hidden' },
+  meterDetails: { flex: 1, flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8 },
+  bar: { height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },
   num: { fontVariant: ['tabular-nums'] },
 })

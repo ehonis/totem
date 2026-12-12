@@ -12,11 +12,11 @@ import { chatAboutMenu } from '../../ui/chatAbout'
 
 export const ov = {
   text: textAlpha(94),
-  soft: textAlpha(62),
-  faint: textAlpha(40),
+  soft: textAlpha(78),
+  faint: textAlpha(65),
   // Glass rather than slabs, so the backdrop's glow comes through the cards.
   // Over the dark top of the page these land on the old solid colours.
-  surface: 'rgba(23, 26, 34, 0.68)',
+  surface: alpha(activePalette?.panel ?? '#171a22', 0.68),
   raise: 'rgba(255, 255, 255, 0.06)',
   line: 'rgba(255, 255, 255, 0.085)',
   /** color-mix(--ovx-line 70%, transparent): the rule between rows. */
@@ -49,24 +49,30 @@ export function Section({ title, meta, onOpen, openLabel = 'Open', style, about,
   style?: StyleProp<ViewStyle>
   children: React.ReactNode
 }) {
-  return (
-    // Not `accessible`: the card's own controls stay separate for VoiceOver.
-    <Pressable style={[s.card, style]} onLongPress={about && (() => chatAboutMenu(about))} delayLongPress={400} disabled={!about} accessible={false}>
+  const content = (
+    <>
       <View style={s.cardHead}>
-        <T size={15} weight={600} color={colors.text}>{title}</T>
+        <T size={16} weight={600} color={colors.text} style={{ flexShrink: 1 }}>{title}</T>
         {meta != null && meta !== '' && (
           typeof meta === 'string'
-            ? <T size={13} color={ov.faint} numberOfLines={1} style={{ flexShrink: 1 }}>{meta}</T>
+            ? <T size={13} color={ov.faint} style={{ flexShrink: 1, fontVariant: ['tabular-nums'] }}>{meta}</T>
             : <View style={{ flexShrink: 1 }}>{meta}</View>
         )}
         {onOpen && (
-          <Press haptic onPress={onOpen} style={s.link} hitSlop={8} accessibilityRole="button">
+          <Press haptic onPress={onOpen} style={s.link} accessibilityRole="button" accessibilityLabel={`${openLabel} ${title}`}>
             <T size={13} color={ov.soft}>{openLabel}</T>
             <TI icon={IconChevronRight} size={15} color={ov.soft} />
           </Press>
         )}
       </View>
       {children}
+    </>
+  )
+  // A disabled Pressable also marks its children disabled in the web preview.
+  if (!about) return <View style={[s.card, style]}>{content}</View>
+  return (
+    <Pressable style={[s.card, style]} onLongPress={() => chatAboutMenu(about)} delayLongPress={400} accessible={false}>
+      {content}
     </Pressable>
   )
 }
@@ -118,7 +124,7 @@ export function Subhead({ children, first }: { children: React.ReactNode; first?
 /** .ovx-more: "3 more due". */
 export function More({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Press onPress={onPress} style={{ alignSelf: 'flex-start', marginTop: 4, paddingVertical: 6 }}>
+    <Press onPress={onPress} style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}>
       <T size={13} color={ov.soft}>{label}</T>
     </Press>
   )
@@ -127,12 +133,12 @@ export function More({ label, onPress }: { label: string; onPress: () => void })
 export const s = StyleSheet.create({
   card: {
     backgroundColor: ov.surface, borderWidth: 1, borderColor: ov.line, borderRadius: 16,
-    paddingTop: 12, paddingHorizontal: 14, paddingBottom: 10,
+    paddingTop: 6, paddingHorizontal: 14, paddingBottom: 6,
   },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8, minHeight: 28 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
   link: {
     marginLeft: 'auto', marginRight: -6, flexDirection: 'row', alignItems: 'center', gap: 2,
-    height: 28, paddingLeft: 10, paddingRight: 6, borderRadius: 8,
+    minHeight: 44, paddingLeft: 10, paddingRight: 6, borderRadius: 8,
   },
   quiet: { paddingTop: 6, paddingBottom: 8 },
   skel: { gap: 10, paddingTop: 6, paddingBottom: 10 },

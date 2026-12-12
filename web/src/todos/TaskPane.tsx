@@ -493,6 +493,7 @@ export function SummaryPane({ summary, now, feed, sheetError, onSetUpSheet }: { 
             : feed ? <li className="tk-muted">No task sheet is set up. <button type="button" className="tk-link-btn" onClick={onSetUpSheet}>Set up a task sheet</button></li> : null}
       </ul>
       <div className="tk-keys" aria-label="Keyboard">
+        <h3>Keyboard shortcuts</h3>
         {KEYS.map(([key, what]) => <div key={key}><kbd>{key}</kbd><span>{what}</span></div>)}
       </div>
     </div>

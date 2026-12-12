@@ -42,15 +42,15 @@ export function CardHead({ card, name, right }: { card: PoolCardData; name: stri
   const headline = poolHeadline(card.model)
   return (
     <View style={st.head}>
-      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={st.titleRow}>
           <CardLogo card={card} />
-          <T size={16} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>{name}</T>
-          <T size={12.5} muted numberOfLines={1}>{poolText.t('quota_management.pool_accounts', { count: card.model.accountCount })}</T>
+          <T size={16} weight={600}>{name}</T>
+          <T size={13} muted>{poolText.t('quota_management.pool_accounts', { count: card.model.accountCount })}</T>
         </View>
         <View style={st.bigRow}>
-          <T size={30} weight={600} lineHeight={34} style={st.num}>{headline.current}</T>
-          <T size={13} muted>{headline.of}</T>
+          <T size={34} weight={700} lineHeight={38} style={st.num}>{headline.current}</T>
+          <T size={14} muted style={st.num}>{headline.of}</T>
         </View>
       </View>
       {right}
@@ -64,10 +64,10 @@ export function Stats({ stats }: { stats: { label: string; value: string; lead?:
     <View style={st.stats}>
       {stats.map((s) => (
         <View key={s.label} style={st.stat}>
-          <T size={11.5} muted numberOfLines={1}>{s.label}</T>
-          <T size={13.5} numberOfLines={2} style={st.num}>
-            {s.lead ? <T size={13.5} weight={700}>{`${s.lead} `}</T> : null}
-            <T size={13.5} color={s.warn ? colors.amber : colors.text}>{s.value}</T>
+          <T size={13} muted>{s.label}</T>
+          <T size={14} style={st.num}>
+            {s.lead ? <T size={14} weight={700}>{`${s.lead} `}</T> : null}
+            <T size={14} weight={500} color={s.warn ? colors.amber : colors.text}>{s.value}</T>
           </T>
         </View>
       ))}
@@ -92,7 +92,7 @@ function Key({ swatch, label }: { swatch: React.ReactNode; label: string }) {
   return (
     <View style={st.key}>
       {swatch}
-      <T size={11.5} color={CHART_COLORS.secondary} numberOfLines={1}>{label}</T>
+      <T size={13} color={CHART_COLORS.secondary} style={{ flexShrink: 1 }}>{label}</T>
     </View>
   )
 }
@@ -114,7 +114,7 @@ export function Legend({ card, settings, view, now, eventKinds }: {
   return (
     <View style={{ gap: 6 }}>
       <View style={st.keys}>
-        <T size={11.5} weight={600} color={CHART_COLORS.secondary}>{legend.title}</T>
+        <T size={13} weight={600}>{legend.title}</T>
         <Key swatch={<Swatch kind="solid" color={accent} />} label={t('quota_management.pool_legend_recorded')} />
         <Key swatch={<Swatch kind="dashed" color={accent} />} label={t('quota_management.pool_legend_projected')} />
         {fable ? <Key swatch={<Swatch kind="solid" color={FABLE_COLOR} />} label={`Fable ${formatPercent(fable.current)}`} /> : null}
@@ -128,7 +128,7 @@ export function Legend({ card, settings, view, now, eventKinds }: {
           ))
           : null}
       </View>
-      <T size={11} color={CHART_COLORS.tertiary} lineHeight={15}>{legend.note}</T>
+      <T size={13} muted>{legend.note}</T>
     </View>
   )
 }
@@ -163,46 +163,48 @@ export function RangeButtons({ settings, range, view, zoomed, onChange, compact 
   // A finger's size on the page (44 pt); a little less in the sideways bar, which is short.
   const box = compact ? 40 : 44
   const btn = (icon: any, label: string, enabled: boolean, run: () => void) => (
-    <IconBtn icon={icon} label={label} size={18} box={box} bordered disabled={!enabled} color={enabled ? colors.text : colors.muted} onPress={enabled ? run : undefined} />
+    <IconBtn icon={icon} label={label} size={18} box={box} bordered={compact} disabled={!enabled} color={enabled ? colors.text : colors.muted} onPress={enabled ? run : undefined} />
   )
   const today = settings.offset === 0 && !zoomed
   return (
-    <View style={st.rangeButtons}>
-      {btn(IconZoomOut, t('quota_management.pool_zoom_out'), zoomed, () => onChange({ zoom: zoomView(view, range, 1 / ZOOM_STEP, center) }))}
-      {btn(IconZoomIn, t('quota_management.pool_zoom_in'), !atMinZoom, () => onChange({ zoom: zoomView(view, range, ZOOM_STEP, center) }))}
-      {zoomed ? btn(IconZoomReset, t('quota_management.pool_zoom_reset'), true, () => onChange({ zoom: null })) : null}
-      <View style={{ width: 4 }} />
-      {btn(IconChevronLeft, t('quota_management.windows_prev'), steps.can(-1), () => { const p = steps.patch(-1); if (p) onChange(p) })}
-      <Press
-        haptic
-        onPress={() => onChange({ offset: 0, zoom: null })}
-        accessibilityRole="button"
-        accessibilityState={{ selected: today }}
-        style={[st.today, { height: box }, today && st.todayOn]}
-      >
-        <T size={13} weight={500} color={today ? colors.text : CHART_COLORS.secondary}>{t('quota_management.windows_today')}</T>
-      </Press>
-      {btn(IconChevronRight, t('quota_management.windows_next'), steps.can(1), () => { const p = steps.patch(1); if (p) onChange(p) })}
+    <View style={[st.rangeButtons, !compact && st.pageRange]}>
+      <View style={[st.buttonGroup, compact && st.compactGroup]}>
+        {btn(IconZoomOut, t('quota_management.pool_zoom_out'), zoomed, () => onChange({ zoom: zoomView(view, range, 1 / ZOOM_STEP, center) }))}
+        {btn(IconZoomIn, t('quota_management.pool_zoom_in'), !atMinZoom, () => onChange({ zoom: zoomView(view, range, ZOOM_STEP, center) }))}
+        {zoomed ? btn(IconZoomReset, t('quota_management.pool_zoom_reset'), true, () => onChange({ zoom: null })) : null}
+      </View>
+      <View style={[st.buttonGroup, compact && st.compactGroup]}>
+        {btn(IconChevronLeft, t('quota_management.windows_prev'), steps.can(-1), () => { const p = steps.patch(-1); if (p) onChange(p) })}
+        <Press
+          haptic
+          onPress={() => onChange({ offset: 0, zoom: null })}
+          accessibilityRole="button"
+          accessibilityState={{ selected: today }}
+          style={[st.today, { minHeight: box }, today && st.todayOn]}
+        >
+          <T size={13} weight={500} color={today ? colors.text : CHART_COLORS.secondary}>{t('quota_management.windows_today')}</T>
+        </Press>
+        {btn(IconChevronRight, t('quota_management.windows_next'), steps.can(1), () => { const p = steps.patch(1); if (p) onChange(p) })}
+      </View>
     </View>
   )
 }
 
 /**
- * A row of small mutually exclusive buttons. The kit's Segmented is sized for a
- * row to itself; two of these share one ("Separate | Together", "Remaining | Drain
- * rate") without cutting a word, and the sideways bar fits three.
+ * Size the choices to their labels. The two shorter groups share a row on
+ * phones until larger text needs the full width. The sideways bar stays compact.
  */
-export function Choice<V extends string>({ value, options, onChange, label, fill, style }: {
+export function Choice<V extends string>({ value, options, onChange, label, fill, period }: {
   value: V
   options: { value: V; label: string }[]
   onChange: (v: V) => void
   label: string
-  /** Share the row's width evenly, instead of sizing to the words. */
+  /** Fill the row on the page. The sideways toolbar sizes to the words. */
   fill?: boolean
-  style?: any
+  period?: boolean
 }) {
   return (
-    <View style={[st.choice, fill && { flex: 1 }, style]} accessibilityRole="radiogroup" accessibilityLabel={label}>
+    <View style={[st.choice, fill && st.fill]} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map((o) => {
         const on = o.value === value
         return (
@@ -212,9 +214,11 @@ export function Choice<V extends string>({ value, options, onChange, label, fill
             onPress={() => onChange(o.value)}
             accessibilityRole="radio"
             accessibilityState={{ selected: on, checked: on }}
-            style={[st.choiceItem, fill && { flex: 1 }, on && st.choiceOn]}
+            style={[st.choiceItem, fill && st.fillItem, on && st.choiceOn, on && period && st.periodOn]}
           >
-            <T size={13} weight={on ? 600 : 400} color={on ? colors.text : colors.muted} numberOfLines={1}>{o.label}</T>
+            <T size={period && fill ? 14 : 13} weight={on ? 600 : 400} color={on && period ? '#0f1115' : on ? colors.text : CHART_COLORS.secondary}>
+              {o.label}
+            </T>
           </Press>
         )
       })}
@@ -242,21 +246,27 @@ export function CornerButton({ icon: Icon, label, onPress }: { icon: any; label:
 }
 
 const st = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6 },
+  bigRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 },
   num: { fontVariant: ['tabular-nums'] },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 },
-  stat: { width: '50%', paddingRight: 8, gap: 2 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 },
+  stat: { width: '50%', paddingRight: 4 },
   keys: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6 },
   key: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
   swatchDashed: { width: 14, flexDirection: 'row', justifyContent: 'space-between' },
-  rangeButtons: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  today: { paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg3, alignItems: 'center', justifyContent: 'center' },
+  rangeButtons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  pageRange: { gap: 2, flexWrap: 'wrap', justifyContent: 'space-between' },
+  buttonGroup: { flexDirection: 'row', alignItems: 'center' },
+  compactGroup: { gap: 6 },
+  today: { paddingHorizontal: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg3, alignItems: 'center', justifyContent: 'center' },
   todayOn: { borderColor: colors.muted },
   choice: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 11, backgroundColor: colors.bg2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  choiceItem: { paddingHorizontal: 8, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  choiceItem: { paddingHorizontal: 5, minHeight: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  fill: { flexGrow: 1, maxWidth: '100%', flexWrap: 'wrap' },
+  fillItem: { flexGrow: 1, paddingHorizontal: 3, minHeight: 34 },
   choiceOn: { backgroundColor: colors.bg3 },
-  sideways: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 11, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg3 },
+  periodOn: { backgroundColor: colors.accent },
+  sideways: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, paddingHorizontal: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg3 },
   corner: { width: 40, height: 40, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg3, alignItems: 'center', justifyContent: 'center' },
 })

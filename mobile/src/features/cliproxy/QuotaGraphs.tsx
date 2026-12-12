@@ -38,7 +38,7 @@ const ROUTING: readonly RoutingStrategy[] = ['soonest-reset', 'fill-first', 'rou
 /** Sunday first, as the chart's day columns are. */
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const
 const weekday = (day: number, width: 'narrow' | 'long') => new Date(2000, 0, 2 + day).toLocaleDateString(undefined, { weekday: width })
-const CHART_HEIGHT = 250
+const CHART_HEIGHT = 210
 /**
  * The markers each view draws on the page: the web's, less Combined's 5-hour
  * run-outs, which come every few hours and across a phone's width make a comb
@@ -241,8 +241,11 @@ function ForecastSettings({ graphs, bandsLabel }: { graphs: PoolGraphs; bandsLab
 function ViewSwitches({ graphs, providerCount }: { graphs: PoolGraphs; providerCount: number }) {
   const { settings, patch } = graphs
   return (
-    <View style={{ gap: 8 }}>
-      <Segmented<PoolWindow>
+    <View style={{ gap: 6 }}>
+      <Choice<PoolWindow>
+        fill
+        period
+        label={`Quota history and forecast, ${t('quota_management.pool_window')}`}
         value={settings.window}
         onChange={(window) => patch({ window, offset: 0, zoom: null })}
         options={POOL_WINDOWS.map((value) => ({
@@ -250,7 +253,7 @@ function ViewSwitches({ graphs, providerCount }: { graphs: PoolGraphs; providerC
           label: t(value === 'weekly' ? 'quota_management.pool_window_weekly' : value === 'five-hour' ? 'quota_management.pool_window_five_hour' : 'quota_management.pool_window_combined'),
         }))}
       />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {providerCount > 1 ? (
           <Choice
             fill
@@ -287,8 +290,7 @@ export function QuotaGraphs({ graphs, onTouching }: {
   const rangeText = poolRangeText({ window: settings.window, range, view, zoomed })
   if (cards.length === 0) return null
   return (
-    <View style={{ gap: 12 }}>
-      <T size={17} weight={600} style={{ paddingHorizontal: 4 }}>Quota history and forecast</T>
+    <View style={{ gap: 8 }}>
       {history.status === 'unsupported' ? <Notice>This proxy has no quota history endpoint. Showing current readings and forecast.</Notice> : null}
       {history.status === 'ready' && !history.samples.length ? (
         <Notice>No recorded quota history yet. The forecast gains a burn rate as readings accumulate.</Notice>
@@ -307,7 +309,7 @@ export function QuotaGraphs({ graphs, onTouching }: {
       <ForecastSettings graphs={graphs} bandsLabel={cards.some((c) => c.type === 'all') ? t('quota_management.pool_providers_toggle') : t('quota_management.pool_accounts_toggle')} />
 
       <View style={st.rangeRow}>
-        <T size={12.5} color={colors.muted} numberOfLines={1} accessibilityLiveRegion="polite">{rangeText}</T>
+        <T size={14} weight={600} align="center" style={{ fontVariant: ['tabular-nums'] }} accessibilityLiveRegion="polite">{rangeText}</T>
         <RangeButtons settings={settings} range={range} view={view} zoomed={zoomed} onChange={graphs.patch} />
       </View>
 
@@ -315,7 +317,7 @@ export function QuotaGraphs({ graphs, onTouching }: {
         <PoolCard key={card.type} card={card} graphs={graphs} width={cardWidth} onTouching={onTouching} onOpen={() => setSideways(card.type)} covered={sideways !== null} />
       ))}
 
-      <T size={12} color={colors.muted} lineHeight={17} style={{ paddingHorizontal: 4 }}>
+      <T size={13} muted style={{ paddingHorizontal: 4 }}>
         Forecasts use the selected routing and recent burn rate. Weekly-exhausted accounts add no usable 5-hour capacity until their
         weekly reset. Touch and hold a chart, then drag, to read it; pinch to zoom, double tap to zoom back out. Turn a chart sideways
         with its Sideways button.
@@ -329,8 +331,8 @@ export function QuotaGraphs({ graphs, onTouching }: {
 }
 
 const st = StyleSheet.create({
-  card: { gap: 12, padding: CARD_PAD, paddingTop: 14, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.bg2 },
-  rangeRow: { gap: 8, paddingHorizontal: 4 },
+  card: { gap: 8, padding: CARD_PAD, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.bg2 },
+  rangeRow: { gap: 2 },
   days: { flexDirection: 'row', gap: 6 },
   day: { flex: 1, height: 36, borderRadius: 9, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   dayOn: { backgroundColor: colors.bg3, borderColor: colors.muted },

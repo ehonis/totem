@@ -7,9 +7,9 @@ import { copyText } from '../clipboard'
 import IconBrandLinkedin from '@tabler/icons-react/dist/esm/icons/IconBrandLinkedin.mjs'
 import Markdown from './Markdown'
 import {
-  Hi, ArrowPathIcon, CheckCircleIcon, XMarkIcon, InboxStackIcon, CalendarDaysIcon,
+  Hi, ArrowPathIcon, InboxStackIcon, CalendarDaysIcon,
   DocumentTextIcon, CircleStackIcon, ChevronRightIcon, WarnIcon, TrophyIcon,
-  CommandLineIcon, ChatBubbleOvalLeftIcon, EnvelopeIcon, PaperAirplaneIcon, PencilSquareIcon, GlobeAltIcon,
+  CommandLineIcon, ChatBubbleOvalLeftIcon, EnvelopeIcon, GlobeAltIcon,
   ArrowTopRightOnSquareIcon, ClipboardDocumentIcon,
 } from '../icons'
 
@@ -21,6 +21,16 @@ const LinkedinIcon = (props: any) => <IconBrandLinkedin stroke={1.5} {...props} 
 // `agent` is a retired kind that now files a plain issue, same as `github`.
 export const KIND_ICON: Record<string, any> = { todo: DocumentTextIcon, calendar: CalendarDaysIcon, agent: CircleStackIcon, github: CircleStackIcon, goal: TrophyIcon, command: CommandLineIcon, prompt: CommandLineIcon, imessage: ChatBubbleOvalLeftIcon, email: EnvelopeIcon, away: GlobeAltIcon, linkedin: LinkedinIcon }
 
+const ACTION_LABEL: Record<string, string> = {
+  todo: 'Add task', calendar: 'Add event', goal: 'Log progress', away: 'Add time away',
+  github: 'File issue', agent: 'File issue', command: 'Run command', prompt: 'Open in T3 Code',
+  imessage: 'Send message', email: 'Send email', linkedin: 'Mark done',
+}
+
+const DETAIL_LABEL: Record<string, string> = {
+  imessage: 'message', email: 'email', prompt: 'prompt', linkedin: 'post and draft', command: 'command',
+}
+
 // Chips summarise the line; anything long or verbatim (the issue body, the gh
 // command, the raw inbox line) belongs in the details drop-down instead.
 // For a drafted message, `recipient` is the chip; `to` (a chat guid) and the text
@@ -29,6 +39,12 @@ export const KIND_ICON: Record<string, any> = { todo: DocumentTextIcon, calendar
 // `thread` and `run` name the chat that staged it, linked on the card instead.
 // A LinkedIn card's link and file are shown on the card itself.
 const CHIP_SKIP = new Set(['when', 'src', 'prompt', 'prompt_ref', 'issue', 'source', 'goal', 'metric', 'to', 'message', 'email', 'thread', 'run', 'card', 'target'])
+
+function metaLabel(key: string, kind: string) {
+  if (key === 'recipient') return 'To'
+  if (key === 'when' && kind === 'todo') return 'Due'
+  return key.charAt(0).toUpperCase() + key.slice(1)
+}
 
 function metaEntries(item) {
   const out = []
@@ -105,19 +121,25 @@ export function LinkedinCard({ card }: { card: { action: string; url: string; au
 // Everything the bridge says accepting will actually do: the payload fields, the
 // literal gh command for issues, and the finished issue body rendered as it will
 // appear on GitHub. Expanded on demand so the list stays scannable.
-export function InboxDetails({ item }: { item: any }) {
+// Chat also renders these details. Only the Inbox page already shows the
+// proposal title and any preview error immediately above the disclosure.
+export function InboxDetails({ item, inInbox = false }: { item: any; inInbox?: boolean }) {
   const p = item.preview || {}
   const isMessage = item.kind === 'imessage'
-  const isIssue = Boolean(p.body) && !isMessage
+  const repeatsCommand = inInbox && item.kind === 'command' && p.body === p.command
+  const showBody = p.body && !isMessage && !repeatsCommand
+  const fields = inInbox
+    ? p.fields?.filter(([key, value]: [string, string]) => value !== item.title || !['Task', 'Event', 'Issue title'].includes(key))
+    : p.fields
   return (
     <div className="inbox-details">
       {p.summary && <div className="inbox-details-lede">{p.summary}</div>}
-      {p.error && <div className="inbox-details-err inline-warn"><WarnIcon /> {p.error}</div>}
+      {!inInbox && p.error && <div className="inbox-details-err inline-warn"><WarnIcon /> {p.error}</div>}
       {p.email && <EmailPreview email={p.email} />}
       {p.linkedin && <LinkedinCard card={p.linkedin} />}
-      {p.fields?.length > 0 && (
+      {fields?.length > 0 && (
         <dl className="inbox-fields">
-          {p.fields.map(([k, v]: [string, string]) => (
+          {fields.map(([k, v]: [string, string]) => (
             <React.Fragment key={k}>
               <dt>{k}</dt>
               <dd>{v}</dd>
@@ -137,7 +159,7 @@ export function InboxDetails({ item }: { item: any }) {
           <pre className="inbox-command" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</pre>
         </div>
       )}
-      {isIssue && (
+      {showBody && (
         <div className="inbox-detail-block">
           <div className="inbox-detail-label">{item.kind === 'prompt' ? 'Prompt' : 'Issue body'}</div>
           <div className="inbox-issue-body"><Markdown text={p.body} /></div>
@@ -170,82 +192,80 @@ function InboxCard({ item, busy, focused, onResolve, onRelease }: InboxCardProps
   const isEmail = item.kind === 'email'
   // A LinkedIn card opens showing its draft and link too: they are the action.
   const isLinkedin = item.kind === 'linkedin'
+  const actionLabel = ACTION_LABEL[item.kind] || 'Accept'
   const [open, setOpen] = useState(focused || isEmail || isLinkedin)
   const isPrompt = item.kind === 'prompt'
   // Refused (a hidden character) or unreadable as staged: the bridge refuses the
   // accept, and never reads the file again to send it, so there is nothing to accept.
   const blocked = Boolean(item.refused || item.preview?.error)
-  const detailLabel = item.kind === 'imessage' ? 'message' : isEmail ? 'email' : isPrompt ? 'prompt' : isLinkedin ? 'post and draft' : item.preview?.body ? 'proposed issue' : 'details'
+  const detailLabel = DETAIL_LABEL[item.kind] || (item.preview?.body ? 'proposed issue' : 'details')
   // A prompt is accepted by opening it as a new T3 Code thread. The tab opens in
   // the click itself, before the resolve call, or Safari blocks it as a popup.
   const t3Url: string | undefined = isPrompt ? item.preview?.openUrl : undefined
+  const warning = item.refused
+    ? `Refused: ${item.refused}`
+    : item.preview?.error || (isPrompt && !t3Url && 'Missing T3 Code link.')
   const accept = () => {
     if (t3Url) window.open(t3Url, '_blank', 'noopener')
     onResolve(item, 'accept')
   }
   return (
     <div className={`inbox-card${open ? ' open' : ''}${focused ? ' focused' : ''}`} id={`inbox-${item.id}`}>
-      <div className="inbox-card-row">
-        <div className="inbox-card-main">
-          <div className="inbox-card-top">
-            <span className="inbox-dest" title={`Will be added to ${item.destination}`}>
-              <Hi icon={KindIcon} size={13} /> {item.destination}
-            </span>
-            <span className="inbox-source">{item.source}</span>
-            {item.chat && <a className="inbox-source" href={`/chat?thread=${encodeURIComponent(item.chat.threadId)}`} title="Open the chat that asked; it hears what you decide">from a chat</a>}
-            <span className="inbox-id">{item.id}</span>
-          </div>
-          <div className="inbox-title">{item.title}</div>
-          {item.refused && <div className="inbox-details-err inline-warn"><WarnIcon /> Refused: {item.refused}</div>}
-          {item.held && (
-            <div className="inbox-meta-chip muted">
-              You denied the same proposal ({item.held.id}) on {new Date(item.held.deniedAt).toLocaleDateString()}, so it is not asking again.
-            </div>
-          )}
-          <div className="inbox-meta">
-            {metaEntries(item).map(([k, v]) => (
-              <span key={k} className="inbox-meta-chip"><span className="inbox-meta-key">{k}</span> {v}</span>
-            ))}
-            {!item.when && item.kind !== 'github' && item.kind !== 'agent' && !isEmail && !isLinkedin && (
-              <span className="inbox-meta-chip muted">no date</span>
-            )}
-          </div>
-          <button
-            type="button"
-            className={`inbox-disclose${open ? ' open' : ''}`}
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-          >
-            <Hi icon={ChevronRightIcon} size={13} className="inbox-disclose-chevron" />
-            {open ? `Hide ${detailLabel}` : `Show ${detailLabel}`}
-          </button>
+      <div className="inbox-card-top">
+        <span className="inbox-dest"><Hi icon={KindIcon} size={16} /> {item.destination}</span>
+        <span className="inbox-source">{item.source}</span>
+        {item.chat && <a className="inbox-source" href={`/chat?thread=${encodeURIComponent(item.chat.threadId)}`} title="Open the chat that asked; it hears what you decide">Open chat</a>}
+        <span className="inbox-id">{item.id}</span>
+      </div>
+      <div className="inbox-title">{item.title}</div>
+      {warning && <div className="inbox-details-err inline-warn"><WarnIcon /> {warning}</div>}
+      {item.held && (
+        <div className="inbox-held">
+          You denied this proposal ({item.held.id}) on {new Date(item.held.deniedAt).toLocaleDateString()}. Choose “Show anyway” to reconsider.
         </div>
+      )}
+      <div className="inbox-meta">
+        {metaEntries(item).map(([k, v]) => (
+          <span key={k}><span className="inbox-meta-key">{metaLabel(k, item.kind)}</span> {v}</span>
+        ))}
+        {!item.when && (item.kind === 'todo' || item.kind === 'calendar') && <span className="muted">No date</span>}
+      </div>
+      <div className="inbox-card-row">
+        <button
+          type="button"
+          className={`inbox-disclose${open ? ' open' : ''}`}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Hi icon={ChevronRightIcon} size={13} className="inbox-disclose-chevron" />
+          {open ? `Hide ${detailLabel}` : `Show ${detailLabel}`}
+        </button>
         <div className="inbox-actions">
           {item.held && onRelease ? (
-            <button className="btn compact" disabled={busy} title="Decide it after all" onClick={() => onRelease(item)}>Show anyway</button>
+            <button className="inbox-btn" disabled={busy} title="Decide it after all" onClick={() => onRelease(item)}>Show anyway</button>
           ) : (
-          <button
-            className="inbox-btn accept"
-            disabled={busy || (isPrompt && !t3Url) || blocked}
-            title={item.kind === 'imessage' ? `Send this message to ${item.meta?.recipient || 'them'}`
-              : isEmail ? `Send this email to ${item.meta?.recipient || 'them'} now`
-                : isPrompt ? 'Open this prompt in a new T3 Code thread'
-                  : isLinkedin ? 'Mark done - you did it on LinkedIn' : `Accept - add to ${item.destination}`}
-            aria-label={isEmail ? 'Send email' : isPrompt ? 'Open in T3 Code' : isLinkedin ? 'Mark done' : 'Accept'}
-            onClick={accept}
-          >
-            <Hi icon={isEmail ? PaperAirplaneIcon : CheckCircleIcon} size={20} />
-          </button>
+            <button
+              className="inbox-btn accept"
+              disabled={busy || (isPrompt && !t3Url) || blocked}
+              title={item.kind === 'imessage' ? `Send this message to ${item.meta?.recipient || 'them'}`
+                : isEmail ? `Send this email to ${item.meta?.recipient || 'them'} now`
+                  : isPrompt ? 'Open this prompt in a new T3 Code thread'
+                    : isLinkedin ? 'Mark done - you did it on LinkedIn'
+                      : item.kind === 'github' || item.kind === 'agent' ? 'File a GitHub issue'
+                        : item.kind === 'away' ? actionLabel : `${actionLabel} in ${item.destination}`}
+              onClick={accept}
+            >
+              {actionLabel}
+            </button>
           )}
           {isEmail && !item.held && !blocked && (
             <button
               className="inbox-btn draft"
               disabled={busy}
               title={`Save as a draft in ${item.meta?.account || 'Gmail'} instead, to finish and send from Gmail`}
-              aria-label="Save as draft"
               onClick={() => onResolve(item, 'draft')}
             >
-              <Hi icon={PencilSquareIcon} size={19} />
+              Save as draft
             </button>
           )}
           <button
@@ -254,11 +274,11 @@ function InboxCard({ item, busy, focused, onResolve, onRelease }: InboxCardProps
             title="Deny - skip this item"
             onClick={() => onResolve(item, 'deny')}
           >
-            <Hi icon={XMarkIcon} size={20} />
+            Deny
           </button>
         </div>
       </div>
-      {open && <InboxDetails item={item} />}
+      {open && <InboxDetails item={item} inInbox />}
     </div>
   )
 }
@@ -363,23 +383,21 @@ export default function InboxView({ onAuthError, focusId = null }: InboxViewProp
   const banner = approvalBanner(approval, hasCode)
 
   return (
-    <div className="view">
+    <div className="view inbox-view">
       <div className="view-head">
-        <h1>Inbox {waiting.length ? <span className="muted">· {waiting.length}</span> : null}</h1>
-        <button className="btn compact" onClick={load} title="Refresh">
+        <h1>
+          <span className="inbox-page-title">Inbox</span>
+          <span className="inbox-count">{loading ? 'Loading…' : `${waiting.length} waiting`}</span>
+        </h1>
+        <button className="btn compact" onClick={load} title="Refresh" aria-label="Refresh inbox">
           <Hi icon={ArrowPathIcon} size={15} />
         </button>
       </div>
 
-      <p className="inbox-lede muted">
-        Proposals waiting on your yes/no. Accept adds the item to its destination; deny skips it.
-        Every item is already written in full — open its details to read the exact task, event, or
-        GitHub issue that gets created.
-      </p>
-
       {banner && (
         <div className={`inbox-notice${banner.tone === 'warn' ? ' err' : ''}`}>
-          <WarnIcon /> {banner.text} <a className="link-btn" href="/settings/security#approval-code">Settings → Security → Approval code</a>
+          <WarnIcon />
+          <span>{banner.text} <a href="/settings/security#approval-code">Approval code settings</a></span>
         </div>
       )}
 
@@ -412,8 +430,7 @@ export default function InboxView({ onAuthError, focusId = null }: InboxViewProp
           ))}
           {held.length > 0 && (
             <>
-              <div className="inbox-detail-label">Held · {held.length}</div>
-              <p className="inbox-lede muted">Proposals you denied in the last week, made again. They stay here instead of asking you twice.</p>
+              <h2 className="inbox-held-head">Held · {held.length}</h2>
               {held.map((item) => (
                 <InboxCard
                   key={item.id}

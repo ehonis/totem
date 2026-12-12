@@ -4,10 +4,11 @@
    ========================================================================== */
 
 .app.shell {
-  grid-template-columns: 64px auto minmax(0, 1fr);
+  --sh-rail-w: 64px;
+  grid-template-columns: var(--sh-rail-w) auto minmax(0, 1fr);
   background: var(--bg);
 }
-.app.shell.term-open { grid-template-columns: 64px auto minmax(0, 1fr) auto; }
+.app.shell.term-open { grid-template-columns: var(--sh-rail-w) auto minmax(0, 1fr) auto; }
 .app.shell > .sh-rail { grid-column: 1; }
 .app.shell > .sh-panel { grid-column: 2; }
 .app.shell > .main { grid-column: 3; }
@@ -41,7 +42,7 @@
     --page-need: 420px;
     --sh-room: 0px;
     --term-room: 0px;
-    --main-min: min(var(--page-need), 100% - 64px - var(--sh-room) - var(--term-room));
+    --main-min: min(var(--page-need), 100% - var(--sh-rail-w) - var(--sh-room) - var(--term-room));
   }
   /* The chat's minimum and the side panel's saved width (never under its
      minimum), plus the page's 1px left border (below). The handle publishes
@@ -52,13 +53,13 @@
   .app.shell.panel-open { --sh-room: var(--sh-min); }
   .app.shell.term-open { --term-room: var(--term-min); }
   .app.shell.panel-open {
-    grid-template-columns: 64px minmax(var(--sh-min), min(var(--sh-panel-w, 268px), var(--sh-max))) minmax(var(--main-min), 1fr);
+    grid-template-columns: var(--sh-rail-w) minmax(var(--sh-min), min(var(--sh-panel-w, 268px), var(--sh-max))) minmax(var(--main-min), 1fr);
   }
   .app.shell.term-open {
-    grid-template-columns: 64px auto minmax(var(--main-min), 1fr) minmax(var(--term-min), var(--term-w, 520px));
+    grid-template-columns: var(--sh-rail-w) auto minmax(var(--main-min), 1fr) minmax(var(--term-min), var(--term-w, 520px));
   }
   .app.shell.panel-open.term-open {
-    grid-template-columns: 64px minmax(var(--sh-min), min(var(--sh-panel-w, 268px), var(--sh-max))) minmax(var(--main-min), 1fr) minmax(var(--term-min), var(--term-w, 520px));
+    grid-template-columns: var(--sh-rail-w) minmax(var(--sh-min), min(var(--sh-panel-w, 268px), var(--sh-max))) minmax(var(--main-min), 1fr) minmax(var(--term-min), var(--term-w, 520px));
   }
 }
 
@@ -97,32 +98,44 @@
 .sh-rail-tabs { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .sh-rail-btn {
   position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px;
-  background: none; border: 0; color: color-mix(in srgb, var(--text) 62%, transparent);
+  flex: none; background: none; border: 0; color: color-mix(in srgb, var(--text) 72%, transparent);
   transition: background .12s, color .12s;
 }
-.sh-rail-btn:hover { background: var(--rail-hover); color: var(--text); }
-.sh-rail-btn.on { background: var(--rail-on); color: var(--text); }
+.sh-rail-btn:enabled:hover { background: var(--rail-hover); color: var(--text); }
+.sh-rail .sh-rail-btn.on { background: var(--rail-on); color: var(--text); }
+.sh-rail :is(.sh-rail-btn, .sh-rail-brand).on::before,
+.sh-drawer-item.on::before {
+  content: ''; position: absolute; left: 0; width: 3px; height: 20px; border-radius: 2px; background: var(--accent);
+}
+:is(.sh-rail-btn, .sh-rail-brand, .sh-icon, .sh-new, .sh-search, .sh-drawer-item, .sb-panel button):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
 .sh-rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 /* The running version under Settings; inline at the foot of the phone drawer. */
 .sh-version {
   display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: default;
-  color: var(--muted); font-size: 10px; line-height: 1.2; font-variant-numeric: tabular-nums;
+  color: var(--muted); font-size: 11px; line-height: 1.3; font-variant-numeric: tabular-nums;
 }
-.sh-version-date { opacity: .7; }
-.sh-version.inline { flex-direction: row; gap: 6px; margin-right: auto; padding-left: 10px; align-self: center; font-size: 11.5px; }
+.sh-version.inline { flex-direction: row; gap: 6px; margin-right: auto; padding-left: 10px; align-self: center; font-size: 13px; }
 .sh-badge {
   position: absolute; top: 4px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
-  background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+  background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* Label on hover, to the right of the rail. */
+/* Labels on the scrolling part of the rail use the grid's vertical centering
+   and a fixed box so overflow-y: auto cannot clip them on the right. */
 .sh-tip {
   position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
   padding: 5px 9px; border-radius: 8px; background: var(--bg-hover); color: var(--text);
-  font-size: 12.5px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s .25s;
+  font-size: 13px; font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0;
   z-index: 60; box-shadow: 0 6px 18px #0008;
 }
-.sh-rail-btn:hover .sh-tip, .sh-rail-brand:hover .sh-tip { opacity: 1; }
+.sh-rail-tabs .sh-tip {
+  position: fixed; left: calc(var(--sh-rail-w) + env(safe-area-inset-left, 0px));
+  top: auto; transform: translateY(var(--tip-shift, 0px));
+}
+.sh-rail button:hover .sh-tip { opacity: 1; transition: opacity .1s .25s; }
+.sh-rail button:focus-visible .sh-tip { opacity: 1; transition: none; }
 
 /* --- chats panel ------------------------------------------------------------ */
 .sh-panel {
@@ -146,15 +159,15 @@
   border-radius: 10px; background: none; border: 0; color: var(--text); font-size: 14.5px; text-align: left; flex: none;
 }
 .sh-new:hover { background: var(--bg-3); }
-.sh-search-bar { display: flex; align-items: center; gap: 2px; margin: 2px 0 6px; flex: none; }
+.sh-search-bar { display: flex; align-items: center; gap: 6px; margin: 0 4px 8px; flex: none; }
 .sh-search {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 12px;
-  border-radius: 10px; background: none; border: 0; color: color-mix(in srgb, var(--text) 62%, transparent); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px;
+  border-radius: 9px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); font: inherit; text-align: left;
 }
 .sh-search:hover { background: var(--bg-3); color: var(--text); }
 .sh-search .ti { flex: none; }
 .sh-search-label { flex: 1; min-width: 0; }
-.sh-new-chat { flex: none; }
+.sh-new-chat { flex: none; color: var(--text); }
 .ts-esc {
   flex: none; height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line-2);
   font: inherit; font-size: 10.5px; line-height: 16px; color: color-mix(in srgb, var(--muted) 90%, transparent); background: none;
@@ -187,7 +200,8 @@
   position: relative; display: flex; align-items: center; gap: 13px; width: 100%; height: 44px; padding: 0 12px;
   border-radius: 10px; background: none; border: 0; color: color-mix(in srgb, var(--text) 86%, transparent); font-size: 15.5px; text-align: left;
 }
-.sh-drawer-item.on { background: var(--bg-hover); color: var(--text); }
+.sh-drawer-item:is(:hover, :active) { background: var(--bg-3); }
+.sh-drawer-item.on { background: var(--bg-hover); color: var(--text); font-weight: 600; }
 .sh-drawer-item .sh-badge { position: static; margin-left: auto; }
 .sh-drawer .vc-thread-main { height: 42px; font-size: 15px; }
 .sh-drawer .sh-new { height: 44px; font-size: 15.5px; }
@@ -225,6 +239,9 @@
    strip of page that's still showing closes it. */
 @media (max-width: 720px) {
   :root { --sh-w: min(84vw, 330px); }
+  /* The translated page must not widen the mobile layout viewport. Otherwise
+     the fixed drawer can grow taller than the screen, hiding its foot. */
+  .app.shell { overflow: clip; }
   .sh-drawer {
     z-index: 1; width: var(--sh-w); border-right: 0; box-shadow: none !important;
     transform: translateX(-24%); opacity: .6;
@@ -299,7 +316,7 @@ html.glow-paused .wc-btn:not(:hover) { color: color-mix(in srgb, var(--text) 42%
 /* Every page but the chat starts below the buttons' strip; the chat's header
    (or the side panel's, when one is open) makes room inside its own row. */
 html[data-desktop="windows"] .app.shell > .main:not(:has(> .vc-split)) { padding-top: var(--wc-h); }
-/* Productivity's folder tabs sit on the sidebar colour; the strip above them takes it too. */
+/* Productivity's tabs sit on the sidebar colour; the strip above them takes it too. */
 html[data-desktop="windows"] .app.shell > .main:has(> .productivity) { background: var(--bg-2); }
 html[data-desktop="windows"] .vc-split:not(.has-artifact) .vc-top,
 html[data-desktop="windows"] .vc-split.has-artifact .vc-art-head { padding-right: calc(10px + var(--wc-w)); }

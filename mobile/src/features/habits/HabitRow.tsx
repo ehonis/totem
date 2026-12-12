@@ -47,7 +47,7 @@ export interface GroupInfo {
 }
 
 /** A sub-habit's row is drawn a little smaller, inside its group's card. */
-const NESTED_CHECK = 42
+const NESTED_CHECK = 44
 
 export interface HabitRowProps {
   habit: Habit
@@ -78,7 +78,7 @@ function WhenMark({ habit }: { habit: Habit }) {
   if (habit.when !== 'morning' && habit.when !== 'night') return null
   const night = habit.when === 'night'
   return (
-    <View>
+    <View style={{ marginTop: 4 }}>
       <Hi icon={night ? MoonIcon : SunIcon} size={13} color={colors.muted} />
     </View>
   )
@@ -89,12 +89,10 @@ export function StreakChip({ habit, streak }: { habit: Habit; streak: number }) 
   if (streak < 2) return null
   const proud = habit.cadence === 'daily' ? streak >= 7 : streak >= 3
   return (
-    <View
-      style={[s.streak, proud && { backgroundColor: alpha(colors.amber, 0.14), borderColor: alpha(colors.amber, 0.4) }]}
-    >
-      <Hi icon={FireIcon} size={12} color={colors.amber} />
-      <T size={12} weight={700} color={colors.amber} style={{ fontVariant: ['tabular-nums'] }}>
-        {streak}{habit.cadence === 'daily' ? '' : habit.cadence === 'weekly' ? ' wk' : ' mo'}
+    <View style={s.streak}>
+      <Hi icon={FireIcon} size={15} color={colors.amber} />
+      <T size={13} weight={proud ? 700 : 600} color={colors.amber} style={{ fontVariant: ['tabular-nums'] }}>
+        {streak} {CADENCE_NOUN[habit.cadence]}s
       </T>
     </View>
   )
@@ -117,7 +115,7 @@ function WeekStrip({ habit, entries, date }: { habit: Habit; entries: Entries; d
                 last && { borderColor: d.level ? colors.text : textOn(habit.color) },
               ]}
             />
-            <T size={10} lineHeight={12} maxFontSizeMultiplier={1.2} color={last ? colors.text : colors.muted} weight={last ? 600 : 400}>{d.letter}</T>
+            <T size={12} lineHeight={14} maxFontSizeMultiplier={1.2} color={last ? colors.text : colors.muted} weight={last ? 600 : 400}>{d.letter}</T>
           </View>
         )
       })}
@@ -130,7 +128,7 @@ function Stat({ value, label, accent }: { value: string; label: string; accent?:
   return (
     <View style={s.stat}>
       <T size={22} weight={700} color={accent ?? colors.text} style={{ fontVariant: ['tabular-nums'] }}>{value}</T>
-      <T size={12} muted numberOfLines={1}>{label}</T>
+      <T size={13} muted>{label}</T>
     </View>
   )
 }
@@ -267,13 +265,11 @@ export default function HabitRow(props: HabitRowProps) {
   const streak = streakOf(whole.shape, whole.entries, today)
   const multi = !group && habit.cadence === 'daily' && habit.target > 1
   const sub = (!group && entry?.note) || habit.description
-  const finished = group
-    ? group.done >= group.total
-    : habit.cadence === 'daily' ? count >= Math.max(1, habit.target) : periodCount >= Math.max(1, habit.target)
   const calm = useCalm()
-  // A number box beside the row's other controls leaves the name no room on a
-  // phone, so a habit with one puts its controls on a line of their own.
-  const crowded = Boolean(habit.metric) && !group
+  // Wide controls get their own line, keeping the title and week strip intact.
+  const crowded = !group && Boolean(multi || habit.metric || habit.linkedApp)
+  const quota = !group && habit.cadence !== 'daily'
+  const met = periodCount >= habit.target
   // A group's strip shades partial days; only full ones count as done.
   const recent = recentDays(habit, entries, date).filter((d) => d.level >= (group ? 4 : 1)).length
   const unit = CADENCE_NOUN[habit.cadence]
@@ -310,7 +306,7 @@ export default function HabitRow(props: HabitRowProps) {
   } else if (multi) {
     control = (
       <Stepper
-        size={nested ? 40 : 44} count={count} target={habit.target} color={habit.color}
+        size={44} count={count} target={habit.target} color={habit.color}
         onStep={(d) => onLog(habit, d)}
         labelLess={`Undo one ${habit.name}`} labelMore={`Log one ${habit.name}`}
       />
@@ -320,8 +316,7 @@ export default function HabitRow(props: HabitRowProps) {
   }
 
   const controls = (
-    <>
-      {habit.metric && <HabitMetricInput habit={habit} entry={entry} busy={busy} onValue={onValue} />}
+    <View style={s.buttons}>
       {!habit.linkedApp && !group && (
         <Press
           haptic
@@ -334,13 +329,13 @@ export default function HabitRow(props: HabitRowProps) {
         </Press>
       )}
       {control}
-    </>
+    </View>
   )
 
   return (
     <Animated.View
       layout={calm ? undefined : LinearTransition.duration(220)}
-      style={nested ? s.nested : [s.card, finished && { borderColor: alpha(habit.color, 0.35) }, group && { paddingBottom: 6 }]}
+      style={nested ? s.nested : [s.card, group && { paddingBottom: 6 }]}
     >
       <View style={s.row}>
         <Press
@@ -354,22 +349,29 @@ export default function HabitRow(props: HabitRowProps) {
         >
           <View style={s.titleLine}>
             <View style={[s.dot, { backgroundColor: habit.color }]} />
-            <T size={nested ? 15 : 16} weight={nested ? 500 : 600} numberOfLines={2} style={{ flexShrink: 1 }}>{habit.name}</T>
+            <T size={nested ? 15 : 16} weight={nested ? 500 : 600} style={{ flex: 1 }}>{habit.name}</T>
             <WhenMark habit={habit} />
-            <StreakChip habit={habit} streak={streak} />
-            {group && (
-              <T size={12} weight={600} muted style={{ fontVariant: ['tabular-nums'] }}>{group.done}/{group.total}</T>
-            )}
-            {!group && habit.cadence !== 'daily' && <QuotaDots habit={habit} count={periodCount} compact />}
-            <View style={{ flex: 1 }} />
             <View style={[s.chev, expanded && { transform: [{ rotate: '180deg' }] }]}>
-              <Hi icon={ChevronDownIcon} size={14} color={colors.muted} />
+              <Hi icon={ChevronDownIcon} size={15} color={colors.muted} />
             </View>
           </View>
-          {sub ? <T size={12.5} muted numberOfLines={1} style={{ marginLeft: 18 }}>{sub}</T> : null}
+          {(streak > 1 || group || quota) && (
+            <View style={s.meta}>
+              <StreakChip habit={habit} streak={streak} />
+              {group && (
+                <T size={13} weight={500} muted={group.done < group.total} style={s.count}>{group.done} of {group.total} done</T>
+              )}
+              {quota && (
+                <T size={13} weight={500} muted={!met && !count} style={s.count}>
+                  {periodCount}/{habit.target} · {habit.cadence === 'weekly' ? 'Weekly' : 'Monthly'} goal{met && ' met'}
+                </T>
+              )}
+            </View>
+          )}
+          {sub ? <T size={13} muted numberOfLines={2} style={{ marginLeft: 18 }}>{sub}</T> : null}
           {friends.filter((f) => f.note).map((f) => (
-            <T key={f.id} size={12.5} muted numberOfLines={2} style={{ marginLeft: 18 }}>
-              <T size={12.5} weight={600}>{f.name}:</T> {f.note}
+            <T key={f.id} size={13} muted numberOfLines={2} style={{ marginLeft: 18 }}>
+              <T size={13} weight={600}>{f.name}:</T> {f.note}
             </T>
           ))}
           <View style={s.stripLine}>
@@ -385,10 +387,12 @@ export default function HabitRow(props: HabitRowProps) {
       </View>
       {crowded && (
         <View style={s.controlsLine}>
-          {/* Names the number box, which has the line to itself. */}
-          <T size={13} muted numberOfLines={1} style={{ flex: 1, marginLeft: 18 }} importantForAccessibility="no" accessibilityElementsHidden>
-            {habit.metric!.label}{habit.metric!.unit ? ` (${habit.metric!.unit})` : ''}
-          </T>
+          {habit.metric && (
+            <T size={13} muted style={s.metricLabel} importantForAccessibility="no" accessibilityElementsHidden>
+              {habit.metric.label}{habit.metric.unit && !habit.linkedApp ? ` (${habit.metric.unit})` : ''}
+            </T>
+          )}
+          {habit.metric && <HabitMetricInput habit={habit} entry={entry} busy={busy} onValue={onValue} />}
           {controls}
         </View>
       )}
@@ -407,37 +411,35 @@ export default function HabitRow(props: HabitRowProps) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 14,
-    paddingVertical: 12, paddingLeft: 14, paddingRight: 12,
-  },
+  card: { paddingVertical: 12, paddingHorizontal: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   main: { flex: 1, minWidth: 0, gap: 4, alignSelf: 'stretch', justifyContent: 'center' },
-  titleLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 3 },
-  streak: {
-    flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 1,
-    borderRadius: 999, borderWidth: 1, borderColor: 'transparent',
-  },
-  stripLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, marginLeft: 18 },
+  titleLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  dot: { width: 10, height: 10, borderRadius: 3, marginTop: 6 },
+  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginLeft: 18 },
+  count: { fontVariant: ['tabular-nums'], flexShrink: 1 },
+  streak: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  stripLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 4, marginLeft: 18 },
   strip: { flexDirection: 'row', gap: 5 },
   stripDay: { alignItems: 'center', gap: 3 },
   friend: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, borderWidth: 1, borderColor: colors.line, maxWidth: 110 },
-  stripDot: { width: 12, height: 12, borderRadius: 3, backgroundColor: colors.bg3, borderWidth: 1, borderColor: alpha('#ffffff', 0.14) },
+  stripDot: { width: 14, height: 14, borderRadius: 4, backgroundColor: colors.bg3, borderWidth: 1, borderColor: mixHex(colors.muted, colors.bg3, 60) },
   stripSkipped: { borderStyle: 'dashed', borderColor: colors.muted },
-  chev: { width: 18, alignItems: 'center' },
+  chev: { width: 18, alignItems: 'center', marginTop: 4 },
   nested: { paddingVertical: 8, paddingLeft: 12 },
   subs: { marginTop: 10, marginLeft: 4, borderLeftWidth: 2 },
-  controlsLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
+  metricLabel: { flexBasis: 68, flexGrow: 1, marginLeft: 18 },
+  controlsLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
+  buttons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   noteBtn: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
   linked: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   history: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.line, marginRight: 2 },
   stats: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  stat: { flex: 1, backgroundColor: colors.bg, borderRadius: 10, borderWidth: 1, borderColor: colors.line, paddingVertical: 10, paddingHorizontal: 10, gap: 2 },
+  stat: { flex: 1, gap: 2 },
   historyActions: { flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap' },
   historyBtn: { minHeight: 44 },
   friendHist: { marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.line, borderStyle: 'dashed' },
-  friendHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+  friendHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 10 },
   fcell: { width: FCELL, height: FCELL, borderRadius: 4, backgroundColor: colors.bg3, borderWidth: 1, borderColor: alpha('#ffffff', 0.04) },
   fnoteDot: { position: 'absolute', top: 3, right: 3, width: 4, height: 4, borderRadius: 2 },
 })

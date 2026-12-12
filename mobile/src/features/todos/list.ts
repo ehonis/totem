@@ -22,7 +22,7 @@ export type RowSection = SectionKey | 'done'
 
 export type Row =
   | Exclude<BoardRow<RowSection, SectionTone>, { kind: 'card' }>
-  | { kind: 'card'; key: string; todo: Todo; section: RowSection }
+  | { kind: 'card'; key: string; todo: Todo; section: RowSection; sub?: boolean }
   | { kind: 'sheet'; key: string; item: SheetItem; section: RowSection }
 
 const TONE: Record<SectionKey, SectionTone> = { overdue: 'overdue', today: 'today', upcoming: 'upcoming', nodate: 'quiet' }
@@ -103,7 +103,7 @@ export function listRows(todos: readonly Todo[], sheet: readonly SheetItem[], op
     rows.push({ kind: 'header', key: `h-${section.key}`, title: SECTION_TITLE[section.key], count: section.items.length, tone: TONE[section.key] })
     for (const item of section.items) {
       rows.push(item.kind === 'task'
-        ? { kind: 'card', key: item.todo.id, todo: item.todo, section: section.key }
+        ? { kind: 'card', key: item.todo.id, todo: item.todo, section: section.key, sub: item.sub }
         : { kind: 'sheet', key: item.item.id, item: item.item, section: section.key })
     }
   }

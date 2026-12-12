@@ -38,17 +38,17 @@ function Row({ item, entry, note, busy, onAnswer }: {
   const no = !yes && entry?.skipped === true
   const h = item.habit
   return (
-    <div className={`habit-ci-row${yes || no ? ' answered' : ''}`}>
+    <div className="habit-ci-row">
       <span className="habit-dot" style={{ background: h.color }} />
       <div className="habit-ci-name">
-        {item.group && <small className="habit-ci-group">{item.group}</small>}
+        {item.group && <small>{item.group}</small>}
         {h.name}
         {item.part === 'yesterday' && h.when === 'night' && <small>last night</small>}
         {note && <small>{note}</small>}
       </div>
       <div className="habit-ci-answer" role="group" aria-label={`${h.name}, ${item.part === 'today' ? 'this morning' : 'yesterday'}`}>
-        <button type="button" className={`habit-ci-btn${no ? ' on no' : ''}`} disabled={busy} onClick={() => onAnswer(item, false)}>No</button>
-        <button type="button" className={`habit-ci-btn${yes ? ' on yes' : ''}`} style={yes ? { background: h.color, borderColor: h.color } : undefined} disabled={busy} onClick={() => onAnswer(item, true)}>Yes</button>
+        <button type="button" className={`habit-ci-btn${no ? ' on no' : ''}`} aria-pressed={no} disabled={busy} onClick={() => onAnswer(item, false)}>No</button>
+        <button type="button" className={`habit-ci-btn${yes ? ' on yes' : ''}`} style={yes ? { background: h.color, borderColor: h.color } : undefined} aria-pressed={yes} disabled={busy} onClick={() => onAnswer(item, true)}>Yes</button>
       </div>
     </div>
   )
@@ -153,10 +153,7 @@ export default function HabitCheckin({ onAuthError }: { onAuthError: () => void 
     <div className="modal-backdrop" onMouseDown={() => setOpen(false)}>
       <div className="event-modal habit-ci-modal" role="dialog" aria-label="Morning check-in" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <div>
-            <div className="modal-kicker">Habits</div>
-            <h2>Morning check-in</h2>
-          </div>
+          <h2>Morning check-in</h2>
           <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close"><Hi icon={XMarkIcon} size={20} /></button>
         </div>
         {!items.length ? (

@@ -34,8 +34,8 @@ export default function CheckCircle({ look, checked, onPress, label, hint, disab
   const markStyle = useAnimatedStyle(() => ({ transform: [{ scale: 0.4 + mark.value * 0.6 }], opacity: mark.value }))
 
   const notDoing = look === 'notDoing'
-  const ring = notDoing ? '#4a5162' : checked ? colors.green : '#596074'
-  const fillColor = notDoing ? '#3a4050' : colors.green
+  const ring = checked && !notDoing ? colors.green : colors.muted
+  const fillColor = notDoing ? colors.bg3 : colors.green
 
   return (
     <Pressable

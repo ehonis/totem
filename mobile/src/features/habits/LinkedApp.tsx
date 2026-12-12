@@ -27,7 +27,7 @@ export function LinkedAppButton({ habit, compact }: { habit: Linked; compact?: b
   const name = linkedAppName(habit)
   if (!habit.appUrl) {
     return (
-      <T size={12} muted numberOfLines={1} style={st.off} accessibilityLabel={`${habit.name} is filled in by ${name}; set ${habit.linkedApp?.toUpperCase()}_URL to link to it`}>
+      <T size={13} muted style={st.off} accessibilityLabel={`${habit.name} is filled in by ${name}; set ${habit.linkedApp?.toUpperCase()}_URL to link to it`}>
         Set {habit.linkedApp?.toUpperCase()}_URL
       </T>
     )
@@ -51,7 +51,7 @@ export function LinkedMetricValue({ habit, value }: { habit: Linked & { color: s
   return (
     <T size={14} weight={600} color={value != null ? habit.color : colors.muted} style={st.value} accessibilityLabel={`From ${linkedAppName(habit)}`}>
       {value != null ? value.toLocaleString() : '—'}
-      {habit.metric?.unit ? <T size={11} color={colors.muted}> {habit.metric.unit}</T> : null}
+      {habit.metric?.unit ? <T size={13} color={colors.muted}> {habit.metric.unit}</T> : null}
     </T>
   )
 }

@@ -295,22 +295,27 @@ export default function TodosView({ active }: { active: boolean }) {
     return due ? `Next due ${dateLabel(due)}.` : null
   }, [rows])
 
-  function renderRow({ item: row }: { item: Row }) {
+  function renderRow({ item: row, index }: { item: Row; index: number }) {
     if (row.kind === 'header') {
       return <SectionHeader title={row.title} count={row.count} tone={row.tone} collapsible={row.collapsible} open={row.open} onToggle={toggleCompleted} />
     }
     if (row.kind === 'clear') return <ClearNote scope={row.scope} doneToday={finishedToday} next={row.scope === 'all' ? upcoming : nextUp} />
     if (row.kind === 'more') return <ShowMore count={row.count} onPress={() => setShowAllDone(true)} />
     if (row.kind === 'archive') return <ArchiveLink count={row.count} onPress={() => openPanel('archive')} />
+    const nextRow = rows[index + 1]
+    const last = nextRow?.kind !== 'card' && nextRow?.kind !== 'sheet'
+    const rowStyle = [st.row, rows[index - 1]?.kind === 'header' && st.first, last ? st.last : st.divider]
     if (row.kind === 'sheet') {
       // A sheet row names its folder only when filed in a project: Personal on every row would be noise beside the sheet's name.
       const folder = folderOf(row.item.folderId)
       return (
-        <SheetCard
-          item={row.item} source={source} now={now} dueSection={row.section === 'done' ? undefined : row.section} dim={bulkMode}
-          folder={folder?.project ? { label: folder.label, project: folder.project } : null}
-          onMark={(item, next, until) => markRow(item, next, until)} swipeable={!bulkMode}
-        />
+        <View style={rowStyle}>
+          <SheetCard
+            item={row.item} source={source} now={now} dueSection={row.section === 'done' ? undefined : row.section} dim={bulkMode}
+            folder={folder?.project ? { label: folder.label, project: folder.project } : null}
+            onMark={(item, next, until) => markRow(item, next, until)} swipeable={!bulkMode}
+          />
+        </View>
       )
     }
     const todo = row.todo
@@ -319,9 +324,11 @@ export default function TodosView({ active }: { active: boolean }) {
     const down = pair?.down ?? null
     const link = issueLinkOf(todo)
     return (
-      <View>
+      <View style={rowStyle}>
         <TodoCard
           todo={todo}
+          sub={row.sub}
+          hasNextSub={nextRow?.kind === 'card' && nextRow.sub}
           now={() => now}
           swipeable={!bulkMode}
           onOpen={(item) => openTodo(item)}
@@ -364,7 +371,6 @@ export default function TodosView({ active }: { active: boolean }) {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshControl={<RefreshControl refreshing={pulling} tintColor={colors.muted} onRefresh={() => void refresh()} />}
-        ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
         ListHeaderComponent={(
           <>
             <StatusLine ready={board.loaded} leftToday={left} doneToday={finishedToday} snoozed={snoozedCount} nextWake={wakeText} onSnoozed={() => openPanel('snoozed')} />
@@ -419,7 +425,7 @@ export default function TodosView({ active }: { active: boolean }) {
         onPress={() => { impact(); const folder = scopeFolder(scope); router.push(folder ? { pathname: '/todo/new', params: { folder } } : '/todo/new') }}
         style={[st.newTask, { bottom: fabBottom }]}
       >
-        <Hi icon={PlusIcon} size={20} color={colors.white} />
+        <Hi icon={PlusIcon} size={22} color="#0f1115" strokeWidth={2} />
       </Press>
     </View>
   )
@@ -429,6 +435,10 @@ const st = StyleSheet.create({
   view: { flex: 1, paddingTop: 8, paddingHorizontal: 12 },
   compactError: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, marginBottom: 6, paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: '#f0506e55', borderRadius: 10, backgroundColor: '#f0506e0f' },
   list: { paddingTop: 2 },
+  row: { overflow: 'hidden' },
+  first: { borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+  last: { borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   undo: {
     position: 'absolute', left: 12, right: NEW_TASK_RIGHT + NEW_TASK_SIZE + 8, zIndex: 45,
     shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 8 },

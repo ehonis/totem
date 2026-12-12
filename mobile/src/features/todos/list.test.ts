@@ -65,6 +65,14 @@ test('one set of due groups, Today first, with the sheet’s rows mixed in by th
   ])
 })
 
+test('only indent a sub-task when the list includes its open parent', () => {
+  const parent = todo()
+  const child = todo({ parentId: parent.id, dueDate: '2026-11-04' })
+  const cards = (tasks) => listRows(tasks, [], opts()).filter((row) => row.kind === 'card')
+  assert.deepEqual(cards([child, parent]).map((row) => [row.key, !!row.sub]), [[parent.id, false], [child.id, true]])
+  assert.equal(!!cards([child])[0].sub, false)
+})
+
 test('inside a group: due day, then priority, then tasks before sheet rows, then manual position', () => {
   const tasks = [
     todo({ id: 'p4-first', dueDate: '2026-11-04', priority: 1, position: 0 }),

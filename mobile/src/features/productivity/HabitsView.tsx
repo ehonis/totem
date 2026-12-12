@@ -269,8 +269,11 @@ export default function HabitsView({ active: shown }: { active: boolean }) {
           Add one here, or just tell Totem: “track a reading habit for me”.
           {sleepHidden && ' Sleep syncs from WHOOP on its own and shows in Bushido.'}
         </T>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-          <Btn kind="primary" icon={PlusIcon} title="New habit" onPress={() => router.push('/habit/new')} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 6 }}>
+          <Btn kind="primary" onPress={() => router.push('/habit/new')}>
+            <Hi icon={PlusIcon} size={16} color="#0f1115" />
+            <T weight={600} color="#0f1115">New habit</T>
+          </Btn>
           {/* The check-in is open to archived-only installs too: it says when there's nothing. */}
           <Btn icon={SunIcon} title="Check in" onPress={() => router.push('/habit/checkin')} />
         </View>
@@ -289,8 +292,10 @@ export default function HabitsView({ active: shown }: { active: boolean }) {
           onCheckin={() => router.push('/habit/checkin')}
           onNew={() => router.push('/habit/new')}
         />
-        <View style={{ gap: 10 }}>
-          {rows.map((r) => card(r.habit, false, r.children))}
+        <View style={s.list}>
+          {rows.map((r, i) => (
+            <View key={r.habit.id} style={i > 0 && s.rule}>{card(r.habit, false, r.children)}</View>
+          ))}
         </View>
         {sleepHidden && (
           <T size={13} muted style={{ marginTop: 14 }}>Sleep syncs from WHOOP on its own and shows in Bushido.</T>
@@ -349,6 +354,7 @@ export default function HabitsView({ active: shown }: { active: boolean }) {
 }
 
 const s = StyleSheet.create({
+  list: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 14 },
   state: { alignItems: 'center', gap: 8, paddingVertical: 48, paddingHorizontal: 20 },
   archivedHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 4 },
   archived: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 14, marginTop: 4 },

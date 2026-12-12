@@ -616,7 +616,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
         <div className="tk-head-actions">
           <label className="tk-search">
             <Hi icon={MagnifyingGlassIcon} size={15} />
-            <input ref={searchInput} type="search" aria-label="Search tasks" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input ref={searchInput} type="search" aria-label="Search tasks" placeholder="Search tasks" value={search} onChange={(event) => setSearch(event.target.value)} />
             {search ? <button type="button" className="tk-icon-btn small" aria-label="Clear search" onClick={() => { setSearch(''); searchInput.current?.focus() }}><Hi icon={XMarkIcon} size={13} /></button> : <kbd className="tk-kbd" aria-hidden="true">/</kbd>}
           </label>
           <button type="button" className="btn primary compact tk-new" onClick={() => quickAdd.current?.focus()}><Hi icon={PlusIcon} size={15} /><span>New task</span></button>
@@ -627,16 +627,16 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
       <div className="tk-scopes" role="radiogroup" aria-label="Show">
         {chips.map((chip) => (
           <button key={chip.id} type="button" role="radio" aria-checked={scope === chip.id} className={`pk-chip tk-scope${scope === chip.id ? ' pk-on on' : ''}`} onClick={() => setView((current) => ({ ...current, scope: chip.id, sub: null }))}>
-            {chip.icon}{chip.label}{chip.count > 0 && <span className="pk-n">{chip.count.toLocaleString()}</span>}
+            {chip.icon}<span className="tk-scope-label">{chip.label}</span>{chip.count > 0 && <span className="pk-n">{chip.count.toLocaleString()}</span>}
           </button>
         ))}
       </div>
       {subChips.length > 0 && (
         <div className="tk-scopes tk-subscopes" role="radiogroup" aria-label={`Folders in ${folderLabel(project, projects)}`}>
-          <button type="button" role="radio" aria-checked={!sub} className={`pk-chip tk-scope${!sub ? ' pk-on on' : ''}`} onClick={() => setView((current) => ({ ...current, sub: null }))}>All in {folderLabel(project, projects)}</button>
+          <button type="button" role="radio" aria-checked={!sub} className={`pk-chip tk-scope${!sub ? ' pk-on on' : ''}`} onClick={() => setView((current) => ({ ...current, sub: null }))}><span className="tk-scope-label">All in {folderLabel(project, projects)}</span></button>
           {subChips.map((chip) => (
             <button key={chip.id} type="button" role="radio" aria-checked={sub === chip.id} className={`pk-chip tk-scope${sub === chip.id ? ' pk-on on' : ''}`} onClick={() => setView((current) => ({ ...current, sub: chip.id }))}>
-              <ProjectIcon p={chip.project} size={13} />{chip.project.name}<span className="pk-n">{chip.count.toLocaleString()}</span>
+              <ProjectIcon p={chip.project} size={13} /><span className="tk-scope-label">{chip.project.name}</span><span className="pk-n">{chip.count.toLocaleString()}</span>
             </button>
           ))}
         </div>
@@ -681,7 +681,7 @@ export default function TodosView({ onAuthError, now: clock = () => new Date(), 
                   <div role="row" className="tk-section-head">
                     <span role="columnheader" id={`tk-h-${section.key}`}>
                       {section.folder
-                        ? <span className="tk-folder-head"><FolderIcon project={section.folder.project} size={13} />{section.folder.project ? section.folder.project.name : 'Personal'}{section.folder.parent && <span className="tk-folder-parent">{section.folder.parent.name}</span>}</span>
+                        ? <span className="tk-folder-head"><FolderIcon project={section.folder.project} size={15} /><span>{section.folder.project ? section.folder.project.name : 'Personal'}</span>{section.folder.parent && <span className="tk-folder-parent">{section.folder.parent.name}</span>}</span>
                         : SECTION_TITLE[section.place!]}
                       <span className="tk-count">{section.items.length}</span>
                     </span>

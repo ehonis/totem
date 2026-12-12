@@ -54,7 +54,7 @@ export default function CheckinSheet() {
 
   const section = (title: string, list: CheckinItem[]) => list.length > 0 && (
     <View>
-      <T size={12} weight={600} muted style={s.sectionHead}>{title}</T>
+      <T size={15} weight={600} style={s.sectionHead}>{title}</T>
       <View style={s.card}>
         {list.map((item, i) => (
           <CheckinRow
@@ -74,9 +74,8 @@ export default function CheckinSheet() {
   const weekday = (iso: string) => toDate(iso).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
   return (
     <Sheet
-      kicker="Habits"
       title="Morning check-in"
-      footer={<Btn kind="primary" title="Done" onPress={closeSheet} />}
+      footer={<Btn kind="primary" onPress={closeSheet}><T weight={600} color="#0f1115">Done</T></Btn>}
     >
       {loading && !data ? (
         <Spinner label="Loading…" />
@@ -113,25 +112,27 @@ function CheckinRow({ item, entry, note, busy, first, onAnswer }: {
   return (
     <View style={[s.row, !first && s.rule]}>
       <View style={[s.dot, { backgroundColor: habit.color }]} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {item.group ? <T size={11.5} muted numberOfLines={1} style={{ marginBottom: 1 }}>{item.group}</T> : null}
-        <T size={15} weight={500} numberOfLines={1} color={yes || no ? colors.muted : colors.text}>{habit.name}</T>
-        {item.part === 'yesterday' && habit.when === 'night' ? <T size={11.5} muted style={{ marginTop: 1 }}>last night</T> : null}
-        {note ? <T size={11.5} muted style={{ marginTop: 1 }}>{note}</T> : null}
+      <View style={s.name}>
+        {item.group ? <T size={13} muted style={{ marginBottom: 1 }}>{item.group}</T> : null}
+        <T size={15} weight={500}>{habit.name}</T>
+        {item.part === 'yesterday' && habit.when === 'night' ? <T size={13} muted style={{ marginTop: 1 }}>last night</T> : null}
+        {note ? <T size={13} muted style={{ marginTop: 1 }}>{note}</T> : null}
       </View>
-      {multi ? (
-        // Eight glasses of water is a count, not a yes: step it, and No still means none.
-        <Stepper
-          size={32} count={count} target={habit.target} color={habit.color} busy={busy}
-          onStep={(delta) => onAnswer({ delta })}
-          labelLess={`One less ${habit.name}`} labelMore={`One more ${habit.name}`}
-        />
-      ) : (
-        <Answer label="Yes" icon={CheckIcon} on={yes} color={habit.color} busy={busy} a11y={`${habit.name}: yes`}
-          onPress={() => { if (!yes) onAnswer({ count: Math.max(1, count) }) }} />
-      )}
-      <Answer label="No" icon={XMarkIcon} on={no} color={colors.muted} busy={busy} a11y={`${habit.name}: no`}
-        onPress={() => { if (!no) onAnswer({ skipped: true }) }} />
+      <View style={s.answers}>
+        {multi ? (
+          // Eight glasses of water is a count, not a yes: step it, and No still means none.
+          <Stepper
+            size={44} count={count} target={habit.target} color={habit.color} busy={busy}
+            onStep={(delta) => onAnswer({ delta })}
+            labelLess={`One less ${habit.name}`} labelMore={`One more ${habit.name}`}
+          />
+        ) : (
+          <Answer label="Yes" icon={CheckIcon} on={yes} color={habit.color} busy={busy} a11y={`${habit.name}: yes`}
+            onPress={() => { if (!yes) onAnswer({ count: Math.max(1, count) }) }} />
+        )}
+        <Answer label="No" icon={XMarkIcon} on={no} color={colors.muted} busy={busy} a11y={`${habit.name}: no`}
+          onPress={() => { if (!no) onAnswer({ skipped: true }) }} />
+      </View>
     </View>
   )
 }
@@ -155,13 +156,15 @@ function Answer({ label, icon, on, color, busy, a11y, onPress }: {
 }
 
 const s = StyleSheet.create({
-  sectionHead: { textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, marginLeft: 2 },
-  card: { backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.line, borderRadius: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingLeft: 14, paddingRight: 10 },
+  sectionHead: { marginBottom: 8 },
+  card: { borderTopWidth: 1, borderTopColor: colors.line },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10 },
+  name: { flexBasis: 120, flexGrow: 1 },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   rule: { borderTopWidth: 1, borderTopColor: colors.line },
   dot: { width: 10, height: 10, borderRadius: 3 },
   answer: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 58, justifyContent: 'center',
+    flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 60, minHeight: 44, justifyContent: 'center',
     paddingVertical: 8, paddingHorizontal: 10, borderRadius: 9,
     borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg3,
   },

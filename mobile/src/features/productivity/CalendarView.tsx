@@ -1,7 +1,7 @@
 // Productivity → Calendar, ported from web/src/components/CalendarView.tsx.
 //
 // The same six views and the same range requests. What the phone does its own
-// way: one toolbar row (the period, ‹ ›, Today, and the view as a native menu
+// way: the period above the controls (‹ ›, Today, and the view as a native menu
 // rather than a six-way strip), the agenda as the view it opens on until another
 // is picked (remembered on this phone), swipe left/right to change period
 // (SwipePeriods), pull to refresh, and the event opens as a native sheet
@@ -127,23 +127,18 @@ export default function CalendarView({ active }: { active: boolean }) {
 
   return (
     <View style={st.view}>
-      <View style={st.nav}>
-        <T
-          size={20}
-          weight={700}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-          style={{ flex: 1 }}
-          accessibilityRole="header"
-          accessibilityLabel={rangeTitle(view, anchor)}
-        >
+      <View style={st.heading}>
+        <T size={20} weight={700} style={{ flex: 1 }} accessibilityRole="header" accessibilityLabel={rangeTitle(view, anchor)}>
           {compactTitle(view, anchor)}
         </T>
         {loading && !refreshing ? <ActivityIndicator size="small" color={colors.muted} /> : null}
-        <IconBtn icon={ChevronLeftIcon} size={18} box={40} label="Previous" onPress={() => step(-1)} />
-        <IconBtn icon={ChevronRightIcon} size={18} box={40} label="Next" onPress={() => step(1)} />
-        <Btn title="Today" onPress={() => jump(view, new Date())} style={st.today} />
+      </View>
+      <View style={st.nav}>
+        <View style={st.steps}>
+          <IconBtn icon={ChevronLeftIcon} color={colors.text} box={44} label="Previous" onPress={() => step(-1)} />
+          <IconBtn icon={ChevronRightIcon} color={colors.text} box={44} label="Next" onPress={() => step(1)} />
+          <Btn title="Today" onPress={() => jump(view, new Date())} style={st.today} />
+        </View>
         <MenuView
           title="View"
           themeVariant="dark"
@@ -164,6 +159,7 @@ export default function CalendarView({ active }: { active: boolean }) {
       <SwipePeriods periodKey={`${view}|${rangeKey}`} dir={dir} onStep={step}>
         {isGrid && (
           <TimeGrid
+            anchor={anchor}
             days={gridDays}
             away={away}
             events={data.events}
@@ -199,10 +195,12 @@ export default function CalendarView({ active }: { active: boolean }) {
 
 const st = StyleSheet.create({
   view: { flex: 1, paddingHorizontal: 16, paddingTop: 8 },
-  nav: { flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: 12, minHeight: 44 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 14 },
+  steps: { flexDirection: 'row', alignItems: 'center' },
   today: { minHeight: 44, paddingVertical: 6, paddingHorizontal: 12, marginLeft: 4 },
   viewBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 11, marginLeft: 6,
+    flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 11,
     borderRadius: 9, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg2,
   },
   warn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },

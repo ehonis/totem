@@ -39,6 +39,7 @@ const base = {
   text: '#e6e8ee',
   muted: '#8a91a3',
   accent: '#5b8cff',
+  onAccent: '#0f1115',
   accent2: '#7c5cff',
   green: '#3fb950',
   red: '#f0506e',

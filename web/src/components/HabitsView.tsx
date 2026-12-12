@@ -1422,9 +1422,8 @@ export function HabitMetricSection({ habit, entries, today, compact, days: fixed
 // ---------- the page, drawn as the iPhone app draws it ----------
 // mobile/src/features/productivity/HabitsView.tsx and features/habits/{TodayPanel,
 // HabitRow}.tsx: a Today card (the day being answered, a bar that fills per row,
-// Check in and New), then one card per habit: tick the day on the right, open the
-// card for its history. A group (a habit with sub-habits, web/src/habits/groups.ts)
-// is one card holding its sub-habits' rows; its own check marks them all.
+// Check in and New), then a list of rows. Tick the day on the right or open the
+// row for history. A group's check marks all of its hand-logged sub-habits.
 
 /** One day in a card's week strip. */
 interface StripDay { date: string; letter: string; level: number; skipped: boolean }
@@ -1515,10 +1514,10 @@ function WhenMark({ habit }: { habit: Habit }) {
 function StreakChip({ habit, streak }: { habit: Habit; streak: number }) {
   if (streak < 2) return null
   const proud = habit.cadence === 'daily' ? streak >= 7 : streak >= 3
-  const unit = habit.cadence === 'daily' ? '' : habit.cadence === 'weekly' ? ' wk' : ' mo'
+  const unit = CADENCE_NOUN[habit.cadence]
   return (
     <span className={`hb-streak${proud ? ' proud' : ''}`} title={`${streak}-${CADENCE_NOUN[habit.cadence]} streak`}>
-      <Hi icon={FireIcon} size={12} />{streak}{unit}
+      <Hi icon={FireIcon} size={15} />{streak} {unit}s
     </span>
   )
 }
@@ -1810,9 +1809,16 @@ function HabitCard({ habit, entries, date, today, open, busy, nested, group, act
               <span className="hb-dot" />
               <span className="hb-name">{habit.name}</span>
               <WhenMark habit={habit} />
+              <span className={`hb-chev${open ? ' up' : ''}`}><Hi icon={ChevronDownIcon} size={15} /></span>
+            </span>
+            <span className="hb-meta">
               <StreakChip habit={habit} streak={streak} />
-              {group && <span className="hb-of">{group.done}/{group.total}</span>}
-              {!group && habit.cadence !== 'daily' && <QuotaDots habit={habit} count={periodCount} compact />}
+              {group && <span className="hb-of">{group.done} of {group.total} done</span>}
+              {!group && habit.cadence !== 'daily' && (
+                <span className="hb-of">
+                  {periodCount}/{habit.target} · {habit.cadence === 'weekly' ? 'Weekly' : 'Monthly'} goal{periodCount >= habit.target && ' met'}
+                </span>
+              )}
               {friends.map((f) => (
                 <span
                   key={f.id}
@@ -1822,9 +1828,8 @@ function HabitCard({ habit, entries, date, today, open, busy, nested, group, act
                   <Hi icon={UserGroupIcon} size={12} />{f.name}{f.done ? ' ✓' : ''}
                 </span>
               ))}
-              <span className={`hb-chev${open ? ' up' : ''}`}><Hi icon={ChevronDownIcon} size={14} /></span>
+              {sub ? <span className="hb-sub" title={sub}>{sub}</span> : null}
             </span>
-            {sub ? <span className="hb-sub">{sub}</span> : null}
             {friends.filter((f) => f.note).map((f) => (
               <span key={f.id} className="hb-sub hb-friend-note" title={f.note}><b>{f.name}:</b> {f.note}</span>
             ))}
@@ -1884,26 +1889,26 @@ function TodayCard({ date, daysBack, rows, onStep, onToday, onRefresh }: {
           <Hi icon={ChevronRightIcon} size={18} />
         </button>
       </div>
-      {total > 0 && (
+      <div className="hb-progress">
+        <span className="hb-count" aria-live="polite">
+          {all
+            ? <><Hi icon={CheckBadgeSolidIcon} size={18} /> All done</>
+            : <>{done} of {total} done</>}
+        </span>
         <div className="hb-bar" role="progressbar" aria-label={`${done} of ${total} habits done`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
           {segments.map((seg) => (
             <span key={seg.id} className="hb-seg"><span className={seg.done ? 'on' : ''} style={{ background: seg.color }} /></span>
           ))}
         </div>
-      )}
+      </div>
       <div className="hb-today-foot">
-        <span className="hb-count" aria-live="polite">
-          {all
-            ? <><Hi icon={CheckBadgeSolidIcon} size={18} /> <strong className="hb-all">All done</strong></>
-            : total > 0 ? <><strong>{done}</strong> of {total} done</> : null}
-        </span>
         <button type="button" className="pk-icon-btn pk-ghost" onClick={onRefresh} aria-label="Refresh" title="Refresh">
           <Hi icon={ArrowPathIcon} size={17} />
         </button>
-        <button type="button" className="pk-btn" onClick={() => window.dispatchEvent(new Event(OPEN_HABIT_CHECKIN))} title="Morning check-in: yesterday and this morning">
+        <button type="button" className="pk-btn pk-primary" onClick={() => window.dispatchEvent(new Event(OPEN_HABIT_CHECKIN))} title="Morning check-in: yesterday and this morning">
           <Hi icon={SunIcon} size={16} /> Check in
         </button>
-        <button type="button" className="pk-btn pk-primary" onClick={() => window.dispatchEvent(new Event(NEW_HABIT))}>
+        <button type="button" className="pk-btn" onClick={() => window.dispatchEvent(new Event(NEW_HABIT))}>
           <Hi icon={PlusIcon} size={16} /> New
         </button>
       </div>

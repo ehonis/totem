@@ -1,7 +1,6 @@
 // The big check on a habit row (#180): the web's HabitCheckButton at thumb size,
-// with a press that gives. Daily habits fill solid when logged; weekly and monthly
-// ones fill as a pie, one slice per completion in the period, so the circle only
-// goes solid once the quota is met. Ticking it springs and throws a ring outward
+// with a press that gives. The outer ring shows progress for the period and
+// the tick belongs to the selected day. Ticking it springs and throws a ring outward
 // in the habit's colour; Reduce Motion keeps the fill and drops the movement.
 import React, { useEffect, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -15,7 +14,7 @@ import { Hi, CheckIcon } from '../../lib/icons'
 import { mixHex, periodLabel, type Habit } from './logic'
 import { useCalm } from './motion'
 
-export const CHECK = 52
+export const CHECK = 48
 
 /** A clockwise wedge from 12 o'clock: the conic-gradient pie, as a path. */
 function wedge(r: number, cx: number, cy: number, ratio: number): string {
@@ -30,9 +29,7 @@ export function CheckFace({ habit, count, periodCount, size = CHECK }: { habit: 
   const target = Math.max(1, habit.target)
   const ratio = capped ? Math.min(1, periodCount / target) : count > 0 ? 1 : 0
   const done = count > 0
-  const border = capped
-    ? (ratio >= 1 ? habit.color : mixHex(habit.color, colors.line, 40))
-    : done ? habit.color : mixHex(habit.color, colors.line, 30)
+  const border = ratio >= 1 ? habit.color : mixHex(habit.color, colors.line, 80)
   const r = size / 2
   return (
     <>
@@ -41,11 +38,12 @@ export function CheckFace({ habit, count, periodCount, size = CHECK }: { habit: 
         {capped && ratio > 0 && (ratio >= 1
           ? <Circle cx={r} cy={r} r={r - 1} fill={habit.color} />
           : <Path d={wedge(r - 1, r, r, ratio)} fill={habit.color} />)}
+        {capped && (!done || ratio < 1) && <Circle cx={r} cy={r} r={r - 6} fill={colors.bg} />}
         <Circle cx={r} cy={r} r={r - 1} fill="none" stroke={border} strokeWidth={2} />
       </Svg>
       {done ? (
         <View style={st.mark} pointerEvents="none">
-          <Hi icon={CheckIcon} size={Math.round(size * 0.44)} color={colors.white} strokeWidth={2.5} />
+          <Hi icon={CheckIcon} size={Math.round(size * 0.5)} color={ratio >= 1 ? '#0f1115' : colors.text} strokeWidth={2.5} />
         </View>
       ) : null}
     </>

@@ -67,7 +67,6 @@ import { useDrawerTasks, TaskGroupRows, NextTasks, OrderSwitch } from './TaskRow
 import { dueNow, playByTask, t3InPlay, t3SnoozedRows, withT3, type T3Row } from '../../lib/tasksnav/lists'
 import T3ThreadItem from '../work/T3ThreadItem'
 
-const muted80 = 'rgba(138, 145, 163, 0.8)'
 // The web card's status colours (chat.css .sb-working, .sb-done, .sb-needs).
 const WORKING = '#8ec5ff'
 const DONE = '#6fdd8b'
@@ -86,14 +85,14 @@ export function LiveDot() {
 function CardStatus({ t, needs, live, woke, unread, settle, now }: { t: ChatThread; needs: Attention | null; live: boolean; woke: boolean; unread: boolean; settle: boolean; now: number }) {
   if (needs) {
     const color = needs.kind === 'questions' || needs.kind === 'browser' ? ASKING : colors.amber
-    return <T size={11.5} weight={600} color={color} numberOfLines={1} style={st.status} accessibilityLabel={attentionTitle(needs)}>{attentionBadge(needs)}</T>
+    return <T size={13} weight={600} color={color} numberOfLines={1} style={st.status} accessibilityLabel={attentionTitle(needs)}>{attentionBadge(needs)}</T>
   }
-  if (live) return <View style={st.statusRow} accessibilityLabel="Working"><Spark size={11} /><T size={11.5} weight={500} color={WORKING}>Working</T></View>
+  if (live) return <View style={st.statusRow} accessibilityLabel="Working"><Spark size={11} /><T size={13} weight={500} color={WORKING}>Working</T></View>
   // Its agent waits for something Totem wakes it for (chat/waits.mjs), as T3 Code shows a parked thread.
-  if (isWaiting(t)) return <View style={st.statusRow} accessibilityLabel={`Waiting on ${t.waits!.map((w) => w.label).join(', ')}`}><TI icon={IconHourglass} size={12} color={muted80} /><T size={11.5} weight={500} color={muted80}>Waiting</T></View>
-  if (woke) return <View style={st.statusRow}><TI icon={IconAlarmOff} size={12} color={colors.accent} /><T size={11.5} weight={500} color={colors.accent}>Woke</T></View>
-  if (unread && !settle) return <View style={st.statusRow} accessibilityLabel="Done, waiting for you to read it"><TI icon={IconCircleCheck} size={12} color={DONE} /><T size={11.5} weight={500} color={DONE}>Done</T></View>
-  return <T size={11.5} color={muted80} style={st.status}>{ago(activeAt(t, now), now)}</T>
+  if (isWaiting(t)) return <View style={st.statusRow} accessibilityLabel={`Waiting on ${t.waits!.map((w) => w.label).join(', ')}`}><TI icon={IconHourglass} size={12} color={colors.muted} /><T size={13} weight={500} color={colors.muted}>Waiting</T></View>
+  if (woke) return <View style={st.statusRow}><TI icon={IconAlarmOff} size={12} color={colors.accent} /><T size={13} weight={500} color={colors.accent}>Woke</T></View>
+  if (unread && !settle) return <View style={st.statusRow} accessibilityLabel="Done, waiting for you to read it"><TI icon={IconCircleCheck} size={12} color={DONE} /><T size={13} weight={500} color={DONE}>Done</T></View>
+  return <T size={13} numberOfLines={1} color={colors.muted} style={st.status}>{ago(activeAt(t, now), now)}</T>
 }
 
 export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, beforeDiscard, card = false, place, glass = false }: {
@@ -143,7 +142,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
       size={15}
       weight={receded ? 400 : waiting || active || needs ? 600 : 400}
       numberOfLines={1}
-      color={receded ? textAlpha(74) : active || waiting || needs ? colors.text : textAlpha(86)}
+      color={receded ? textAlpha(84) : active || waiting || needs ? colors.text : textAlpha(86)}
       style={{ flex: 1, opacity: retitling ? 0.55 : 1 }}
     >
       {title}
@@ -159,7 +158,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
       accessibilityHint="Done; it also settles by itself once you've read it"
     >
       <TI icon={IconCheck} size={13} color={colors.green} stroke={2.2} />
-      <T size={11.5} weight={600} color={colors.green}>Settle</T>
+      <T size={13} weight={600} color={colors.green}>Settle</T>
     </Press>
   ) : null
   const press = {
@@ -178,9 +177,9 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
       {active ? <View style={st.activeBar} /> : null}
       <Press style={st.cardMain} {...press}>
         <View style={st.line}>
-          {place?.project ? <ProjectIcon p={place.project} size={12} color={muted80} /> : <TI icon={IconHome} size={12} color={muted80} />}
-          <T size={11.5} color={muted80} numberOfLines={1} style={{ flex: 1 }}>{place?.label || 'Home'}</T>
-          {t.pinned ? <TI icon={IconPinned} size={11} color={muted80} /> : null}
+          {place?.project ? <ProjectIcon p={place.project} size={12} color={colors.muted} /> : <TI icon={IconHome} size={12} color={colors.muted} />}
+          <T size={13} color={colors.muted} numberOfLines={1} style={{ flex: 1 }}>{place?.label || 'Home'}</T>
+          {t.pinned ? <TI icon={IconPinned} size={11} color={colors.muted} /> : null}
           <CardStatus t={t} needs={needs} live={live} woke={woke} unread={unread} settle={settle} now={now} />
         </View>
         <View style={st.line}>
@@ -208,17 +207,17 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
           // On a shelf every project's chats are mixed: where this one lives, dim, under its title.
           <View style={{ flex: 1, minWidth: 0 }}>
             <T size={15} numberOfLines={1} color={active || waiting || needs ? colors.text : textAlpha(86)} weight={waiting || active || needs ? 600 : 400} style={{ opacity: retitling ? 0.55 : 1 }}>{title}</T>
-            <T size={12} numberOfLines={1} color={textAlpha(45)}>{place.label}</T>
+            <T size={13} numberOfLines={1} color={colors.muted}>{place.label}</T>
           </View>
         ) : titleText}
         {pen}
         {needs ? <View style={st.woke} accessibilityLabel={attentionTitle(needs)}><T size={11} weight={600} color={colors.accent}>{attentionBadge(needs)}</T></View>
           : live ? <LiveDot />
-          : isWaiting(t) ? <View style={st.woke} accessibilityLabel={`Waiting on ${t.waits!.map((w) => w.label).join(', ')}`}><T size={11} weight={600} color={muted80}>Waiting</T></View>
+          : isWaiting(t) ? <View style={st.woke} accessibilityLabel={`Waiting on ${t.waits!.map((w) => w.label).join(', ')}`}><T size={11} weight={600} color={colors.muted}>Waiting</T></View>
           : woke ? <View style={st.woke}><T size={11} weight={600} color={colors.accent}>Woke</T></View>
             : t.needsReply && !settle ? <View style={st.dot} accessibilityLabel="Waiting on you" /> : null}
-        {shelf === 'snoozed' ? <T size={11.5} color={colors.accent} style={st.metaTime}>{countdown(t.snoozedUntil!, now)}</T> : null}
-        {shelf === 'settled' ? <T size={11.5} color={muted80} style={st.metaTime}>{ago(settledAt(t, now, autoDays), now)}</T> : null}
+        {shelf === 'snoozed' ? <T size={13} color={colors.accent} style={st.metaTime}>{countdown(t.snoozedUntil!, now)}</T> : null}
+        {shelf === 'settled' ? <T size={13} color={colors.muted} style={st.metaTime}>{ago(settledAt(t, now, autoDays), now)}</T> : null}
       </Press>
       {/* Marked done, or its task finished: Settle without a swipe. */}
       {settleChip}
@@ -239,7 +238,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
         <View style={st.swipe}>
           {glass ? <Track progress={progress} into={moved} /> : null}
           {shelf === 'snoozed' ? (
-            <SwipeBtn label="Wake" icon={IconAlarm} fill={colors.accent} ink={colors.white} onPress={() => act('wake')} style={card && st.swipeTall} />
+            <SwipeBtn label="Wake" icon={IconAlarm} fill={colors.accent} ink={colors.onAccent} onPress={() => act('wake')} style={card && st.swipeTall} />
           ) : (
             <MenuView
               title="Snooze until"
@@ -289,7 +288,7 @@ export function SwipeBtn({ label, icon, fill, ink, disabled, onPress, style }: {
   )
   if (!onPress) return <View style={[st.swipeBtn, { backgroundColor: fill }, style]} accessible accessibilityRole="button" accessibilityLabel={label}>{face}</View>
   return (
-    <Press style={[st.swipeBtn, { backgroundColor: fill }, disabled && { opacity: 0.4 }, style]} disabled={disabled} onPress={onPress} accessibilityLabel={disabled ? `${label} once the reply finishes` : label}>
+    <Press style={[st.swipeBtn, { backgroundColor: fill }, disabled && { opacity: 0.4 }, style]} disabled={disabled} pressedOpacity={fill === colors.accent ? 0.9 : undefined} onPress={onPress} accessibilityLabel={disabled ? `${label} once the reply finishes` : label}>
       {face}
     </Press>
   )
@@ -399,7 +398,7 @@ function ScopeBar({ value, projects, outside, onOpenPage }: { value: SidebarScop
           accessibilityHint="Shows every chat, Home's, or one project's"
         >
           {project ? <ProjectIcon p={project} size={15} /> : <TI icon={value === 'home' ? IconHome : IconLayoutList} size={15} color={value === 'all' ? colors.muted : colors.text} />}
-          <T size={14} weight={500} numberOfLines={1} color={value === 'all' ? textAlpha(72) : colors.text} style={{ flexShrink: 1 }}>{name}</T>
+          <T size={14} weight={500} numberOfLines={1} color={value === 'all' ? textAlpha(80) : colors.text} style={{ flexShrink: 1 }}>{name}</T>
           {/* Something the scope hides is waiting on him: say so, so nothing hides behind the filter. */}
           {outside ? <View style={st.dot} /> : null}
           <TI icon={IconChevronDown} size={13} color={colors.muted} />
@@ -506,7 +505,7 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
   const nothing = !pinned.length && !inbox.length && !working.length && !t3.length
   const draftsProject = scope !== 'all' && scope !== 'home' ? scope : null
   return (
-    <View style={{ paddingTop: 6 }}>
+    <View style={{ paddingTop: 10 }}>
       <OrderSwitch value={order} onChange={setChatsOrder} due={due} />
       <ScopeBar value={scope} projects={projects} outside={outside} onOpenPage={() => onOpenChat(null)} />
       {drafts?.(draftsProject, scope === 'home')}
@@ -533,7 +532,7 @@ export default function ChatsNav({ onOpenChat, drafts, chatShowing = true }: {
       ) : null}
       {openParked ? (
         <View style={{ marginTop: 10 }}>
-          <T size={13} color={muted80} style={st.groupLabel}>{openSnoozed ? 'Snoozed' : 'Settled'}</T>
+          <T size={13} color={colors.muted} style={st.groupLabel}>{openSnoozed ? 'Snoozed' : 'Settled'}</T>
           <ThreadItem t={openParked} shelf={openSnoozed ? 'snoozed' : 'settled'} now={now} active live={!!runs[openParked.id]} onOpen={onOpenChat} />
         </View>
       ) : null}
@@ -551,7 +550,7 @@ const st = StyleSheet.create({
   cardMain: { gap: 3, paddingTop: 8, paddingBottom: 7, paddingLeft: 12, paddingRight: 10 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginTop: -9, paddingTop: 6, paddingBottom: 6, paddingLeft: 12, paddingRight: 4 },
-  status: { flexShrink: 0, fontVariant: ['tabular-nums'] },
+  status: { flexShrink: 1, fontVariant: ['tabular-nums'] },
   statusRow: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
   threadOn: { backgroundColor: colors.drawerOn },
   // Opaque, so the actions stay hidden until the row slides off them.
@@ -567,7 +566,7 @@ const st = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent },
   woke: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: 'rgba(91, 140, 255, 0.15)' },
   metaTime: { paddingLeft: 4, fontVariant: ['tabular-nums'] },
-  doneBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 26, marginLeft: 'auto', marginRight: 8, paddingLeft: 6, paddingRight: 8, borderRadius: 7, backgroundColor: 'rgba(63, 185, 80, 0.15)' },
+  doneBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 26, marginLeft: 'auto', marginRight: 8, paddingLeft: 6, paddingRight: 8, borderRadius: 7, backgroundColor: 'rgba(63, 185, 80, 0.15)' },
   shelfBtns: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   shelfBtn: { minHeight: 46, borderRadius: 23 },
   shelfSolid: { backgroundColor: colors.bg3 },

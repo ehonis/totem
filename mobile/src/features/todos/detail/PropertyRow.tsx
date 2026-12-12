@@ -51,7 +51,7 @@ export function PropertyRow({ icon, iconStroke, label, value, valueColor, adornm
       <T size={15} style={st.label}>{label}</T>
       <View style={st.value}>
         {adornment}
-        <T size={15} numberOfLines={1} color={valueColor ?? colors.muted} style={{ flexShrink: 1 }}>{value}</T>
+        <T size={15} numberOfLines={2} color={valueColor ?? colors.muted} style={{ flexShrink: 1 }}>{value}</T>
         {disabled ? null : <Hi icon={ChevronDownIcon} size={13} color={colors.muted} />}
       </View>
     </View>
@@ -70,10 +70,10 @@ export function PropertyRow({ icon, iconStroke, label, value, valueColor, adornm
 }
 
 const st = StyleSheet.create({
-  group: { backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, overflow: 'hidden' },
+  group: { backgroundColor: colors.bg, borderRadius: radius.lg, overflow: 'hidden' },
   // Inset past the icon, as iOS rules a grouped list.
   rule: { position: 'absolute', top: 0, left: 44, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14 },
-  label: { width: 78 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 14, paddingVertical: 6 },
+  label: { minWidth: 66, maxWidth: '38%' },
   value: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, minWidth: 0 },
 })

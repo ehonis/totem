@@ -427,7 +427,7 @@ export default function OverviewScreen() {
   const greeting = hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const summary: string[] = []
   if (awayNow) summary.push(`away: ${awayNow.label}`)
-  if (data.cal) summary.push(remaining.length ? `${remaining.length} ${remaining.length === 1 ? 'event' : 'events'} left today` : 'No more events today')
+  if (data.cal) summary.push(remaining.length ? `${remaining.length} ${remaining.length === 1 ? 'event' : 'events'} left` : 'No more events')
   if (data.todos) summary.push(focus.length ? `${focus.length} ${focus.length === 1 ? 'task' : 'tasks'} due` : 'nothing due')
   if (data.habits && habitRows.length) summary.push(habitsLeft.length ? `${habitsLeft.length} ${habitsLeft.length === 1 ? 'habit' : 'habits'} to go` : 'habits done')
 
@@ -465,17 +465,19 @@ export default function OverviewScreen() {
           <RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); void load() }} tintColor={colors.muted} />
         }
       >
-        <View style={st.head}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T size={24} weight={600} color={colors.text} style={{ letterSpacing: -0.36 }} lineHeight={29}>
-              {ownerName ? `${greeting}, ${ownerName}` : greeting}
-            </T>
-            <T size={14} color={ov.soft} style={{ marginTop: 4 }}>
-              {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
-            </T>
-            {summary.length > 0 && <T size={14} color={ov.faint}>{cap(summary.join(', '))}</T>}
+        <View>
+          <View style={st.head}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T size={22} weight={700} color={colors.text} style={{ letterSpacing: -0.36 }} lineHeight={27}>
+                {ownerName ? `${greeting}, ${ownerName}` : greeting}
+              </T>
+              <T size={14} weight={500} color={ov.text} style={{ marginTop: 3, fontVariant: ['tabular-nums'] }}>
+                {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+              </T>
+            </View>
+            <RefreshButton spinning={refreshing} onPress={() => { void load() }} />
           </View>
-          <RefreshButton spinning={refreshing} onPress={() => { void load() }} />
+          {summary.length > 0 && <T size={14} color={ov.faint} style={st.summary}>{cap(summary.join(' · '))}</T>}
         </View>
 
         <AskBox onAsk={ask} />
@@ -500,11 +502,11 @@ export default function OverviewScreen() {
           {apps.filter((app) => app.id !== 'cliproxy' || cliproxyOn).map((app) => (
             <Press key={app.id} haptic onPress={() => navigateTo(app.to)} style={st.app} accessibilityRole="button" accessibilityLabel={app.id === 'totems' && totemReports ? 'Totems, a report is waiting' : app.label}>
               <View style={st.appIco}>
-                <TI icon={app.icon} size={21} color={ov.soft} />
+                <TI icon={app.icon} size={21} color={ov.text} />
                 {app.id === 'inbox' && inboxOpen ? <View style={st.appBadge}><Badge count={inboxOpen} /></View> : null}
                 {app.id === 'totems' && totemReports ? <View style={st.appDot} /> : null}
               </View>
-              <T size={12.5} color={ov.soft} numberOfLines={1}>{app.label}</T>
+              <T size={13} weight={500} color={ov.soft}>{app.label}</T>
             </Press>
           ))}
         </ScrollView>
@@ -526,7 +528,7 @@ export default function OverviewScreen() {
                     <T size={13.5} weight={600} color={on ? colors.text : ov.soft} numberOfLines={1} style={{ flexShrink: 1 }}>
                       {on ? 'Away' : 'Next away'} · {s.label}
                     </T>
-                    <T size={12.5} color={ov.faint} numberOfLines={1} style={{ marginLeft: 'auto' }}>{awayStatus(s, awayToday)}</T>
+                    <T size={13} color={ov.faint} numberOfLines={1} style={{ marginLeft: 'auto' }}>{awayStatus(s, awayToday)}</T>
                   </Press>
                 )
               })}
@@ -539,7 +541,7 @@ export default function OverviewScreen() {
                 {allDayToday.length > 0 && (
                   <View style={st.allday}>
                     {allDayToday.map((ev) => (
-                      <View key={ev.id} style={st.chip}><T size={12.5} color={ov.soft} numberOfLines={1}>{ev.title}</T></View>
+                      <View key={ev.id} style={st.chip}><T size={13} color={ov.soft} numberOfLines={1}>{ev.title}</T></View>
                     ))}
                   </View>
                 )}
@@ -549,18 +551,18 @@ export default function OverviewScreen() {
                   const current = start <= now && end > now
                   return (
                     <Press key={ev.id} onPress={openCalendar} style={st.event}>
-                      <T size={13.5} color={past ? ov.faint : ov.soft} style={st.eventTime}>{clock(start)}</T>
-                      <View style={[st.rule, { backgroundColor: toneOf(ev), opacity: past ? 0.3 : 0.85 }]} />
+                      <T size={14} color={past ? ov.faint : ov.text} style={st.eventTime}>{clock(start)}</T>
+                      <View style={[st.rule, { backgroundColor: toneOf(ev), opacity: past ? 0.55 : 0.85 }]} />
                       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <T size={14.5} color={past ? ov.faint : colors.text} numberOfLines={1}>{ev.title}</T>
+                        <T size={15} weight={current ? 600 : 400} color={past ? ov.faint : colors.text} numberOfLines={2}>{ev.title}</T>
                         <View style={st.eventSub}>
-                          {current ? <T size={12.5} color={colors.green}>Now · until {clock(end)}</T>
-                            : !past && start > now ? <T size={12.5} color={ov.faint}>{until(start.getTime())} · until {clock(end)}</T>
-                            : <T size={12.5} color={ov.faint}>until {clock(end)}</T>}
+                          {current ? <T size={13} color={colors.green}>Now · until {clock(end)}</T>
+                            : !past && start > now ? <T size={13} color={ov.faint}>{until(start.getTime())} · until {clock(end)}</T>
+                            : <T size={13} color={ov.faint}>Ended {clock(end)}</T>}
                           {ev.location ? (
                             <View style={st.loc}>
                               <TI icon={IconMapPin} size={12} color={ov.faint} />
-                              <T size={12.5} color={ov.faint} numberOfLines={1} style={{ flexShrink: 1 }}>{ev.location.split(',')[0]}</T>
+                              <T size={13} color={ov.faint} numberOfLines={1} style={{ flexShrink: 1 }}>{ev.location.split(',')[0]}</T>
                             </View>
                           ) : null}
                         </View>
@@ -574,7 +576,7 @@ export default function OverviewScreen() {
                     <Subhead>Tomorrow</Subhead>
                     {tomorrowEvents.slice(0, 3).map((ev) => (
                       <Press key={ev.id} onPress={openCalendar} style={st.event}>
-                        <T size={13.5} color={ov.soft} style={st.eventTime}>{ev.allDay ? 'All day' : clock(new Date(ev.start))}</T>
+                        <T size={14} color={ov.soft} style={st.eventTime}>{ev.allDay ? 'All day' : clock(new Date(ev.start))}</T>
                         <View style={[st.rule, { backgroundColor: toneOf(ev), opacity: 0.4 }]} />
                         <T size={14.5} color={ov.soft} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{ev.title}</T>
                       </Press>
@@ -586,7 +588,7 @@ export default function OverviewScreen() {
           {data.away && !awayShown.length && (
             <Press onPress={editAway} style={st.awayAdd} accessibilityLabel="Add time away">
               <TI icon={IconPlane} size={15} color={ov.faint} />
-              <T size={12.5} color={ov.faint}>Add time away</T>
+              <T size={13} color={ov.faint}>Add time away</T>
             </Press>
           )}
         </Section>
@@ -623,7 +625,7 @@ export default function OverviewScreen() {
                       <Press onPress={openTodos} style={st.taskOpen}>
                         <T size={14.5} color={on ? ov.faint : colors.text} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{t.content}</T>
                         {t.due ? (
-                          <T size={12.5} color={diff! < 0 ? ov.overdue : diff === 0 ? ov.soft : ov.faint}>{dueLabel(t.due)}</T>
+                          <T size={13} color={diff! < 0 ? ov.overdue : diff === 0 ? ov.soft : ov.faint}>{dueLabel(t.due)}</T>
                         ) : null}
                       </Press>
                     </View>
@@ -661,7 +663,7 @@ export default function OverviewScreen() {
                             <T size={13} color={g.complete ? colors.green : ov.soft}>{g.complete ? 'Done' : `${Math.round(pct)}%`}</T>
                           </View>
                           <View style={{ flexDirection: 'row' }}><Bar value={g.complete ? 100 : pct} tone={g.complete ? colors.green : undefined} /></View>
-                          {steps ? <T size={12.5} color={ov.faint}>{g.progress.subGoalsDone} of {steps} steps</T> : null}
+                          {steps ? <T size={13} color={ov.faint}>{g.progress.subGoalsDone} of {steps} steps</T> : null}
                         </Press>
                       )
                     })}
@@ -738,10 +740,10 @@ export default function OverviewScreen() {
                       {m ? (
                         <>
                           <Bar value={m.remainingPct} tone={headroomTone(m.remainingPct)} />
-                          <T size={12.5} color={ov.soft} align="right" style={{ width: 36 }}>{Math.round(m.remainingPct)}%</T>
+                          <T size={13} color={ov.soft} align="right" style={{ minWidth: 38, fontVariant: ['tabular-nums'] }}>{Math.round(m.remainingPct)}%</T>
                         </>
                       ) : (
-                        <T size={12.5} color={ov.faint} align="right" style={{ marginLeft: 'auto', width: 36 }}>{acct.status === 'ok' ? '—' : 'error'}</T>
+                        <T size={13} color={ov.faint} align="right" style={{ marginLeft: 'auto', minWidth: 38 }}>{acct.status === 'ok' ? '—' : 'error'}</T>
                       )}
                     </View>
                   )
@@ -760,8 +762,8 @@ export default function OverviewScreen() {
                   <View style={[st.dot, { backgroundColor: failing.length ? colors.red : colors.green }]} />
                   <T size={18} weight={600} color={colors.text}>{failing.length ? `${failing.length} failing` : 'All healthy'}</T>
                 </View>
-                <T size={12.5} color={ov.faint} numberOfLines={1}>{jobsOn.length} of {jobs.length} on</T>
-                {nextJob && <T size={12.5} color={ov.faint} numberOfLines={1}>Next: {nextJob.name} {until(nextJob.nextRunAt)}</T>}
+                <T size={13} color={ov.faint} numberOfLines={1}>{jobsOn.length} of {jobs.length} on</T>
+                {nextJob && <T size={13} color={ov.faint} numberOfLines={1}>Next: {nextJob.name} {until(nextJob.nextRunAt)}</T>}
               </>
             )}
         </Press>
@@ -784,9 +786,9 @@ export default function OverviewScreen() {
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                   <View style={[st.key, { backgroundColor: ov.sparkAi }]} />
-                  <T size={12.5} color={ov.faint}>AI</T>
+                  <T size={13} color={ov.faint}>AI</T>
                   <View style={[st.key, { backgroundColor: colors.green, opacity: 0.75, marginLeft: 6 }]} />
-                  <T size={12.5} color={ov.faint}>Actions · last 14 days</T>
+                  <T size={13} color={ov.faint}>Actions · last 14 days</T>
                 </View>
               </>
             )}
@@ -901,23 +903,24 @@ const st = StyleSheet.create({
     borderRadius: 10, backgroundColor: alpha(colors.away, 0.1), borderLeftWidth: 3, borderLeftColor: alpha(colors.away, 0.55),
   },
   awayBandNow: { backgroundColor: alpha(colors.away, 0.18), borderLeftColor: colors.away },
-  awayAdd: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingVertical: 4, alignSelf: 'flex-start' },
-  inner: { paddingTop: 12, paddingHorizontal: 16, paddingBottom: FAB_CLEARANCE, gap: 16 },
+  awayAdd: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingVertical: 4, alignSelf: 'flex-start' },
+  inner: { paddingTop: 8, paddingHorizontal: 16, paddingBottom: FAB_CLEARANCE, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  iconBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  summary: { fontVariant: ['tabular-nums'] },
+  iconBtn: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
 
   ask: {
     flexDirection: 'row', alignItems: 'flex-end', gap: 8,
-    paddingVertical: 8, paddingRight: 8, paddingLeft: 18, borderRadius: 26,
+    paddingVertical: 4, paddingRight: 5, paddingLeft: 16, borderRadius: 26,
     backgroundColor: ov.surface, borderWidth: 1, borderColor: ov.line,
   },
   appBadge: { position: 'absolute', top: -5, right: -6 },
   appDot: { position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
   askInput: {
     flex: 1, minWidth: 0, color: colors.text, fontFamily: fonts[400], fontSize: 16, lineHeight: 22,
-    paddingTop: 9, paddingBottom: 9, maxHeight: 140,
+    paddingTop: 11, paddingBottom: 11, maxHeight: 140,
   },
-  askSend: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
+  askSend: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
 
   attn: { borderWidth: 1, borderColor: ov.line, borderRadius: 16, overflow: 'hidden', backgroundColor: ov.surface },
   attnRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 10, paddingLeft: 14, paddingRight: 12 },
@@ -926,25 +929,22 @@ const st = StyleSheet.create({
   // A sideways strip of apps, like a dock, bleeding to the screen edges.
   apps: { marginHorizontal: -16, flexGrow: 0 },
   appsInner: { paddingHorizontal: 12, gap: 2 },
-  app: { width: 68, paddingVertical: 6, alignItems: 'center', gap: 7 },
-  appIco: {
-    width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: ov.surface, borderWidth: 1, borderColor: ov.line,
-  },
+  app: { minWidth: 68, paddingHorizontal: 4, minHeight: 60, paddingVertical: 6, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  appIco: { width: 32, alignItems: 'center' },
 
   allday: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2, paddingBottom: 8 },
   chip: { paddingVertical: 3, paddingHorizontal: 10, borderRadius: 999, backgroundColor: ov.raise, maxWidth: '100%' },
-  event: { flexDirection: 'row', alignItems: 'stretch', gap: 12, marginHorizontal: -8, padding: 8, borderRadius: 10 },
-  eventTime: { width: 64, paddingTop: 1 },
+  event: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginHorizontal: -8, padding: 8, minHeight: 44, borderRadius: 10 },
+  eventTime: { minWidth: 70, maxWidth: '40%', fontVariant: ['tabular-nums'], paddingTop: 1 },
   rule: { width: 3, borderRadius: 2 },
   eventSub: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4 },
   loc: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%', minWidth: 0 },
 
   task: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 42 },
   rowRule: { borderTopWidth: 1, borderTopColor: ov.rowLine },
-  check: { width: 34, height: 34, marginLeft: -8, alignItems: 'center', justifyContent: 'center' },
+  check: { width: 44, height: 44, marginLeft: -8, alignItems: 'center', justifyContent: 'center' },
   checkRing: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  taskOpen: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
+  taskOpen: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
 
   goal: { gap: 6, marginHorizontal: -8, paddingVertical: 9, paddingHorizontal: 8, borderRadius: 10 },
   emptyAction: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },

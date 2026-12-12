@@ -141,6 +141,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
   const { projects } = useFolders()
   const [todo, setTodoState] = useState(original)
   const todoRef = useRef(original)
+  const parent = todo.parentId ? allTodos.find((task) => task.id === todo.parentId) : undefined
   // Linked threads from the board's copy when it is as new: a snooze made in T3 Code reaches the
   // board (read again while this page is open) without changing the task's own updatedAt.
   const onBoard = allTodos.find((t) => t.id === todo.id)
@@ -426,6 +427,7 @@ function TaskPage({ original, allTodos, issueStates, initialFocus }: {
         keyboardDismissMode="interactive"
         bottomOffset={28}
       >
+        {parent ? <T muted size={13} lineHeight={18} numberOfLines={2} style={st.parent}>Part of {parent.title}</T> : null}
         <View style={st.titleRow}>
           <CompleteCircle done={done} notDoing={notDoing} disabled={parked} onPress={() => void complete()}
             label={done ? `Reopen ${todo.title}` : `Complete ${todo.title}`} />
@@ -588,6 +590,7 @@ const st = StyleSheet.create({
     borderWidth: 1, borderColor: colors.line, borderRadius: 999, backgroundColor: colors.bg3,
   },
   body: { paddingHorizontal: 16, paddingTop: 6, gap: 12 },
+  parent: { marginLeft: 41, marginBottom: -8 },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
   title: {
     flex: 1, color: colors.text, fontFamily: fonts[600], fontSize: 22, lineHeight: 28, paddingTop: 7, paddingBottom: 4,

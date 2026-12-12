@@ -1,33 +1,33 @@
-// Year (.year): twelve mini months; a dot under any day with an event. The web
-// lays them four across, which at phone width makes each day a 9px target, so the
-// phone uses three across, as iOS Calendar's own year view does.
+// Year (.year): twelve mini months; a dot under any day with an event. Give each
+// month enough room for two-digit dates even on compact phones.
 import React, { useMemo } from 'react'
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'
 import { Press } from '../../ui/kit'
 import { FAB_CLEARANCE } from '../../shell/Screen'
-import { addDays, isToday, parseDate, startOfMonth, startOfWeek, type CalEvent } from './dates'
+import { addDays, isToday, parseDate, sameDay, startOfMonth, startOfWeek, type CalEvent } from './dates'
 
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 
 interface MiniMonthProps {
+  anchor: Date
   month: Date
   eventDays: Set<string>
   onPickDay: (d: Date) => void
   onPickMonth: (d: Date) => void
 }
 
-function MiniMonth({ month, eventDays, onPickDay, onPickMonth }: MiniMonthProps) {
+function MiniMonth({ anchor, month, eventDays, onPickDay, onPickMonth }: MiniMonthProps) {
   const gridStart = startOfWeek(startOfMonth(month))
   const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   return (
     <View style={st.mini}>
       <Press onPress={() => onPickMonth(month)} style={{ paddingBottom: 6, alignSelf: 'flex-start' }}>
-        <T size={13} weight={600} color={colors.accent}>{month.toLocaleDateString([], { month: 'long' })}</T>
+        <T size={15} weight={600}>{month.toLocaleDateString([], { month: 'long' })}</T>
       </Press>
       <View style={st.row7}>
-        {DOW.map((d, i) => <T key={i} size={10} muted align="center" style={st.cell7}>{d}</T>)}
+        {DOW.map((d, i) => <T key={i} size={11} muted align="center" style={st.cell7}>{d}</T>)}
       </View>
       <View style={[st.row7, { flexWrap: 'wrap' }]}>
         {cells.map((d) => {
@@ -36,9 +36,9 @@ function MiniMonth({ month, eventDays, onPickDay, onPickMonth }: MiniMonthProps)
           const today = isToday(d)
           const has = eventDays.has(d.toDateString())
           return (
-            <Press key={d.getTime()} onPress={() => onPickDay(d)} style={[st.cell7, st.day, today && { backgroundColor: colors.accent }]}>
-              <T size={10.5} lineHeight={13} color={today ? colors.white : colors.text}>{d.getDate()}</T>
-              {has ? <View style={[st.dot, { backgroundColor: today ? colors.white : colors.accent2 }]} /> : null}
+            <Press key={d.getTime()} onPress={() => onPickDay(d)} style={[st.cell7, st.day, sameDay(d, anchor) && st.selected, today && { backgroundColor: colors.accent }]}>
+              <T size={12} numberOfLines={1} adjustsFontSizeToFit lineHeight={15} color={today ? colors.bg : colors.text}>{d.getDate()}</T>
+              {has ? <View style={[st.dot, { backgroundColor: today ? colors.bg : colors.accent }]} /> : null}
             </Press>
           )
         })}
@@ -57,6 +57,9 @@ interface YearGridProps {
 }
 
 export default function YearGrid({ anchor, events, onPickDay, onPickMonth, refreshing, onRefresh }: YearGridProps) {
+  const { width, fontScale } = useWindowDimensions()
+  // The outer 16pt gutters each give 5pt back to the months' own padding.
+  const columns = Math.max(1, Math.floor((width - 22) / (140 * fontScale)))
   const eventDays = useMemo(() => {
     const s = new Set<string>()
     for (const e of events) s.add(parseDate(e.start).toDateString())
@@ -70,8 +73,8 @@ export default function YearGrid({ anchor, events, onPickDay, onPickMonth, refre
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.muted} />}
     >
       {months.map((m) => (
-        <View key={m.getTime()} style={st.slot}>
-          <MiniMonth month={m} eventDays={eventDays} onPickDay={onPickDay} onPickMonth={onPickMonth} />
+        <View key={m.getTime()} style={[st.slot, { width: `${100 / columns}%` }]}>
+          <MiniMonth anchor={anchor} month={m} eventDays={eventDays} onPickDay={onPickDay} onPickMonth={onPickMonth} />
         </View>
       ))}
     </ScrollView>
@@ -80,10 +83,11 @@ export default function YearGrid({ anchor, events, onPickDay, onPickMonth, refre
 
 const st = StyleSheet.create({
   year: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5, paddingBottom: FAB_CLEARANCE },
-  slot: { width: '33.333%', padding: 5 },
-  mini: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 8 },
+  slot: { padding: 5 },
+  mini: { backgroundColor: colors.bg2, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 6 },
   row7: { flexDirection: 'row' },
   cell7: { width: '14.2857%' },
-  day: { aspectRatio: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  dot: { position: 'absolute', bottom: -1, width: 3, height: 3, borderRadius: 1.5 },
+  selected: { borderWidth: 1, borderColor: colors.accent },
+  day: { aspectRatio: 1, minHeight: 22, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', bottom: 1, width: 3, height: 3, borderRadius: 1.5 },
 })

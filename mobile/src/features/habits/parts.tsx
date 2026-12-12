@@ -44,7 +44,7 @@ export function Stepper({ count, target, color, busy, onStep, size = 42, big, la
         style={{ minWidth: big ? 56 : size <= 28 ? 20 : 40, fontVariant: ['tabular-nums'] }}
       >
         {count}
-        {target ? <T size={11} color={colors.muted}>/{target}</T> : null}
+        {target ? <T size={13} color={colors.muted}>/{target}</T> : null}
       </T>
       {step(+1, Boolean(busy), PlusIcon, labelMore)}
     </View>
@@ -61,7 +61,7 @@ export function QuotaDots({ habit, count, compact }: { habit: Habit; count: numb
           {gauge.ratio > 0 && <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${gauge.ratio * 100}%`, backgroundColor: habit.color }} />}
         </View>
       )}
-      <T size={11} weight={gauge.met ? 600 : 400} color={gauge.met ? habit.color : colors.muted} style={{ fontVariant: ['tabular-nums'] }}>
+      <T size={13} weight={gauge.met ? 600 : 400} color={gauge.met ? habit.color : colors.muted} style={{ fontVariant: ['tabular-nums'] }}>
         {count}/{habit.target} {habit.cadence === 'weekly' ? 'wk' : 'mo'}
       </T>
     </View>
@@ -120,7 +120,7 @@ const st = StyleSheet.create({
     backgroundColor: colors.bg3, borderWidth: 1, borderColor: alpha('#ffffff', 0.06),
   },
   metricInput: {
-    width: 50, minHeight: 40, paddingVertical: 7, paddingHorizontal: 6, textAlign: 'right',
+    width: 62, minHeight: 44, paddingVertical: 7, paddingHorizontal: 6, textAlign: 'right',
     fontSize: 16, fontFamily: fonts[600], color: colors.text,
     backgroundColor: colors.bg3, borderWidth: 1, borderColor: colors.line, borderRadius: 8,
   },

@@ -547,7 +547,7 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
       {overview?.configured && (
         <div className="cp-head-actions">
           <button type="button" className="btn cp-refresh" disabled={live.busy} onClick={() => live.forceRefresh()} aria-label="Refresh usage" title="Read every login's usage from the provider now">
-            <Hi icon={ArrowPathIcon} size={15} className={live.busy ? 'spin' : ''} /> Refresh<span className="cp-refresh-more">usage</span>
+            <Hi icon={ArrowPathIcon} size={15} className={live.busy ? 'spin' : ''} /><span className="cp-refresh-label">Refresh usage</span>
           </button>
           <Menu buttonClass="btn cp-more" className="cp-more-menu" label="More proxy actions" items={[{
             label: 'Refresh login tokens', icon: ArrowPathIcon, disabled: Boolean(busy), onClick: () => {

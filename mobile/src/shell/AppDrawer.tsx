@@ -68,7 +68,7 @@ function shortDate(iso: string): string {
 function Version() {
   const { version, date } = BUILD_VERSION
   return (
-    <T size={11} numberOfLines={1} style={{ color: textAlpha(45), fontVariant: ['tabular-nums'], flexShrink: 1 }}>
+    <T size={12} numberOfLines={1} style={{ color: colors.muted, fontVariant: ['tabular-nums'], flexShrink: 1 }}>
       {version ? `${version} · ${shortDate(date)}` : 'dev'}
     </T>
   )
@@ -76,9 +76,9 @@ function Version() {
 
 export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
   const insets = useSafeAreaInsets()
-  const { fontScale } = useWindowDimensions()
+  const { fontScale, width } = useWindowDimensions()
   // Large text gets two wider columns, the largest sizes one row per tool, so a name never clips.
-  const roomy = fontScale > 1.3
+  const roomy = fontScale > 1.3 || (width - 16) / 4 < 64 * fontScale
   const single = fontScale > 1.8
   const { reduceMotion } = useSettings()
   const still = useReducedMotion() || reduceMotion
@@ -125,7 +125,7 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
           size={20}
           box={44}
           label="Search"
-          color={onSearch ? colors.text : textAlpha(72)}
+          color={onSearch ? colors.accent : textAlpha(72)}
           style={onSearch ? { backgroundColor: colors.drawerOn } : undefined}
           onPress={() => go(TAB_ROUTES.search)}
         />
@@ -134,9 +134,9 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: footH + 12 }} scrollIndicatorInsets={{ bottom: footH }} keyboardShouldPersistTaps="handled">
         <View style={st.nav}>
-          <Press style={[st.item, onOverview && st.itemOn]} onPress={() => go(TAB_ROUTES.overview)} accessibilityRole="button" accessibilityLabel={`Overview${inboxOpen ? `, ${inboxOpen} in the inbox` : ''}${totemReports ? ", a totem's report is waiting" : ''}`}>
-            <Hi icon={NAV_ICONS.overview} size={20} color={onOverview ? colors.text : textAlpha(86)} />
-            <T size={15.5} color={onOverview ? colors.text : textAlpha(86)} style={{ flex: 1 }}>Overview</T>
+          <Press style={[st.item, onOverview && st.itemOn]} onPress={() => go(TAB_ROUTES.overview)} accessibilityRole="button" accessibilityState={{ selected: onOverview }} accessibilityLabel={`Overview${inboxOpen ? `, ${inboxOpen} in the inbox` : ''}${totemReports ? ", a totem's report is waiting" : ''}`}>
+            <Hi icon={NAV_ICONS.overview} size={20} color={onOverview ? colors.accent : textAlpha(86)} />
+            <T size={15.5} weight={onOverview ? 600 : 500} color={onOverview ? colors.text : textAlpha(86)} style={{ flex: 1 }}>Overview</T>
             <Badge count={inboxOpen} />
             {/* A totem's report waits: its Totems tile on the Overview has the same dot. */}
             {totemReports ? <View style={st.dot} /> : null}
@@ -151,12 +151,12 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
               accessibilityLabel={folded && toolName ? `Productivity, opens Tasks. ${toolName} is open` : 'Productivity, opens Tasks'}
               accessibilityState={{ selected: headOn }}
             >
-              <Hi icon={NAV_ICONS.productivity} size={16} color={headOn ? colors.text : textAlpha(62)} />
-              <T size={13.5} weight={600} color={headOn ? colors.text : textAlpha(62)} numberOfLines={single ? 2 : 1} style={{ flexShrink: 1 }}>
+              <Hi icon={NAV_ICONS.productivity} size={20} color={headOn ? colors.accent : textAlpha(86)} />
+              <T size={15.5} weight={headOn ? 600 : 500} color={headOn ? colors.text : textAlpha(86)} style={{ flexShrink: 1 }}>
                 {/* Folded away, the heading still says which tool is open. */}
                 {folded && toolName ? `Productivity · ${toolName}` : 'Productivity'}
               </T>
-              <Hi icon={ChevronRightIcon} size={14} color={textAlpha(40)} />
+              <Hi icon={ChevronRightIcon} size={14} color={colors.muted} />
             </Press>
             <Press
               style={st.fold}
@@ -166,8 +166,8 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
               accessibilityState={{ expanded: !folded }}
             >
               {folded
-                ? <IconChevronDown size={18} strokeWidth={1.75} color={textAlpha(55)} />
-                : <IconChevronUp size={18} strokeWidth={1.75} color={textAlpha(55)} />}
+                ? <IconChevronDown size={18} strokeWidth={1.75} color={colors.muted} />
+                : <IconChevronUp size={18} strokeWidth={1.75} color={colors.muted} />}
             </Press>
           </View>
           {folded ? null : (
@@ -183,8 +183,8 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
                     accessibilityLabel={TOOL_LABELS[app]}
                     accessibilityState={{ selected: on }}
                   >
-                    <ToolIcon app={app} size={24} />
-                    <T size={12} weight={on ? 600 : 400} color={on ? colors.text : textAlpha(72)} numberOfLines={roomy ? 2 : 1} style={roomy ? { flexShrink: 1 } : undefined}>
+                    <ToolIcon app={app} size={22} color={on ? colors.accent : textAlpha(80)} />
+                    <T size={13} weight={on ? 600 : 400} color={on ? colors.text : textAlpha(80)} numberOfLines={roomy ? 2 : 1} style={roomy ? { flexShrink: 1 } : undefined}>
                       {TOOL_LABELS[app]}
                     </T>
                   </Press>
@@ -246,7 +246,7 @@ const st = StyleSheet.create({
   drawer: { flex: 1, backgroundColor: colors.bg2, paddingHorizontal: 8 },
   head: { height: 58, flexDirection: 'row', alignItems: 'center', gap: 2 },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingLeft: 10, minWidth: 0 },
-  nav: { paddingTop: 2, paddingBottom: 6, gap: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  nav: { paddingTop: 2 },
   // Floating over the scroll's end: the shelves on the left, New chat and Settings on the right.
   foot: { position: 'absolute', left: 8, right: 8, bottom: 0 },
   // Without glass the foot is a solid band, as before.
@@ -261,13 +261,13 @@ const st = StyleSheet.create({
   badge: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
   item: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 44, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 10 },
   itemOn: { backgroundColor: colors.drawerOn },
-  tools: { paddingTop: 6, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  tools: { paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   toolsHead: { flexDirection: 'row', alignItems: 'center' },
-  toolsOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 10 },
+  toolsOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 44, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 10 },
   fold: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   // Four across: every tool a tap away in two short rows.
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  tool: { minHeight: 60, borderRadius: 12, paddingVertical: 7 },
+  tool: { minHeight: 58, borderRadius: 10, paddingVertical: 6 },
   toolTight: { width: '25%', alignItems: 'center', justifyContent: 'center', gap: 5 },
   // Large text: two columns, icon beside its name.
   toolRoomy: { width: '50%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12 },
