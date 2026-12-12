@@ -114,15 +114,16 @@ function packDay(items: CalEvent[]) {
   return out
 }
 
-// One day's slice of an away span: a band that rounds off at the span's own ends and
+// A visible slice of an away span: a band that rounds off at the span's own ends and
 // names it where it starts, or where the visible row picks it up.
-function AwaySegment({ span, day, labelled }: { span: AwaySpan; day: Date; labelled: boolean }) {
+function AwaySegment({ span, day, through = day, labelled }: { span: AwaySpan; day: Date; through?: Date; labelled: boolean }) {
   const key = dayKey(day)
-  const cls = `away-band${key === span.start ? ' start' : ''}${key === span.end ? ' end' : ''}`
+  const cls = `away-band${key === span.start ? ' start' : ''}${dayKey(through) === span.end ? ' end' : ''}`
   return <span className={cls} title={`Away: ${span.label}`}>{labelled || key === span.start ? span.label : '\u00a0'}</span>
 }
 
 interface TimeGridProps {
+  anchor: Date
   days: Date[]
   away: AwaySpan[]
   events: CalEvent[]
@@ -131,7 +132,7 @@ interface TimeGridProps {
 }
 
 // ---------- time-grid (day / week / workweek) ----------
-function TimeGrid({ days, away, events, onPickDay, onSelectEvent }: TimeGridProps) {
+function TimeGrid({ anchor, days, away, events, onPickDay, onSelectEvent }: TimeGridProps) {
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Scroll to ~7am so the morning is visible without manual scrolling.
@@ -150,23 +151,29 @@ function TimeGrid({ days, away, events, onPickDay, onSelectEvent }: TimeGridProp
         {days.map((d, i) => (
           <div key={d.getTime()} className={`tg-daycol-h ${isToday(d) ? 'today' : ''}${awayByDay[i] ? ' away' : ''}`} onClick={() => onPickDay?.(d)}>
             <span className="tg-dow">{d.toLocaleDateString([], { weekday: 'short' })}</span>
-            <span className="tg-dnum">{d.getDate()}</span>
+            <span className={sameDay(d, anchor) ? 'tg-dnum cal-selected' : 'tg-dnum'}>{d.getDate()}</span>
           </div>
         ))}
       </div>
       {awayByDay.some(Boolean) && (
         <div className="tg-away">
-          <div className="tg-gutter">away</div>
-          {days.map((d, i) => (
-            <div key={d.getTime()} className="tg-away-col">
-              {awayByDay[i] && <AwaySegment span={awayByDay[i]!} day={d} labelled={i === 0 || awayByDay[i - 1]?.id !== awayByDay[i]!.id} />}
-            </div>
-          ))}
+          <div className="tg-gutter">Away</div>
+          {awayByDay.map((span, i) => {
+            // Use the full width of consecutive away days for the label.
+            if (span && span === awayByDay[i - 1]) return null
+            let end = i
+            while (span && span === awayByDay[end + 1]) end++
+            return (
+              <div key={days[i].getTime()} className="tg-away-col" style={{ flex: end - i + 1 }}>
+                {span && <AwaySegment span={span} day={days[i]} through={days[end]} labelled />}
+              </div>
+            )
+          })}
         </div>
       )}
       {hasAllDay && (
         <div className="tg-allday">
-          <div className="tg-gutter">all day</div>
+          <div className="tg-gutter">All day</div>
           {days.map((d, i) => (
             <div key={d.getTime()} className="tg-allday-col">
               {allDayByDay[i].map((ev) => (
@@ -189,29 +196,35 @@ function TimeGrid({ days, away, events, onPickDay, onSelectEvent }: TimeGridProp
             const dayEvents = events.filter((e) => !e.allDay && sameDay(parseDate(e.start), d))
             const packed = packDay(dayEvents)
             return (
-              <div key={d.getTime()} className="tg-daycol">
+              <div key={d.getTime()} className={isToday(d) ? 'tg-daycol today' : 'tg-daycol'}>
                 {Array.from({ length: 24 }, (_, h) => (
                   <div key={h} className="tg-slot" style={{ height: HOUR_PX }} />
                 ))}
                 {isToday(d) && (
                   <div className="tg-now" style={{ top: (minsOfDay(now) / 60) * HOUR_PX }} />
                 )}
-                {packed.map(({ ev, s, e, col, cols }) => (
-                  <button
-                    key={ev.id}
-                    className={`tg-event acct-${(ev.accountIndex ?? 0) % 4}${e - s < 45 ? ' short' : ''}`}
-                    onClick={() => onSelectEvent(ev)}
-                    style={{
-                      top: (s / 60) * HOUR_PX,
-                      height: Math.max(((e - s) / 60) * HOUR_PX - 2, 16),
-                      left: `calc(${(col / cols) * 100}% + 2px)`,
-                      width: `calc(${(1 / cols) * 100}% - 4px)`,
-                    }}
-                  >
-                    <span className="tg-event-t">{ev.title}</span>
-                    <span className="tg-event-time">{fmtTime(parseDate(ev.start))}</span>
-                  </button>
-                ))}
+                {packed.map(({ ev, s, e, col, cols }) => {
+                  const time = fmtTime(parseDate(ev.start))
+                  const label = `${ev.title}, ${time}`
+                  return (
+                    <button
+                      key={ev.id}
+                      className={`tg-event acct-${(ev.accountIndex ?? 0) % 4}${e - s < 50 ? ' short' : ''}`}
+                      title={label}
+                      aria-label={label}
+                      onClick={() => onSelectEvent(ev)}
+                      style={{
+                        top: (s / 60) * HOUR_PX,
+                        height: Math.max(((e - s) / 60) * HOUR_PX - 2, 16),
+                        left: `calc(${(col / cols) * 100}% + 2px)`,
+                        width: `calc(${(1 / cols) * 100}% - 4px)`,
+                      }}
+                    >
+                      <span className="tg-event-t">{ev.title}</span>
+                      <span className="tg-event-time">{time}</span>
+                    </button>
+                  )
+                })}
               </div>
             )
           })}
@@ -222,14 +235,16 @@ function TimeGrid({ days, away, events, onPickDay, onSelectEvent }: TimeGridProp
 }
 
 function EventChip({ ev, compact, onClick }: { ev: CalEvent; compact?: boolean; onClick: () => void }) {
+  const time = ev.allDay ? null : fmtTime(parseDate(ev.start))
+  const label = time ? `${ev.title}, ${time}` : ev.title
   const inner = (
     <>
-      {!ev.allDay && <span className="chip-time">{fmtTime(parseDate(ev.start))}</span>}
+      {time && <span className="chip-time">{time}</span>}
       <span className="chip-t">{ev.title}</span>
     </>
   )
   const cls = `cal-chip acct-${(ev.accountIndex ?? 0) % 4} ${compact ? 'compact' : ''} ${ev.allDay ? 'allday' : ''}`
-  return <button className={cls} onClick={onClick}>{inner}</button>
+  return <button className={cls} onClick={onClick} title={label} aria-label={label}>{inner}</button>
 }
 
 interface MonthGridProps {
@@ -258,7 +273,7 @@ function MonthGrid({ anchor, away, events, onPickDay, onSelectEvent }: MonthGrid
           const shown = dayEvents.slice(0, 3)
           return (
             <div key={d.getTime()} className={`month-cell ${off ? 'off' : ''} ${isToday(d) ? 'today' : ''}${awaySpan ? ' away' : ''}`}>
-              <button className="month-daynum" onClick={() => onPickDay(d)}>{d.getDate()}</button>
+              <button className={sameDay(d, anchor) ? 'month-daynum cal-selected' : 'month-daynum'} onClick={() => onPickDay(d)}>{d.getDate()}</button>
               {awaySpan && <AwaySegment span={awaySpan} day={d} labelled={i % 7 === 0} />}
               <div className="month-events">
                 {shown.map((ev) => <EventChip key={ev.id} ev={ev} compact onClick={() => onSelectEvent(ev)} />)}
@@ -275,6 +290,7 @@ function MonthGrid({ anchor, away, events, onPickDay, onSelectEvent }: MonthGrid
 }
 
 interface MiniMonthProps {
+  anchor: Date
   month: Date
   eventDays: Set<string>
   onPickDay: (d: Date) => void
@@ -282,7 +298,7 @@ interface MiniMonthProps {
 }
 
 // ---------- year ----------
-function MiniMonth({ month, eventDays, onPickDay, onPickMonth }: MiniMonthProps) {
+function MiniMonth({ anchor, month, eventDays, onPickDay, onPickMonth }: MiniMonthProps) {
   const gridStart = startOfWeek(startOfMonth(month))
   const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   return (
@@ -300,7 +316,7 @@ function MiniMonth({ month, eventDays, onPickDay, onPickMonth }: MiniMonthProps)
           return (
             <button
               key={d.getTime()}
-              className={`mini-day ${off ? 'off' : ''} ${isToday(d) ? 'today' : ''} ${has ? 'has' : ''}`}
+              className={`mini-day ${off ? 'off' : ''} ${!off && isToday(d) ? 'today' : ''} ${!off && sameDay(d, anchor) ? 'cal-selected' : ''} ${has ? 'has' : ''}`}
               onClick={() => !off && onPickDay(d)}
             >
               {d.getDate()}
@@ -329,7 +345,7 @@ function YearGrid({ anchor, events, onPickDay, onPickMonth }: YearGridProps) {
   return (
     <div className="year">
       {months.map((m) => (
-        <MiniMonth key={m.getTime()} month={m} eventDays={eventDays} onPickDay={onPickDay} onPickMonth={onPickMonth} />
+        <MiniMonth key={m.getTime()} anchor={anchor} month={m} eventDays={eventDays} onPickDay={onPickDay} onPickMonth={onPickMonth} />
       ))}
     </div>
   )
@@ -338,7 +354,7 @@ function YearGrid({ anchor, events, onPickDay, onPickMonth }: YearGridProps) {
 // ---------- agenda (list) ----------
 // The app's agenda (mobile/src/features/calendar/Agenda.tsx): a heading per day (Today,
 // Tomorrow, then weekdays) over one card of rows, the time on the left and a bar in the
-// event's account colour. Today and tomorrow always show, empty ones as a dashed
+// event's account colour. Today and tomorrow always show, empty ones as a plain
 // "Nothing scheduled"; today's finished events dim and a red line marks now.
 
 /** The time, moved on at each minute, so "Now" and the dimming keep up. */
@@ -620,11 +636,13 @@ export default function CalendarView({ onAuthError }: CalendarViewProps) {
   return (
     <div className={`view cal-view cal-v-${view}`}>
       <header className="cal-head">
-        <h1 className="cal-title" aria-label={fullTitle}>
-          <span className="cal-title-full">{fullTitle}</span>
-          <span className="cal-title-short" aria-hidden="true">{compactTitle(view, anchor)}</span>
-        </h1>
-        {loading && <Hi icon={ArrowPathIcon} size={16} className="spin cal-loading" aria-label="Loading" />}
+        <div className="cal-period">
+          <h1 className="cal-title" aria-label={fullTitle}>
+            <span className="cal-title-full">{fullTitle}</span>
+            <span className="cal-title-short" aria-hidden="true">{compactTitle(view, anchor)}</span>
+          </h1>
+          {loading && <Hi icon={ArrowPathIcon} size={16} className="spin cal-loading" aria-label="Loading" />}
+        </div>
         <div className="cal-controls">
           <button type="button" className="pk-icon-btn pk-ghost" onClick={() => step(-1)} aria-label="Previous" title="Previous"><Hi icon={ChevronLeftIcon} size={18} /></button>
           <button type="button" className="pk-icon-btn pk-ghost" onClick={() => step(1)} aria-label="Next" title="Next"><Hi icon={ChevronRightIcon} size={18} /></button>
@@ -654,7 +672,7 @@ export default function CalendarView({ onAuthError }: CalendarViewProps) {
       {errors.map((e) => <div key={e} className="cal-warn"><WarnIcon /> <span>{e}</span></div>)}
 
       {(view === 'day' || view === 'week' || view === 'workweek') && (
-        <TimeGrid days={gridDays} away={away} events={events} onPickDay={pickDay} onSelectEvent={setSelectedEvent} />
+        <TimeGrid anchor={anchor} days={gridDays} away={away} events={events} onPickDay={pickDay} onSelectEvent={setSelectedEvent} />
       )}
       {view === 'month' && <MonthGrid anchor={anchor} away={away} events={events} onPickDay={pickDay} onSelectEvent={setSelectedEvent} />}
       {view === 'year' && <YearGrid anchor={anchor} events={events} onPickDay={pickDay} onPickMonth={pickMonth} />}

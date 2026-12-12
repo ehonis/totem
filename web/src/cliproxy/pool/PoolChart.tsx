@@ -11,7 +11,7 @@
  * Layout only; all numbers come from poolModel.ts.
  */
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { poolText } from './poolText';
 import type { TimeView } from './poolZoom';
@@ -78,7 +78,6 @@ export interface PoolChartProps {
   overlay?: { label: string; model: PoolModel } | null;
 }
 
-const HEIGHT = 380;
 const M = { top: 44, right: 14, bottom: 46, left: 56 };
 /** Baselines of the two marker label rows above the plot. */
 const EVENT_ROWS = [M.top - 24, M.top - 7];
@@ -107,8 +106,9 @@ export function PoolChart({
   const clipId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(960);
+  const height = width < 480 ? 220 : 380;
   const [hoverT, setHoverT] = useState<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const update = () => setWidth(Math.max(320, Math.round(el.clientWidth)));
@@ -122,8 +122,8 @@ export function PoolChart({
   const rateMode = mode === 'rate';
   const yMax = useMemo(() => chartYMax(model, rateMode), [rateMode, model]);
   const frame = useMemo(
-    () => chartFrame({ startMs, endMs, width, height: HEIGHT, margin: M, yMax }),
-    [startMs, endMs, width, yMax],
+    () => chartFrame({ startMs, endMs, width, height, margin: M, yMax }),
+    [startMs, endMs, width, height, yMax],
   );
   const { plotW, plotH, x, y } = frame;
   const span = endMs - startMs;
@@ -260,8 +260,8 @@ export function PoolChart({
       <svg
         className={styles.svg}
         width={width}
-        height={HEIGHT}
-        viewBox={`0 0 ${width} ${HEIGHT}`}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
         {...zoom.svgHandlers}
         aria-hidden="true"
       >

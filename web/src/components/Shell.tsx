@@ -125,7 +125,7 @@ function RailButton({ t, active, onSelect, badges }: {
   badges: Record<string, { count: number; title?: string }>
 }) {
   return (
-    <button type="button" className={`sh-rail-btn ${active === t.id ? 'on' : ''}`} onClick={() => onSelect(t.id)} title={t.label} aria-label={t.label} aria-current={active === t.id ? 'page' : undefined}>
+    <button type="button" className={`sh-rail-btn ${active === t.id ? 'on' : ''}`} onClick={() => onSelect(t.id)} aria-label={t.label} aria-current={active === t.id ? 'page' : undefined}>
       <Hi icon={t.icon} size={21} />
       <Badge count={badges[t.id]?.count} title={badges[t.id]?.title} />
       <span className="sh-tip">{t.label}</span>
@@ -150,29 +150,27 @@ export function Rail({ tabs, foot = [], bottom, active, onSelect, panelOpen, onT
   return (
     <nav className="sh-rail" aria-label="Totem">
       {/* The logo is the Totems page; its badge counts totem reports waiting. */}
-      <button type="button" className={`sh-rail-brand ${active === 'totems' ? 'on' : ''}`} onClick={() => onSelect('totems')} title="Totems" aria-label="Totems" aria-current={active === 'totems' ? 'page' : undefined}>
+      <button type="button" className={`sh-rail-brand ${active === 'totems' ? 'on' : ''}`} onClick={() => onSelect('totems')} aria-label="Totems" aria-current={active === 'totems' ? 'page' : undefined}>
         <img src={totemLogo} alt="" className="sh-rail-logo" />
         <Badge count={badges.totems?.count} title={badges.totems?.title} />
         <span className="sh-tip">Totems</span>
       </button>
       {/* The panel hides from its own header; this brings it back from any page. */}
       {!panelOpen && (
-        <button type="button" className="sh-rail-btn" onClick={onTogglePanel} title="Show chats" aria-label="Show chats">
+        <button type="button" className="sh-rail-btn" onClick={onTogglePanel} aria-label="Show chats">
           <TI icon={IconLayoutSidebar} size={20} />
           <span className="sh-tip">Show chats</span>
         </button>
       )}
-      <div className="sh-rail-tabs">
+      {/* The fixed labels escape the scroller. Keep them level with the buttons on short windows. */}
+      <div className="sh-rail-tabs" onScroll={({ currentTarget }) => currentTarget.style.setProperty('--tip-shift', `${-currentTarget.scrollTop}px`)}>
         {tabs.map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
       </div>
       <div className="sh-rail-foot">
         <DesktopUpdate />
         {usage && !inStrip && <UsageChips rail onManage={tabs.some((t) => t.id === 'cliproxy') ? () => onSelect('cliproxy') : undefined} />}
         {foot.map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
-        <button type="button" className={`sh-rail-btn ${active === bottom.id ? 'on' : ''}`} onClick={() => onSelect(bottom.id)} title={bottom.label} aria-label={bottom.label}>
-          <Hi icon={bottom.icon} size={21} />
-          <span className="sh-tip">{bottom.label}</span>
-        </button>
+        <RailButton t={bottom} active={active} onSelect={onSelect} badges={badges} />
         <Version />
       </div>
     </nav>
@@ -306,7 +304,7 @@ export function MobileDrawer({ open, onClose, tabs, bottom, active, onSelect, on
           </button>
           <div className="sh-drawer-nav">
             {tabs.map((t) => (
-              <button key={t.id} type="button" className={`sh-drawer-item ${active === t.id ? 'on' : ''}`} onClick={() => go(t.id)}>
+              <button key={t.id} type="button" className={`sh-drawer-item ${active === t.id ? 'on' : ''}`} aria-current={active === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
                 <Hi icon={t.icon} size={20} />
                 <span>{t.label}</span>
                 <Badge count={badges[t.id]?.count} title={badges[t.id]?.title} />

@@ -47,10 +47,10 @@ export function CompleteCircle({ done, notDoing, onPress, disabled, label }: {
       accessibilityLabel={label}
       accessibilityHint={done ? 'Reopens the task' : 'Marks the task done'}
     >
-      <Animated.View style={[st.ring, { borderColor: done ? tone : '#4a5162' }, ring]}>
+      <Animated.View style={[st.ring, { borderColor: done ? tone : colors.muted }, ring]}>
         <Animated.View style={[StyleSheet.absoluteFill, st.disc, { backgroundColor: tone }, disc]} />
         <Animated.View style={mark}>
-          <Hi icon={notDoing ? MinusIcon : CheckIcon} size={17} color={colors.white} strokeWidth={3} />
+          <Hi icon={notDoing ? MinusIcon : CheckIcon} size={17} color="#0f1115" strokeWidth={3} />
         </Animated.View>
       </Animated.View>
     </Press>
@@ -61,7 +61,7 @@ export function CompleteCircle({ done, notDoing, onPress, disabled, label }: {
 export function StatusDot({ status }: { status: TodoStatus }) {
   return (
     <View style={[st.dot, status === 'done' ? { backgroundColor: colors.green, borderColor: colors.green } : null]}>
-      {status === 'done' ? <Hi icon={CheckIcon} size={10} color={colors.white} strokeWidth={3} /> : null}
+      {status === 'done' ? <Hi icon={CheckIcon} size={10} color="#0f1115" strokeWidth={3} /> : null}
     </View>
   )
 }
@@ -70,5 +70,5 @@ const st = StyleSheet.create({
   hit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: -7 },
   ring: { width: SIZE, height: SIZE, borderRadius: SIZE / 2, borderWidth: 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   disc: { borderRadius: SIZE / 2 },
-  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderColor: '#4a5162', alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
 })

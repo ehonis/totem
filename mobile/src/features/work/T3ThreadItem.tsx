@@ -29,8 +29,6 @@ import { isSnoozeAction, snoozeActions, snoozeWake, t3SnoozePresetsNow } from '.
 import { wakeLabel } from '../../lib/todos/board'
 import type { T3SnoozeSent, Todo, TodoT3Thread } from '../../lib/todos/types'
 
-const muted80 = 'rgba(138, 145, 163, 0.8)'
-
 async function unlink({ task, thread }: T3Row) {
   try {
     acceptTodo((await unlinkT3Thread(task.ref, thread.id)).todo)
@@ -138,7 +136,7 @@ export default function T3ThreadItem({ row, card = false, place }: {
         <Press style={st.threadMain} {...press}>
           <TI icon={IconTerminal2} size={16} color={textAlpha(70)} />
           <T size={15} numberOfLines={1} color={textAlpha(86)} style={{ flex: 1 }}>{title}</T>
-          <TI icon={IconArrowUpRight} size={14} color={muted80} />
+          <TI icon={IconArrowUpRight} size={14} color={colors.muted} />
         </Press>
       </View>
     )
@@ -147,16 +145,16 @@ export default function T3ThreadItem({ row, card = false, place }: {
     <View style={st.card}>
       <Press style={st.cardMain} {...press}>
         <View style={st.line}>
-          {place?.project ? <ProjectIcon p={place.project} size={12} color={muted80} /> : <TI icon={IconHome} size={12} color={muted80} />}
-          <T size={11.5} color={muted80} numberOfLines={1} style={{ flex: 1 }}>{place?.label || 'Home'}</T>
+          {place?.project ? <ProjectIcon p={place.project} size={12} color={colors.muted} /> : <TI icon={IconHome} size={12} color={colors.muted} />}
+          <T size={13} color={colors.muted} numberOfLines={1} style={{ flex: 1 }}>{place?.label || 'Home'}</T>
           <View style={st.status}>
-            <T size={11.5} color={muted80}>T3 Code</T>
-            <TI icon={IconArrowUpRight} size={12} color={muted80} />
+            <T size={13} color={colors.muted}>T3 Code</T>
+            <TI icon={IconArrowUpRight} size={12} color={colors.muted} />
           </View>
         </View>
         <View style={st.line}>
           <TI icon={IconTerminal2} size={15} color={textAlpha(70)} />
-          <T size={15} numberOfLines={1} color={textAlpha(74)} style={{ flex: 1 }}>{title}</T>
+          <T size={15} numberOfLines={1} color={textAlpha(84)} style={{ flex: 1 }}>{title}</T>
         </View>
       </Press>
       <View style={st.meta} pointerEvents="box-none">

@@ -318,6 +318,12 @@ row counts, ids and foreign keys, and run it twice.
 
 ## 7. Gotchas
 
+- **Check the width a page actually gets.** A laptop window with Chats and Terminal open
+  can leave a phone-width column for the dashboard. Check shortcut grids, date ranges
+  and action rows in that column as well as on a phone. Keep the shell's resize limits in
+  `web/src/shell.css`. Check controls against both True black and Original, the web and
+  iPhone defaults respectively. White text on the shared blue accent has only 3.16:1
+  contrast. Use dark ink on solid blue buttons and check selected and pressed states too.
 - **Never hand-draw an icon.** The dashboard uses Heroicons (`web/src/icons.tsx`) and Tabler for
   what Heroicons lacks. Confirm a name exists
   (`ls node_modules/@tabler/icons-react/dist/esm/icons | grep -i <term>`) and import it deep and

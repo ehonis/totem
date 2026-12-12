@@ -86,7 +86,7 @@ export function SectionHeader({ title, count, tone, collapsible, open, onToggle 
   const color = TONE_COLOR[tone]
   const body = (
     <>
-      <T size={14} weight={600} color={color}>{title}</T>
+      <T size={16} weight={600} color={color}>{title}</T>
       <T size={13} muted style={{ fontVariant: ['tabular-nums'] }}>{count.toLocaleString()}</T>
       {/* Beside the count, not at the far edge: the floating buttons cover the right of the list's foot. */}
       {collapsible ? <Hi icon={open ? ChevronDownIcon : ChevronRightIcon} size={15} color={colors.muted} /> : null}
@@ -228,14 +228,14 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 const st = StyleSheet.create({
   // The counts never shrink; on a narrow phone the snoozed chip wraps under them rather than cutting them off.
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 10, rowGap: 4, minHeight: 36, paddingHorizontal: 4, paddingVertical: 2 },
-  counts: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', gap: 8, minHeight: 32 },
   done: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   sheetLine: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 6, marginTop: 4 },
   snoozed: {
     flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1, minHeight: 32, paddingHorizontal: 10,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: 999, backgroundColor: colors.bg2,
   },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, paddingHorizontal: 4, paddingTop: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingHorizontal: 4, paddingTop: 10, paddingBottom: 6 },
   collapsible: { minHeight: 48, paddingTop: 8, alignSelf: 'flex-start', paddingRight: 16 },
   clearSlim: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingHorizontal: 4 },
   clear: {

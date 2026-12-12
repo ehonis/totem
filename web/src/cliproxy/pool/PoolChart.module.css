@@ -355,3 +355,14 @@
   stroke-width: 1;
   pointer-events: none;
 }
+
+@container (max-width: 480px) {
+  .xLabel,
+  .yLabel,
+  .nowLabel,
+  .resetLabel,
+  .resetLabelProjected,
+  .eventLabel {
+    font-size: 12px;
+  }
+}

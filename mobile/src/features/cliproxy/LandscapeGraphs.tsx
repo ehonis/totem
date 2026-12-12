@@ -94,12 +94,17 @@ export function LandscapeGraphs({ graphs, initial, onClose, onTouching }: { grap
           <View style={st.bar}>
             <CornerButton icon={IconX} label="Close" onPress={onClose} />
             <View style={st.title}>
-              <CardLogo card={card} size={16} />
-              <T size={15} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>{name}</T>
-              <T size={20} weight={600} style={st.num}>{headline.current}</T>
-              <T size={12} muted numberOfLines={1}>{headline.of}</T>
+              <View style={st.poolName}>
+                <CardLogo card={card} size={16} />
+                <T size={14} weight={600}>{name}</T>
+              </View>
+              <View style={st.quota}>
+                <T size={20} weight={700} style={st.num}>{headline.current}</T>
+                <T size={13} muted style={st.num}>{headline.of}</T>
+              </View>
             </View>
             <Choice<PoolWindow>
+              period
               label={t('quota_management.pool_window')}
               value={settings.window}
               onChange={(window) => patch({ window, offset: 0, zoom: null })}
@@ -181,7 +186,9 @@ const st = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   turned: { position: 'absolute', gap: 8, backgroundColor: colors.bg },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 7 },
+  title: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
+  poolName: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  quota: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
   num: { fontVariant: ['tabular-nums'] },
   stats: { flex: 1, flexDirection: 'row', gap: 14 },
   stat: { flexShrink: 1, minWidth: 0, gap: 1 },

@@ -52,13 +52,13 @@ export default function RecentChats() {
             <View style={st.icon}><ThreadIcon t={t} size={17} /></View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={st.top}>
-                <T size={14.5} color={ov.text} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{threadTitle(t)}</T>
-                <T size={12.5} color={ov.faint}>{ago(at, now)}</T>
+                <T size={14} weight={500} color={ov.text} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{threadTitle(t)}</T>
+                <T size={13} color={ov.faint} style={{ fontVariant: ['tabular-nums'] }}>{ago(at, now)}</T>
               </View>
               {sub ? (
                 <View style={st.sub}>
                   {draft ? <TI icon={IconPencil} size={13} color={ov.soft} /> : null}
-                  <T size={13} color={draft ? ov.soft : ov.faint} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{draft ? `Draft: ${sub}` : sub}</T>
+                  <T size={13} color={draft ? ov.text : ov.faint} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{draft ? `Draft: ${sub}` : sub}</T>
                 </View>
               ) : null}
             </View>
@@ -70,7 +70,7 @@ export default function RecentChats() {
 }
 
 const st = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingVertical: 5 },
   rule: { borderTopWidth: 1, borderTopColor: ov.rowLine },
   icon: { width: 22, alignItems: 'center' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8 },

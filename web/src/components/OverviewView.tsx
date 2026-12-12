@@ -84,7 +84,7 @@ function Section({ title, meta, onOpen, openLabel = 'Open', className = '', abou
         {meta != null && meta !== '' && <span className="ovx-card-meta">{meta}</span>}
         {about && <ChatAbout of={about} host=".ovx-card" />}
         {onOpen && (
-          <button type="button" className="ovx-link" onClick={onOpen}>
+          <button type="button" className="ovx-link" aria-label={`${openLabel} ${title}`} onClick={onOpen}>
             {openLabel}<TI icon={IconChevronRight} size={15} />
           </button>
         )}
@@ -480,7 +480,7 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
   const greeting = hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const summary: string[] = []
   if (awayNow) summary.push(`away: ${awayNow.label}`)
-  if (data.cal) summary.push(remaining.length ? `${remaining.length} ${remaining.length === 1 ? 'event' : 'events'} left today` : 'No more events today')
+  if (data.cal) summary.push(remaining.length ? `${remaining.length} ${remaining.length === 1 ? 'event' : 'events'} left` : 'No more events')
   if (data.todos) summary.push(focus.length ? `${focus.length} ${focus.length === 1 ? 'task' : 'tasks'} due` : 'nothing due')
   if (data.habits && habits.length) summary.push(habitsLeft.length ? `${habitsLeft.length} ${habitsLeft.length === 1 ? 'habit' : 'habits'} to go` : 'habits done')
 
@@ -510,7 +510,7 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
             <p>
               {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
               {summary.length > 0 && (
-                <span className="ovx-head-sum"><span className="ovx-sep"> · </span>{cap(summary.join(', '))}</span>
+                <span className="ovx-head-sum"><span className="ovx-sep"> · </span>{cap(summary.join(' · '))}</span>
               )}
             </p>
           </div>
@@ -584,7 +584,7 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
                             <span className="ovx-event-sub">
                               {current ? <span className="ovx-now">Now · until {clock(end)}</span>
                                 : !past && start > now ? <span>{until(start.getTime())} · until {clock(end)}</span>
-                                : <span>until {clock(end)}</span>}
+                                : <span>Ended {clock(end)}</span>}
                               {ev.location && <span className="ovx-event-loc"><TI icon={IconMapPin} size={12} />{ev.location.split(',')[0]}</span>}
                             </span>
                           </span>

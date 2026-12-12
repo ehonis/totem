@@ -6,38 +6,57 @@
 /* The page pads itself (kit.css .pk-page), at phone width too, where the shell's
    own .view padding would otherwise double its foot. */
 .view.hb-scroll, .app.shell .view.hb-scroll { padding: 0; }
-.hb-view { max-width: 880px; }
+.hb-view { container: habits / inline-size; }
+.hb-view .pk-btn.pk-primary { color: #0f1115; }
 
-/* ---- the Today card ---- */
-.hb-today { display: flex; flex-direction: column; gap: 14px; }
-.hb-today-line { display: flex; align-items: center; gap: 8px; }
-.hb-today-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.hb-today-title .pk-title { font-size: 24px; }
+/* Today and the actions share a line when there is enough room beside the panels. */
+.hb-view .hb-today {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px;
+  align-items: center; padding: 16px 20px;
+}
+.hb-today-line, .hb-today-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hb-today-title { display: grid; gap: 2px; margin-right: 12px; }
 .hb-today-back { color: var(--accent); font-weight: 600; }
-.hb-bar { display: flex; gap: 3px; height: 8px; }
-.hb-seg { flex: 1; border-radius: 4px; overflow: hidden; background: var(--bg-3); }
+.hb-today-foot { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+.hb-progress { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; }
+.hb-count {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 15px;
+  font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.hb-count:has(svg) { color: var(--green); }
+.hb-bar { flex: 1; min-width: 0; display: flex; gap: min(4px, 0.5cqi); height: 8px; overflow: hidden; }
+.hb-seg { flex: 1; border-radius: 4px; overflow: hidden; background: var(--line-strong); }
 .hb-seg > span { display: block; height: 100%; transform: scaleX(0); transform-origin: left; transition: transform 0.26s ease; }
 .hb-seg > span.on { transform: scaleX(1); }
-.hb-today-foot { display: flex; align-items: center; gap: 8px; }
-.hb-count { flex: 1; min-width: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--muted); }
-.hb-count strong { color: var(--text); font-weight: 600; }
-.hb-count svg { color: var(--green); }
-.hb-count .hb-all { color: var(--green); }
 
-/* ---- habit cards ---- */
-.hb-list { display: flex; flex-direction: column; gap: 10px; }
-.hb-card {
-  position: relative;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 12px 14px 12px 6px;
-  transition: border-color 0.2s;
+@container habits (max-width: 640px) {
+  .hb-view .hb-today { padding: 12px; gap: 10px; }
+  .hb-today-line { grid-column: 1 / -1; gap: 6px; }
+  .hb-today-title { flex: 1 1 110px; margin: 0; }
+  .hb-progress { grid-column: 1; align-items: stretch; flex-direction: column; gap: 6px; }
+  .hb-bar { flex: none; }
+  .hb-today-foot { grid-row: 2; gap: 4px; }
+  .hb-today .pk-btn { min-height: 44px; padding: 0 10px; font-size: 13px; gap: 5px; }
+  .hb-today .pk-icon-btn { width: 40px; height: 44px; }
+  .hb-count { font-size: 14px; }
 }
-.hb-card.done { border-color: color-mix(in srgb, var(--hc) 38%, var(--line)); }
+@container habits (max-width: 420px) {
+  .hb-today-line:has(.hb-today-back) .hb-today-title { flex-basis: 100%; }
+  .hb-today-back { margin-right: auto; }
+  .hb-progress { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; }
+  .hb-bar { flex: 1; }
+  .hb-today-foot { grid-column: 1 / -1; grid-row: 3; }
+  .hb-today-foot .pk-icon-btn { margin-right: auto; }
+}
+
+/* One surface, with a consistent right edge for the checks. */
+.hb-list { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.hb-card { position: relative; min-width: 0; padding: 12px 18px 12px 4px; }
+.hb-card + .hb-card { border-top: 1px solid var(--line); }
+.hb-list > .hb-card:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .hb-card.dragging { opacity: 0.45; }
-.hb-card.drop-target { border-color: var(--accent); box-shadow: 0 -2px 0 var(--accent); }
-.hb-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hb-card.drop-target { box-shadow: inset 0 2px 0 var(--accent); }
+.hb-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
 /* The drag handle shows on hover and focus, so a resting card reads as the app's. */
 .hb-drag {
@@ -57,16 +76,20 @@
 }
 .hb-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hb-head { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.hb-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hb-title { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .hb-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--hc, var(--accent)); flex: none; }
-.hb-name { font-size: 16px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hb-title .hb-dot { margin-top: 6px; }
+.hb-title .hb-when, .hb-title .hb-chev { margin-top: 4px; }
+.hb-name { font-size: 16px; line-height: 1.35; font-weight: 600; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
 .hb-when { color: var(--muted); display: inline-flex; flex: none; }
+.hb-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-left: 18px; }
+.hb-meta:empty { display: none; }
 .hb-streak {
-  display: inline-flex; align-items: center; gap: 3px; flex: none;
-  padding: 1px 7px; border-radius: 999px; border: 1px solid transparent;
-  font-size: 12px; font-weight: 700; color: var(--amber); font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 13px; font-weight: 600; color: var(--amber); font-variant-numeric: tabular-nums;
 }
-.hb-streak.proud { background: color-mix(in srgb, var(--amber) 14%, transparent); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.hb-streak.proud { font-weight: 700; }
+
 /* A friend a habit is shared with (habits/shares.ts): lit once they are done for the day. */
 .hb-friend {
   display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 9em;
@@ -88,32 +111,58 @@
 .hb-share-meta { font-size: 12px; color: var(--muted); }
 .hb-share-add { display: flex; gap: 8px; align-items: center; }
 .hb-share-add input { flex: 1; min-width: 0; }
-.hb-of { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.hb-of { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hb-card.done > .hb-row .hb-of { color: var(--text); }
 .hb-chev { margin-left: auto; color: var(--muted); display: inline-flex; flex: none; padding-left: 4px; transition: transform 0.18s; }
 .hb-chev.up { transform: rotate(180deg); }
-.hb-sub { font-size: 13px; color: var(--muted); margin-left: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hb-sub { font-size: 13px; color: var(--muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hb-friend-note { margin-left: 18px; }
 .hb-friend-note b { font-weight: 600; color: var(--text); }
 
-.hb-strip { display: flex; gap: 5px; margin-left: 18px; }
+.hb-strip { display: flex; gap: 6px; margin-left: 18px; }
 .hb-strip-day { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .hb-strip-dot {
   width: 14px; height: 14px; border-radius: 4px; background: var(--bg-3); box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid color-mix(in srgb, var(--muted) 60%, var(--bg-3));
 }
 .hb-strip-dot.on { border-color: transparent; }
 .hb-strip-dot.skipped { border-style: dashed; border-color: var(--muted); }
 .hb-strip-day.last .hb-strip-dot { border-color: color-mix(in srgb, var(--hc) 50%, var(--text)); }
 .hb-strip-day.last .hb-strip-dot.on { border-color: var(--text); }
-.hb-strip-letter { font-size: 10px; line-height: 12px; color: var(--muted); }
+.hb-strip-letter { font-size: 12px; line-height: 14px; color: var(--muted); }
 .hb-strip-day.last .hb-strip-letter { color: var(--text); font-weight: 600; }
 
-/* Wide: the strip moves beside the name instead of under it. */
-@media (min-width: 760px) {
+.hb-controls { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; flex: none; max-width: 100%; }
+.hb-controls .habit-metric-input { max-width: 100%; flex-wrap: wrap; align-items: center; gap: 5px; }
+.hb-controls .habit-metric-input input { width: 62px; height: 40px; font-size: 16px; }
+.hb-controls .habit-metric-input small { display: inline; font-size: 13px; overflow-wrap: anywhere; }
+.hb-controls .habit-count small, .hb-history .habit-quota-num { font-size: 13px; }
+
+/* Reserve the same column for the week even when one habit has a stepper or a metric. */
+@container habits (min-width: 690px) {
+  .hb-list { --hb-controls: 112px; }
+  .hb-list:has(.habit-metric-input, .hb-stepper, .habit-linked-pair) { --hb-controls: 228px; }
+  .hb-controls { min-width: var(--hb-controls); max-width: 340px; }
   .hb-main { grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; }
   .hb-main .hb-strip { margin-left: 0; align-self: center; }
 }
+@container habits (min-width: 820px) {
+  .hb-list:has(.habit-metric-input ~ .hb-stepper) { --hb-controls: 300px; }
+}
 
-.hb-controls { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+@container habits (width < 690px) {
+  .hb-card { padding-right: 12px; }
+  .hb-row { flex-wrap: wrap; }
+  .hb-main { flex-basis: 144px; }
+  .hb-controls { margin-left: auto; }
+  .hb-controls .habit-metric-input input { height: 44px; }
+  .hb-controls .hb-note { width: 44px; height: 44px; }
+  .hb-controls:has(.habit-metric-input, .hb-stepper, .habit-linked-pair) { width: 100%; }
+  .hb-row .hb-strip { gap: 5px; }
+  .hb-row .hb-strip-day { flex-shrink: 1; min-width: 0; }
+  .hb-row .hb-strip-dot { max-width: 100%; }
+}
+
 .hb-note {
   width: 36px; height: 40px; flex: none; padding: 0; border: 0; background: none; border-radius: 8px;
   color: var(--muted); cursor: pointer; display: inline-grid; place-items: center;
@@ -122,57 +171,57 @@
 .hb-note.has-note { color: var(--accent); }
 .hb-note:focus-visible { outline: 2px solid var(--accent); }
 
-/* The big check, at the app's size: a ring in the habit's colour until it is done. */
-.hb-card .habit-check { width: 50px; height: 50px; border-width: 2.5px; border-color: color-mix(in srgb, var(--habit-color) 45%, var(--line)); background-color: var(--bg); }
+/* Period progress travels around the edge. Only a log on this day earns a tick. */
+.hb-card .habit-check {
+  width: 48px; height: 48px; border: 2px solid color-mix(in srgb, var(--habit-color) 80%, var(--line));
+  background-color: var(--bg); color: #0f1115;
+}
 .hb-card .habit-check.on { border-color: var(--habit-color); background-color: var(--habit-color); }
-.hb-card .habit-check.pie { border-color: color-mix(in srgb, var(--habit-color) 45%, var(--line)); }
-.hb-card .habit-check.pie.full { border-color: var(--habit-color); }
-.hb-card .habit-check:hover:not(:disabled) { border-color: var(--habit-color); }
-.hb-card .habit-check svg { width: 24px; height: 24px; }
+.hb-card .habit-check.pie:not(.on.full) {
+  background:
+    radial-gradient(closest-side, var(--bg) calc(100% - 4px), transparent calc(100% - 3px)),
+    conic-gradient(var(--habit-color) var(--habit-pie), var(--bg) 0);
+  color: var(--text);
+}
+.hb-card .habit-check.pie:not(.full) { border-color: color-mix(in srgb, var(--habit-color) 80%, var(--line)); }
+.hb-card button.habit-check:hover:not(:disabled) { border-color: var(--habit-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--habit-color) 18%, transparent); }
+.hb-card .habit-check svg { width: 24px; height: 24px; stroke-width: 2.5; }
 .hb-card .habit-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hb-stepper .habit-step { width: 40px; height: 40px; }
+.hb-stepper .habit-step { width: 44px; height: 44px; }
 
-/* ---- a group: its sub-habits sit inside its card ---- */
-.hb-card.group { padding-bottom: 8px; }
+/* A group keeps its own gutter, with all controls aligned to the parent. */
+.hb-card.group { padding-bottom: 6px; }
 .hb-subs {
-  display: flex; flex-direction: column;
-  margin: 10px 0 2px 34px;
-  border-left: 2px solid color-mix(in srgb, var(--hc) 35%, var(--line));
+  margin: 10px 0 2px 32px;
+  border-left: 2px solid color-mix(in srgb, var(--hc) 50%, var(--line));
 }
-.hb-card.nested {
-  background: none; border: 0; border-radius: 0; padding: 6px 0 6px 0;
-}
-.hb-card.nested + .hb-card.nested { border-top: 1px solid var(--line); }
-.hb-card.nested.done { border-color: var(--line); }
+.hb-card.nested { padding: 9px 0; }
 .hb-card.nested .hb-name { font-size: 15px; font-weight: 500; }
-.hb-card.nested .habit-check { width: 42px; height: 42px; }
-.hb-card.nested .habit-check svg { width: 20px; height: 20px; }
-.hb-card.nested .hb-strip-dot { width: 12px; height: 12px; border-radius: 3px; }
 .hb-card.nested .hb-history { margin-right: 0; }
-.hb-card.nested.drop-target { box-shadow: 0 -2px 0 var(--accent); }
 @media (hover: none) { .hb-card.nested { padding-left: 10px; } }
-@media (max-width: 720px) { .hb-subs { margin-left: 4px; } }
+@container habits (width < 690px) { .hb-subs { margin-left: 4px; } }
 
 /* ---- a card's history, opened ---- */
 .hb-history { margin: 14px 2px 2px 28px; padding-top: 14px; border-top: 1px solid var(--line); }
-@media (hover: none) { .hb-history { margin-left: 0; } }
+@container habits (width < 690px) { .hb-history { margin-left: 0; } }
 .hb-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; max-width: 520px; }
-.hb-stat { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hb-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hb-stat + .hb-stat { border-left: 1px solid var(--line); padding-left: 12px; }
 .hb-stat-n { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.15; }
 .hb-stat-n.hot { color: var(--amber); }
-.hb-stat-l { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hb-stat-l { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .hb-quota-line { margin-bottom: 10px; }
 .hb-hint { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
 .hb-history-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 
 /* A friend's history on a shared habit, under the owner's own (FriendHistory). */
 .hb-friend-hist { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); }
-.hb-friend-hist-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--hc, var(--accent)); }
+.hb-friend-hist-head { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--hc, var(--accent)); }
 .hb-friend-hist-head strong { font-size: 14px; color: var(--text); }
 .hb-friend-hist-seen { font-size: 12px; color: var(--muted); }
 .hb-friend-stats { margin-bottom: 10px; }
 .hb-stat-of { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 1px; }
-.hb-friend-grid { --hab-cell: 18px; width: max-content; }
+.hb-friend-grid { --hab-cell: 18px; width: max-content; max-width: 100%; overflow-x: auto; padding: 2px; }
 .hb-friend-grid .habit-cell.picked { box-shadow: 0 0 0 2px var(--text); }
 .hb-friend-day { margin: 8px 0 0; font-size: 13px; color: var(--text); }
 .hb-friend-notes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; max-width: 520px; }
@@ -208,17 +257,5 @@
 .habit-group-note > span { flex: 1; min-width: 200px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hb-seg > span, .hb-chev, .hb-card { transition: none; }
-}
-
-/* Wide: every card's controls take the same width, so the week strips line up down the page. */
-@media (min-width: 760px) {
-  .hb-controls { min-width: 178px; justify-content: flex-end; }
-}
-
-
-
-/* A phone: a name may take two lines rather than lose the words that say what it is. */
-@media (max-width: 720px) {
-  .hb-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+  .hb-seg > span, .hb-chev { transition: none; }
 }

@@ -38,7 +38,7 @@ import { ProjectIcon } from './ThreadIcon'
 import { TI } from './ui'
 import { IconAlarmOff, IconCheck, IconChecklist, IconChevronDown, IconChevronUp, IconTable, IconUser, IconZzz } from './icons'
 
-const MUTED = 'rgba(138, 145, 163, 0.8)'
+const MUTED = colors.muted
 const WORKING = '#8ec5ff'
 const SECTION_TONE: Partial<Record<TaskSectionId, string>> = { overdue: '#ff9aac', today: '#f3c969' }
 
@@ -107,6 +107,7 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
   ]
   const row = (
     <View style={[st.task, selected ? st.on : st.off]}>
+      {selected && <View style={st.activeBar} pointerEvents="none" />}
       <CheckCircle
         look="todo" checked={ticked} onPress={done}
         label={sheet ? `Mark ${task.title} done for you` : `Mark ${task.title} done`}
@@ -128,11 +129,11 @@ function TaskRow({ task, d, head = false }: { task: WorkTask; d: DrawerTasks; he
         </View>
         <View style={st.line}>
           {folder ? <ProjectIcon p={folder} size={11} color={MUTED} /> : <TI icon={IconUser} size={11} color={MUTED} />}
-          <T size={12} color={MUTED} numberOfLines={1} style={{ flexShrink: 1 }}>{folder?.name || PERSONAL}</T>
-          {chats?.length && !head ? <T size={12} color={MUTED} style={{ flexShrink: 0 }}>· {chats.length} chat{chats.length === 1 ? '' : 's'}</T> : null}
+          <T size={13} color={MUTED} numberOfLines={1} style={{ flexShrink: 1 }}>{folder?.name || PERSONAL}</T>
+          {chats?.length && !head ? <T size={13} color={MUTED} style={{ flexShrink: 0 }}>· {chats.length} chat{chats.length === 1 ? '' : 's'}</T> : null}
         </View>
       </Press>
-      {due ? <T size={12} weight={due.strong ? 600 : 400} color={due.color} style={st.due}>{due.text}</T> : null}
+      {due ? <T size={13} weight={due.strong ? 600 : 400} color={due.color} style={st.due}>{due.text}</T> : null}
     </View>
   )
   return (
@@ -228,8 +229,8 @@ export function NextTasks({ d, skip }: { d: DrawerTasks; skip: ReadonlySet<strin
         return (
           <View key={s.id}>
             <Press style={st.head} onPress={() => toggle(s.id)} accessibilityRole="button" accessibilityState={{ expanded: !shut }} accessibilityLabel={`${s.label}, ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}>
-              <T size={12.5} weight={600} color={tone}>{s.label}</T>
-              <T size={12} color={MUTED} style={{ fontVariant: ['tabular-nums'] }}>{tasks.length}</T>
+              <T size={13.5} weight={600} color={tone}>{s.label}</T>
+              <T size={13} color={MUTED} style={{ fontVariant: ['tabular-nums'] }}>{tasks.length}</T>
               <View style={st.rule} />
               <TI icon={shut ? IconChevronDown : IconChevronUp} size={13} color={MUTED} />
             </Press>
@@ -242,8 +243,8 @@ export function NextTasks({ d, skip }: { d: DrawerTasks; skip: ReadonlySet<strin
         <View>
           <Press style={st.head} onPress={() => { tap(); setSnoozedOpen((v) => !v) }} accessibilityRole="button" accessibilityState={{ expanded: snoozedOpen }} accessibilityLabel={`Snoozed sheet rows, ${d.snoozed.length}`}>
             <TI icon={IconZzz} size={13} color={MUTED} />
-            <T size={12.5} weight={600} color={MUTED}>Snoozed sheet rows</T>
-            <T size={12} color={MUTED} style={{ fontVariant: ['tabular-nums'] }}>{d.snoozed.length}</T>
+            <T size={13.5} weight={600} color={MUTED}>Snoozed sheet rows</T>
+            <T size={13} color={MUTED} style={{ fontVariant: ['tabular-nums'] }}>{d.snoozed.length}</T>
             <View style={st.rule} />
             <TI icon={snoozedOpen ? IconChevronUp : IconChevronDown} size={13} color={MUTED} />
           </Press>
@@ -254,7 +255,7 @@ export function NextTasks({ d, skip }: { d: DrawerTasks; skip: ReadonlySet<strin
                 <View style={st.snoozedGlyph}><TI icon={IconZzz} size={15} color={MUTED} /></View>
                 <Press style={st.main} onPress={() => { tap(); openTask(t.ref) }} accessibilityRole="button" accessibilityHint="Opens the task">
                   <T size={14.5} numberOfLines={1} color={textAlpha(80)}>{t.title}</T>
-                  {wake ? <T size={12} color={MUTED}>Back {wakeLabel(new Date(wake), now)}</T> : null}
+                  {wake ? <T size={13} color={MUTED}>Back {wakeLabel(new Date(wake), now)}</T> : null}
                 </Press>
                 <Press style={st.wake} onPress={() => { tap(); void snooze(t.ref, null) }} accessibilityRole="button" accessibilityLabel={`Wake ${t.title} now`}>
                   <TI icon={IconAlarmOff} size={17} color={colors.accent} />
@@ -280,7 +281,7 @@ export function OrderSwitch({ value, onChange, due }: { value: 'recent' | 'task'
         accessibilityState={{ checked: on }}
         accessibilityLabel={id === 'task' && due ? `${label}, ${due} due today or overdue` : label}
       >
-        <T size={13} weight={500} color={on ? colors.text : colors.muted}>{label}</T>
+        <T size={14} weight={on ? 600 : 500} color={on ? colors.text : colors.muted} style={{ flexShrink: 1 }}>{label}</T>
         {id === 'task' && due ? <View style={st.badge}><T size={10.5} weight={600} color={colors.amber} style={{ fontVariant: ['tabular-nums'] }}>{due}</T></View> : null}
       </Press>
     )
@@ -295,7 +296,8 @@ export function OrderSwitch({ value, onChange, due }: { value: 'recent' | 'task'
 
 const st = StyleSheet.create({
   task: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingRight: 10, borderRadius: 10 },
-  on: { backgroundColor: 'rgba(91, 140, 255, 0.16)' },
+  on: { backgroundColor: colors.drawerOn },
+  activeBar: { position: 'absolute', left: 0, top: 11, bottom: 11, width: 3, borderRadius: 2, backgroundColor: colors.accent },
   // Opaque, so the actions stay hidden until the row slides off them.
   off: { backgroundColor: colors.bg2 },
   main: { flex: 1, minWidth: 0, gap: 2, paddingVertical: 6, paddingRight: 6 },
@@ -317,8 +319,8 @@ const st = StyleSheet.create({
   swipeTall: { alignSelf: 'stretch' },
   swipeFill: { flex: 1 },
   menuTall: { alignSelf: 'stretch' },
-  segs: { flexDirection: 'row', gap: 2, padding: 3, marginHorizontal: 4, marginBottom: 2, borderRadius: 11, backgroundColor: 'rgba(255, 255, 255, 0.05)' },
+  segs: { flexDirection: 'row', gap: 2, padding: 3, marginHorizontal: 4, marginBottom: 2, borderRadius: 11, backgroundColor: colors.bg },
   seg: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 34, borderRadius: 8 },
-  segOn: { backgroundColor: colors.bg3 },
-  badge: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(239, 199, 101, 0.2)' },
+  segOn: { backgroundColor: colors.drawerOn },
+  badge: { minWidth: 18, minHeight: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(239, 199, 101, 0.2)' },
 })

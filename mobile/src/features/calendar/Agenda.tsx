@@ -1,12 +1,12 @@
 // Agenda (.cal-agenda): two weeks as a list, and the view the phone opens on.
 // Each day is a heading (Today, Tomorrow, then weekdays) over one card of rows:
-// the time on the left in the event's account colour, the title and place on the
+// the time and account colour on the left, the title and place on the
 // right. Today and tomorrow always show, even when empty; today's finished events
 // dim and a red line marks now; a day away carries its span's name as it does on
 // the web. The foot steps to the next two weeks.
 import React, { useEffect, useMemo, useState } from 'react'
 import { AppState, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
-import { alpha, colors } from '../../theme'
+import { colors } from '../../theme'
 import { T } from '../../ui/Text'
 import { Btn, Press } from '../../ui/kit'
 import { ChevronRightIcon } from '../../lib/icons'
@@ -60,15 +60,17 @@ export default function Agenda({ range, away, events, onSelectEvent, refreshing,
         <View key={day.key} style={{ marginBottom: 18 }}>
           <View style={st.dayH} accessibilityRole="header">
             <T size={16} weight={600} color={day.today ? colors.accent : colors.text}>{day.heading}</T>
-            <T size={13} muted>{day.date.toLocaleDateString([], { month: 'short', day: 'numeric' })}</T>
+            <T size={14} muted>{day.date.toLocaleDateString([], { month: 'short', day: 'numeric' })}</T>
             {day.away ? (
-              <View style={st.away}>
-                <T size={12} weight={600} color={colors.away} numberOfLines={1}>Away · {day.away.label}</T>
-              </View>
+              <T size={13} weight={500} color={colors.away} style={st.away}>Away · {day.away.label}</T>
             ) : null}
           </View>
           {day.events.length ? (
-            <View style={st.card}>
+            <View style={[
+              st.card,
+              day.nowAt === 0 && { paddingTop: 6 },
+              day.nowAt === day.events.length && { paddingBottom: 6 },
+            ]}>
               {day.events.map((item, i) => (
                 <React.Fragment key={item.ev.id}>
                   {day.nowAt === i ? <NowLine now={now} /> : null}
@@ -97,21 +99,21 @@ function EventRow({ item, last, onPress }: { item: AgendaEvent; last: boolean; o
   return (
     <Press
       onPress={onPress}
-      style={[st.event, !last && st.rule, past && { opacity: 0.5 }]}
+      style={[st.event, !last && st.rule]}
       accessibilityRole="button"
       accessibilityLabel={`${ev.title}, ${start ? `${time}${end ? ` to ${fmtTime(end)}` : ''}` : 'all day'}${ev.location ? `, ${ev.location}` : ''}${ongoing && !ev.allDay ? ', happening now' : ''}`}
     >
       <View style={st.time}>
-        <T size={14} weight={600} style={{ fontVariant: ['tabular-nums'] }}>{time}</T>
-        {end ? <T size={12} muted style={{ fontVariant: ['tabular-nums'] }}>{fmtTime(end)}</T> : null}
+        <T size={14} weight={600} muted={past} style={{ fontVariant: ['tabular-nums'] }}>{time}</T>
+        {end ? <T size={13} muted style={{ fontVariant: ['tabular-nums'] }}>{fmtTime(end)}</T> : null}
       </View>
       <View style={[st.bar, { backgroundColor: acctColor(ev) }]} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <T size={15} weight={500} numberOfLines={2}>{ev.title}</T>
+        <T size={15} weight={past ? 500 : 600} muted={past} numberOfLines={2}>{ev.title}</T>
         {ev.location ? <T size={13} muted numberOfLines={1}>{ev.location}</T> : null}
       </View>
       {ongoing && !ev.allDay ? (
-        <View style={st.nowTag}><T size={11} weight={700} color={colors.red}>Now</T></View>
+        <T size={13} weight={600} color={colors.red}>Now</T>
       ) : null}
     </Press>
   )
@@ -121,21 +123,19 @@ function NowLine({ now }: { now: Date }) {
   return (
     <View style={st.nowLine} accessible accessibilityLabel={`Now, ${fmtTime(now)}`}>
       <View style={st.nowDot} />
-      <View style={{ flex: 1, height: 2, backgroundColor: colors.red }} />
     </View>
   )
 }
 
 const st = StyleSheet.create({
-  dayH: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 8 },
-  away: { marginLeft: 'auto', flexShrink: 1, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: alpha(colors.away, 0.16) },
-  card: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 12, overflow: 'hidden' },
-  event: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, paddingHorizontal: 14 },
+  dayH: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, rowGap: 2, marginBottom: 8 },
+  away: { flexShrink: 1 },
+  card: { backgroundColor: colors.bg2, borderRadius: 12, overflow: 'hidden' },
+  event: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingVertical: 10, paddingHorizontal: 12 },
   rule: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  time: { width: 70 },
+  time: { minWidth: 70, alignItems: 'flex-end' },
   bar: { width: 3, alignSelf: 'stretch', borderRadius: 3 },
-  nowTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: alpha(colors.red, 0.14) },
-  nowLine: { flexDirection: 'row', alignItems: 'center', marginVertical: -1, zIndex: 2 },
-  nowDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.red, marginLeft: -2 },
-  free: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.line, borderStyle: 'dashed' },
+  nowLine: { height: 2, backgroundColor: colors.red, marginVertical: -1, marginHorizontal: 12, zIndex: 2 },
+  nowDot: { position: 'absolute', top: -3, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.red },
+  free: { paddingVertical: 4 },
 })

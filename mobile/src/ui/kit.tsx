@@ -12,12 +12,16 @@ import { T } from './Text'
 import { tap } from './haptics'
 
 /** A Pressable that dims when held, the native stand-in for :hover/:active. */
-export function Press({ style, haptic, onPress, ...rest }: PressableProps & { style?: StyleProp<ViewStyle>; haptic?: boolean }) {
+export function Press({ style, haptic, onPress, pressedOpacity = 0.6, ...rest }: PressableProps & {
+  style?: StyleProp<ViewStyle>
+  haptic?: boolean
+  pressedOpacity?: number
+}) {
   return (
     <Pressable
       {...rest}
       onPress={(e) => { if (haptic) tap(); onPress?.(e) }}
-      style={({ pressed }) => [style, pressed && !rest.disabled ? { opacity: 0.6 } : null, rest.disabled ? { opacity: 0.45 } : null]}
+      style={({ pressed }) => [style, pressed && !rest.disabled ? { opacity: pressedOpacity } : null, rest.disabled ? { opacity: 0.45 } : null]}
     />
   )
 }
@@ -36,16 +40,19 @@ export function Btn({ title, icon, kind = 'default', compact, onPress, disabled,
   style?: StyleProp<ViewStyle>
   children?: React.ReactNode
 }) {
-  const fg = kind === 'primary' ? colors.white : kind === 'danger' ? '#f0879e' : colors.text
+  const fg = kind === 'primary' ? colors.onAccent : kind === 'danger' ? '#f0879e' : colors.text
   return (
     <Press
       haptic
       onPress={onPress}
+      pressedOpacity={kind === 'primary' ? 0.9 : undefined}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       disabled={disabled || loading}
       style={[s.btn, compact && s.btnCompact, kindStyle[kind], style]}
     >
       {loading ? <ActivityIndicator size="small" color={fg} /> : icon ? <Hi icon={icon} size={compact ? 14 : 16} color={fg} /> : null}
-      {title ? <T size={compact ? 12 : 14} weight={kind === 'primary' ? 600 : 500} color={fg}>{title}</T> : null}
+      {title ? <T size={compact ? 13 : 14} style={{ flexShrink: 1 }} weight={kind === 'primary' ? 600 : 500} color={fg}>{title}</T> : null}
       {children}
     </Press>
   )
@@ -56,7 +63,7 @@ const kindStyle: Record<BtnKind, ViewStyle> = {
   primary: { backgroundColor: colors.accent, borderColor: colors.accent },
   danger: { borderColor: alpha(colors.red, 0.34) },
   ghost: { backgroundColor: 'transparent', borderColor: 'transparent' },
-  on: { borderColor: colors.accent, backgroundColor: '#25345a' },
+  on: { borderColor: colors.accent, backgroundColor: alpha(colors.accent, 0.16) },
 }
 
 /** A square icon-only button (.sh-icon / .btn with only a glyph). */
@@ -113,9 +120,15 @@ export function Chip({ label, icon, active, onPress, style, color }: {
 }) {
   const fg = active ? colors.text : color || colors.muted
   return (
-    <Press haptic={!!onPress} onPress={onPress} disabled={!onPress && false} style={[s.chip, active && s.chipOn, style]}>
+    <Press
+      haptic={!!onPress}
+      onPress={onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityState={onPress ? { selected: !!active } : undefined}
+      style={[s.chip, active && s.chipOn, style]}
+    >
       {icon ? <Hi icon={icon} size={14} color={fg} /> : null}
-      <T size={13} color={fg}>{label}</T>
+      <T size={13} weight={active ? 600 : 400} color={fg}>{label}</T>
     </Press>
   )
 }
@@ -132,16 +145,20 @@ export function Segmented<V extends string>({ options, value, onChange, accent, 
 }) {
   const body = options.map((o) => {
     const on = o.value === value
+    const fg = on ? (accent ? colors.onAccent : colors.text) : colors.muted
     return (
       <Press
         key={o.value}
+        accessibilityRole="button"
+        accessibilityState={{ selected: on }}
+        pressedOpacity={accent && on ? 0.9 : undefined}
         haptic
         onPress={() => onChange(o.value)}
         style={[s.seg, !scroll && { flex: 1 }, on && { backgroundColor: accent ? colors.accent : colors.bg3 }]}
       >
-        <T size={14} weight={on ? 500 : 400} color={on ? (accent ? colors.white : colors.text) : colors.muted} numberOfLines={1}>
+        <T size={14} weight={on ? 600 : 400} color={fg} numberOfLines={1}>
           {o.label}
-          {o.count !== undefined ? <T size={12} color={on ? colors.text : colors.muted}>{` ${o.count}`}</T> : null}
+          {o.count !== undefined ? <T size={13} color={fg} style={{ fontVariant: ['tabular-nums'] }}>{` ${o.count}`}</T> : null}
         </T>
       </Press>
     )
@@ -158,8 +175,9 @@ export function Segmented<V extends string>({ options, value, onChange, accent, 
 
 /** A text field in the dashboard's input style. */
 export const Input = React.forwardRef<TextInput, TextInputProps & { icon?: IconType }>(function Input({ style, icon, ...rest }, ref) {
+  const [focused, setFocused] = React.useState(false)
   return (
-    <View style={[s.input, style as any]}>
+    <View style={[s.input, style as any, focused && { borderColor: colors.accent }]}>
       {icon ? <Hi icon={icon} size={18} color={colors.muted} /> : null}
       <TextInput
         ref={ref}
@@ -167,6 +185,8 @@ export const Input = React.forwardRef<TextInput, TextInputProps & { icon?: IconT
         selectionColor={colors.accent}
         keyboardAppearance="dark"
         {...rest}
+        onFocus={(event) => { setFocused(true); rest.onFocus?.(event) }}
+        onBlur={(event) => { setFocused(false); rest.onBlur?.(event) }}
         style={{ flex: 1, color: colors.text, fontSize: 16, fontFamily: fonts[400], paddingVertical: 0 }}
       />
     </View>
@@ -213,7 +233,7 @@ export function Badge({ count }: { count?: number | null }) {
   if (!count) return null
   return (
     <View style={s.badge}>
-      <T size={10} weight={700} color={colors.white} lineHeight={16}>{count > 99 ? '99+' : String(count)}</T>
+      <T size={11} weight={700} color={colors.onAccent} lineHeight={16}>{count > 99 ? '99+' : String(count)}</T>
     </View>
   )
 }
@@ -248,7 +268,7 @@ export const s = StyleSheet.create({
     paddingVertical: 7, paddingHorizontal: 12, borderRadius: radius.pill,
     borderWidth: 1, borderColor: colors.line, backgroundColor: 'transparent',
   },
-  chipOn: { backgroundColor: colors.bg3, borderColor: '#3a4152' },
+  chipOn: { backgroundColor: alpha(colors.accent, 0.14), borderColor: colors.accent },
   segWrap: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 4, flexGrow: 0 },
   seg: { paddingVertical: 9, paddingHorizontal: 12, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   input: {
@@ -257,5 +277,5 @@ export const s = StyleSheet.create({
     paddingHorizontal: 14, minHeight: 46,
   },
   dot: { position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent },
-  badge: { minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 999, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  badge: { minWidth: 16, minHeight: 16, paddingHorizontal: 4, borderRadius: 999, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
 })

@@ -86,15 +86,15 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
 
   const marks: React.ReactNode[] = [
     <View key="source" style={st.mark}>
-      <T size={12.5} lineHeight={17} color={SHEET_GREEN} numberOfLines={1}>{source}</T>
+      <T size={13} lineHeight={17} color={SHEET_GREEN} numberOfLines={1}>{source}</T>
     </View>,
   ]
-  if (done) marks.push(<T key="done" size={12.5} lineHeight={17} muted>Done for you</T>)
+  if (done) marks.push(<T key="done" size={13} lineHeight={17} muted>Done for you</T>)
   if (folder) {
     marks.push(
-      <View key="folder" style={[st.mark, { maxWidth: 200 }]}>
+      <View key="folder" style={st.mark}>
         <ProjectIcon p={folder.project} size={13} />
-        <T size={12.5} lineHeight={17} color="#b0b6c4" numberOfLines={1} style={{ flexShrink: 1 }}>{folder.label}</T>
+        <T size={13} lineHeight={17} color="#b0b6c4" numberOfLines={1} style={{ flexShrink: 1 }}>{folder.label}</T>
       </View>,
     )
   }
@@ -103,7 +103,7 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
     marks.push(
       <View key="due" style={st.mark}>
         <Hi icon={CalendarDaysIcon} size={13} color={dueColor} />
-        <T size={12.5} lineHeight={17} weight={tone === 'overdue' || tone === 'today' ? 600 : 400} color={dueColor}>{text}</T>
+        <T size={13} lineHeight={17} weight={tone === 'overdue' || tone === 'today' ? 600 : 400} color={dueColor}>{text}</T>
       </View>,
     )
   }
@@ -111,7 +111,7 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
     marks.push(
       <View key="priority" style={st.mark}>
         <Hi icon={FlagIcon} size={13} color={sheetPriorityColor(item.priority)} strokeWidth={2} />
-        <T size={12.5} lineHeight={17} weight={item.priority === 3 ? 400 : 600} color={sheetPriorityColor(item.priority)}>{SHEET_PRIORITY_WORD[item.priority]}</T>
+        <T size={13} lineHeight={17} weight={item.priority === 3 ? 400 : 600} color={sheetPriorityColor(item.priority)}>{SHEET_PRIORITY_WORD[item.priority]}</T>
       </View>,
     )
   }
@@ -176,7 +176,7 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
         accessibilityActions={a11yActions}
         onAccessibilityAction={({ nativeEvent }) => a11yAction(nativeEvent.actionName)}
       >
-        <T size={15} lineHeight={20} weight={500} color={done ? colors.muted : colors.text} style={done ? st.struck : undefined}>{item.title}</T>
+        <T size={15} lineHeight={20} weight={600} color={done ? colors.muted : colors.text} style={done ? st.struck : undefined}>{item.title}</T>
         <View style={st.marks}>{marks}</View>
       </Press>
       {canMark ? (
@@ -262,18 +262,18 @@ export default function SheetCard({ item, source, now, dueSection, dim, folder, 
 
 const st = StyleSheet.create({
   card: {
-    flexDirection: 'row', alignItems: 'flex-start', minHeight: 56, paddingLeft: 4,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.bg2,
+    flexDirection: 'row', alignItems: 'flex-start', minHeight: 48, paddingLeft: 2,
+    borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.bg2,
   },
-  lead: { width: 44, height: 44, marginTop: 6, alignItems: 'center', justifyContent: 'center' },
+  lead: { width: 44, height: 44, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
   // The same 24 pt footprint as a task's ring, square, so it never reads as something everyone sees ticked.
   badge: { width: 24, height: 24, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: '#3fb95018' },
   badgeDone: { backgroundColor: colors.green },
-  body: { flex: 1, minWidth: 0, gap: 3, paddingTop: 15, paddingBottom: 13, paddingLeft: 2 },
+  body: { flex: 1, minWidth: 0, gap: 3, paddingTop: 13, paddingBottom: 12, paddingLeft: 2 },
   struck: { textDecorationLine: 'line-through' },
   marks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 3, marginTop: 2 },
   mark: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
-  more: { width: 44, height: 44, marginTop: 6, alignItems: 'center', justifyContent: 'center' },
+  more: { width: 44, height: 44, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
   swipeLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, borderRadius: 12, marginRight: -12 },
   swipeRight: { flexDirection: 'row', gap: 6, paddingLeft: 8 },
   swipeBtn: { width: 72, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 12 },

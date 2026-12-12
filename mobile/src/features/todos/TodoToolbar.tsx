@@ -140,13 +140,13 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
         />
         <MenuView title="Filter tasks" actions={filterActions} themeVariant="dark" onPressAction={({ nativeEvent }) => pressFilter(nativeEvent.event)}>
           <View style={[st.tool, active.length ? st.toolOn : null]} accessibilityRole="button" accessibilityLabel="Filter">
-            <Hi icon={AdjustmentsHorizontalIcon} size={17} color={active.length ? colors.text : colors.muted} />
+            <Hi icon={AdjustmentsHorizontalIcon} size={20} color={active.length ? colors.text : colors.muted} />
             {active.length ? <View style={st.count}><T size={10} weight={700} lineHeight={13} color="#0b0d12">{active.length}</T></View> : null}
           </View>
         </MenuView>
         <MenuView title="Tasks" actions={moreActions} themeVariant="dark" onPressAction={({ nativeEvent }) => pressMore(nativeEvent.event)}>
           <View style={[st.tool, bulkMode && st.toolOn]} accessibilityRole="button" accessibilityLabel="More: select, snoozed, archive, recycle bin, retention, all tools" accessibilityState={{ selected: bulkMode }}>
-            <Hi icon={EllipsisHorizontalIcon} size={19} color={bulkMode ? colors.text : colors.muted} />
+            <Hi icon={EllipsisHorizontalIcon} size={21} color={bulkMode ? colors.text : colors.muted} />
           </View>
         </MenuView>
       </View>
@@ -165,7 +165,7 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
                   : chip.id === 'personal' ? <Hi icon={UserIcon} size={13} color={tint} />
                     : chip.id === 'sheet' ? <IconTable size={13} color={tint} strokeWidth={2} /> : null}
                 <T size={13} weight={on ? 600 : 400} color={tint} numberOfLines={1} style={{ maxWidth: 160 }}>{chip.label}</T>
-                {chip.count > 0 ? <T size={12} muted>{chip.count.toLocaleString()}</T> : null}
+                {chip.count > 0 ? <T size={13} color={tint} style={{ fontVariant: ['tabular-nums'] }}>{chip.count.toLocaleString()}</T> : null}
               </Press>
             )
           })}
@@ -190,7 +190,7 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
       {bulkMode ? (
         <View style={st.bulk}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center', paddingHorizontal: 8 }}>
-            <T size={12} weight={600} style={{ marginRight: 2 }}>{`${selectedCount.toLocaleString()} selected`}</T>
+            <T size={13} weight={600} style={{ marginRight: 2, fontVariant: ['tabular-nums'] }}>{`${selectedCount.toLocaleString()} selected`}</T>
             <BulkBtn label="Mark done" disabled={!selectedCount} onPress={() => onBulk('complete')} />
             <BulkBtn label="Set P1" disabled={!selectedCount} onPress={() => onBulk('priority', 4)} />
             <BulkBtn label="Archive done" disabled={!selectedCount} onPress={() => onBulk('archive')} />
@@ -209,7 +209,7 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
 function BulkBtn({ label, onPress, disabled, danger }: { label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) {
   return (
     <Press haptic disabled={disabled} onPress={onPress} style={st.bulkBtn} hitSlop={4} accessibilityRole="button">
-      <T size={12} color={danger ? '#ff7f95' : colors.text}>{label}</T>
+      <T size={13} color={danger ? '#ff7f95' : colors.text}>{label}</T>
     </Press>
   )
 }
@@ -220,25 +220,24 @@ const st = StyleSheet.create({
   search: { flex: 1, minHeight: 44, borderRadius: 8, paddingHorizontal: 10, gap: 7 },
   tool: {
     width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: colors.line, borderRadius: 8, backgroundColor: colors.bg2,
+    borderRadius: 10, backgroundColor: colors.bg2,
   },
-  toolOn: { borderColor: alpha(colors.accent, 0.55), backgroundColor: alpha(colors.accent, 0.12) },
+  toolOn: { backgroundColor: alpha(colors.accent, 0.2) },
   count: {
     position: 'absolute', top: -3, right: -3, minWidth: 17, height: 17, paddingHorizontal: 4, borderRadius: 999,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: '#4d77d9',
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent,
   },
-  scopes: { gap: 6, alignItems: 'center', minHeight: 40 },
+  scopes: { gap: 4, alignItems: 'center', minHeight: 40 },
   scope: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 11,
-    borderWidth: 1, borderColor: colors.line, borderRadius: 999, backgroundColor: colors.bg2,
+    flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 10, borderRadius: 9,
   },
-  scopeOn: { borderColor: alpha(colors.accent, 0.55), backgroundColor: alpha(colors.accent, 0.14) },
+  scopeOn: { backgroundColor: alpha(colors.accent, 0.22) },
   chip: {
     flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 30, paddingHorizontal: 8,
     borderWidth: 1, borderColor: alpha(colors.accent, 0.45), borderRadius: 999, backgroundColor: alpha(colors.accent, 0.12),
   },
   bulk: {
-    paddingVertical: 6, borderWidth: 1, borderColor: alpha(colors.accent, 0.35), borderRadius: 9, backgroundColor: '#172033',
+    paddingVertical: 5, borderRadius: 10, backgroundColor: alpha(colors.accent, 0.15),
   },
-  bulkBtn: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 9, borderWidth: 1, borderColor: colors.line, borderRadius: 7, backgroundColor: colors.bg2 },
+  bulkBtn: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 8, backgroundColor: colors.bg2 },
 })

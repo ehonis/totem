@@ -17,10 +17,11 @@ import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import IconBrandGithub from '@tabler/icons-react-native/dist/esm/icons/IconBrandGithub.mjs'
 import IconRepeat from '@tabler/icons-react-native/dist/esm/icons/IconRepeat.mjs'
+import IconSubtask from '@tabler/icons-react-native/dist/esm/icons/IconSubtask.mjs'
 import IconSunrise from '@tabler/icons-react-native/dist/esm/icons/IconSunrise.mjs'
 import IconSunHigh from '@tabler/icons-react-native/dist/esm/icons/IconSunHigh.mjs'
 import IconMoon from '@tabler/icons-react-native/dist/esm/icons/IconMoon.mjs'
-import { colors } from '../../theme'
+import { alpha, colors } from '../../theme'
 import { T } from '../../ui/Text'
 import { Press } from '../../ui/kit'
 import { showActionTree } from '../../ui/menu'
@@ -44,6 +45,8 @@ import { openUrl } from '../../lib/siblingApps'
 
 export interface TodoCardProps {
   todo: Todo
+  sub?: boolean
+  hasNextSub?: boolean
   onOpen?: (todo: Todo) => void
   onAddNote?: (todo: Todo) => void
   onMove?: (todo: Todo, status: TodoStatus) => unknown
@@ -100,7 +103,7 @@ const WHEN_ICON = { morning: IconSunrise, midday: IconSunHigh, night: IconMoon }
 
 export default function TodoCard({
   todo, onOpen, onAddNote, onMove, onReorder, reorder, onDueDate, onNotDoing, onPriority, onDelete,
-  now = () => new Date(), selected, onSelect, swipeable, dim, dueSection, issue, fresh, folder,
+  now = () => new Date(), selected, onSelect, swipeable, dim, dueSection, issue, fresh, folder, sub, hasNextSub,
 }: TodoCardProps) {
   const link = issueLinkOf(todo)
   const latestNote = todo.notes.reduce<Todo['notes'][number] | null>((latest, item) => (
@@ -128,7 +131,7 @@ export default function TodoCard({
     glow.value = 1
     glow.value = withTiming(0, { duration: reduced ? 0 : 1600 })
   }, [fresh, reduced, glow])
-  const glowStyle = useAnimatedStyle(() => ({ borderColor: glow.value > 0.01 ? `rgba(91, 140, 255, ${0.25 + glow.value * 0.75})` : colors.line }))
+  const glowStyle = useAnimatedStyle(() => ({ borderColor: `rgba(91, 140, 255, ${glow.value})` }))
 
   // A tick is a promise: if the row goes (a search, a filter, a scroll) before its beat ends, the move still goes out.
   useEffect(() => () => {
@@ -242,7 +245,7 @@ export default function TodoCard({
     const body = (
       <View style={st.mark}>
         {WhenIcon ? <WhenIcon size={13} color={dueColor} strokeWidth={2} /> : <Hi icon={CalendarDaysIcon} size={13} color={dueColor} />}
-        <T size={12.5} lineHeight={17} weight={toneNow === 'overdue' || toneNow === 'today' ? 600 : 400} color={dueColor}>{text}</T>
+        <T size={13} lineHeight={17} weight={toneNow === 'overdue' || toneNow === 'today' ? 600 : 400} color={dueColor}>{text}</T>
       </View>
     )
     // A late task's date is its own reschedule button, the web's overdue shortcut.
@@ -256,16 +259,25 @@ export default function TodoCard({
     marks.push(
       <View key="priority" style={st.mark} accessibilityLabel={`${label} priority`}>
         <Hi icon={FlagIcon} size={13} color={PRIORITY_COLOR[label]} strokeWidth={2} />
-        <T size={12.5} lineHeight={17} weight={600} color={PRIORITY_COLOR[label]}>{label}</T>
+        <T size={13} lineHeight={17} weight={600} color={PRIORITY_COLOR[label]}>{label}</T>
       </View>,
     )
   }
-  if (folder) {
+  const parts = todo.subtasks && todo.subtasks.total > 0 ? todo.subtasks : null
+  if (parts) {
+    marks.push(
+      <View key="parts" style={st.mark}>
+        <IconSubtask size={14} color={colors.muted} strokeWidth={2} />
+        <T size={13} lineHeight={17} muted style={{ fontVariant: ['tabular-nums'] }}>{parts.done}/{parts.total}</T>
+      </View>,
+    )
+  }
+  if (folder && !sub) {
     // A project's own icon (or picture); Personal, unfiled, sits back.
     marks.push(
-      <View key="folder" style={[st.mark, st.folder]}>
+      <View key="folder" style={st.mark}>
         {folder.project ? <ProjectIcon p={folder.project} size={13} /> : <Hi icon={UserIcon} size={12} color={colors.muted} />}
-        <T size={12.5} lineHeight={17} color={folder.project ? '#b0b6c4' : colors.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{folder.label}</T>
+        <T size={13} lineHeight={17} color={folder.project ? '#b0b6c4' : colors.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{folder.label}</T>
       </View>,
     )
   }
@@ -274,9 +286,9 @@ export default function TodoCard({
     const body = (
       <View style={st.mark}>
         <IconBrandGithub size={13} color={colors.muted} strokeWidth={2} />
-        <T size={12.5} lineHeight={17} muted>{`#${link.number}`}</T>
+        <T size={13} lineHeight={17} muted>{`#${link.number}`}</T>
         {issue ? <View style={[st.dot, { backgroundColor: ISSUE_COLOR[issue.state] }]} /> : null}
-        {issue?.state === 'closed' ? <T size={12.5} lineHeight={17} color={ISSUE_COLOR.closed}>closed</T> : null}
+        {issue?.state === 'closed' ? <T size={13} lineHeight={17} color={ISSUE_COLOR.closed}>closed</T> : null}
       </View>
     )
     marks.push(!onSelect ? (
@@ -284,13 +296,15 @@ export default function TodoCard({
     ) : <View key="issue">{body}</View>)
   }
   if (todo.recurrence) marks.push(<View key="repeat" style={st.mark} accessibilityLabel="Repeats"><IconRepeat size={13} color={colors.muted} strokeWidth={2} /></View>)
-  for (const tag of todo.tags.slice(0, 2)) marks.push(<T key={`tag-${tag.id}`} size={12.5} lineHeight={17} muted>#{tag.name}</T>)
-  if (notDoing) marks.push(<T key="notdoing" size={12.5} lineHeight={17} muted>Not doing</T>)
+  for (const tag of todo.tags.slice(0, 2)) marks.push(<T key={`tag-${tag.id}`} size={13} lineHeight={17} muted>#{tag.name}</T>)
+  if (notDoing) marks.push(<T key="notdoing" size={13} lineHeight={17} muted>Not doing</T>)
 
   // VoiceOver reads the card as one element, so it hears the marks too, and gets the
   // nested buttons (reschedule, the issue link) as actions on it.
   const spoken = [
     todo.title,
+    sub ? 'sub-task' : null,
+    parts ? `${parts.done} of ${parts.total} sub-tasks done` : null,
     todo.dueDate ? (toneNow === 'overdue' ? `overdue, ${dateLabel(todo.dueDate)}` : `due ${dueText(todo.dueDate, today, todo.status, todo.dueWhen)}`) : null,
     label !== 'P4' ? `${label} priority` : null,
     folder ? `in ${folder.label}` : null,
@@ -315,7 +329,7 @@ export default function TodoCard({
   const lead = onSelect ? (
     <Press haptic onPress={() => onSelect(todo, !selected)} accessibilityRole="checkbox" accessibilityState={{ checked: !!selected }} accessibilityLabel={`Select ${todo.title}`} style={st.lead}>
       <View style={[st.box, selected && { backgroundColor: colors.accent, borderColor: colors.accent }]}>
-        {selected ? <Hi icon={CheckIcon} size={13} color={colors.white} strokeWidth={3} /> : null}
+        {selected ? <Hi icon={CheckIcon} size={14} color="#0f1115" strokeWidth={3} /> : null}
       </View>
     </Press>
   ) : onMove ? (
@@ -331,7 +345,14 @@ export default function TodoCard({
   ) : <View style={st.lead}><CheckCircle look={notDoing ? 'notDoing' : done ? 'done' : 'todo'} checked={done} onPress={() => onOpen?.(todo)} label={todo.title} disabled /></View>
 
   const card = (
-    <Animated.View style={[st.card, fresh && !selected && glowStyle, dim && { opacity: 0.82 }, selected && st.cardSelected, leaveStyle]}>
+    <Animated.View style={[st.card, dim && st.archived, fresh && !selected && glowStyle, selected && st.cardSelected, leaveStyle]}>
+      {selected && <View style={st.selectedBar} pointerEvents="none" />}
+      {sub && (
+        <View style={st.branch} pointerEvents="none">
+          <View style={st.elbow} />
+          {hasNextSub && <View style={st.trunk} />}
+        </View>
+      )}
       {lead}
       {/* The body opens the task (or ticks it while selecting) and long-presses into the actions. */}
       <Press
@@ -345,13 +366,13 @@ export default function TodoCard({
         onAccessibilityAction={({ nativeEvent }) => a11yAction(nativeEvent.actionName)}
         accessibilityHint={onSelect ? undefined : onMove ? 'Opens the task. Hold for actions.' : 'Opens the task.'}
       >
-        <T size={15} lineHeight={20} weight={500} color={struck ? colors.muted : colors.text} style={struck ? st.struck : undefined}>{todo.title}</T>
+        <T size={15} lineHeight={20} weight={600} color={struck ? colors.muted : colors.text} style={struck ? st.struck : undefined}>{todo.title}</T>
         {todo.description ? <T size={13} muted lineHeight={18} numberOfLines={1}>{todo.description}</T> : null}
         {marks.length ? <View style={st.marks}>{marks}</View> : null}
         {latestNote ? (
           <View style={st.mark}>
             <Hi icon={ChatBubbleLeftIcon} size={12} color={colors.muted} />
-            <T size={12.5} lineHeight={17} color="#b0b6c4" numberOfLines={1} style={{ flex: 1 }}>{latestNote.body}</T>
+            <T size={13} lineHeight={17} color="#b0b6c4" numberOfLines={1} style={{ flex: 1 }}>{latestNote.body}</T>
           </View>
         ) : null}
       </Press>
@@ -382,7 +403,7 @@ export default function TodoCard({
   // Dark ink on the bright green: white on it is about 2.4:1.
   const nextLook = next.to === 'done'
     ? { icon: CheckIcon, color: colors.green, ink: SWIPE_DONE_INK }
-    : { icon: ArrowUturnLeftIcon, color: colors.accent, ink: colors.white }
+    : { icon: ArrowUturnLeftIcon, color: colors.accent, ink: '#0f1115' }
   return (
     <ReanimatedSwipeable
       ref={swipe}
@@ -426,19 +447,26 @@ export default function TodoCard({
 
 const st = StyleSheet.create({
   card: {
-    flexDirection: 'row', alignItems: 'flex-start', minHeight: 56, paddingLeft: 4,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.bg2,
+    flexDirection: 'row', alignItems: 'flex-start', minHeight: 48, paddingLeft: 2,
+    borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.bg2,
   },
-  cardSelected: { borderColor: colors.accent, backgroundColor: '#18213a' },
-  lead: { width: 44, height: 44, marginTop: 6, alignItems: 'center', justifyContent: 'center' },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: '#596074', alignItems: 'center', justifyContent: 'center' },
-  body: { flex: 1, minWidth: 0, gap: 3, paddingTop: 15, paddingBottom: 13, paddingLeft: 2 },
+  archived: { opacity: 0.82, borderRadius: 12 },
+  cardSelected: { backgroundColor: alpha(colors.accent, 0.15) },
+  selectedBar: { position: 'absolute', top: 8, bottom: 8, left: 0, width: 3, borderRadius: 2, backgroundColor: colors.accent },
+  branch: { marginLeft: 21, width: 10, alignSelf: 'stretch', marginVertical: -1 },
+  trunk: { position: 'absolute', top: 18, bottom: 0, width: 1, backgroundColor: alpha(colors.muted, 0.7) },
+  elbow: {
+    height: 24, borderBottomLeftRadius: 6,
+    borderLeftWidth: 1, borderBottomWidth: 1, borderColor: alpha(colors.muted, 0.7),
+  },
+  lead: { width: 44, height: 44, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
+  body: { flex: 1, minWidth: 0, gap: 3, paddingTop: 13, paddingBottom: 12, paddingLeft: 2 },
   struck: { textDecorationLine: 'line-through' },
   marks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 3, marginTop: 2 },
   mark: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  folder: { maxWidth: 200 },
-  more: { width: 44, height: 44, marginTop: 6, alignItems: 'center', justifyContent: 'center' },
+  more: { width: 44, height: 44, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
   swipeLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, borderRadius: 12, marginRight: -12 },
   swipeRight: { flexDirection: 'row', gap: 6, paddingLeft: 8 },
   // A fixed width and the row's stretch for height, never flex: flex's zero basis in this

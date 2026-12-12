@@ -29,6 +29,6 @@ export default function EventChip({ ev, onPress, compact }: { ev: CalEvent; onPr
 }
 
 const st = StyleSheet.create({
-  chip: { borderRadius: 4, borderLeftWidth: 3, paddingVertical: 1, paddingHorizontal: 5, overflow: 'hidden' },
-  compact: { paddingHorizontal: 3 },
+  chip: { borderRadius: 4, borderLeftWidth: 3, paddingVertical: 1, paddingHorizontal: 3, overflow: 'hidden' },
+  compact: { paddingHorizontal: 2 },
 })
