@@ -12,10 +12,10 @@ const constant = (src, name) => {
   return m[1]
 }
 
-test('the access lock and the Claude note read the same on the web and in the app', () => {
+test('the voice access label and explanation read the same on the web and in the app', () => {
   const web = read('../../../../web/src/chat/ModelPicker.tsx')
   const app = read('./voiceHandoff.ts')
-  for (const name of ['VOICE_ACCESS_WHY', 'VOICE_CLAUDE_NOTE']) assert.equal(constant(app, name), constant(web, name), name)
+  for (const name of ['VOICE_ACCESS_WHY', 'VOICE_ACCESS_LABEL']) assert.equal(constant(app, name), constant(web, name), name)
 })
 
 test('the app hides the composer in the Voice chat and locks access in a hand-off chat', () => {

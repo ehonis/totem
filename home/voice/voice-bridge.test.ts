@@ -314,6 +314,7 @@ test('a hand-off chat stays at Full access for every later turn, and only the vo
   fullClaude(await waitFor(() => cliRuns()[before], { timeoutMs: 10_000, what: 'the inbox turn' }), 'inbox turn')
   await waitFor(async () => !(await threadOf(B.handed)).messages.some((m) => m.status === 'streaming'), { timeoutMs: 10_000, what: 'both turns done' })
   assert.equal((await threadOf(B.handed)).origin, 'voice')
+  assert.equal((await threadOf(B.handed)).modelSettings.access, 'full')
   assert.deepEqual(spoken(callsBefore), [], 'a typed turn is not read out')
 })
 

@@ -144,7 +144,7 @@ test('off until Home Assistant is set up, then on, and the token never comes bac
   assert.equal(home.configured, false)
   assert.deepEqual(home.fields.map((f) => [f.name, f.secret, f.source]), [
     ['HA_URL', false, null], ['HA_TOKEN', true, null], ['HOME_SATELLITE_ENTITY', false, null], ['HOME_SPEAKER_ENTITY', false, null],
-    ['HOME_VOICE_TOKEN', true, null], ['HOME_VOICE_LLM_URL', false, null], ['HOME_VOICE_LLM_KEY', true, null], ['HOME_VOICE_MODEL', false, null],
+    ['HOME_VOICE_TOKEN', true, null], ['HOME_VOICE_LLM_URL', false, null], ['HOME_VOICE_LLM_KEY', true, null], ['HOME_VOICE_MODEL', false, null], ['HOME_VOICE_FALLBACK_MODEL', false, null],
     ['HOME_WEATHER_ENTITY', false, null], ['HOME_VOICE_TIMER_ENTITY', false, null], ['HOME_VOICE_T3_ENVIRONMENT', false, null],
     ['HOME_MA_PLAYER_ENTITY', false, null], ['HOME_ALARM_TONE_MEDIA', false, null], ['HOME_BEDTIME_CHECK', false, null],
     ['HOME_SATELLITE_HOST', false, null], ['HOME_SATELLITE_KEY', true, null], ['HOME_RINGER_URL', false, null],

@@ -573,7 +573,14 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
   // write here drops its entry too, so a write in the same tick is never missed.
   const summaryCache = new Map()
 
+  function pinVoiceHandoffAccess(thread) {
+    if (thread.origin === 'voice' && thread.modelSettings && thread.modelSettings.access !== 'full') {
+      thread.modelSettings = { ...thread.modelSettings, access: 'full' }
+    }
+  }
+
   async function rawWrite(thread) {
+    pinVoiceHandoffAccess(thread)
     summaryCache.delete(thread.id)
     await mkdir(dir, { recursive: true })
     const tmp = file(`${thread.id}.${randomUUID()}.tmp`)
@@ -595,6 +602,7 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
     // A voice hand-off's chat (bridge.ts startChatTurn): set by the bridge, never by a
     // client (put drops it), and kept for the chat's life.
     if (raw?.origin === 'voice') thread.origin = 'voice'
+    pinVoiceHandoffAccess(thread)
     // The computer its agent runs on (docs/agent-hosts.md): set by the bridge's turn, never by a client.
     if (HOST_RE.test(raw?.host || '')) thread.host = raw.host
     const sessions = normalizeSessions(raw?.sessions)

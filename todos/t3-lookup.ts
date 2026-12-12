@@ -280,36 +280,41 @@ export function createT3ThreadFinder({
    * cannot be asked is named in `unreachable` rather than failing the rest; delegated
    * sub-agent threads are left out. `{ threads, unreachable }`.
    */
-  async function listThreads(query = '') {
+  async function listThreads(query = '', { activeOnly = false, timeoutMs = LIST_TIMEOUT_MS } = {}) {
     if (typeof call !== 'function') throw t3LookupUnavailable();
-    const deadline = Date.now() + LIST_TIMEOUT_MS;
+    const deadline = Date.now() + timeoutMs;
+    const askBeforeDeadline = (tool, args) => within(call(tool, args, { deadline }), Math.max(0, deadline - Date.now()), () => new Error('timed out'));
     const titleContains = typeof query === 'string' ? query.trim().slice(0, 200) : '';
     const unreachable = [];
+    let truncated = false;
     const listOn = async (environmentId, label) => {
       let result;
       try {
-        result = await call('t3_thread_list', {
+        result = await askBeforeDeadline('t3_thread_list', {
           ...(environmentId ? { environmentId } : {}),
           allProjects: true,
           // Asked for, not filtered here: they would fill the page and crowd out the rest.
           includeSubagents: false,
           limit: LIST_PER_MACHINE,
+          ...(activeOnly ? { statuses: ['running', 'waiting'], settled: false } : {}),
           ...(titleContains ? { titleContains } : {}),
-        }, { deadline });
+        });
       } catch (error) {
-        if (VERDICT.has(error?.code)) throw error;
+        if (!activeOnly && VERDICT.has(error?.code)) throw error;
         unreachable.push(label);
         return [];
       }
       const body = result?.isError ? null : resultJson(result);
       if (!body || !Array.isArray(body.threads)) { unreachable.push(label); return []; }
+      if (body.nextCursor != null || body.total > body.threads.length) truncated = true;
       return body.threads.flatMap((thread) => {
         if (typeof thread?.threadId !== 'string' || (thread.parentThreadId && thread.relationshipToParent !== 'fork')) return [];
         let env = environmentId;
         if (!env && typeof thread.link === 'string') {
           try { env = parseT3ThreadInput(thread.link).environmentId; } catch { /* below */ }
         }
-        if (!env) return [];
+        // Voice can still count a local thread when T3 omits its link.
+        if (!env && !activeOnly) return [];
         return [{
           environmentId: env,
           threadId: thread.threadId,
@@ -317,6 +322,7 @@ export function createT3ThreadFinder({
           machine: label,
           status: typeof thread.status === 'string' ? thread.status : null,
           settled: thread.settled === true,
+          ...(activeOnly && thread.openPullRequestCount > 0 ? { openPullRequestCount: Number(thread.openPullRequestCount) } : {}),
           snoozedUntil: thread.snoozed ? t3SnoozeOf(thread) : null,
           updatedAt: typeof thread.updatedAt === 'string' ? thread.updatedAt : null,
         }];
@@ -324,14 +330,15 @@ export function createT3ThreadFinder({
     };
     const linksRead = (async () => {
       try {
-        const result = await call('t3_environment_links', {}, { deadline });
+        const result = await askBeforeDeadline('t3_environment_links', {});
         const body = result?.isError ? null : resultJson(result);
-        if (!body) throw new Error(errorText(result) || 'no machine list');
-        return (Array.isArray(body.links) ? body.links : [])
+        if (!Array.isArray(body?.links)) throw new Error(errorText(result) || 'no machine list');
+        if (activeOnly && body.links.some((link) => link?.status === 'expired')) unreachable.push('expired links');
+        return body.links
           .filter((link) => typeof link?.environmentId === 'string' && link.status !== 'expired')
           .map((link) => ({ environmentId: link.environmentId, label: typeof link.label === 'string' && link.label ? link.label : 'a linked machine' }));
       } catch (error) {
-        if (VERDICT.has(error?.code)) throw error;
+        if (!activeOnly && VERDICT.has(error?.code)) throw error;
         unreachable.push('the other machines');
         return [];
       }
@@ -342,16 +349,19 @@ export function createT3ThreadFinder({
     // This machine's list may hold a linked machine's threads too: those keep that machine's name.
     const named = new Map(others.map((link) => [link.environmentId, link.label]));
     const seen = new Set();
-    const threads = [...elsewhere.flat(), ...here.map((thread) => ({ ...thread, machine: named.get(thread.environmentId) ?? thread.machine }))]
+    const remote = elsewhere.flat();
+    const threads = [...remote, ...here.map((thread) => ({ ...thread, machine: named.get(thread.environmentId) ?? thread.machine }))]
       .filter((thread) => {
+        // Without a link, an id alone can't distinguish two machines' own threads.
+        if (!thread.environmentId && remote.some((r) => r.threadId === thread.threadId && r.title === thread.title)) return false;
         const key = `${thread.environmentId}/${thread.threadId}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
-      .slice(0, LIST_LIMIT);
-    return { threads, unreachable };
+      .slice(0, activeOnly ? Infinity : LIST_LIMIT);
+    return { threads, unreachable, ...(activeOnly && truncated ? { truncated: true } : {}) };
   }
 
   return { find, titleOf, complete, listThreads };

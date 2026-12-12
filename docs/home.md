@@ -400,6 +400,7 @@ turns speech into text, tries its own intents, and sends the rest to Totem throu
 | `HOME_VOICE_LLM_URL` | An OpenAI-compatible API, e.g. CLIProxy's `http://<proxy>:8317/v1` (or a full `…/chat/completions` URL) |
 | `HOME_VOICE_LLM_KEY` | Its API key (a CLIProxy API key, not the management key) |
 | `HOME_VOICE_MODEL` | Default `claude-haiku-5-5`: small, fast, good with tools, and served by the proxy (about 0.37 s to the first byte when measured) |
+| `HOME_VOICE_FALLBACK_MODEL` | Optional comma-separated list of backup models on the same API, tried in order. An empty first answer, HTTP 429 or 5xx advances to the next distinct model before any tool runs. The first model to answer handles the rest of the request within the original seven seconds. |
 | `HOME_WEATHER_ENTITY` | Optional. Default the first `weather.*` |
 | `HOME_VOICE_TIMER_ENTITY` | Optional. The timer helper "set a timer" starts and "cancel the timer" stops; the only timer the lane touches. Unset, a timer is a push to the phone |
 | `HOME_MA_PLAYER_ENTITY` | Optional (shared with alarms). The Music Assistant player `play` sends music to and stops; unset, "play Daft Punk" is a spoken "no player" |
@@ -432,7 +433,12 @@ the token nor the model key appears in a response, a log line or the Voice chat.
 
 ### The fast lane
 
-One direct streaming call to the model (`home/voice/model.ts`), never an agent CLI: a CLI's
+“My threads” and “check on my threads” go straight to T3 Code. Totem checks the local and
+linked machines in parallel through the task picker’s thread finder, counts running and waiting
+threads and names up to two, waiting first. It says when it could only read part of the list.
+This works during a model outage and skips the pull request and run lookups.
+
+Other requests start with a direct streaming call to the model (`home/voice/model.ts`), never an agent CLI: a CLI's
 start-up alone is longer than a spoken answer may take. The call asks for thinking off
 (`reasoning_effort: "none"`; a server whose 400 or 422 names it is asked again without it, and
 from then on) and up to 1,024
@@ -461,7 +467,7 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
 | `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it; music asked for by a noise name, or as only a sleep noise such as "white noise" or "background noise", is brown noise too; `rain` and `ocean` play their own loops, `script.totem_rain_on` and `script.totem_ocean_on`), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
-| `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads through the `t3code` connection (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
+| `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads across the `t3code` connection’s machines (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
 | `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, I'll scope that and read it back to you." It launches and sends nothing itself |
 
@@ -473,7 +479,7 @@ of the call's own domain that HA has, and only the data fields listed for that s
 duration is always bounded), announce, `tts`, automation, `input_*` or button, and no `all`.
 The allowlist still applies after it.
 
-The loop: at most four model calls. A round whose calls were all device commands that
+The loop allows up to four model responses. Failed attempts before switching models count only toward the time limit. A round whose calls were all device commands that
 worked is answered "Okay." without asking the model again; a hand-off
 answers at once. Everything runs under one **7 s cap** so HA's own 8 s never fires first.
 The cap's signal goes into every tool, and a tool that would act (a device command, a task,
@@ -509,8 +515,8 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
   typing, an inbox card's outcome, the queue), runs in Full access whatever access a later
   turn asks for (`bypassPermissions` on Claude, `danger-full-access` on Codex), with the
   normal chat reach (Totem's tools, the browser, computer use where the account has it) and
-  the memory and outputs writes allowed. A Supervised voice chat would wait on approval cards
-  for a request he made out loud and can no longer see. What still holds: outward sends stay
+  the memory and outputs writes allowed. The web and iPhone pickers show Full access even
+  for older chats saved as Supervised. What still holds: outward sends stay
   inbox proposals (`propose_email`, `propose_message` and the rest), which only the dashboard
   accepts, never a voice "yes"; the run's prompt asks it to check before anything it cannot
   undo, since anyone in the room can speak. A voice chat's runs also get no change-Totem

@@ -28,7 +28,8 @@
 //
 // Each exchange is appended to the Voice chat (chat/voice-chat.ts). Audio never reaches
 // Totem. A conversation continues for 5 minutes by HA's conversationId.
-import { streamCompletion } from './model.ts'
+import { streamCompletion, VoiceModelError } from './model.ts'
+import { asksForThreads, speakThreads } from './dev-status.ts'
 import { CONTROL_DOMAINS, SATELLITE_PART_DOMAINS, VOICE_TOOLS } from './tools.ts'
 
 export const DEFAULT_VOICE_MODEL = 'claude-haiku-5-5'
@@ -108,7 +109,7 @@ const raceSignal = (promise, signal) => new Promise((resolve, reject) => {
 })
 
 /**
- * `config()`: { url, key, model } for the model, read on every request.
+ * `config()`: { url, key, model, fallback } for the model, read on every request.
  * `home`: the home service, `homeReady()`: HA is set up and connected.
  * `tools`: createVoiceTools(...). `chat`: createVoiceChat(...).
  * `dateContext()`: the date block every prompt carries (away/grounding.ts).
@@ -184,8 +185,8 @@ export function createVoiceLane({
   async function converse({ text, conversationId = null, language = 'en', satelliteId = null }: { text?: string; conversationId?: string | null; language?: string; satelliteId?: string | null } = {}) {
     const started = now()
     const heard = String(text || '').trim()
-    const { url, key, model: configured } = config()
-    const model = configured || DEFAULT_VOICE_MODEL
+    const { url, key, model: configured, fallback } = config()
+    let model = String(configured || '').trim() || DEFAULT_VOICE_MODEL
     let speech
     let outcome = 'answered'
     const used = []
@@ -214,6 +215,17 @@ export function createVoiceLane({
 
     if (outcome === 'followup') {
       // Sent to the chat; its answer comes back on this satellite.
+    } else if (asksForThreads(heard)) {
+      const signal = AbortSignal.timeout(capMs)
+      try {
+        used.push('dev_status')
+        const status = await raceSignal(Promise.resolve(tools.threadStatus(signal)), signal)
+        speech = speakThreads(status)
+      } catch {
+        speech = "I couldn't check your T3 Code threads."
+        outcome = 'error'
+      }
+      model = ''
     } else if (!url) {
       speech = SPEECH.unset
       outcome = 'unset'
@@ -251,9 +263,28 @@ export function createVoiceLane({
           ...earlier,
           { role: 'user', content: heard },
         ]
-        while (modelCalls < ROUNDS) {
-          const res = await streamCompletion({ url, key, model, messages, tools: VOICE_TOOLS, signal: ac.signal, fetch: fetchImpl, now })
+        const backups = new Set(String(fallback || '').split(',').map((id) => id.trim()).filter(Boolean))
+        backups.delete(model)
+        const remaining = backups.values()
+        let rounds = 0
+        while (rounds < ROUNDS) {
           modelCalls += 1
+          const nextModel = rounds === 0 ? remaining.next().value : undefined
+          let res
+          try {
+            res = await streamCompletion({ url, key, model, messages, tools: VOICE_TOOLS, signal: ac.signal, fetch: fetchImpl, now })
+          } catch (e) {
+            if (!nextModel || ac.signal.aborted || !(e instanceof VoiceModelError) || (e.status !== 429 && e.status < 500)) throw e
+            log(`home voice: model returned ${e.status}, trying the next model`)
+            model = nextModel
+            continue
+          }
+          if (nextModel && !ac.signal.aborted && !res.toolCalls.length && !speakable(res.text)) {
+            log('home voice: empty answer, trying the next model')
+            model = nextModel
+            continue
+          }
+          rounds += 1
           if (firstTokenMs === null) firstTokenMs = res.firstTokenMs
           if (!res.toolCalls.length) { speech = res.text; break }
           messages.push({

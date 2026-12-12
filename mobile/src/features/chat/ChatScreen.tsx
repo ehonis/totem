@@ -207,8 +207,6 @@ export default function ChatScreen() {
   // A task's chat is kept like any project's: never a temporary one, whatever the draft was set to.
   const kind: 'regular' | 'temporary' = project || (!active && draftTaskId) ? 'regular' : active ? (active.kind === 'temporary' ? 'temporary' : 'regular') : draftKind
   const temporary = kind === 'temporary'
-  // The Voice chat (spoken transcripts, written only by the bridge) has no composer,
-  // and a chat a voice hand-off started stays Supervised on Claude (docs/home.md → Voice).
   const voiceChat = active?.kind === 'voice'
   const voiceHandoff = active?.origin === 'voice'
   // A queued message being edited in the composer, its words and files. The chat's
@@ -770,7 +768,7 @@ export default function ChatScreen() {
                     <>
                       {/* The meter or the Compact chip takes its room, so the model keeps its name; effort is in the model picker too. */}
                       {contextShown || (compactTokens != null && !busy) ? null : effortEl}
-                      <AccessControl value={choice.settings.access} onChange={(v) => changeModel({ provider: choice.provider, modelSettings: { ...choice.settings, access: v } })} voiceHandoff={voiceHandoff} notClaude={providerById(choice.provider)?.driver !== 'claude'} />
+                      <AccessControl value={choice.settings.access} onChange={(v) => changeModel({ provider: choice.provider, modelSettings: { ...choice.settings, access: v } })} voiceHandoff={voiceHandoff} />
                     </>
                   )}
                 </>

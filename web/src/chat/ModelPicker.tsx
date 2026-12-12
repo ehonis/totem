@@ -46,9 +46,8 @@ export function chipLabel(settings: ModelSettings, provider: string, models: Rec
   return findModel(models, provider, settings.modelId)?.name || row?.name || provider
 }
 
-/** Why a voice hand-off's chat stays Supervised (docs/home.md → Voice). */
-export const VOICE_ACCESS_WHY = 'You started this chat by voice, through the speaker at home. Anyone in the room can speak to it, so it stays Supervised: every connector, browser step or file change waits for your approval here. "Always allow" rules you grant in this chat still apply.'
-export const VOICE_CLAUDE_NOTE = 'A chat started by voice runs on Claude, which asks before every step. Whichever account you pick, the reply comes from Claude.'
+export const VOICE_ACCESS_LABEL = 'Full access (voice hand-off)'
+export const VOICE_ACCESS_WHY = 'Chats started on the home speaker run commands and edit files without asking for approval. Full access also applies when you type here.'
 
 export default function ModelPicker({ provider, settings, onChange, started = false, locked = false, align = 'start', traits = false, compact = false, voiceHandoff = false, host = null }: {
   provider: string
@@ -64,7 +63,7 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
   traits?: boolean
   /** The chip names the model only (the composer is busy with answer buttons). */
   compact?: boolean
-  /** A chat a voice hand-off started (`origin: 'voice'`): Supervised for good, run on Claude. */
+  /** A chat a voice hand-off started (`origin: 'voice'`): Full access for every turn. */
   voiceHandoff?: boolean
   /**
    * The chat runs on another computer (docs/agent-hosts.md): only the CLIs it has, one
@@ -108,10 +107,8 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
   const current = findModel(models, provider, settings.modelId)
   const effort = traits ? effortFor(current, settings) : null
   const speed = traits ? speedFor(row?.driver, settings) : null
-  // A voice hand-off's chat is Supervised whatever is picked: the bridge holds it there.
-  const access = voiceHandoff ? { ...accessMode('supervised'), label: 'Supervised (voice hand-off)' } : accessMode(settings.access)
+  const access = voiceHandoff ? { ...accessMode('full'), label: VOICE_ACCESS_LABEL } : accessMode(settings.access)
   const restricted = access.id !== 'full'
-  const notClaude = (id: string | undefined) => !!id && providerById(id)?.driver !== 'claude'
 
   // Up from the chip when there is room; down (or shorter) when the composer sits
   // high on the page, as on an empty chat or a project's home. At the composer's
@@ -316,9 +313,7 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
             {`A ghost chat stays on ${providerById(lockedTo)?.name || lockedTo}. Start a regular chat to use another account.`}
           </div>
         )}
-        {voiceHandoff && (notClaude(shown[sel]?.provider) || notClaude(provider)) ? (
-          <div className="vc-picker-lock">{VOICE_CLAUDE_NOTE}</div>
-        ) : started && !lockedTo && shown[sel] && shown[sel].provider !== provider && (
+        {started && !lockedTo && shown[sel] && shown[sel].provider !== provider && (
           <div className="vc-picker-lock">{handoffNote(providerById(provider)?.name || provider, shown[sel].source)}</div>
         )}
       </div>
@@ -381,9 +376,8 @@ export default function ModelPicker({ provider, settings, onChange, started = fa
 
   const menu = accessOpen && accessPlacement && createPortal(voiceHandoff ? (
     <div ref={accessMenu} className="vc-picker-access-menu vc-voice-access" style={accessPlacement.style} role="note" aria-label="Access" tabIndex={-1}>
-      <strong>Supervised (voice hand-off)</strong>
+      <strong>{VOICE_ACCESS_LABEL}</strong>
       <p>{VOICE_ACCESS_WHY}</p>
-      {notClaude(provider) && <p>{VOICE_CLAUDE_NOTE}</p>}
     </div>
   ) : (
     <div ref={accessMenu} className="vc-picker-access-menu" style={accessPlacement.style} role="menu" aria-label="Access" onKeyDown={onGroupKeys}>

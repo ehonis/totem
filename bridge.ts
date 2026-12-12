@@ -19290,7 +19290,12 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
   const voiceSecrets = () => [homeSettings.get('HOME_VOICE_LLM_KEY'), homeSettings.get('HOME_VOICE_TOKEN')]
   const scrubVoice = (text) => homeClient.scrub(scrubWith(voiceSecrets(), text))
   const homeReady = () => homeSettings.configured() && homeService.status().connected
-  const voiceModel = () => ({ url: homeSettings.get('HOME_VOICE_LLM_URL'), key: homeSettings.get('HOME_VOICE_LLM_KEY'), model: homeSettings.get('HOME_VOICE_MODEL') })
+  const voiceModel = () => ({
+    url: homeSettings.get('HOME_VOICE_LLM_URL'),
+    key: homeSettings.get('HOME_VOICE_LLM_KEY'),
+    model: homeSettings.get('HOME_VOICE_MODEL'),
+    fallback: homeSettings.get('HOME_VOICE_FALLBACK_MODEL'),
+  })
   homeSpeakBack = createSpeakBack({
     home: homeService,
     homeReady,
@@ -19368,7 +19373,7 @@ homeMcpTools = createHomeMcpTools({ service: homeService, alarms: homeAlarms })
       timerEntity: () => homeSettings.get('HOME_VOICE_TIMER_ENTITY'),
       musicPlayer: () => homeSettings.get('HOME_MA_PLAYER_ENTITY') || '',
       // Read only: T3 Code's threads, the Dev tab's open PRs, runs waiting on him.
-      devStatus: createDevStatus({ t3Call, runs: () => devRuns.list(), pulls: () => devService.status() }),
+      devStatus: createDevStatus({ listThreads: t3Finder.listThreads, runs: () => devRuns.list(), pulls: () => devService.status() }),
       // Starting or steering a T3 Code thread: only begins the scoped flow above.
       t3Threads: (input) => homeVoiceThreads.begin(input),
       // fetchCalendar takes no signal; the lane stops waiting for it at the cap.

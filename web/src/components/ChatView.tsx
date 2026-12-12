@@ -291,8 +291,6 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   const contextOff = active ? !!active.projectContextOff : draftContextOff
   const kind: 'regular' | 'temporary' = project ? 'regular' : active ? (active.kind === 'temporary' ? 'temporary' : 'regular') : draftKind
   const temporary = kind === 'temporary'
-  // The Voice chat (spoken transcripts, written only by the bridge) has no composer,
-  // and a chat a voice hand-off started stays Supervised on Claude (docs/home.md → Voice).
   const voiceChat = active?.kind === 'voice'
   const voiceHandoff = active?.origin === 'voice'
   // A summary's messages are a preview of its last turn, never the chat: until its

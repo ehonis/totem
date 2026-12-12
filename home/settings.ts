@@ -25,6 +25,7 @@ export const HOME_SETTING_KEYS = Object.freeze([
   { name: 'HOME_VOICE_LLM_URL', label: 'Voice model API URL (OpenAI-compatible, e.g. CLIProxy\'s …/v1)', secret: false, group: 'home' },
   { name: 'HOME_VOICE_LLM_KEY', label: 'Voice model API key', secret: true, group: 'home' },
   { name: 'HOME_VOICE_MODEL', label: 'Voice model (default claude-haiku-5-5)', secret: false, group: 'home' },
+  { name: 'HOME_VOICE_FALLBACK_MODEL', label: 'Backup voice models in order (optional, comma-separated, same API)', secret: false, group: 'home' },
   { name: 'HOME_WEATHER_ENTITY', label: 'Weather entity (optional; default the first weather.*)', secret: false, group: 'home' },
   { name: 'HOME_VOICE_TIMER_ENTITY', label: 'Timer helper the voice lane starts and cancels (optional; unset, timers go to the phone)', secret: false, group: 'home' },
   { name: 'HOME_VOICE_T3_ENVIRONMENT', label: 'T3 Code environment id voice starts threads in (optional; unset, the t3code connection\'s own machine)', secret: false, group: 'home' },

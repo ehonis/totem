@@ -372,5 +372,8 @@ export function createVoiceTools({ home, homeReady = () => true, weatherEntity =
     try { return await run[name](args, t) } catch (e) { return fail(e) }
   }
 
-  return { call }
+  return {
+    call,
+    threadStatus: (signal: AbortSignal) => devStatus?.({ signal, threadsOnly: true }) ?? { error: 'Status unavailable' },
+  }
 }
