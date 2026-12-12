@@ -330,7 +330,7 @@ export interface ChatThread {
   id: string
   /** `voice` is the one Voice chat (spoken transcripts, written only by the bridge). */
   kind: 'regular' | 'temporary' | 'voice'
-  /** A chat a voice hand-off started: Supervised for good, run on Claude (docs/home.md → Voice). */
+  /** A chat a voice hand-off started: Full access for every turn (docs/home.md → Voice). */
   origin?: 'voice'
   title?: string
   /** A chat/thread-icons.ts name the title model picked. */

@@ -22,8 +22,8 @@ import { Press } from '../../ui/kit'
 import { tap } from '../../ui/haptics'
 import { ACCESS_MODES, hintFor } from './controls'
 import { TI, ProviderLogo, vc } from './ui'
-import { IconChevronDown, IconChevronRight, IconSearch, IconCheck, IconLock, IconStar, IconStarFilled, IconX } from './icons'
-import { VOICE_ACCESS_LABEL, VOICE_ACCESS_WHY, VOICE_CLAUDE_NOTE } from './voiceHandoff'
+import { IconChevronDown, IconChevronRight, IconSearch, IconCheck, IconLockOpen, IconStar, IconStarFilled, IconX } from './icons'
+import { VOICE_ACCESS_LABEL, VOICE_ACCESS_WHY } from './voiceHandoff'
 
 type Tab = 'favorites' | string
 
@@ -56,7 +56,6 @@ export interface PickerRequest {
   started: boolean
   /** A started temporary chat: the bridge holds it to the default account. */
   locked?: boolean
-  /** A chat a voice hand-off started: Supervised for good, run on Claude. */
   voiceHandoff?: boolean
   onChange: (patch: { provider: string; modelSettings: ModelSettings }) => void
 }
@@ -304,8 +303,7 @@ export default function ModelPickerSheet() {
 
       {req.voiceHandoff ? (
         <Section title="Access">
-          <Choice on icon={IconLock} title={VOICE_ACCESS_LABEL} hint={VOICE_ACCESS_WHY} onPress={() => {}} />
-          {providerById(provider)?.driver !== 'claude' ? <Choice on={false} title="Runs on Claude" hint={VOICE_CLAUDE_NOTE} onPress={() => {}} /> : null}
+          <Choice on icon={IconLockOpen} title={VOICE_ACCESS_LABEL} hint={VOICE_ACCESS_WHY} onPress={() => {}} />
         </Section>
       ) : <Section title="Access">
         {ACCESS_MODES.map((m) => (

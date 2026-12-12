@@ -20,6 +20,7 @@ import { createVoiceHttpHandler, FAILURE_WINDOW_MS, MAX_FAILURES, sameToken } fr
 import { completionsUrl, streamCompletion } from './model.ts'
 import { createSpeakBack, DETAILS, firstSentences, LONG_RUN_MS, matchOption, matchOptions, plainSpeech, questionSpeech, spokenAnswer } from './speak-back.ts'
 import { voiceRefusal } from './outward.ts'
+import { createT3ThreadFinder } from '../../todos/t3-lookup.ts'
 import { createDevStatus } from './dev-status.ts'
 import { HANDOFF_FALLBACK_MODEL, HANDOFF_MODEL, handoffModel, opusSpent } from './handoff-provider.ts'
 
@@ -90,13 +91,13 @@ function fakeModel(script) {
       await new Promise((resolve) => setTimeout(resolve, out.late))
       return new Response(out.sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }
-    if (typeof out === 'object' && out.status) return new Response(out.text || '', { status: out.status })
+    if (typeof out === 'object' && out.status) return new Response(out.text ?? null, { status: out.status })
     return new Response(out, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
   return { fetch, requests }
 }
 
-function laneWith(script, { tools: overrides = {}, capMs, now, threads, continueChat }: { tools?: Record<string, any>; capMs?: number; now?: () => number; threads?: any; continueChat?: any } = {}) {
+function laneWith(script, { tools: overrides = {}, capMs, now, threads, continueChat, fallback = '' }: { fallback?: string; tools?: Record<string, any>; capMs?: number; now?: () => number; threads?: any; continueChat?: any } = {}) {
   const model = fakeModel(script)
   const store = threads || createThreadStore({ dir: tempDir() } as any)
   const handoffs = []
@@ -119,7 +120,7 @@ function laneWith(script, { tools: overrides = {}, capMs, now, threads, continue
     ...overrides,
   })
   const lane = createVoiceLane({
-    config: () => ({ url: 'http://model.test/v1', key: 'test-voice-key', model: '' }),
+    config: () => ({ url: 'http://model.test/v1', key: 'test-voice-key', model: '', fallback }),
     home,
     homeReady: () => true,
     tools,
@@ -436,6 +437,53 @@ test('the hard cap answers with a spoken fallback before HA would give up', asyn
   assert.equal((await slow.lane.converse({ text: 'kitchen off' })).speech, SPEECH.ok)
 })
 
+test('a cooldown, upstream error or empty first answer uses the backup for the remaining turn', async () => {
+  for (const first of [{ status: 429 }, { status: 503 }, { status: 204 }, { status: 200, text: ' ' }, say('')]) {
+    const { lane, model, store } = laneWith((_body, n) => [first, callTools(['tasks', {}]), say('Buy milk.')][n], { fallback: 'backup' })
+    assert.equal((await lane.converse({ text: 'my tasks' })).speech, 'Buy milk.')
+    assert.deepEqual(model.requests.map((r) => r.body.model), ['claude-haiku-5-5', 'backup', 'backup'])
+    assert.equal(model.requests[0].url, model.requests[1].url)
+    assert.equal((await store.get(VOICE_THREAD_ID)).messages.at(-1).model, 'backup')
+  }
+})
+
+test('voice uses ordered backups once each and stays with the first one that answers', async () => {
+  const fallback = ' claude-haiku-5-5, sonnet, , sonnet, luna '
+  const { lane, model } = laneWith((_body, n) => [
+    { status: 429 }, { status: 429 }, callTools(['tasks', {}]), say('Buy milk.'),
+  ][n], { fallback })
+  assert.equal((await lane.converse({ text: 'my tasks' })).speech, 'Buy milk.')
+  assert.deepEqual(model.requests.map((r) => r.body.model), ['claude-haiku-5-5', 'sonnet', 'luna', 'luna'])
+})
+
+test('the backup has a full tool loop to confirm a task it wrote', async () => {
+  const script = [
+    { status: 429 },
+    callTools(['calendar', {}]),
+    callTools(['tasks', {}]),
+    callTools(['add_task', { title: 'Buy tea' }]),
+    say('Added Buy tea.'),
+  ]
+  const { lane, created } = laneWith((_body, n) => script[n], { fallback: 'backup' })
+  const { speech } = await lane.converse({ text: 'Check my calendar and tasks, then add buy tea.' })
+  assert.equal(created.length, 1)
+  assert.equal(speech, 'Added Buy tea.')
+})
+
+test('no switch after acting, on authentication failure, or once the backups run out', async () => {
+  const acting = laneWith((_body, n) => [
+    { status: 429 }, callTools(['add_task', { title: 'Buy tea' }]), { status: 429 },
+  ][n], { fallback: 'sonnet,luna' })
+  await acting.lane.converse({ text: 'add a task' })
+  assert.equal(acting.created.length, 1)
+  assert.deepEqual(acting.model.requests.map((r) => r.body.model), ['claude-haiku-5-5', 'sonnet', 'sonnet'])
+  for (const status of [401, 429]) {
+    const { lane, model } = laneWith(() => ({ status }), { fallback: 'backup' })
+    assert.equal((await lane.converse({ text: 'hello' })).speech, SPEECH.error)
+    assert.equal(model.requests.length, status === 401 ? 1 : 2)
+  }
+})
+
 test('a model that fails is a spoken apology, with no key in it', async () => {
   const { lane } = laneWith(() => ({ status: 500, text: 'upstream exploded test-voice-key' }))
   const answer = await lane.converse({ text: 'hello' })
@@ -733,16 +781,16 @@ test('play: brown noise through its script, music through Music Assistant, stop 
 
 test('dev_status answers from T3 Code, the Dev tab and runs, with no hand-off', async () => {
   const devStatus = createDevStatus({
-    t3Call: async () => ({ content: [{ type: 'text', text: JSON.stringify({ threads: [
+    listThreads: async () => ({ unreachable: [], threads: [
       { title: 'Voice speak back', status: 'running', settled: false, openPullRequestCount: 1 },
       { title: 'Fix the deploy', status: 'waiting', settled: false },
       { title: 'Old one', status: 'running', settled: true },
-    ] }) }] }),
+    ] }),
     runs: async () => [{ title: 'ORCH tasks', waitingOnEthan: ['merge #12'] }, { title: 'done', archived: true, waitingOnEthan: ['x'] }],
     pulls: async () => ({ repos: [{ repo: 'owner/app', prs: [{ title: 'Add play', checks: 'passing' }, { title: 'WIP', draft: true }] }] }),
   })
   const { lane, model, handoffs } = laneWith((body, n) => (n === 0 ? callTools(['dev_status', {}]) : say('Two threads, one waiting on you.')), { tools: { devStatus } })
-  assert.equal((await lane.converse({ text: 'check on my threads' })).speech, 'Two threads, one waiting on you.')
+  assert.equal((await lane.converse({ text: 'check on my threads and PRs' })).speech, 'Two threads, one waiting on you.')
   assert.deepEqual(handoffs, [])
   const tool = JSON.parse(model.requests[1].body.messages.find((m) => m.role === 'tool').content)
   assert.deepEqual(tool.threads, [{ title: 'Fix the deploy', state: 'waiting on you' }, { title: 'Voice speak back', state: 'running', openPullRequests: 1 }])
@@ -751,8 +799,47 @@ test('dev_status answers from T3 Code, the Dev tab and runs, with no hand-off', 
   assert.equal(tool.unreadable, undefined)
 })
 
+test('short thread requests read linked machines directly, even if the model is down', async () => {
+  const calls = []
+  const finder = createT3ThreadFinder({
+    call: async (tool, args) => {
+      if (tool === 't3_environment_links') return { structuredContent: { links: [{ environmentId: 'desk' }, { environmentId: 'offline' }] } }
+      calls.push(args)
+      if (args.environmentId === 'offline') return new Promise(() => {})
+      return { structuredContent: { threads: args.environmentId ? [
+        { threadId: 'work', title: 'Fix the deploy', status: 'waiting' },
+        { threadId: 'more', title: 'New chat', status: 'running' },
+      ] : [
+        { threadId: 'more', title: 'Local work', status: 'running' },
+        { threadId: 'work', title: 'Fix the deploy', status: 'running' },
+      ] } }
+    },
+  })
+  let pulls = 0
+  const devStatus = createDevStatus({ listThreads: finder.listThreads, timeoutMs: 150, pulls: async () => { pulls++ } })
+  const { lane, model } = laneWith(() => ({ status: 429 }), { tools: { devStatus } })
+  for (const text of ['my threads', 'Check out my threads, please', 'Hey, can you check on my T3 Code threads?']) {
+    const { speech } = await lane.converse({ text })
+    assert.match(speech, /2 running and 1 waiting on you/)
+    assert.match(speech, /Fix the deploy/)
+    assert.match(speech, /check every thread/)
+  }
+  assert.equal(calls.length, 9)
+  assert.ok(calls.every((a) => a.settled === false && !a.includeSubagents && a.statuses.join() === 'running,waiting'))
+  assert.equal(pulls, 0)
+  assert.equal(model.requests.length, 0)
+})
+
+test('a failed thread read is distinct from an empty list', async () => {
+  for (const unreadable of [[], ['T3 Code']]) {
+    const { lane } = laneWith(() => say('unused'), { tools: { devStatus: async () => ({ unreadable, threads: [] }) } })
+    const { speech } = await lane.converse({ text: 'check my threads' })
+    assert.match(speech, unreadable.length ? /couldn't check/ : /No threads/)
+  }
+})
+
 test('dev_status: a slow or missing source costs only its own part', async () => {
-  const status = createDevStatus({ t3Call: () => new Promise(() => {}), pulls: async () => { throw new Error('gh signed out') }, timeoutMs: 50 })
+  const status = createDevStatus({ listThreads: () => new Promise(() => {}), pulls: async () => { throw new Error('gh signed out') }, timeoutMs: 50 })
   const started = Date.now()
   const s: any = await status()
   assert.ok(Date.now() - started < 1000)
@@ -765,7 +852,7 @@ test('dev_status: a slow or missing source costs only its own part', async () =>
   const ac = new AbortController()
   ac.abort()
   let asked = 0
-  const stopped: any = await createDevStatus({ t3Call: () => new Promise(() => { asked += 1 }), timeoutMs: 10_000 })({ signal: ac.signal })
+  const stopped: any = await createDevStatus({ listThreads: () => new Promise(() => { asked += 1 }), timeoutMs: 10_000 })({ signal: ac.signal })
   assert.ok(stopped.unreadable.includes('T3 Code'), 'answered at once, not after the 10 s deadline')
   assert.ok(asked <= 1)
 })

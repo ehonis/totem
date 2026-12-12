@@ -30,36 +30,46 @@ export function toolJson(result) {
 
 const line = (v, max = 120) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 
-/**
- * `t3Call(tool, args)`: a call on the t3code connection, or null when there is none.
- * `runs()`: dev/runs.ts list. `pulls()`: dev/service.ts status (its `repos[].prs`).
- */
-export function createDevStatus({ t3Call = null, runs = null, pulls = null, timeoutMs = SOURCE_TIMEOUT_MS }: { t3Call?: ((tool: string, args: any) => Promise<any>) | null; runs?: (() => Promise<any[]>) | null; pulls?: (() => Promise<any>) | null; timeoutMs?: number } = {}) {
-  return async function devStatus({ signal = null }: { signal?: AbortSignal | null } = {}) {
+export function asksForThreads(text: string) {
+  const words = text.toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
+  return /^(?:(?:uh|um|hey|totem|please|can you|could you) )*(?:check (?:(?:on|out) )?)?my (?:t3 (?:code )?)?threads(?: please)?$/.test(words)
+}
+
+export function speakThreads(status) {
+  const threads = status?.threads || []
+  const partial = status?.error || status?.unreadable?.includes('T3 Code')
+  if (!threads.length) return partial ? "I couldn't check all your T3 Code threads." : 'No threads are running or waiting on you.'
+  const waiting = threads.filter((t) => t.state === 'waiting on you')
+  const names = (waiting.length ? waiting : threads).slice(0, 2).map((t) => t.title)
+  const detail = waiting.length ? 'Waiting on you' : 'Running'
+  const counts = `${threads.length - waiting.length} running and ${waiting.length} waiting on you.`
+  return `I found ${counts} ${detail}: ${names.join(' and ')}.${partial ? " I couldn't check every thread." : ''}`
+}
+
+export function createDevStatus({ listThreads = null, runs = null, pulls = null, timeoutMs = SOURCE_TIMEOUT_MS }: {
+  listThreads?: (query: string, options: { activeOnly: boolean; timeoutMs: number }) => Promise<{ threads: any[]; unreachable: string[]; truncated?: boolean }>
+  runs?: () => Promise<any[]>
+  pulls?: () => Promise<any>
+  timeoutMs?: number
+} = {}) {
+  return async function devStatus({ signal = null, threadsOnly = false }: { signal?: AbortSignal | null; threadsOnly?: boolean } = {}) {
+    if (signal?.aborted) return { threads: [], pullRequests: [], runs: [], unreadable: ['T3 Code'] }
     const [t3, orch, dev] = await Promise.allSettled([
-      t3Call ? within(t3Call('t3_thread_list', { allProjects: true, statuses: ['running', 'waiting'], limit: 25 }), timeoutMs, signal) : Promise.reject(new Error('no T3 Code connection')),
-      runs ? within(runs(), timeoutMs, signal) : Promise.resolve([]),
-      pulls ? within(pulls(), timeoutMs, signal) : Promise.resolve(null),
+      listThreads ? within(listThreads('', { activeOnly: true, timeoutMs: Math.max(1, timeoutMs - 100) }), timeoutMs, signal) : Promise.reject(new Error('no T3 Code connection')),
+      runs && !threadsOnly ? within(runs(), timeoutMs, signal) : Promise.resolve([]),
+      pulls && !threadsOnly ? within(pulls(), timeoutMs, signal) : Promise.resolve(null),
     ])
     const unreadable = []
-
-    let threads = []
-    if (t3.status === 'fulfilled') {
-      const result: any = t3.value
-      const body = toolJson(result)
-      if (body && Array.isArray(body.threads) && !result?.isError) {
-        threads = body.threads
-          .filter((t) => !t?.settled && (t?.status === 'running' || t?.status === 'waiting'))
-          // Threads waiting on the owner first.
-          .sort((a, b) => (a.status === 'waiting' ? 0 : 1) - (b.status === 'waiting' ? 0 : 1))
-          .slice(0, MAX)
-          .map((t) => ({
-            title: line(t.title) || 'Untitled thread',
-            state: t.status === 'waiting' ? 'waiting on you' : 'running',
-            ...(Number(t.openPullRequestCount) > 0 ? { openPullRequests: Number(t.openPullRequestCount) } : {}),
-          }))
-      } else unreadable.push('T3 Code')
-    } else unreadable.push('T3 Code')
+    const listed: any = t3.status === 'fulfilled' ? t3.value : null
+    if (!listed || listed.unreachable.length || listed.truncated) unreadable.push('T3 Code')
+    const threads = (listed?.threads || [])
+      .filter((t) => !t.settled && (t.status === 'running' || t.status === 'waiting'))
+      .sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting'))
+      .map((t) => ({
+        title: line(t.title) || 'Untitled thread',
+        state: t.status === 'waiting' ? 'waiting on you' : 'running',
+        ...(t.openPullRequestCount > 0 ? { openPullRequests: t.openPullRequestCount } : {}),
+      }))
 
     let waiting = []
     if (orch.status === 'fulfilled') {

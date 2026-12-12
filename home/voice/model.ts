@@ -93,9 +93,12 @@ export async function streamCompletion({ url, key, model, messages, tools, signa
   const type = String(res.headers?.get?.('content-type') || '')
   if (!type.includes('text/event-stream')) {
     // A server that ignored `stream` and sent the whole answer.
-    let body
-    try { body = await res.json() } catch { throw new VoiceModelError('the voice model sent something that is not JSON') }
-    take(body)
+    const raw = await res.text()
+    if (raw.trim()) {
+      let body
+      try { body = JSON.parse(raw) } catch { throw new VoiceModelError('the voice model sent something that is not JSON') }
+      take(body)
+    }
   } else {
     const decoder = new TextDecoder()
     let buffer = ''
