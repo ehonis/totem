@@ -29,13 +29,6 @@ export const PLACES = {
     app: ['mobile/src/features/overview/OverviewScreen.tsx'],
     data: ['todos/service.ts'],
   },
-  'overview.goals': {
-    label: 'Overview › Goals',
-    route: '/overview',
-    web: ['web/src/components/OverviewView.tsx'],
-    app: ['mobile/src/features/overview/OverviewScreen.tsx'],
-    data: ['goals/service.ts', 'goals/progress.ts'],
-  },
   'overview.habits': {
     label: 'Overview › Habits',
     route: '/overview',
@@ -64,13 +57,6 @@ export const PLACES = {
     app: ['mobile/src/features/productivity/TodosView.tsx', 'mobile/src/features/todos/TodoCard.tsx'],
     data: ['todos/service.ts', 'todos/http.ts'],
   },
-  goals: {
-    label: 'Goals',
-    route: '/productivity/goals',
-    web: ['web/src/components/GoalsView.tsx', 'web/src/goals/GoalCard.tsx'],
-    app: ['mobile/src/features/productivity/GoalsView.tsx', 'mobile/src/features/goals/GoalCard.tsx'],
-    data: ['goals/service.ts', 'goals/progress.ts'],
-  },
   habits: {
     label: 'Habits',
     route: '/productivity/habits',
@@ -95,7 +81,7 @@ export const PLACES = {
   'dev.repo': {
     label: 'Dev › Repository',
     route: '/dev',
-    web: ['web/src/components/DevView.tsx'],
+    web: ['web/src/components/DevView.tsx', 'web/src/dev/ReposCard.tsx', 'web/src/dev/PullsCard.tsx'],
     data: ['dev/service.ts', 'dev/github.ts'],
   },
   'dev.shipped': {
@@ -109,6 +95,13 @@ export const PLACES = {
     route: '/dev',
     web: ['web/src/dev/IssuesCard.tsx', 'web/src/dev/issues.ts'],
     data: ['dev/issues.ts', 'dev/github.ts'],
+  },
+  'feed.card': {
+    label: 'Feed › Card',
+    route: '/feed',
+    web: ['web/src/feed/FeedCard.tsx', 'web/src/feed/extras/CardExtras.tsx'],
+    app: ['mobile/src/features/feed/FeedCard.tsx'],
+    data: ['feed/service.ts', 'feed/extras/extras.ts'],
   },
   'settings.general': { label: 'Settings › General', route: '/settings/general', web: ['web/src/components/settings/GeneralPane.tsx', 'web/src/components/IntegrationsSettings.tsx'], app: ['mobile/src/features/settings/panes/GeneralPane.tsx', 'mobile/src/features/settings/integrations.tsx'] },
   'settings.appearance': { label: 'Settings › Appearance', route: '/settings/appearance', web: ['web/src/components/settings/AppearancePane.tsx', 'web/src/backgrounds.ts'], app: ['mobile/src/features/settings/panes/AppearancePane.tsx', 'mobile/src/lib/backgrounds.ts'] },

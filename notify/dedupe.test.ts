@@ -9,7 +9,7 @@
 // this file is pairs that must both go out.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createNotifyStore } from './store.ts'
@@ -489,13 +489,16 @@ test('a broken dedupe log fails open', async () => {
 
 test('the sent log is capped, oldest first', async () => {
   const h = await harness()
-  for (let i = 0; i < 2100; i += 1) {
+  // The log as 2,000 sends leave it: sending them here took half a minute, since each rewrites the file.
+  const sent = Array.from({ length: 2000 }, (_, i) => ({ id: `k_${i}`, state: 'sent', at: T0, until: T0 + 3_600_000, key: `release:${i}`, category: 'news.release', title: 'r' }))
+  await writeFile(join(h.root, 'dedupe.json'), JSON.stringify({ sent, suppressed: [] }))
+  for (let i = 2000; i < 2003; i += 1) {
     await h.gate.admit({ category: 'news.release', title: 'r', dedupeKey: `release:${i}` })
   }
   const log = JSON.parse(await readFile(join(h.root, 'dedupe.json'), 'utf8'))
   assert.equal(log.sent.length, 2000)
-  assert.equal(log.sent.at(-1).key, 'release:2099')
-  assert.ok(!log.sent.some((r) => r.key === 'release:0'))
+  assert.equal(log.sent.at(-1).key, 'release:2002')
+  assert.equal(log.sent[0].key, 'release:3')
 })
 
 /* ------------------------------------------------------------- model check */

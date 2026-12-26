@@ -73,6 +73,12 @@ export function MetricChart({ metric, series, color, height = 150, compact }: {
 
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ marginTop: 4, marginBottom: 2 }}>
+      {metric.goal != null && metric.goal >= lo && metric.goal <= hi && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+          <View style={{ width: 20, borderTopWidth: 1, borderStyle: 'dashed', borderColor: colors.muted }} />
+          <T size={13} muted>Goal {fmtMetric(metric.goal, metric)}</T>
+        </View>
+      )}
       {width > 0 && (
         <Svg width={width} height={totalH}>
           <Defs>
@@ -104,10 +110,7 @@ export function MetricChart({ metric, series, color, height = 150, compact }: {
               </>
             )}
           {metric.goal != null && metric.goal >= lo && metric.goal <= hi && (
-            <G>
-              <Line x1={Y_WIDTH} x2={width - 4} y1={yAt(metric.goal)} y2={yAt(metric.goal)} stroke={colors.muted} strokeDasharray="4 4" strokeWidth={1} />
-              <SvgText {...TICK} x={width - 6} y={yAt(metric.goal) - 4} textAnchor="end">{`goal ${fmtMetric(metric.goal, metric)}`}</SvgText>
-            </G>
+            <Line x1={Y_WIDTH} x2={width - 4} y1={yAt(metric.goal)} y2={yAt(metric.goal)} stroke={colors.muted} strokeDasharray="4 4" strokeWidth={1} />
           )}
           {hasParts && (() => { let lastLabel = -Infinity; return series.map((d, i) => {
             if (!d.partsTotal) return null

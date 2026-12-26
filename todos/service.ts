@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { DEFAULT_TIME_ZONE, todayKey } from '../goals/periods.ts';
+import { DEFAULT_TIME_ZONE, todayKey } from '../dates/day-keys.ts';
 import { withTodoTransaction } from './db.ts';
 import { TodoDomainError, assertNoSnooze, taskSnoozeRemoved } from './errors.ts';
 import { issueLinkFromUrl, parseIssueUrl } from './issue-link.ts';
@@ -778,8 +778,10 @@ export function createTodoService({
     actionLog.record(entry);
   }
 
-  function mutate({ action, target, context, summary, result }, fn) {
+  /** `changed` says whether the run did anything; housekeeping that did not writes no audit line. */
+  function mutate({ action, target, context, summary, result, changed = null as ((value: any) => boolean) | null }, fn) {
     const value = withTodoTransaction(db, fn);
+    if (changed && !changed(value)) return value;
     audit(
       action,
       target,
@@ -1472,6 +1474,7 @@ export function createTodoService({
       context,
       summary: count => `Archived ${count} completed todo${count === 1 ? '' : 's'}`,
       result: 'archived',
+      changed: count => count > 0,
     }, () => {
       const ids = db.prepare(`
         SELECT id FROM todos
@@ -1659,6 +1662,7 @@ export function createTodoService({
       context,
       summary: count => `Purged ${count} deleted todo${count === 1 ? '' : 's'} after backup`,
       result: 'purged',
+      changed: count => count > 0,
     }, () => {
       const ids = snapshotIds ?? db.prepare(`
         SELECT id FROM todos WHERE deleted_at IS NOT NULL AND deleted_at < ? ORDER BY id
@@ -2215,6 +2219,7 @@ export function createTodoService({
       context,
       summary: count => `Filed ${count} task(s) under chat folders`,
       result: 'updated',
+      changed: count => count > 0,
     }, () => {
       const statement = db.prepare('UPDATE todos SET folder_id = ?, updated_at = ? WHERE id = ? AND folder_id IS NULL');
       let count = 0;

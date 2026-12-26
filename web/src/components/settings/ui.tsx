@@ -1,5 +1,6 @@
 import React from 'react'
 import IconCornerUpLeft from '@tabler/icons-react/dist/esm/icons/IconCornerUpLeft.mjs'
+import IconChevronRight from '@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs'
 import { TI } from '../../chat/ui'
 
 // The building blocks every Settings pane is drawn with, after T3 Code's
@@ -74,6 +75,35 @@ export function SettingsRow({ id, title, description, status, control, onReset, 
   )
 }
 
+/**
+ * A row that folds others away: its title and count, and what it holds once opened. The
+ * rows inside stay in the page, so a search hit in one can open the fold and land on it.
+ */
+export function SettingsFold({ id, title, description, action, children }: {
+  id?: string
+  title: React.ReactNode
+  description?: React.ReactNode
+  /** Beside the title, and usable without opening the fold. */
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <div className="s-foldrow">
+      <details id={id} tabIndex={id ? -1 : undefined}>
+        <summary>
+          <TI icon={IconChevronRight} size={14} className="s-foldrow-caret" />
+          <span className="setting-copy">
+            <strong>{title}</strong>
+            {description && <span className="sr-desc">{description}</span>}
+          </span>
+        </summary>
+        <div className="s-foldrow-body">{children}</div>
+      </details>
+      {action && <div className="s-foldrow-action">{action}</div>}
+    </div>
+  )
+}
+
 /** The one on/off switch Settings uses. */
 export function Switch({ checked, onChange, label, disabled }: {
   checked: boolean
@@ -99,6 +129,15 @@ export function Switch({ checked, onChange, label, disabled }: {
 /** A callout inside a pane: why something is off, what to do about it. */
 export function SettingsNote({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'error' | 'ok'; children: React.ReactNode }) {
   return <div className={`s-note ${tone}`} role={tone === 'error' ? 'alert' : undefined}>{children}</div>
+}
+
+/** What could not be loaded, why, and the way to ask again. */
+export function SettingsFailed({ title, error, onRetry }: { title: string; error: string; onRetry: () => void }) {
+  return (
+    <div className="setting-list sg" role="alert">
+      <SettingsRow title={title} description={error} control={<button type="button" className="btn compact" onClick={onRetry}>Try again</button>} />
+    </div>
+  )
 }
 
 /** A pane that is still loading, or could not load. */

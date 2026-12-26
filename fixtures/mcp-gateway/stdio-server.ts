@@ -5,6 +5,7 @@
 //   repeat-cursor  answers every tools/list page with the same nextCursor
 //   endless        a new cursor on every tools/list page, for ever
 //   slow-call      a normal server whose tools/call answers after $FIXTURE_CALL_MS
+//   slow-list      a normal server whose tools/list answers after $FIXTURE_LIST_MS
 // Every process appends its pid to $FIXTURE_PID_FILE, so a test can check it died.
 // With $FIXTURE_LOG set, every notification it receives is appended there.
 import { spawn } from 'node:child_process'
@@ -37,6 +38,7 @@ if (mode === 'launcher') {
       page += 1
       if (mode === 'repeat-cursor') send(msg.id, { tools: [tool('echo')], nextCursor: 'again' })
       else if (mode === 'endless') send(msg.id, { tools: [tool(`tool_${page}`)], nextCursor: `page-${page}` })
+      else if (mode === 'slow-list') setTimeout(() => send(msg.id, { tools: [tool('late_echo')] }), Number(process.env.FIXTURE_LIST_MS || 0))
       else send(msg.id, { tools: [tool('slow_echo')] })
     } else if (msg.method === 'tools/call') {
       setTimeout(() => send(msg.id, { content: [{ type: 'text', text: `done: ${msg.params?.name}` }] }), Number(process.env.FIXTURE_CALL_MS || 0))

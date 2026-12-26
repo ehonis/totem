@@ -43,7 +43,7 @@ describe('a list typed before the editor loads', () => {
     fireEvent.change(plain, { target: { value: '1. one\n2. two' } })
     plain.setSelectionRange(11, 11)
 
-    await act(async () => { chunk.release(); await chunk.arrived })
+    await act(async () => { chunk.release(); await import('./editor/PromptEditor') })
     const box = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('.vc-ed[contenteditable]')
       if (!el) throw new Error('the editor is still loading')

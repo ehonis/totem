@@ -10,6 +10,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { CODEX_GATEWAY_STARTUP_SEC } from '../providers/codex-gateway.ts'
 
 export const REMOTE_DRIVERS = Object.freeze(['claude', 'codex'])
 // What the runner lets the server set on an agent (runner/totem-runner.ts ENV_ALLOWED).
@@ -103,9 +104,10 @@ export function createHostRun({ conn, host, threadId, localOutputs, gateway = tr
             '-c', `${key}.command=${toml(paths.node)}`,
             '-c', `${key}.args=[${toml(paths.script)},"mcp-pipe"]`,
             '-c', `${key}.env={TOTEM_PIPE_PORT=${toml(env.TOTEM_PIPE_PORT)},TOTEM_PIPE_TOKEN=${toml(env.TOTEM_PIPE_TOKEN)}}`,
-            // exec cannot ask, as for the local gateway (codexGatewayApprovalArgs).
+            // exec cannot ask, as for the local gateway (codexGatewayArgs).
             '-c', `${key}.default_tools_approval_mode="approve"`,
             '-c', `${key}.tool_timeout_sec=86400`,
+            '-c', `${key}.startup_timeout_sec=${CODEX_GATEWAY_STARTUP_SEC}`,
           ],
           env: relayed.env,
         }

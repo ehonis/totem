@@ -14,7 +14,7 @@ export async function resolve(spec, ctx, next) {
 }`))
 
 const { agendaDays } = await import('./agenda.ts')
-const { parseView, DEFAULT_VIEW, compactTitle } = await import('./time.ts')
+const { parseView, compactTitle } = await import('./time.ts')
 
 const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d) => d.toISOString()
@@ -86,7 +86,6 @@ test('a range that does not include today adds no empty today', () => {
 })
 
 test('parseView falls back to the agenda', () => {
-  assert.equal(DEFAULT_VIEW, 'agenda')
   assert.equal(parseView('month'), 'month')
   assert.equal(parseView('fortnight'), 'agenda')
   assert.equal(parseView(null), 'agenda')

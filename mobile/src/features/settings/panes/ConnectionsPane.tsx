@@ -1,6 +1,7 @@
 // Settings → Connections (web McpSettingsView.tsx), in the web's order: what
 // needs you, Data sources, MCP servers, Accounts, Built-in data, Claude tools,
-// then Add a connection. A server or an account opens its own screen
+// then Add a connection. One search filters all of them (lib/connections/search.ts).
+// A server or an account opens its own screen
 // (connections/ConnectionDetail.tsx); adding one is a sheet (AddConnection.tsx).
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
@@ -9,8 +10,11 @@ import {
   api, AuthError, getGatewayStatus, getMcpCatalog, getMcpSettings, getStravaStatus, getStudio, getWhoopStatus,
   setMcpMode, setStudioConnection,
 } from '../../../lib/api'
-import { attentionItems, serverState, sortServers, SERVER_STATES, type ServerState } from '../../../lib/connections/state'
+import { displayName } from '../../../lib/connections/names'
+import { ACCOUNTS, accountMatches, appFields, claudeMatches, hostOf, matches } from '../../../lib/connections/search'
+import { attentionItems, serverState, sortServers, type ServerState } from '../../../lib/connections/state'
 import { getHomeStatus } from '../../../lib/home/api'
+import { FinanceConnection } from '../../finance/FinanceConnection'
 import type { HomeStatus } from '../../../lib/home/types'
 import { loadConnectionIcons } from '../../../lib/connections/icons'
 import {
@@ -19,17 +23,17 @@ import {
 } from '../../../lib/sources/health'
 import { plainError } from '../../../lib/sources/plainError'
 import {
-  Hi, ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, CloudIcon, CubeIcon, ExclamationTriangleIcon, FlagIcon,
-  HeartIcon, HomeIcon, MapIcon, NewspaperIcon, SquaresPlusIcon, WrenchScrewdriverIcon,
+  Hi, ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, CloudIcon, CubeIcon, ExclamationTriangleIcon,
+  HeartIcon, MagnifyingGlassIcon, NewspaperIcon, SquaresPlusIcon, WrenchScrewdriverIcon,
 } from '../../../lib/icons'
 import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors, fonts } from '../../../theme'
 import { T } from '../../../ui/Text'
-import { Btn, Press } from '../../../ui/kit'
+import { Btn, Input, Press } from '../../../ui/kit'
 import { tap } from '../../../ui/haptics'
 import { Field, Loading, Note, Notice, Pill, Row, Section, Switch } from '../ui'
 import {
-  ConnectionIcon, Dot, GOOGLE, GRANT_LABEL, GRANT_PROBLEMS, GRANT_TONE, STATE_CHIP, SourceRuns, errorText, grantState, hostOf, splitCatalog,
+  ConnectionIcon, Dot, GOOGLE, GRANT_LABEL, GRANT_PROBLEMS, GRANT_TONE, STATE_CHIP, SourceRuns, errorText, grantState, splitCatalog,
 } from '../connections/shared'
 
 const SOURCE_LABEL = { ok: 'OK', degraded: 'Erroring', failing: 'Failing', unconfigured: 'Not set up', unknown: 'Not read' }
@@ -51,15 +55,6 @@ const jump = (row: string) => {
 /** The caret that says a row opens in place. */
 function Caret({ open }: { open: boolean }) {
   return <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}><Hi icon={ChevronDownIcon} size={15} color={colors.muted} /></View>
-}
-
-/** A small heading inside a group, the web's `.conn-list-label`. */
-function Caption({ text }: { text: string }) {
-  return (
-    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6, borderBottomWidth: 0.5, borderBottomColor: colors.line }}>
-      <T size={11.5} weight={600} muted style={{ textTransform: 'uppercase', letterSpacing: 0.4 }}>{text}</T>
-    </View>
-  )
 }
 
 // ---------------------------------------------------------------------------
@@ -91,19 +86,8 @@ function SourceRow({ source, compact }: { source: SourceHealth; compact?: boolea
               {raw ? <T size={11.5} selectable color={colors.red} lineHeight={16} style={{ fontFamily: fonts.mono }}>{source.error}</T> : null}
             </>
           ) : null}
-          {source.goals.length ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Hi icon={FlagIcon} size={11} color={colors.muted} />
-              <T size={12.5} muted style={{ flex: 1 }}>Feeds {source.goals.map((g) => g.title).join(', ')}.</T>
-            </View>
-          ) : null}
           {source.via ? <T size={12.5} muted>{source.label} is {source.via}.</T> : null}
           <SourceRuns source={source.source} />
-        </View>
-      ) : problem && source.goals.length ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-          <Hi icon={FlagIcon} size={11} color={colors.muted} />
-          <T size={11.5} muted>{source.goals.map((g) => g.title).join(', ')}</T>
         </View>
       ) : null}
     </Row>
@@ -128,7 +112,17 @@ function SourceFold({ color, label, sources }: { color: string; label: string; s
   )
 }
 
-function SourcesSection({ data, failed, loading, onRefresh }: { data: SourceHealthPayload | null | undefined; failed: boolean; loading: boolean; onRefresh: () => void }) {
+/** The sources a search finds, worst first. */
+function sourceMatches(q: string, data: SourceHealthPayload | null | undefined) {
+  const { problems, healthy, waiting } = sortSources(data ?? null, { exclude: isMcpSource })
+  return [...problems, ...healthy, ...waiting].filter((s) => matches(q, [s.label, s.source]))
+}
+
+function SourcesSection({ data, failed, loading, onRefresh, q }: { data: SourceHealthPayload | null | undefined; failed: boolean; loading: boolean; onRefresh: () => void; q: string }) {
+  if (q) {
+    const found = sourceMatches(q, data)
+    return found.length ? <Section id="conn-sources" title="Data sources">{found.map((s) => <SourceRow key={s.source} source={s} compact={s.state === 'ok'} />)}</Section> : null
+  }
   const action = <Btn compact kind="ghost" icon={ArrowPathIcon} loading={loading} onPress={onRefresh} title="Check" />
   if (data?.disabled) return <Section id="conn-sources" title="Data sources" action={action} description={`Source health is off until Totem restarts: ${data.disabled}`} plain />
   if (failed && !data) return <Section id="conn-sources" title="Data sources" action={action} description="Totem could not read its source log. Check again." plain />
@@ -153,26 +147,32 @@ function SourcesSection({ data, failed, loading, onRefresh }: { data: SourceHeal
 // MCP servers
 // ---------------------------------------------------------------------------
 
-function ServerRow({ app, state, health, mcpOn, checking }: { app: any; state: ServerState; health?: any; mcpOn: boolean; checking: boolean }) {
+function ServerRow({ app, state, health, checking }: { app: any; state: ServerState; health?: any; checking: boolean }) {
   const chip = STATE_CHIP[state]
+  const name = displayName(app.name, app.id)
   const sub = state === 'error' && health?.error ? plainError(health.error)
     : state === 'live' ? `${health.toolCount} tool${health.toolCount === 1 ? '' : 's'} · ${hostOf(app)}` : hostOf(app)
+  const label = state === 'checking' && checking ? 'Checking…' : chip.label
   return (
     <Row
-      title={app.name}
-      icon={<ConnectionIcon id={app.id} name={app.name} size={26} />}
+      title={name}
+      icon={<ConnectionIcon id={app.id} name={name} size={26} />}
       description={<T size={12.5} color={state === 'error' ? colors.red : colors.muted} numberOfLines={2}>{sub}</T>}
       onPress={() => openConnection({ server: app.id })}
       chevron
-      accessory={<Pill label={state === 'checking' && checking ? 'Checking…' : state === 'live' && !mcpOn ? 'Ready' : chip.label} tone={state === 'live' && !mcpOn ? undefined : chip.tone} />}
+      accessory={label ? <Pill label={label} tone={chip.tone} /> : null}
     />
   )
 }
 
-/** Totem's own tool slices (tasks, goals, …). Always there, so one row, folded. */
-function BuiltinFold({ servers }: { servers: any[] }) {
-  const [open, setOpen] = useState(false)
-  if (!servers.length) return null
+const builtinMatches = (q: string, s: any) => matches(q, ['Built into Totem', displayName(s.id), s.id])
+
+/** Totem's own tool sets (tasks, lists, …). Always there, so one row, folded until searched. */
+function BuiltinFold({ servers, q }: { servers: any[]; q: string }) {
+  const [unfolded, setUnfolded] = useState(false)
+  const open = unfolded || !!q
+  const shown = servers.filter((s) => builtinMatches(q, s))
+  if (!shown.length) return null
   const tools = servers.reduce((n, s) => n + (s.toolCount || 0), 0)
   const down = servers.filter((s) => !s.ok)
   return (
@@ -180,16 +180,16 @@ function BuiltinFold({ servers }: { servers: any[] }) {
       <Row
         title="Built into Totem"
         icon={<ConnectionIcon id="builtin" size={26} icon={CubeIcon} color={colors.bg3} />}
-        description={`${servers.length} tool sets · ${tools} tools`}
-        onPress={() => setOpen(!open)}
-        accessory={<><Pill label={down.length ? `${down.length} not working` : 'Live'} tone={down.length ? 'error' : 'ok'} /><Caret open={open} /></>}
+        description={<T size={12.5} muted numberOfLines={1}>{tools} tools: {servers.map((s) => displayName(s.id)).join(', ')}</T>}
+        onPress={() => setUnfolded(!unfolded)}
+        accessory={<>{down.length ? <Pill label={`${down.length} not working`} tone="error" /> : null}<Caret open={open} /></>}
       />
-      {open ? servers.map((s) => (
+      {open ? shown.map((s) => (
         <Row
           key={s.id}
-          title={s.id}
-          icon={<Dot color={s.ok ? colors.green : s.needsAuth ? colors.amber : colors.red} />}
-          description={s.ok ? `${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}` : plainError(s.error) || (s.needsAuth ? 'Needs sign-in' : 'Error')}
+          title={displayName(s.id)}
+          description={s.ok ? undefined : <T size={12.5} color={colors.red}>{plainError(s.error) || 'Not working'}</T>}
+          value={s.ok ? `${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}` : undefined}
         />
       )) : null}
     </>
@@ -207,7 +207,7 @@ function GoogleRow({ which, reloadKey, onProblem }: { which: keyof typeof GOOGLE
   const count = info?.accounts?.length || 0
   const broken = info?.accounts?.some((a: any) => a.status === 'error')
   const configured = info?.configured !== false
-  const chip = !info ? '' : info.error ? 'Error' : !configured ? 'Not set up' : !count ? 'Not signed in' : broken ? 'Reconnect needed' : `${count} account${count === 1 ? '' : 's'}`
+  const chip = !info ? '' : info.error ? 'Not working' : !configured ? 'Not set up' : !count ? 'Not signed in' : broken ? 'Reconnect needed' : ''
   const bad = !!info && (!!info.error || broken)
   useEffect(() => { if (info) onProblem(g.name, bad) }, [info, bad, g.name, onProblem])
   return (
@@ -217,7 +217,8 @@ function GoogleRow({ which, reloadKey, onProblem }: { which: keyof typeof GOOGLE
       description={g.summary}
       onPress={() => openConnection({ account: which })}
       chevron
-      accessory={chip ? <Pill label={chip} tone={bad ? 'error' : configured && count ? 'ok' : undefined} /> : null}
+      value={!chip && count > 1 ? `${count} accounts` : undefined}
+      accessory={chip ? <Pill label={chip} tone={bad ? 'error' : undefined} /> : null}
     />
   )
 }
@@ -234,12 +235,12 @@ function BushidoRow({ which, reloadKey, onProblem }: { which: 'whoop' | 'strava'
   return (
     <Row
       title={name}
-      icon={<ConnectionIcon id={which} size={26} icon={which === 'whoop' ? HeartIcon : MapIcon} color={which === 'whoop' ? '#d4204c' : '#fc4c02'} />}
+      icon={<ConnectionIcon id={which} name={name} size={26} icon={which === 'whoop' ? HeartIcon : undefined} color={which === 'whoop' ? '#d4204c' : undefined} />}
       description={which === 'whoop' ? 'Sleep, workouts and recovery · through Bushido'
         : `Rides, runs, mileage and gear · through Bushido${status.athlete?.name ? ` · ${status.athlete.name}` : ''}`}
       onPress={() => openConnection({ account: which })}
       chevron
-      accessory={<Pill label={GRANT_LABEL[state]} tone={state === 'unconfigured' ? undefined : GRANT_TONE[state]} />}
+      accessory={state === 'ready' ? null : <Pill label={GRANT_LABEL[state]} tone={state === 'unconfigured' ? undefined : GRANT_TONE[state]} />}
     />
   )
 }
@@ -252,16 +253,16 @@ function HomeAssistantRow({ reloadKey, onProblem }: { reloadKey: number; onProbl
   const bad = !!status?.configured && !status.connected
   useEffect(() => { if (status) onProblem('Home Assistant', bad) }, [status, bad, onProblem])
   if (!status) return null
-  const label = !status.configured ? 'Not set up' : status.connected ? 'Connected' : 'Not connected'
+  const label = !status.configured ? 'Not set up' : status.connected ? '' : 'Not connected'
   return (
     <Row
       id="home-assistant"
       title="Home Assistant"
-      icon={<ConnectionIcon id="home-assistant" size={26} icon={HomeIcon} color="#18bcf2" />}
+      icon={<ConnectionIcon id="home-assistant" size={26} />}
       description={!status.configured ? 'Set its URL and token from the dashboard.'
         : status.connected ? `Lights, scenes, speakers and automations${status.haVersion ? ` · ${status.haVersion}` : ''}`
           : status.error || 'Not connected'}
-      accessory={<Pill label={label} tone={!status.configured ? undefined : status.connected ? 'ok' : 'error'} />}
+      accessory={label ? <Pill label={label} tone={status.configured ? 'error' : undefined} /> : null}
     />
   )
 }
@@ -293,7 +294,7 @@ function DataRow({ conn, busy, onPatch }: { conn: any; busy: boolean; onPatch: (
     <Row
       title={conn.name}
       icon={<ConnectionIcon id={conn.id} size={26} icon={conn.id === 'news' ? NewspaperIcon : CloudIcon} color={conn.id === 'news' ? '#8a5cf6' : '#2f80ed'} />}
-      description={conn.enabled ? `${conn.provider} · read by the morning brief` : `${conn.provider} · off`}
+      description={`From ${conn.provider}`}
       onPress={fields.length ? () => setOpen(!open) : undefined}
       control={<><Switch label={conn.name} value={!!conn.enabled} disabled={busy} onChange={(v) => onPatch({ enabled: v })} />{fields.length ? <Caret open={open} /> : null}</>}
     >
@@ -327,8 +328,11 @@ function DataRow({ conn, busy, onPatch }: { conn: any; busy: boolean; onPatch: (
   )
 }
 
-function DataSection() {
+const dataMatches = (q: string, conns: any[] | undefined) => (conns || []).filter((c) => matches(q, [c.name, c.id, c.provider]))
+
+function DataSection({ q, onLoad }: { q: string; onLoad: (conns: any[]) => void }) {
   const [conns, setConns] = useState<any[] | null>(null)
+  useEffect(() => { if (conns) onLoad(conns) }, [conns, onLoad])
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(() => { getStudio().then((s: any) => setConns(s.dataConnections || [])).catch(() => setConns([])) }, [])
   async function patch(id: string, p: any, ok?: string) {
@@ -342,10 +346,11 @@ function DataSection() {
       setBusy(null)
     }
   }
-  if (!conns?.length) return null
+  const shown = dataMatches(q, conns || undefined)
+  if (!shown.length) return null
   return (
-    <Section id="conn-data" title="Built-in data" description="No sign-in. Read by the morning brief.">
-      {conns.map((c) => <DataRow key={c.id} conn={c} busy={busy === c.id} onPatch={(p, ok) => void patch(c.id, p, ok)} />)}
+    <Section id="conn-data" title="Built-in data" description={q ? undefined : 'No sign-in. Read by the morning brief.'}>
+      {shown.map((c) => <DataRow key={c.id} conn={c} busy={busy === c.id} onPatch={(p, ok) => void patch(c.id, p, ok)} />)}
     </Section>
   )
 }
@@ -363,17 +368,19 @@ interface ClaudePayload {
 
 const CLAUDE_SOURCE: Record<string, string> = { claudeai: 'claude.ai connector', plugin: 'Plugin', user: 'MCP server', project: 'Project MCP', local: 'MCP server' }
 const CLAUDE_STATUS: Record<string, string> = { 'needs-auth': 'Needs sign-in', pending: 'Was still connecting', failed: 'Failed' }
-const claudeName = (name: string) => name.replace(/^claude\.ai\s+/i, '').replace(/^plugin:[^:]+:/, '')
+const claudeName = (name: string) => displayName(name.replace(/^claude\.ai\s+/i, '').replace(/^plugin:[^:]+:/, ''))
 
-function ClaudeToolsSection() {
+const claudeToolMatches = (q: string, servers: ClaudeServer[] | undefined) => claudeMatches<ClaudeServer>(q, servers || [], (s) => claudeName(s.name))
+
+function ClaudeToolsSection({ q, onLoad }: { q: string; onLoad: (servers: ClaudeServer[]) => void }) {
   const [data, setData] = useState<ClaudePayload | null>(null)
   const [pulling, setPulling] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const [q, setQ] = useState('')
   const fail = (e: unknown) => { if (!(e instanceof AuthError)) setError(errorText(e)) }
-  useEffect(() => { api<ClaudePayload>('/api/claude-tools').then(setData).catch(fail) }, [])
+  useEffect(() => { api<ClaudePayload>('/api/claude-tools').then(setData).catch((e) => { fail(e); onLoad([]) }) }, [onLoad])
+  useEffect(() => { if (data) onLoad(data.servers) }, [data, onLoad])
 
   async function pull() {
     setPulling(true); setError('')
@@ -386,12 +393,7 @@ function ClaudeToolsSection() {
     } catch (e) { fail(e) } finally { setBusy(false) }
   }
 
-  const needle = q.trim().toLowerCase()
-  const servers = useMemo(() => (data?.servers || []).map((s) => {
-    if (!needle || s.name.toLowerCase().includes(needle)) return s
-    const tools = s.tools.filter((t) => t.name.toLowerCase().includes(needle))
-    return tools.length ? { ...s, tools } : null
-  }).filter(Boolean) as ClaudeServer[], [data, needle])
+  const servers = claudeToolMatches(q, data?.servers)
 
   const accounts = data?.claudeAccounts || []
   const pulls = accounts.map((a) => ({ ...a, ...(data?.accounts[a.id] || { pulledAt: null, error: null, servers: 0 }) }))
@@ -399,25 +401,26 @@ function ClaudeToolsSection() {
   const on = (data?.servers || []).reduce((n, s) => n + s.enabledCount, 0)
   const pulledAt = pulls.map((a) => a.pulledAt).filter(Boolean).sort().pop() || null
   const meta = !data ? '' : !accounts.length ? 'No Claude account'
-    : data.servers.length ? `${on} of ${total} tools on · pulled ${since(pulledAt) || 'never'}`
-      : pulledAt ? `Pulled ${since(pulledAt)}, nothing found` : 'Not pulled yet'
+    : data.servers.length ? `${on} of ${total} tools on · updated ${since(pulledAt) || 'never'}`
+      : pulledAt ? `Updated ${since(pulledAt)}, nothing found` : 'Not loaded yet'
+  if (q && !servers.length) return null
 
   return (
     <Section
       id="conn-claude"
       title="Claude tools"
-      action={<Btn compact kind="ghost" icon={ArrowPathIcon} loading={pulling} disabled={!accounts.length} title={data?.servers.length ? 'Pull again' : 'Pull tools'} onPress={() => void pull()} />}
-      description={`The connectors your Claude account brings. On runs in chats without asking; off is always blocked.${meta ? ` ${meta}.` : ''}`}
+      action={<Btn compact kind="ghost" icon={ArrowPathIcon} loading={pulling} disabled={!accounts.length} title={data?.servers.length ? 'Update' : 'Load tools'} onPress={() => void pull()} />}
+      description={q ? undefined : `The connectors your Claude account brings. On runs in chats without asking; off is always blocked.${meta ? ` ${meta}.` : ''}`}
       footer={error ? <Note text={error} error /> : undefined}
     >
       {!data ? <Loading error={error || undefined} /> : null}
       {data && !accounts.length ? <Row title="No Claude account" description="Add one in Settings → Providers." /> : null}
-      {pulls.filter((a) => a.error || (accounts.length > 1 && !a.pulledAt)).map((a) => (
-        <Row key={a.id} title={a.name} description={<T size={12.5} color={a.error ? colors.red : colors.muted}>{a.error ? `Pull failed: ${plainError(a.error)}` : 'Not pulled yet.'}</T>} />
+      {q ? null : pulls.filter((a) => a.error || (accounts.length > 1 && !a.pulledAt)).map((a) => (
+        <Row key={a.id} title={a.name} description={<T size={12.5} color={a.error ? colors.red : colors.muted}>{a.error ? `Couldn’t load its tools: ${plainError(a.error)}` : 'Not loaded yet.'}</T>} />
       ))}
       {data?.servers.length ? (
         <>
-          <Row
+          {q ? null : <Row
             title="Everything"
             description={`${on} of ${total} on`}
             control={(
@@ -426,19 +429,16 @@ function ClaudeToolsSection() {
                 <Btn compact title="All off" disabled={busy || on === 0} onPress={() => void toggle({ all: true, enabled: false })} />
               </View>
             )}
-          />
-          {total > 12 ? (
-            <View style={{ padding: 10, borderBottomWidth: 0.5, borderBottomColor: colors.line }}>
-              <Field value={q} onChangeText={setQ} placeholder={`Filter ${total} tools`} accessibilityLabel="Filter tools" returnKeyType="search" />
-            </View>
-          ) : null}
+          />}
           {servers.map((s) => {
-            const expanded = open === s.prefix || !!needle
+            const all = data.servers.find((x) => x.prefix === s.prefix)?.tools.length || 0
+            // Found by a tool rather than by name: show which.
+            const expanded = open === s.prefix || (!!q && s.tools.length < all)
             return (
               <Row
                 key={s.prefix}
                 title={claudeName(s.name)}
-                description={`${CLAUDE_SOURCE[s.source] || s.source || 'MCP server'}${CLAUDE_STATUS[s.status] ? ` · ${CLAUDE_STATUS[s.status]}` : ''} · ${!s.enabled ? 'Off' : s.tools.length ? `${s.enabledCount}/${s.tools.length} on` : 'On'}`}
+                description={`${CLAUDE_SOURCE[s.source] || s.source || 'MCP server'}${CLAUDE_STATUS[s.status] ? ` · ${CLAUDE_STATUS[s.status]}` : ''}${s.enabled && all && s.enabledCount < all ? ` · ${s.enabledCount} of ${all} on` : ''}`}
                 onPress={() => setOpen(open === s.prefix ? null : s.prefix)}
                 control={<><Switch label={claudeName(s.name)} value={s.enabled} disabled={busy} onChange={(v) => void toggle({ server: s.name, enabled: v })} /><Caret open={expanded} /></>}
               >
@@ -453,7 +453,7 @@ function ClaudeToolsSection() {
                   </View>
                 ) : (
                   <T size={12.5} muted lineHeight={17}>
-                    {s.status === 'needs-auth' ? 'Sign in to this connector in Claude first, then pull again.' : 'No tools listed yet. The server may still have been connecting; pull again to list them.'}
+                    {s.status === 'needs-auth' ? 'Sign in to this connector in Claude first, then update.' : 'No tools listed yet. The server may still have been connecting; update to list them.'}
                     {s.enabled ? ' While it is on, every tool it offers is allowed.' : ''}
                   </T>
                 )) : null}
@@ -470,7 +470,7 @@ function ClaudeToolsSection() {
 // The pane
 // ---------------------------------------------------------------------------
 
-export default function ConnectionsPane(_: { target?: string }) {
+export default function ConnectionsPane({ target }: { target?: string }) {
   const [data, setData] = useState<any>(null)
   const [catalog, setCatalog] = useState<any>(null)
   const [gateway, setGateway] = useState<any>(null)
@@ -484,6 +484,12 @@ export default function ConnectionsPane(_: { target?: string }) {
   const [error, setError] = useState('')
   const [busyMode, setBusyMode] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [query, setQuery] = useState('')
+  // A section the search hides can't be landed on (a link into a page left open).
+  useEffect(() => { if (target) setQuery('') }, [target])
+  const [dataConns, setDataConns] = useState<any[] | undefined>(undefined)
+  const [claudeServers, setClaudeServers] = useState<ClaudeServer[] | undefined>(undefined)
+  const q = query.trim()
 
   const report = useCallback((name: string, problem: boolean) => {
     setIssues((m) => (m[name] === problem ? m : { ...m, [name]: problem }))
@@ -528,7 +534,17 @@ export default function ConnectionsPane(_: { target?: string }) {
   const health = Object.fromEntries((gateway?.servers || []).map((s: any) => [s.id, s]))
   const builtins = (gateway?.servers || []).filter((s: any) => s.builtin)
   const rows = sortServers(installed.map((app) => ({ app, state: serverState(app, health[app.id]) })))
-  const count = (s: ServerState) => rows.filter((r) => r.state === s).length
+  const shownRows = rows.filter(({ app }) => matches(q, appFields(app, displayName(app.name, app.id))))
+  const shownBuiltins = mcpOn ? builtins.filter((s: any) => builtinMatches(q, s)) : []
+  const shownApps = q ? available.filter((a: any) => matches(q, appFields(a, a.name, true))) : []
+  const showsAccount = (key: string) => !q || accountMatches(q, key)
+  // These rows draw themselves only once their status has loaded.
+  const accountDrawn = (key: string) => !['WHOOP', 'Strava', 'Home Assistant'].includes(key) || key in issues
+  const accountHits = ACCOUNTS.filter((a) => accountDrawn(a.key) && showsAccount(a.key)).length
+  const serverHits = shownRows.length + shownBuiltins.length
+  const found = sourceMatches(q, sources).length + serverHits + accountHits + dataMatches(q, dataConns).length
+    + claudeToolMatches(q, claudeServers).length + shownApps.length
+  const stillLoading = !gateway || sources === undefined || !dataConns || !claudeServers
 
   const attention = attentionItems({
     sources, mcpOn, gateway, states: rows.map((r) => r.state),
@@ -561,17 +577,36 @@ export default function ConnectionsPane(_: { target?: string }) {
   if (!data) {
     return error ? (
       <Notice tone="error">
-        <T size={13} lineHeight={19}>Totem’s connections could not be read: {error}</T>
+        <T size={13} lineHeight={19}>Totem couldn’t load your connections. {error}</T>
         <Btn compact title="Try again" onPress={load} style={{ alignSelf: 'flex-start' }} />
       </Notice>
     ) : <Loading />
   }
 
-  let lastGroup = ''
   return (
     <>
+      <Input
+        icon={MagnifyingGlassIcon}
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search connections"
+        accessibilityLabel="Search connections"
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+        style={{ marginBottom: 18 }}
+      />
+      {q && !found ? (
+        <View style={{ alignItems: 'center', gap: 14, paddingVertical: 36 }}>
+          <T size={14.5} numberOfLines={2} style={{ textAlign: 'center' }} accessibilityLiveRegion="polite">{stillLoading ? 'Still checking your connections…' : `Nothing matches “${q}”.`}</T>
+          {stillLoading ? null : <Btn title="Add it as a custom server" onPress={() => router.push({ pathname: '/settings/add-connection', params: { custom: '1', q } })} />}
+        </View>
+      ) : null}
+
       {/* What needs the owner; says all is well only once the gateway and the source log have answered. */}
-      <Section title={attention.length ? 'Needs you' : undefined}>
+      {q ? null : <Section title={attention.length ? 'Needs you' : undefined}>
         {attention.length ? attention.map((it) => (
           <Row
             key={it.text}
@@ -582,60 +617,68 @@ export default function ConnectionsPane(_: { target?: string }) {
           />
         )) : (
           <Row
-            title={checking ? 'Checking your connections…' : 'Everything connected is working.'}
+            title={checking ? 'Checking your connections…' : 'Everything is working.'}
             icon={<Hi icon={checking ? ArrowPathIcon : CheckCircleIcon} size={15} color={checking ? colors.muted : colors.green} />}
             description={gateway && !mcpOn ? 'MCP is off.' : undefined}
           />
         )}
-      </Section>
+      </Section>}
       <Note text={error} error style={{ marginTop: -16, marginBottom: 12 }} />
 
-      <SourcesSection data={sources} failed={sourcesFailed} loading={sourcesLoading} onRefresh={loadSources} />
+      <SourcesSection data={sources} failed={sourcesFailed} loading={sourcesLoading} onRefresh={loadSources} q={q} />
 
-      <Section
+      {serverHits || !q ? <Section
         id="conn-mcp"
         title="MCP servers"
-        action={<Btn compact kind="ghost" title={syncing ? 'Syncing…' : 'Re-sync'} disabled={syncing || !installed.length} onPress={() => void resync()} />}
-        description={mcpOn
-          ? `Every agent reaches these through one gateway, so each server is added and signed in to once, here. ${count('live')} live${gateway?.totalTools != null ? ` · ${gateway.totalTools} tools` : ''}.`
-          : 'MCP is off, so no agent can reach these servers. Switch it on to serve them all through one gateway.'}
-        footer={gateway && gateway.ok === false ? <Note text={plainError(gateway.error) || 'The gateway did not answer its status check.'} error /> : undefined}
+        action={q ? undefined : <Btn compact kind="ghost" title={syncing ? 'Syncing…' : 'Re-sync'} disabled={syncing || !installed.length} onPress={() => void resync()} />}
+        description={!mcpOn ? 'MCP is off, so no agent can reach these servers.'
+          : !q && gateway?.totalTools != null ? `Every agent can use these ${gateway.totalTools} tools.` : undefined}
+        footer={!q && gateway && gateway.ok === false ? <Note text={plainError(gateway.error) || 'Totem could not check these servers.'} error /> : undefined}
       >
-        <Row
+        {q ? null : <Row
           title="MCP for every agent"
-          description={gatewayLoading ? 'Checking servers…' : mcpOn ? 'On, through the gateway' : 'Off'}
+          description={gatewayLoading ? 'Checking servers…' : undefined}
           control={<Switch label="MCP for every agent" value={mcpOn} disabled={busyMode} onChange={(v) => void switchMode(v)} />}
-        />
-        {rows.map(({ app, state }) => {
-          const group = SERVER_STATES[state].group
-          const label = group !== lastGroup ? <Caption key={`label-${group}`} text={`${group} · ${count(state)}`} /> : null
-          lastGroup = group
-          return (
-            <React.Fragment key={app.id}>
-              {label}
-              <ServerRow app={app} state={state} health={health[app.id]} mcpOn={mcpOn} checking={gatewayLoading} />
-            </React.Fragment>
-          )
-        })}
-        {!installed.length ? <Row title="No servers yet" description="Add one from the catalog below." /> : null}
-        {mcpOn && builtins.length ? <Caption text="Built in" /> : null}
-        {mcpOn ? <BuiltinFold servers={builtins} /> : null}
-      </Section>
+        />}
+        {shownRows.map(({ app, state }) => <ServerRow key={app.id} app={app} state={state} health={health[app.id]} checking={gatewayLoading} />)}
+        {!installed.length && !q ? <Row title="No servers yet" description="Add one from the catalog below." /> : null}
+        {mcpOn ? <BuiltinFold servers={builtins} q={q} /> : null}
+      </Section> : null}
 
-      <Section id="conn-accounts" title="Accounts" description="Served by Totem itself, not through MCP.">
-        <GoogleRow which="gmail" reloadKey={reloadKey} onProblem={report} />
-        <GoogleRow which="drive" reloadKey={reloadKey} onProblem={report} />
-        <GoogleRow which="calendar" reloadKey={reloadKey} onProblem={report} />
-        <BushidoRow which="whoop" reloadKey={reloadKey} onProblem={report} />
-        <BushidoRow which="strava" reloadKey={reloadKey} onProblem={report} />
-        <HomeAssistantRow reloadKey={reloadKey} onProblem={report} />
-      </Section>
+      {/* Mounted while hidden: each row loads its own status, which the search counts. */}
+      <View style={accountHits ? undefined : { display: 'none' }}>
+        <Section id="conn-accounts" title="Accounts">
+          {([
+            ['Gmail', <GoogleRow which="gmail" reloadKey={reloadKey} onProblem={report} />],
+            ['Google Drive', <GoogleRow which="drive" reloadKey={reloadKey} onProblem={report} />],
+            ['Google Calendar', <GoogleRow which="calendar" reloadKey={reloadKey} onProblem={report} />],
+            ['WHOOP', <BushidoRow which="whoop" reloadKey={reloadKey} onProblem={report} />],
+            ['Strava', <BushidoRow which="strava" reloadKey={reloadKey} onProblem={report} />],
+            ['Money', <FinanceConnection reloadKey={reloadKey} onProblem={report} />],
+            ['Home Assistant', <HomeAssistantRow reloadKey={reloadKey} onProblem={report} />],
+          ] as const).map(([key, row]) => <View key={key} style={showsAccount(key) ? undefined : { display: 'none' }}>{row}</View>)}
+        </Section>
+      </View>
 
-      <DataSection />
+      <DataSection q={q} onLoad={setDataConns} />
 
-      <ClaudeToolsSection />
+      <ClaudeToolsSection q={q} onLoad={setClaudeServers} />
 
-      <Section id="conn-add" title="Add a connection">
+      {shownApps.length ? (
+        <Section title="Add a connection">
+          {shownApps.map((a: any) => (
+            <Row
+              key={a.id}
+              title={a.name}
+              icon={<ConnectionIcon id={a.id} name={a.name} size={26} />}
+              description={a.description}
+              onPress={() => router.push({ pathname: '/settings/add-connection', params: { app: a.id } })}
+              chevron
+            />
+          ))}
+        </Section>
+      ) : null}
+      {q ? null : <Section id="conn-add" title="Add a connection">
         <Row
           title="Browse the catalog"
           icon={<ConnectionIcon id="catalog" size={26} icon={SquaresPlusIcon} color={colors.bg3} />}
@@ -645,13 +688,13 @@ export default function ConnectionsPane(_: { target?: string }) {
           chevron
         />
         <Row
-          title="Custom MCP server"
+          title="Custom server"
           icon={<ConnectionIcon id="custom" size={26} icon={WrenchScrewdriverIcon} color={colors.accent} />}
           description="Any URL or local command"
           onPress={() => router.push({ pathname: '/settings/add-connection', params: { custom: '1' } })}
           chevron
         />
-      </Section>
+      </Section>}
     </>
   )
 }

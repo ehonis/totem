@@ -73,7 +73,7 @@ export interface DesktopRunner {
 
 declare global {
   interface Window {
-    __TOTEM_DESKTOP__?: { chrome?: string; version?: string; update?: DesktopUpdate; downloads?: boolean; runAgents?: boolean; runner?: DesktopRunner }
+    __TOTEM_DESKTOP__?: { chrome?: string; version?: string; key?: string; update?: DesktopUpdate; downloads?: boolean; runAgents?: boolean; runner?: DesktopRunner }
     __TAURI_INTERNALS__?: { invoke: Invoke }
   }
 }
@@ -222,10 +222,12 @@ export function onDesktopRunner(fn: () => void): () => void {
 /**
  * Ask the app to pair, start, stop or forget its runner, or set the most access
  * it allows. A navigation the app cancels and acts on (`runner::action`), as the
- * updater's is; the answer comes back as a new runner state.
+ * updater's is; the answer comes back as a new runner state. The key is how the app
+ * knows this page asked, not a frame in it; an app that gave none does not look for one.
  */
 export function requestDesktopRunner(what: 'pair' | 'on' | 'off' | 'forget' | 'access', params: Record<string, string> = {}): void {
   if (!desktopRunsAgents()) return
-  const q = new URLSearchParams(params).toString()
+  const key = window.__TOTEM_DESKTOP__?.key
+  const q = new URLSearchParams(key ? { ...params, k: key } : params).toString()
   window.location.href = `totem-desktop://runner/${what}${q ? `?${q}` : ''}`
 }

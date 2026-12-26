@@ -5,66 +5,28 @@
 // is refused; the owner accepts it from the dashboard. The owner is a signed-in session
 // with the approval code (auth/approval-code.ts): the bearer alone approves nothing,
 // so it can no longer stand in for the owner here. The bridge writes several files
-// under its own data/, so it runs from a copy of the source tree in a temp dir, with its
+// under its own data/, so it runs from a shadow checkout (a temp dir of links to this repo), with its
 // own HOME and port, and is stopped at the end.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { removeTree, setupToken, shadowCheckout, startBridge } from '../scripts/test-bridge.ts';
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const SECRET = 'away-bridge-test-secret';
-// Not needed to boot, or not the bridge's: other apps, build output and anything local.
-const SKIP = new Set(['node_modules', '.git', 'data', 'secrets', 'mobile', 'desktop', '.env', 'AGENTS.local.md']);
 
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer();
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as import('node:net').AddressInfo; server.close(() => resolve(port)); });
-});
-
-async function startBridge(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'totem-away-bridge-'));
+async function bridgeWithOwner(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'totem-away-bridge-')));
+  let stop: (() => Promise<void>) | undefined;
+  t.after(async () => { await stop?.(); await removeTree(dir); });
   const app = join(dir, 'app');
-  cpSync(REPO, app, {
-    recursive: true,
-    filter: (src) => {
-      const rel = relative(REPO, src);
-      return !SKIP.has(rel.split('/')[0]) && !rel.startsWith('web/node_modules') && !rel.startsWith('web/dist') && basename(src) !== '.DS_Store';
-    },
-  });
-  symlinkSync(realpathSync(join(REPO, 'node_modules')), join(app, 'node_modules'));
-  mkdirSync(join(app, 'web', 'dist'), { recursive: true });
-  writeFileSync(join(app, 'web', 'dist', 'index.html'), '<!doctype html><title>test</title>');
+  mkdirSync(app);
+  shadowCheckout(app);
   mkdirSync(join(dir, 'home'));
-  const port = await freePort();
-  const child = spawn(process.execPath, ['bridge.ts'], {
-    cwd: app,
-    env: { PATH: process.env.PATH, HOME: join(dir, 'home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', TZ: 'UTC' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  child.stdout.on('data', (d) => { output += d; });
-  child.stderr.on('data', (d) => { output += d; });
-  t.after(async () => {
-    if (child.exitCode === null) {
-      const exited = new Promise((resolve) => child.once('exit', resolve));
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 3000).unref();
-      await exited;
-    }
-    rmSync(dir, { recursive: true, force: true });
-  });
-  const base = `http://127.0.0.1:${port}`;
-  for (const deadline = Date.now() + 30_000; ;) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`);
-    try { if ((await fetch(`${base}/health`)).ok && /setup\?token=/.test(output)) break; } catch { /* not up yet */ }
-    if (Date.now() > deadline) throw new Error(`bridge never came up:\n${output}`);
-    await new Promise((r) => setTimeout(r, 200));
-  }
+  const bridge = await startBridge(app, { HOME: join(dir, 'home'), BRIDGE_SECRET: SECRET, TZ: 'UTC' });
+  stop = bridge.stop;
+  const { base, output } = bridge;
   const auth = { authorization: `Bearer ${SECRET}`, 'content-type': 'application/json' };
   const api = async (path, body?) => {
     const res = await fetch(`${base}${path}`, body === undefined ? { headers: auth } : { method: 'POST', headers: auth, body: JSON.stringify(body) });
@@ -81,8 +43,7 @@ async function startBridge(t) {
     return result.isError ? { error: result.content[0].text } : result.structuredContent;
   };
   // The owner: create the account from the setup link, sign in, set an approval code.
-  const token = output.match(/setup\?token=([A-Za-z0-9_-]+)/)?.[1];
-  assert.ok(token, output);
+  const token = await setupToken(output);
   const setup = await fetch(`${base}/api/auth/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, password: 'correct horse battery staple' }) });
   const cookie = setup.headers.get('set-cookie').split(';')[0];
   const owner = { cookie, 'content-type': 'application/json' };
@@ -96,7 +57,7 @@ async function startBridge(t) {
 }
 
 test('an agent proposes; only the owner, in the dashboard, accepts', { timeout: 60_000 }, async (t) => {
-  const { api, tool, ownerApi, digestOf } = await startBridge(t);
+  const { api, tool, ownerApi, digestOf } = await bridgeWithOwner(t);
   const trip = { start: '2026-12-20', end: '2026-12-27', label: 'Holidays', kind: 'off', why: 'Hotel confirmation email for those dates' };
 
   const proposed = await tool('totem_away_propose', trip);

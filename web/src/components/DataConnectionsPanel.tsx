@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Hi, ChevronDownIcon, CloudIcon, NewspaperIcon } from '../icons'
 import { getStudio, setStudioConnection, AuthError } from '../api'
+import { matches } from '../connections/search'
 import { pushError, pushSuccess } from '../toast'
 
 // Built-in data connections are keyless HTTP data sources the bridge reads
@@ -41,15 +42,15 @@ function DataConnectionCard({ conn, busy, expanded, onToggle, onExpand, onSave }
   return (
     <section className={`app-row ${expanded ? 'open' : ''} ${conn.enabled ? '' : 'disabled'}`}>
       <button className="app-row-head" onClick={onExpand} aria-expanded={expanded}>
-        <span className="connection-icon fallback" style={{ width: 30, height: 30, background: conn.id === 'weather' ? '#2f80ed' : '#8a5cf6' }}>
+        <span className="connection-icon fallback" style={{ width: 30, height: 30, background: conn.id === 'weather' ? '#2f80ed' : '#8a5cf6', color: '#fff' }}>
           <Hi icon={Icon} size={17} />
         </span>
         <span className="app-row-title">
           <strong>{conn.name}</strong>
-          <span>{conn.provider} · data</span>
+          <span>From {conn.provider}</span>
         </span>
         <span className="app-row-status">
-          <span className={`app-row-chip ${conn.enabled ? 'on' : ''}`}>{conn.enabled ? 'On' : 'Off'}</span>
+          {!conn.enabled && <span className="app-row-chip">Off</span>}
         </span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
       </button>
@@ -93,11 +94,19 @@ function DataConnectionCard({ conn, busy, expanded, onToggle, onExpand, onSave }
   )
 }
 
+/** The rows a search on the Connections page finds. */
+export const dataMatches = (query: string, conns: any[] | null | undefined): any[] =>
+  (conns || []).filter((c) => matches(query, [c.name, c.id, c.provider]))
+
 interface DataConnectionsPanelProps {
   onAuthError?: () => void
+  /** The page's search. */
+  query?: string
+  /** Told each time the rows load, so the page can count what a search finds. */
+  onLoad?: (conns: any[]) => void
 }
 
-export default function DataConnectionsPanel({ onAuthError }: DataConnectionsPanelProps) {
+export default function DataConnectionsPanel({ onAuthError, query = '', onLoad }: DataConnectionsPanelProps) {
   const [conns, setConns] = useState<any>(null)
   const [expanded, setExpanded] = useState<any>(null)
   const [busy, setBusy] = useState<any>(null)
@@ -108,6 +117,7 @@ export default function DataConnectionsPanel({ onAuthError }: DataConnectionsPan
   }, [onAuthError])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => { if (conns) onLoad?.(conns) }, [conns, onLoad])
 
   async function apply(id, patch, okMsg?) {
     setBusy(id)
@@ -133,24 +143,26 @@ export default function DataConnectionsPanel({ onAuthError }: DataConnectionsPan
   }
 
   if (!conns?.length) return null
+  const shown = dataMatches(query, conns)
 
   return (
-    <section className="conn-section" id="conn-data">
+    <section className="conn-section" id="conn-data" hidden={!shown.length}>
       <div className="conn-section-head">
         <h2>Built-in data</h2>
-        <span className="conn-section-meta">No sign-in · read by the morning brief</span>
+        {!query && <span className="conn-section-meta">For the morning brief</span>}
       </div>
       <div className="conn-list">
         {conns.map((c) => (
-          <DataConnectionCard
-            key={c.id}
-            conn={c}
-            busy={busy === c.id}
-            expanded={expanded === c.id}
-            onExpand={() => setExpanded(expanded === c.id ? null : c.id)}
-            onToggle={toggle}
-            onSave={save}
-          />
+          <div key={c.id} hidden={!shown.includes(c)}>
+            <DataConnectionCard
+              conn={c}
+              busy={busy === c.id}
+              expanded={expanded === c.id}
+              onExpand={() => setExpanded(expanded === c.id ? null : c.id)}
+              onToggle={toggle}
+              onSave={save}
+            />
+          </div>
         ))}
       </div>
     </section>

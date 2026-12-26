@@ -15,27 +15,12 @@
 
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { connect, createServer } from 'node:net'
-import type { AddressInfo } from 'node:net'
-import { chmodSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'subagents-bridge-test-secret'
-
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)) })
-})
-const wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise<boolean>((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
 
 // Claude Code 2.1.332's events for a background Agent call, trimmed to what the bridge reads.
 const FAKE_CLAUDE = `#!/usr/bin/env node
@@ -147,10 +132,7 @@ const chat = async (body) => events(await call('POST', '/api/chat', { provider: 
 
 before(async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-subagents-bridge-')))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   mkdirSync(join(root, 'data'), { recursive: true })
   mkdirSync(join(root, 'user-home'))
@@ -169,34 +151,12 @@ before(async () => {
     },
   }))
 
-  const port = await freePort()
-  B.base = `http://127.0.0.1:${port}`
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root, CHAT_TIMEOUT_MS: '8000', CHAT_TASK_TIMEOUT_MS: '8000' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.output = () => output
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-  const deadline = Date.now() + 30_000
-  while (!(await canConnect(port))) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await wait(20)
-  }
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root, CHAT_TIMEOUT_MS: '8000', CHAT_TASK_TIMEOUT_MS: '8000' }))
 })
 
 after(async () => {
   await B.stop?.()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('a background sub-agent wakes the reply: the input stays open until it reports back', async () => {

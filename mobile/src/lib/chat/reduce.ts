@@ -108,6 +108,13 @@ export function applyEvent(msg: ChatMessage, event: any, now = Date.now()): Chat
       else parts.push({ type: 'questions', ...q })
       return next
     }
+    case 'secret': {
+      const part = { type: 'secret', ...event.secret }
+      const at = parts.findIndex(p => p.type === 'secret' && p.id === part.id)
+      if (at < 0) parts.push(part)
+      else parts[at] = part
+      return next
+    }
     case 'approval': {
       // A tool call waiting on the owner's approval: added where it was asked,
       // updated in place with the decision.

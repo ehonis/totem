@@ -24,7 +24,9 @@ export const PAGES = {
   fleet: lazyPage(() => import('./fleet/FleetView')),
   brain: lazyPage(() => import('./components/BrainView')),
   home: lazyPage(() => import('./home/HomeView')),
-  cliproxy: lazyPage(() => import('./cliproxy/CliproxyView')),
+  feed: lazyPage(() => import('./feed/FeedView')),
+  money: lazyPage(() => import('./finance/MoneyView')),
+  analytics: lazyPage(() => import('./analytics/AnalyticsView')),
   messages: lazyPage(() => import('./messages/MessagesView')),
   screen: lazyPage(() => import('./screen/ScreenView')),
   terminal: lazyPage(() => import('./components/TerminalPanel'), {
@@ -33,7 +35,7 @@ export const PAGES = {
 }
 
 /** In the order a rail click is likeliest; App preloads them on idle after the first paint. */
-export const PRELOAD_ORDER = ['overview', 'productivity', 'search', 'totems', 'settings', 'dev', 'fleet', 'brain', 'home', 'cliproxy', 'messages', 'screen'] as const
+export const PRELOAD_ORDER = ['overview', 'productivity', 'search', 'totems', 'settings', 'dev', 'fleet', 'brain', 'home', 'feed', 'money', 'analytics', 'messages', 'screen'] as const
 
 /**
  * Starts fetching the page this load opens on (and, under Settings, the page the

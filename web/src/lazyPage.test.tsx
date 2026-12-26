@@ -248,7 +248,9 @@ describe('each lazy page', () => {
     dev: { onAuthError: noop },
     fleet: { onAuthError: noop, deviceId: null, onOpen: noop },
     home: { sub: null, hash: null, onNavigate: noop, onAuthError: noop },
-    cliproxy: { onAuthError: noop, onNavigate: noop },
+    feed: { onAuthError: noop, onNavigate: noop },
+    money: { onAuthError: noop, onNavigate: noop },
+    analytics: { sub: 'tools', proxy: false, onAuthError: noop, onNavigate: noop },
     messages: { status: null, onRefreshStatus: noop, onAuthError: noop, narrow: false, onDetailChange: noop },
     screen: { status: null, onRefreshStatus: noop, narrow: false },
     totems: { onAuthError: noop, onOpenChat: noop },
@@ -256,8 +258,8 @@ describe('each lazy page', () => {
   }
 
   for (const id of Object.keys(props)) {
-    // A page's module graph is large; a loaded runner needs more than the default 5 s.
-    it(`${id} loads and draws`, { timeout: 20_000 }, async () => {
+    // A page's module graph is large; a loaded runner can take most of a minute.
+    it(`${id} loads and draws`, { timeout: 60_000 }, async () => {
       const Page = (PAGES as Record<string, any>)[id]
       await Page.preload()
       const err = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -296,10 +298,11 @@ describe('the first bundle', () => {
     return out
   }
 
-  it('reaches no page module through a static import (pages.ts is the only way in)', () => {
+  it('keeps lazy pages and the scenery engine out of the first bundle', () => {
     const pages = readFileSync(join(SRC, 'pages.ts'), 'utf8')
     const pageFiles = new Set([...pages.matchAll(/import\('(\.[^']+)'\)/g)].map((m) => resolveImport(join(SRC, 'pages.ts'), m[1])))
-    expect(pageFiles.size).toBe(13)
+    expect(pageFiles.size).toBe(15)
+    pageFiles.add(join(SRC, 'chat/scenery/engine.ts'))
     const seen = new Map<string, string>()
     const stack: Array<[string, string]> = [[join(SRC, 'main.tsx'), 'main.tsx']]
     const leaks: string[] = []

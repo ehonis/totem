@@ -36,10 +36,11 @@ export function outsideDir(path, root) {
 /**
  * `{ path, bytes, entries, updated, headings }` for a memory file, its path
  * made absolute (a relative *_DIR setting is the bridge's, not the agent's
- * working folder). A missing file is empty. `headChars` > 0 also returns the
+ * working folder). A missing file is empty; one that is there but cannot be read is
+ * `unreadable`, so no agent is told it may start it afresh. `headChars` > 0 also returns the
  * file's first `headChars` characters as `pasted` (with `cut` when there is more).
  */
-export async function memoryFileStats(path, { tz, headChars = 0 }: { tz?: string; headChars?: number } = {}): Promise<{ path: string; bytes: number; entries: number; updated: string | null; headings: string[]; pasted?: string; cut?: boolean }> {
+export async function memoryFileStats(path, { tz, headChars = 0 }: { tz?: string; headChars?: number } = {}): Promise<{ path: string; bytes: number; entries: number; updated: string | null; headings: string[]; unreadable?: true; pasted?: string; cut?: boolean }> {
   if (!path) return { path: '', bytes: 0, entries: 0, updated: null, headings: [] }
   const abs = resolve(String(path))
   const empty = { path: abs, bytes: 0, entries: 0, updated: null, headings: [] }
@@ -52,8 +53,8 @@ export async function memoryFileStats(path, { tz, headChars = 0 }: { tz?: string
       path: abs, bytes: st.size, entries: list.length, updated: stamp(st.mtimeMs, tz), headings,
       ...(headChars > 0 ? { pasted: text.slice(0, headChars).trimEnd(), cut: text.length > headChars } : {}),
     }
-  } catch {
-    return empty
+  } catch (e) {
+    return e?.code === 'ENOENT' ? empty : { ...empty, unreadable: true }
   }
 }
 
@@ -61,14 +62,15 @@ const size = (bytes) => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toF
 
 /** "4.2 KB, 12 entries, last updated 2026-11-03 14:05; sections: Decisions, People", or "empty so far". */
 export function memorySummary(stats) {
+  if (stats?.unreadable) return 'there, but could not be read'
   if (!stats?.entries) return 'empty so far'
   const hs = stats.headings || []
   const sections = hs.length ? `; sections: ${hs.slice(0, HEADINGS_LISTED).join(', ')}${hs.length > HEADINGS_LISTED ? ` and ${hs.length - HEADINGS_LISTED} more` : ''}` : ''
   return `${size(stats.bytes || 0)}, ${stats.entries} ${stats.entries === 1 ? 'entry' : 'entries'}${stats.updated ? `, last updated ${stats.updated}` : ''}${sections}`
 }
 
-/** False when the file was pasted because this run cannot open it. */
-export const memoryEditable = (stats) => typeof stats?.pasted !== 'string'
+/** False when the file was pasted because this run cannot open it, or could not be read at all. */
+export const memoryEditable = (stats) => typeof stats?.pasted !== 'string' && !stats?.unreadable
 
 /**
  * The prompt's line for one memory file: `label`, its path and summary, and when
@@ -78,6 +80,7 @@ export const memoryEditable = (stats) => typeof stats?.pasted !== 'string'
  */
 export function memoryRef(label, stats, dependsOn) {
   const line = `${label}: ${stats?.path || ''} (${memorySummary(stats)}).`
+  if (stats?.unreadable) return `${line} Do not write to it, and say so in your reply if the request depends on it.`
   if (!stats?.entries) return line
   if (!memoryEditable(stats)) {
     return `${line} This run cannot open or edit files outside its working folder, so ${stats.cut ? `its first ${stats.pasted.length} characters are` : 'it is'} pasted here. If this chat settles something worth keeping, say it in your reply so the owner can add it:\n${stats.pasted}${stats.cut ? '\n…(cut)' : ''}`

@@ -1,6 +1,6 @@
 // Krakatoa and Bushido have their own iPhone apps (each repo's mobile/), with the
 // URL schemes `krakatoa://` and `bushido://`. A link that points at one of them,
-// whether a linked habit, a goal's link, a todo's source or a link in a chat,
+// whether a linked habit, a todo's source or a link in a chat,
 // opens that app when it is installed and the web page when it is not.
 //
 // Which hosts belong to which app comes from the bridge (`apps` on the habits

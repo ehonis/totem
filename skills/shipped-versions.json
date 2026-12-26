@@ -1,0 +1,162 @@
+{
+  "brain-snapshot": {
+    "versions": [
+      "f1b047311a8122ee2c96"
+    ],
+    "descriptions": [
+      "b7e1684d2b2939d53ffc"
+    ]
+  },
+  "calendar": {
+    "versions": [
+      "688538ec7adeded115f5"
+    ],
+    "descriptions": [
+      "dee1ef04bdac22746615"
+    ]
+  },
+  "challenge-author": {
+    "versions": [
+      "0e695ae909cf00021815"
+    ],
+    "descriptions": [
+      "3598c94b9c7055694bf8"
+    ]
+  },
+  "challenge-grader": {
+    "versions": [
+      "77a701cb2c4b029a10cf"
+    ],
+    "descriptions": [
+      "e7873c2e03758ace9af3"
+    ]
+  },
+  "change-totem": {
+    "versions": [
+      "27b1ecbe4038d447ea39",
+      "80825af284f25b716dba",
+      "7d07ce3a1d79816d3853"
+    ],
+    "descriptions": [
+      "c1ea54cab1e3524a5abe"
+    ]
+  },
+  "daily-brief": {
+    "versions": [
+      "26bbc17aaf3cc8ee3900",
+      "0b863be697fcb7bb9fb0",
+      "2072739abcba40981644",
+      "29eef9c938613384ea6b",
+      "58aab9ced6465d171570",
+      "e09925356f9c7b5e2c0a"
+    ],
+    "descriptions": [
+      "55f35120718fd863a7af"
+    ]
+  },
+  "daily-digest": {
+    "versions": [
+      "4bc9c15f74ec731b35e1",
+      "61265f64a993dbbf4674",
+      "8fbd46bb92819d3362c5"
+    ],
+    "descriptions": [
+      "fb6ff2a49ccac9b1fd73",
+      "0ad9eaf21e93b7396878"
+    ]
+  },
+  "goals-review": {
+    "versions": [
+      "37d0bafb893174e5c772",
+      "bcc36f6042f8ff23b6ac"
+    ],
+    "descriptions": [
+      "dffce99e7517ef5c76ae"
+    ]
+  },
+  "journal-ingest": {
+    "versions": [
+      "0b771a4f17fc4e22bfa6",
+      "ac95a111b5eb7327b2c5",
+      "a8583189dc34766df875",
+      "ee7e3eada9d40befefcf",
+      "ef16ef4d161b1d23df83"
+    ],
+    "descriptions": [
+      "7ab8768f4b76c60a27a7"
+    ]
+  },
+  "note": {
+    "versions": [
+      "2eda045de70e12bb75ad"
+    ],
+    "descriptions": [
+      "fa858329b2354adf6f95"
+    ]
+  },
+  "plaud-action-items-ingest": {
+    "versions": [
+      "e6730887da2e54db687d",
+      "5901952ef94a1cf8e42c",
+      "e553cc50f15246eb4745",
+      "336ce0ee7120fc928231",
+      "326287d5b08412b53ee7"
+    ],
+    "descriptions": [
+      "c2686fd3547d7f99a2b9",
+      "502382e68cc53f0ed338",
+      "baee50d7f8a53e2a45f1"
+    ]
+  },
+  "recall": {
+    "versions": [
+      "2374e1fad42d9092082c"
+    ],
+    "descriptions": [
+      "c00b7e071ee5e4e6d4c1"
+    ]
+  },
+  "shortcut-summary": {
+    "versions": [
+      "913fbaee5c943c437554",
+      "978e7436bab7864e4093",
+      "047eff27b4dad5e71f53"
+    ],
+    "descriptions": [
+      "d5bb3edbc08fd66a1386"
+    ]
+  },
+  "todays-tasks": {
+    "versions": [
+      "bc504c8c1227419ccbea",
+      "3f3b578f8311a534b6af",
+      "1d2e0e1eda129af71c4c",
+      "360befe2197cb9008d68",
+      "a8c7b0cbc184b0c07b1d"
+    ],
+    "descriptions": [
+      "b9a035864065b857bce2",
+      "461aeb0fa774779f5a1e",
+      "7f211b92b6f3578dde3f"
+    ]
+  },
+  "voice-journal-ingest": {
+    "versions": [
+      "ea1dc4ab222040548f6a",
+      "c0da79868dd5063a6c36",
+      "e947c76aa5b6292d730b",
+      "4bed140eff855a1bd38d"
+    ],
+    "descriptions": [
+      "9e8cf46e4dddc1b63cfe"
+    ]
+  },
+  "week-ahead": {
+    "versions": [
+      "563e0d7ced37a15b6f9c"
+    ],
+    "descriptions": [
+      "f3f65d674972813afe14"
+    ]
+  }
+}

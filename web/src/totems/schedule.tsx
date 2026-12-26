@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Hi, ExclamationTriangleIcon } from '../icons'
 import { getJobRuns } from '../api'
+import { runOutcome, type RunOutcome } from './outcome'
 
 // The pieces of a totem's settings that deal in time: the schedule editor, the
 // run history, the notify choices and the relative-time label. They came from
@@ -307,7 +308,10 @@ export function ScheduleBuilder({ value, onChange }: { value: ScheduleValue; onC
 
 // ---- run history -----------------------------------------------------------
 
-const RUN_STATUS: Record<string, string> = { ok: 'Done', error: 'Failed', skipped: 'Nothing new', running: 'Running' }
+// The dot and the words for each way a run can go (outcome.ts).
+const RUN_LOOK: Record<RunOutcome, [tone: string, label: string]> = {
+  failed: ['bad', 'Failed'], problem: ['bad', 'Hit a problem'], done: ['good', 'Done'], quiet: ['idle', 'Nothing new'], running: ['live', 'Running'],
+}
 
 /** A totem's recent runs, newest first, as rows of one group (Settings' look). */
 export function RunHistory({ jobId }: { jobId: string }) {
@@ -329,21 +333,24 @@ export function RunHistory({ jobId }: { jobId: string }) {
 
   return (
     <>
-      {runs.map((r: any, i: number) => (
-        <div className={`tm-run is-${r.status}`} key={`${r.ts}-${i}`}>
-          <span className={`tm-dot ${r.status === 'ok' ? 'good' : r.status === 'error' ? 'bad' : r.status === 'running' ? 'live' : 'idle'}`} aria-hidden />
-          <span className="tm-run-main">
-            <span className="tm-run-top">
-              <strong>{dayAndTime(r.startedAt || r.ts)}</strong>
-              <span className="tm-run-status">{RUN_STATUS[r.status] || r.status}</span>
-              {r.trigger === 'manual' && <span className="tm-tag">Run by hand</span>}
-              {r.late && <span className="tm-tag warn">Caught up</span>}
+      {runs.map((r: any, i: number) => {
+        const [tone, label] = RUN_LOOK[runOutcome(r) ?? 'quiet']
+        return (
+          <div className={`tm-run ${tone}`} key={`${r.ts}-${i}`}>
+            <span className={`tm-dot ${tone}`} aria-hidden />
+            <span className="tm-run-main">
+              <span className="tm-run-top">
+                <strong>{dayAndTime(r.startedAt || r.ts)}</strong>
+                <span className="tm-run-status">{label}</span>
+                {r.trigger === 'manual' && <span className="tm-tag">Run by hand</span>}
+                {r.late && <span className="tm-tag warn">Caught up</span>}
+              </span>
+              {(r.error || r.preview) && <span className="tm-run-text">{r.error || r.preview}</span>}
             </span>
-            {(r.error || r.preview) && <span className="tm-run-text">{r.error || r.preview}</span>}
-          </span>
-          <span className="tm-run-side">{[r.provider, formatMs(r.ms)].filter(Boolean).join(' · ')}</span>
-        </div>
-      ))}
+            <span className="tm-run-side">{[r.provider, formatMs(r.ms)].filter(Boolean).join(' · ')}</span>
+          </div>
+        )
+      })}
     </>
   )
 }

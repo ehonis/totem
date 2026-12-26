@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'
+import { chmodSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -223,10 +223,12 @@ test('Totem\'s tools reach the agent there only with its run\'s token', async (t
   mcp.listen(0, '127.0.0.1')
   await once(mcp, 'listening')
   const gateways = []
+  const gatewayClis = []
   const s = await setup({
     agentMcp: `http://127.0.0.1:${(mcp.address() as import('node:net').AddressInfo).port}/agent-mcp`,
-    gateway: ({ runToken }) => {
+    gateway: ({ runToken, cli }) => {
       gateways.push(runToken)
+      gatewayClis.push(cli)
       return spawn(process.execPath, ['-e', 'process.stdin.on("data", (d) => process.stdout.write("gw:" + d))'], { stdio: ['pipe', 'pipe', 'pipe'] })
     },
   })
@@ -253,6 +255,8 @@ test('Totem\'s tools reach the agent there only with its run\'s token', async (t
   const cfg = JSON.parse(pipeToken[1]).mcpServers['totem-gateway']
   assert.equal(cfg.command, process.execPath)
   assert.deepEqual(cfg.args.slice(1), ['mcp-pipe'])
+  const codexArgs = run.mcp('codex', (d, a) => ({ args: [], env: {} }), null, {}).args
+  assert.ok(codexArgs.includes('mcp_servers.totem.startup_timeout_sec=60'), `Codex waits for the gateway's list: ${codexArgs.join(' ')}`)
   const sock = connect(s.conn.paths.pipePort, '127.0.0.1')
   await once(sock, 'connect')
   sock.write(`TOTEM-PIPE ${cfg.env.TOTEM_PIPE_TOKEN}\nping\n`)
@@ -260,6 +264,7 @@ test('Totem\'s tools reach the agent there only with its run\'s token', async (t
   assert.equal(String(echo), 'gw:ping\n')
   assert.equal(gateways.length, 1)
   assert.equal(gateways[0], token, 'the gateway names the run by its own token, not the pipe\'s')
+  assert.deepEqual(gatewayClis, ['claude'], 'the gateway is told which CLI opened the pipe')
   sock.destroy()
   const bad = connect(s.conn.paths.pipePort, '127.0.0.1')
   await once(bad, 'connect')
@@ -323,6 +328,19 @@ test('server files: reads and writes only where a local run could', async () => 
   assert.match(txt(await sf.call('server_fetch', { path: join(memory, 'people.md') })), /\/there\/x/)
   assert.ok((await sf.call('server_fetch', { path: join(root, 'data', 'auth.json') })).isError)
   assert.ok((await sf.call('server_read', { path: 'relative.md' })).isError)
+  // One that is there but cannot be read is neither written over nor called missing.
+  const locked = join(memory, 'locked.md')
+  writeFileSync(locked, 'keep me')
+  chmodSync(locked, 0o200)
+  const root0 = process.getuid?.() === 0
+  if (!root0) {
+    for (const r of [await sf.call('server_write', { path: locked, content: 'new' }), await sf.call('server_edit', { path: locked, old_string: 'a', new_string: 'b' })]) {
+      assert.ok(r.isError)
+      assert.match(txt(r), /could not be read/)
+    }
+    chmodSync(locked, 0o600)
+    assert.equal(readFileSync(locked, 'utf8'), 'keep me')
+  }
 })
 
 test('a run killed and then cut off still settles', async () => {

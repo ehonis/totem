@@ -5,14 +5,14 @@ import { StyleSheet, View } from 'react-native'
 import { alpha, colors } from '../../theme'
 import { Hi } from '../../lib/icons'
 import { callHomeService } from '../../lib/home/api'
-import { brownNoiseCalls, combine, isActive, isPlaying, optimisticEntity, optimisticMedia, nextAlarmWords, sourceLabel } from '../../lib/home/state'
+import { brownNoiseCalls, combine, isActive, isPlaying, optimisticEntity, optimisticMedia, nextAlarmWords, sourceLabel, type RoomSpeaker } from '../../lib/home/state'
 import type { AlarmSummary, HomeHealth, HomeMedia } from '../../lib/home/types'
 import { T } from '../../ui/Text'
 import { Btn, IconBtn, Press } from '../../ui/kit'
 import { homeStore } from './store'
 import Level from './Level'
 import { openAlarms } from './alarms/AlarmsScreen'
-import { BellIcon, ChevronRightIcon, CardHead, HmCard, MusicalNoteIcon, PauseIcon, PlayIcon, SpeakerWaveIcon, SpeakerXMarkIcon, st as kit } from './parts'
+import { BellIcon, ChevronRightIcon, CardHead, Fold, HmCard, MusicalNoteIcon, PauseIcon, PlayIcon, SpeakerWaveIcon, SpeakerXMarkIcon, st as kit } from './parts'
 
 const deviceZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return null } }
 
@@ -24,20 +24,17 @@ export function NextAlarm({ alarm }: { alarm: AlarmSummary | null }) {
     <Press haptic onPress={() => openAlarms()} style={[kit.card, p.alarm]} accessibilityRole="button" accessibilityLabel={`Next alarm: ${words}`} accessibilityHint="Opens Alarms">
       <View style={p.alarmIcon}><Hi icon={BellIcon} size={22} color={colors.amber} /></View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <T size={12} weight={600} muted style={{ letterSpacing: 0.5 }}>NEXT ALARM</T>
         {alarm
-          ? <><T size={20} weight={700}>{next?.when}</T>{alarm.label ? <T size={13} muted numberOfLines={1}>{alarm.label}</T> : null}{next?.note ? <T size={12} muted numberOfLines={1}>{next.note}</T> : null}</>
-          : <T size={20} weight={700} muted>None set</T>}
+          ? <><T size={20} weight={700} style={{ fontVariant: ['tabular-nums'] }}>{next?.when}</T><T size={13} muted numberOfLines={1}>Next alarm{alarm.label ? ` · ${alarm.label}` : ''}</T>{next?.note ? <T size={12} muted numberOfLines={1}>{next.note}</T> : null}</>
+          : <T size={17} weight={600} muted>No alarm set</T>}
       </View>
       <Hi icon={ChevronRightIcon} size={16} color={colors.muted} />
     </Press>
   )
 }
 
-const Speaker = memo(function Speaker({ media, disabled }: { media: HomeMedia; disabled: boolean }) {
+const Speaker = memo(function Speaker({ media, name, disabled }: { media: HomeMedia; name: string; disabled: boolean }) {
   const [starting, setStarting] = useState(false)
-  const offline = media.state === 'unavailable' || media.state === 'off'
-  const off = disabled || media.state === 'unavailable'
   const playing = isPlaying(media)
   const label = sourceLabel(media)
   const call = (service: string, data?: Record<string, unknown>) =>
@@ -48,18 +45,18 @@ const Speaker = memo(function Speaker({ media, disabled }: { media: HomeMedia; d
     void homeStore.change(
       (s) => combine(s, (st) => optimisticMedia(st, media.id, { state: next }), (st) => optimisticEntity(st, media.id, { state: next })),
       call(playing ? 'media_pause' : 'media_play'),
-      `Couldn't ${playing ? 'pause' : 'play'} ${media.name}`,
+      `Couldn't ${playing ? 'pause' : 'play'} ${name}`,
     )
   }
   const mute = () => void homeStore.change(
     (s) => optimisticMedia(s, media.id, { muted: !media.muted }),
     call('volume_mute', { is_volume_muted: !media.muted }),
-    `Couldn't ${media.muted ? 'unmute' : 'mute'} ${media.name}`,
+    `Couldn't ${media.muted ? 'unmute' : 'mute'} ${name}`,
   )
   const volume = (pct: number) => void homeStore.change(
     (s) => optimisticMedia(s, media.id, { volume: pct / 100 }),
     call('volume_set', { volume_level: pct / 100 }),
-    `Couldn't change ${media.name}'s volume`,
+    `Couldn't change ${name}'s volume`,
   )
   const brown = async () => {
     setStarting(true)
@@ -72,7 +69,7 @@ const Speaker = memo(function Speaker({ media, disabled }: { media: HomeMedia; d
         for (const c of after) await call(c.service, c.data)().catch(() => {})
         return result
       },
-      `Couldn't start brown noise on ${media.name}`,
+      `Couldn't start brown noise on ${name}`,
     )
     setStarting(false)
   }
@@ -80,7 +77,7 @@ const Speaker = memo(function Speaker({ media, disabled }: { media: HomeMedia; d
   return (
     <View style={[p.speaker, playing && p.speakerOn]}>
       <View style={p.speakerHead}>
-        <T size={15} weight={600} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{media.name}</T>
+        <T size={15} weight={600} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{name}</T>
         {label ? <View style={[p.badge, media.source === 'spotify' && p.spotify]}><T size={11.5} weight={600} color={media.source === 'spotify' ? colors.green : colors.muted}>{label}</T></View> : null}
       </View>
       <View style={p.track}>
@@ -88,36 +85,48 @@ const Speaker = memo(function Speaker({ media, disabled }: { media: HomeMedia; d
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           {isActive(media) && media.title
             ? <><T size={15} weight={600} numberOfLines={1}>{media.title}</T>{media.artist ? <T size={13} muted numberOfLines={1}>{media.artist}</T> : null}</>
-            : <T size={13} muted>{offline ? 'Speaker offline' : 'Nothing playing'}</T>}
+            : <T size={13} muted>{media.state === 'off' ? 'Turned off' : 'Nothing playing'}</T>}
         </View>
         <IconBtn
           icon={playing ? PauseIcon : PlayIcon} size={22} box={48} bordered color={colors.text}
-          onPress={playPause} disabled={off || !isActive(media)} label={playing ? 'Pause' : 'Play'}
+          onPress={playPause} disabled={disabled || !isActive(media)} label={playing ? 'Pause' : 'Play'}
         />
       </View>
       <View style={p.foot}>
         <IconBtn
           icon={media.muted ? SpeakerXMarkIcon : SpeakerWaveIcon} size={18} box={44} color={media.muted ? colors.amber : colors.muted}
-          onPress={mute} disabled={off} label={media.muted ? 'Unmute' : 'Mute'}
+          onPress={mute} disabled={disabled} label={media.muted ? 'Unmute' : 'Mute'}
         />
         <View style={{ flex: 1 }}>
-          <Level label="Volume" min={0} max={100} value={Math.round((media.volume ?? 0) * 100)} disabled={off} format={(v) => `${v}%`} onCommit={volume} />
+          <Level label="Volume" min={0} max={100} value={Math.round((media.volume ?? 0) * 100)} disabled={disabled} format={(v) => `${v}%`} onCommit={volume} />
         </View>
       </View>
       <Btn
         title={starting ? 'Starting…' : label === 'Brown noise' ? 'Restart brown noise' : 'Play brown noise'}
-        onPress={() => void brown()} disabled={off || starting} style={{ minHeight: 44 }}
+        onPress={() => void brown()} disabled={disabled || starting} style={{ minHeight: 44 }}
       />
     </View>
   )
 })
 
-export function NowPlaying({ media, disabled }: { media: HomeMedia[]; disabled: boolean }) {
-  if (!media.length) return null
+/** The speakers Home Assistant can't reach, in one row: nothing on them can be used, so only their names are kept. */
+function OfflineSpeakers({ speakers }: { speakers: RoomSpeaker[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <View>
+      <Fold title={`${speakers.length} offline`} open={open} onPress={() => setOpen(!open)} />
+      {open ? <View style={{ gap: 8, paddingBottom: 4 }}>{speakers.map((s) => <T key={s.media.id} size={14} muted lineHeight={20}>{s.name}</T>)}</View> : null}
+    </View>
+  )
+}
+
+export function NowPlaying({ speakers, offline, disabled }: { speakers: RoomSpeaker[]; offline: RoomSpeaker[]; disabled: boolean }) {
+  if (!speakers.length && !offline.length) return null
   return (
     <HmCard label="Now playing">
       <CardHead title="Now playing" />
-      {media.map((m) => <Speaker key={m.id} media={m} disabled={disabled} />)}
+      {speakers.map(({ media, name }) => <Speaker key={media.id} media={media} name={name} disabled={disabled} />)}
+      {offline.length > 0 && <OfflineSpeakers speakers={offline} />}
     </HmCard>
   )
 }

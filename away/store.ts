@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { isDayKey } from '../goals/periods.ts';
+import { isDayKey } from '../dates/day-keys.ts';
 import { AWAY_KINDS, spanDays } from './days.ts';
 
 export class AwayError extends Error {

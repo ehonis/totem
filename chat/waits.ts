@@ -31,6 +31,7 @@ import { dirname } from 'node:path'
 import { AGENT_SPAWN, killTree, trackAgent } from '../scripts/kill-tree.ts'
 import { redactTokens } from './redact.ts'
 import { GIT_REF, GIT_REMOTE } from '../jobs/triggers.ts'
+import { realCall } from '../mcp/registry/on-demand.ts'
 
 export const WAIT_TOOL = 'wait_for'
 export const WAITS_LIST_TOOL = 'list_waits'
@@ -202,9 +203,11 @@ export function normalizeWaitSpec(args, { command = false, reads = true, now = D
     return { ...base, at }
   }
   if (kind === 'tool') {
-    const tool = str(a.tool, 200)
+    // `<app>__call_tool` is a spelling: what is kept, shown and judged at every check is the tool it runs.
+    const { name: named, args: given } = realCall(str(a.tool, 200), a.arguments) ?? { name: a.tool, args: a.arguments }
+    const tool = str(named, 200)
     if (!TOOL_NAME.test(tool)) throw refuse('tool must be a namespaced totem-gateway tool, server__tool (e.g. helpdesk__get_ticket)')
-    const toolArgs = a.arguments && typeof a.arguments === 'object' && !Array.isArray(a.arguments) ? a.arguments : {}
+    const toolArgs = given && typeof given === 'object' && !Array.isArray(given) ? given : {}
     if (JSON.stringify(toolArgs).length > 4000) throw refuse('arguments are too large')
     const ignoreKeys = Array.isArray(a.ignoreKeys) ? [...new Set(a.ignoreKeys.map((k) => str(k, 80)).filter(Boolean))].slice(0, 30) : []
     return { ...base, tool, arguments: toolArgs, ...(ignoreKeys.length ? { ignoreKeys } : {}), ...(contains ? { contains } : {}), ...(gone ? { gone } : {}), everyMs: everyMs('tool', a.everyMinutes), timeoutMs: timeoutMs(POLL_TIMEOUT_DEFAULT, MAX_TIMEOUT) }

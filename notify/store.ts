@@ -19,6 +19,7 @@ import { deliveryState, dedupeKey as buildDedupeKey, DEFAULT_CATCH_UP_MINUTES } 
 import { categoryDef, CATEGORIES } from './categories.ts'
 import type { CategoryTable } from './categories.ts'
 import { storyOf } from './dedupe.ts'
+import { isDropped } from './device-name.ts'
 
 const MAX_LEDGER = 200
 // A delivered entry is kept in the queue long enough to attribute feedback and a
@@ -370,7 +371,7 @@ export function createNotifyStore({
   // A native app registers a device token instead of a Web Push subscription. It is
   // stored as a subscription too, keyed by `apns:<token>`, so expiry, delivery and
   // removal work the same for both.
-  async function saveSubscription({ subscription, label = null, userAgent = null, transport = 'webpush', token = null, environment = null }) {
+  async function saveSubscription({ subscription, label = null, userAgent = null, transport = 'webpush', token = null, environment = null, model = null, appVersion = null, createdAt = null }: Record<string, any>) {
     const endpoint = subscription?.endpoint
     if (!endpoint) throw new Error('subscription has no endpoint')
     return withLock(async () => {
@@ -385,6 +386,8 @@ export function createNotifyStore({
           ...(transport === 'apns' ? { transport, token, environment } : {}),
           label: label || existing.label,
           userAgent: userAgent || existing.userAgent,
+          ...(model ? { model } : {}),
+          ...(appVersion ? { appVersion } : {}),
           state: 'active',
           expiredAt: null,
           updatedAt: at,
@@ -399,8 +402,10 @@ export function createNotifyStore({
         ...(transport === 'apns' ? { transport, token, environment } : {}),
         label: label || 'This device',
         userAgent: userAgent || null,
+        ...(model ? { model } : {}),
+        ...(appVersion ? { appVersion } : {}),
         state: 'active',
-        createdAt: at,
+        createdAt: createdAt || at,
         updatedAt: at,
         lastDeliveredAt: null,
         expiredAt: null,
@@ -442,6 +447,18 @@ export function createNotifyStore({
     return withLock(async () => {
       const subs = await listSubscriptions()
       const next = subs.filter((s) => s.endpoint !== endpoint)
+      const removed = subs.length - next.length
+      if (removed) await writeJson(subscriptionsFile, { subscriptions: next })
+      return { removed }
+    })
+  }
+
+  // "Remove all" in Settings. Of the devices the owner was shown, only the ones still
+  // dropped as this runs: one that registered again meanwhile is live and stays.
+  async function removeDropped(ids: string[]) {
+    return withLock(async () => {
+      const subs = await listSubscriptions()
+      const next = subs.filter((s) => !(ids.includes(s.id) && isDropped(s)))
       const removed = subs.length - next.length
       if (removed) await writeJson(subscriptionsFile, { subscriptions: next })
       return { removed }
@@ -587,7 +604,7 @@ export function createNotifyStore({
   return {
     queueFile, subscriptionsFile, ledgerFile, feedbackFile,
     enqueue, applyPlan, claimDue, finish, listQueue, cancel, prune,
-    listSubscriptions, saveSubscription, expireSubscription, markDelivered, removeSubscription,
+    listSubscriptions, saveSubscription, expireSubscription, markDelivered, removeSubscription, removeDropped,
     record, ledger, markRead, noteSimilar,
     recordFeedback, markOpened, markIgnoredCounted, readFeedback,
   }

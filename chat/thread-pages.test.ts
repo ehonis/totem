@@ -1,7 +1,7 @@
 // node --test chat/thread-pages.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createThreadStore, threadSummary, threadWindow, lastOwnerAt, SUMMARY_TEXT } from './store.ts'
@@ -140,6 +140,64 @@ test('a chats folder that cannot be read fails the list; one not made yet is no 
   assert.deepEqual(await createThreadStore({ dir: join(dir, 'never-made') }).summaries(), [])
   await writeFile(join(dir, 'a-file'), 'not a folder')
   await assert.rejects(createThreadStore({ dir: join(dir, 'a-file') }).summaries(), /ENOTDIR/)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a chat whose file cannot be read is never written over, and only deleting it removes it', async () => {
+  const dir = await tmp()
+  const store = createThreadStore({ dir })
+  await store.update('good', (t) => { t.messages.push(...msgs(1)) }, { create: {} })
+  const damaged = '{"id": "broken", "messages": [{"role": "user", "content": "keep me'
+  await writeFile(join(dir, 'broken.json'), damaged)
+  await assert.rejects(store.get('broken'), { code: 'CHAT_UNREADABLE' })
+  await assert.rejects(store.put('broken', { title: 'New', messages: [] }), { code: 'CHAT_UNREADABLE' })
+  await assert.rejects(store.update('broken', (t) => { t.title = 'New' }, { create: {} }), { code: 'CHAT_UNREADABLE' })
+  assert.equal(await readFile(join(dir, 'broken.json'), 'utf8'), damaged)
+  assert.deepEqual((await store.list()).map((t) => t.id), ['good'])
+  await assert.rejects(store.list({ every: true }), { code: 'CHAT_UNREADABLE' })
+  await store.remove('broken')
+  assert.deepEqual((await store.list({ every: true })).map((t) => t.id), ['good'])
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a file holding another chat, or messages of the wrong shape, is unreadable; listing every chat deletes none', async () => {
+  const dir = await tmp()
+  const deleted: string[] = []
+  const store = createThreadStore({ dir, onDelete: async (t) => { deleted.push(t.id) } })
+  await store.update('good', (t) => { t.messages.push(...msgs(1)) }, { create: {} })
+  const long = Date.now() - 10 * 86_400_000
+  // An expired temporary chat's record, saved under a name that is not its id.
+  const stray = { id: 'good', kind: 'temporary', messages: msgs(1), createdAt: long, updatedAt: long, expiresAt: long }
+  await writeFile(join(dir, 'copy.json'), JSON.stringify(stray))
+  await assert.rejects(store.get('copy'), { code: 'CHAT_UNREADABLE' })
+  assert.deepEqual((await store.list()).map((t) => t.id), ['good'])
+  assert.deepEqual(deleted, [])
+  await rm(join(dir, 'copy.json'))
+  // Every list that may name an upload.
+  const file = { 0: { id: 'aaaaaaaaaa' } }
+  for (const damage of [
+    { messages: { 0: msgs(1)[0] } },
+    { messages: [{ ...msgs(1)[0], attachments: file }] },
+    { messages: [{ ...msgs(1)[0], parts: file }] },
+    { messages: [{ role: 'assistant', parts: [{ type: 'tool', images: file }] }] },
+    { messages: [{ role: 'assistant', parts: [{ type: 'steer', attachments: file }] }] },
+    { messages: [{ role: 'assistant', parts: [{ type: 'questions', attachments: { q1: file } }] }] },
+    { messages: [], queue: file },
+    { messages: [], queue: [{ id: 'q1', attachments: file }] },
+  ]) {
+    await writeFile(join(dir, 'shape.json'), JSON.stringify({ id: 'shape', createdAt: 1, updatedAt: 1, ...damage }))
+    await assert.rejects(store.get('shape'), { code: 'CHAT_UNREADABLE' }, JSON.stringify(damage))
+    await assert.rejects(store.list({ every: true }), { code: 'CHAT_UNREADABLE' })
+  }
+  await rm(join(dir, 'shape.json'))
+  await writeFile(join(dir, 'old.json'), JSON.stringify({ ...stray, id: 'old' }))
+  assert.deepEqual((await store.list({ every: true })).map((t) => t.id).sort(), ['good', 'old'])
+  assert.deepEqual(deleted, [])
+  assert.deepEqual((await store.list()).map((t) => t.id), ['good'])
+  assert.deepEqual(deleted, ['old'])
+  // What a filesystem that ignores case (macOS) shows for another spelling of the Voice chat.
+  await writeFile(join(dir, 'VOICE.json'), JSON.stringify({ id: 'voice', kind: 'voice', messages: [] }))
+  await assert.rejects(store.put('VOICE', { title: 'x' }), { status: 403 })
   await rm(dir, { recursive: true, force: true })
 })
 

@@ -17,7 +17,7 @@ import * as Clipboard from 'expo-clipboard'
 import IconCornerUpLeft from '@tabler/icons-react-native/dist/esm/icons/IconCornerUpLeft.mjs'
 import { colors, fonts, alpha } from '../../theme'
 import { T } from '../../ui/Text'
-import { Press, Toggle } from '../../ui/kit'
+import { Btn, Press, Toggle } from '../../ui/kit'
 import { Hi, ChevronDownIcon, ChevronRightIcon, WarnIcon, CheckCircleIcon, InformationCircleIcon } from '../../lib/icons'
 import { bridgeUrl } from '../../lib/connection'
 import { pushError, pushSuccess } from '../../lib/toast'
@@ -258,6 +258,39 @@ export function Row({ id, title, description, status, control, accessory, onRese
   )
 }
 
+/**
+ * A row that folds others away: tapped, it shows them under itself. `holds` names the rows
+ * inside that a search hit can land on, so the fold is open when one is the target.
+ */
+export function Fold({ id, title, description, holds, control, children }: {
+  id?: string
+  title: string
+  description?: React.ReactNode
+  holds?: string[]
+  /** Usable without opening the fold. */
+  control?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const { target } = useContext(Reveal)
+  const wanted = !!target && (target === id || !!holds?.includes(target))
+  const [open, setOpen] = useState(wanted)
+  useEffect(() => { if (wanted) setOpen(true) }, [wanted, target])
+  return (
+    <>
+      <Row
+        id={id}
+        title={title}
+        description={description}
+        onPress={() => setOpen((v) => !v)}
+        accessibilityLabel={`${title}. ${open ? 'Hide' : 'Show'}`}
+        accessory={<Hi icon={open ? ChevronDownIcon : ChevronRightIcon} size={15} color={colors.muted} strokeWidth={2} />}
+        control={control}
+      />
+      {open ? children : null}
+    </>
+  )
+}
+
 /** The settings switch: the platform's own control. */
 export function Switch({ value, onChange, disabled, label }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return <Toggle value={value} onChange={onChange} disabled={disabled} label={label} />
@@ -279,6 +312,15 @@ export function Notice({ tone = 'info', children, style }: { tone?: 'info' | 'wa
   )
 }
 
+/** What could not be loaded, why, and the way to ask again. */
+export function Failed({ title, error, onRetry }: { title: string; error: string; onRetry: () => void }) {
+  return (
+    <Group style={{ marginBottom: 16 }}>
+      <Row title={title} description={error} control={<Btn compact title="Try again" onPress={onRetry} />} />
+    </Group>
+  )
+}
+
 /** A pane still loading, or one that could not load. */
 export function Loading({ error, label }: { error?: string; label?: string }) {
   return <T size={14} color={error ? colors.red : colors.muted} style={{ paddingVertical: 24, textAlign: 'center' }}>{error || label || 'Loading…'}</T>
@@ -288,6 +330,12 @@ export function Loading({ error, label }: { error?: string; label?: string }) {
 export function Note({ text, error, style }: { text?: string | null; error?: boolean; style?: StyleProp<ViewStyle> }) {
   if (!text) return null
   return <T size={13} lineHeight={18} color={error ? colors.red : colors.muted} style={[{ paddingHorizontal: 4, paddingVertical: 4 }, style as any]}>{text}</T>
+}
+
+/** An account's state in words, shown only when something is wrong or running out. */
+export function StateWord({ state }: { state: { word: string; tone: string } }) {
+  if (!state.word) return null
+  return <T size={12.5} weight={500} color={state.tone === 'bad' ? colors.red : state.tone === 'warn' ? colors.amber : colors.muted}>{state.word}</T>
 }
 
 /** A status chip (the web's .pill). */

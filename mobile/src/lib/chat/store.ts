@@ -143,9 +143,57 @@ let onAuthError: () => void = () => {}
 
 function set(patch: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) {
   const next = typeof patch === 'function' ? patch(state) : patch
+  // Nothing that changes nothing: no new state, no notification, no cache write.
+  let changed = false
+  for (const k in next) if (!Object.is(next[k as keyof ChatState], state[k as keyof ChatState])) { changed = true; break }
+  if (!changed) return
+  const threadsMoved = !!next.threads && next.threads !== state.threads
   state = { ...state, ...next }
-  if (next.threads) scheduleCache()
+  if (threadsMoved) scheduleCache()
+  if (heldFor) notifySoon(heldFor === 'other')
+  else notifyNow()
+}
+
+// A run's events (20–50 a second per reply) change the state at once but tell the
+// subscribers later, as the web's store does (web/src/chat/store.ts; keep the two in step).
+// Told on every word, the whole screen redrew for each one, the chats drawer included; once
+// that fell behind, the waiting words were handled back to back, no animation frame ever
+// ran, and the reply (whose words useSmoothText lets out by frame) stayed empty until its
+// end. The open chat's reply is told once a frame, another chat's at most every
+// OTHER_RUN_MS. Events that end a reply or wait on the owner (URGENT_EVENTS), and anything
+// that is not a run's event, notify at once and take any pending notification with them.
+// In the background there are no frames; the timer beside each one still fires.
+export const OTHER_RUN_MS = 250
+const FRAME_FALLBACK_MS = 100
+let heldFor: 'open' | 'other' | null = null
+let notifyPending = false
+let notifyFrame = 0
+let notifyTimer: ReturnType<typeof setTimeout> | null = null
+let notifyAt = 0
+function notifyNow() {
+  notifyPending = false
+  if (notifyFrame) { cancelAnimationFrame(notifyFrame); notifyFrame = 0 }
+  if (notifyTimer) { clearTimeout(notifyTimer); notifyTimer = null }
   subs.forEach((fn) => fn())
+}
+const flushNotify = () => { if (notifyPending) notifyNow() }
+function notifySoon(other: boolean) {
+  const byFrame = !other && typeof requestAnimationFrame === 'function'
+  const due = Date.now() + (byFrame ? FRAME_FALLBACK_MS : OTHER_RUN_MS)
+  // One pending notification, at its soonest: a frame's beats a pending timer.
+  if (notifyPending && (notifyFrame || notifyAt <= due)) return
+  notifyPending = true
+  if (notifyTimer) clearTimeout(notifyTimer)
+  notifyAt = due
+  notifyTimer = setTimeout(() => { notifyTimer = null; flushNotify() }, due - Date.now())
+  if (byFrame) notifyFrame = requestAnimationFrame(() => { notifyFrame = 0; flushNotify() })
+}
+
+/** Apply `fn` (a run's event for `threadId`) with its notifications held back (above). */
+function holdNotifications(threadId: string, fn: () => void) {
+  if (heldFor) { fn(); return }
+  heldFor = threadId === state.activeId ? 'open' : 'other'
+  try { fn() } finally { heldFor = null }
 }
 
 export const getState = () => state
@@ -417,7 +465,7 @@ export function setActive(id: string | null) {
   set({ activeId: id, openedSettled, artifact: null, browserOpen: false, agentsOpen: false, agentFocus: null, projectId: scope, draftTaskId: null })
   if (id && (!state.browser[id] || state.handoffs[id])) loadBrowser(id)
   if (id) {
-    // Overview's Recent chats and the cache both go by when a chat was last opened here.
+    // The new-chat page's Recent chats and the cache both go by when a chat was last opened here.
     try { localStorage.setItem(OPENED_KEY, JSON.stringify(markOpened(readJson(localStorage, OPENED_KEY, {}), id, now()))) } catch {}
     // Its latest window: drawn from what the phone has, then asked of the bridge (a 304 when unchanged).
     void loadThread(id)
@@ -1102,7 +1150,10 @@ export async function removeThread(id: string) {
 // --- runs -------------------------------------------------------------------
 
 function setRun(id: string, patch: Partial<RunState> | null) {
-  if (patch === null && state.runs[id]) runLeft.set(id, ++listClock)
+  // The same values again (`activity: ''` on every token) change nothing.
+  const cur = state.runs[id]
+  if (patch && cur && (Object.keys(patch) as (keyof RunState)[]).every((k) => Object.is(patch[k], cur[k]))) return
+  if (patch === null && cur) runLeft.set(id, ++listClock)
   set((s) => {
     const runs = { ...s.runs }
     if (patch === null) delete runs[id]
@@ -1134,8 +1185,27 @@ type Listener = (threadId: string, e: StreamEvent) => void
 const listeners = new Set<Listener>()
 export function onStreamEvent(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
 
+// Events that end a reply or put something in front of the owner: drawn at once, not a frame or OTHER_RUN_MS later.
+const URGENT_EVENTS = new Set<StreamEvent['type']>(['start', 'steer', 'done', 'end', 'error', 'approval', 'secret', 'questions', 'inbox', 'queue', 'handoff'])
+
 function handleEvent(threadId: string, e: StreamEvent) {
-  if (typeof e.seq === 'number') setRun(threadId, { seq: e.seq })
+  holdNotifications(threadId, () => applyRunEvent(threadId, e))
+  if (URGENT_EVENTS.has(e.type)) flushNotify()
+}
+
+/**
+ * Where the run's stream has got to, for attaching again after a drop. Bookkeeping that is
+ * never drawn, so it is kept on the run in place: a new `runs` on every token would redraw
+ * everything that reads it (the open chat, the chats panel, Running chats) 30 times a second.
+ */
+function noteSeq(threadId: string, seq: number) {
+  const run = state.runs[threadId]
+  if (run) run.seq = seq
+  else setRun(threadId, { seq })
+}
+
+function applyRunEvent(threadId: string, e: StreamEvent) {
+  if (typeof e.seq === 'number') noteSeq(threadId, e.seq)
   listeners.forEach((fn) => { try { fn(threadId, e) } catch {} })
   switch (e.type) {
     case 'start':
@@ -1170,6 +1240,7 @@ function handleEvent(threadId: string, e: StreamEvent) {
       break
     case 'steer':
     case 'questions':
+    case 'secret':
     case 'approval':
     case 'inbox':
     case 'visual':

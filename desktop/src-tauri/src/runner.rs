@@ -12,7 +12,8 @@
 //! (`pair?server=&code=&name=`, `on`, `off`, `forget`, `access?max=`) and hears
 //! back through `window.__TOTEM_DESKTOP__.runner` plus a `totem-desktop-runner`
 //! event, like the updater. The runner's stdin is this app: when the app quits
-//! or dies the pipe closes and the runner stops, agents and all.
+//! or dies the pipe closes and the runner stops, agents and all. Each request
+//! carries the key the app gave the page (`k=`, `asked_by_page`).
 
 use std::{
     io::{BufRead, BufReader},
@@ -22,6 +23,8 @@ use std::{
     time::Duration,
 };
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use crypto_box::aead::{rand_core::RngCore, OsRng};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Url};
 
@@ -392,6 +395,18 @@ fn stop_child(runner: &Runner) {
 /// The app is quitting.
 pub fn shutdown(app: &AppHandle) { stop_child(&app.state::<Runner>()); }
 
+/// A new key for the server's page, made each time the window is built.
+pub fn page_key() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Whether a `totem-desktop://runner/…` navigation carries the page's key.
+pub fn asked_by_page(url: &Url, key: &str) -> bool {
+    url.query_pairs().any(|(k, v)| k == "k" && v == key)
+}
+
 /// A `totem-desktop://runner/…` navigation from the server's page.
 pub fn action(app: &AppHandle, url: &Url, server: Option<&Url>, save_enabled: impl Fn(bool) + Send + 'static) {
     let path = url.path().to_string();
@@ -495,6 +510,17 @@ mod tests {
         assert_eq!(parse_state(r#"STATE {"status":"off"}"#), Some(("off".into(), String::new())));
         assert_eq!(parse_state("connected to x"), None);
         assert_eq!(parse_state("STATE not json"), None);
+    }
+
+    #[test]
+    fn takes_requests_only_with_the_pages_key() {
+        let key = page_key();
+        assert_ne!(key, page_key());
+        let asked = |url: &str| asked_by_page(&Url::parse(url).unwrap(), &key);
+        assert!(asked(&format!("totem-desktop://runner/pair?code=1&server=x&k={key}")));
+        assert!(!asked("totem-desktop://runner/pair?code=1&server=x"));
+        assert!(!asked("totem-desktop://runner/off?k="));
+        assert!(!asked("totem-desktop://runner/access?max=full&k=guess"));
     }
 
     #[test]

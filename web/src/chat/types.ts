@@ -1,3 +1,4 @@
+
 // The chat's shapes, mirroring chat/store.ts on the bridge. The bridge owns
 // messages; the browser renders them and holds a cache.
 
@@ -118,6 +119,17 @@ export interface QueuedMessage {
   provider?: string
   modelSettings?: Partial<ModelSettings>
 }
+export interface SecretPart {
+  type: 'secret'
+  id: string
+  label: string
+  reason: string
+  url?: string
+  delivery: 'file' | 'secretRef'
+  fields: { name: string; label: string; placeholder: string; secret: boolean; optional: boolean }[]
+  status: 'pending' | 'provided' | 'declined' | 'expired'
+}
+
 /** One question the agent asked (chat/questions.ts on the bridge). */
 export interface Question {
   id: string
@@ -162,6 +174,8 @@ export interface ApprovalPart {
   subagent?: boolean
   /** Claude asked that no standing grant be made: no "Always allow". */
   once?: boolean
+  /** "Always allow" could not be saved: the tool it named could not be checked. This reply has it, the next asks again. */
+  unsaved?: boolean
   status: 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired'
   decision?: ApprovalDecision
   feedback?: string
@@ -207,7 +221,7 @@ export interface CompactionPart {
   startedAt?: number
   endedAt?: number
 }
-export type Part = TextPart | ImagePart | ToolPart | FilePart | TotemProposalPart | ChangePart | SteerPart | QuestionsPart | ApprovalPart | InboxPart | VisualPart | CompactionPart
+export type Part = TextPart | ImagePart | ToolPart | FilePart | TotemProposalPart | ChangePart | SteerPart | QuestionsPart | SecretPart | ApprovalPart | InboxPart | VisualPart | CompactionPart
 
 /**
  * How full the context window was after a reply's last request (chat/context.ts):
@@ -509,6 +523,7 @@ export type StreamEvent =
   | { type: 'file'; file: FilePart; seq: number }
   | { type: 'steer'; steer: Omit<SteerPart, 'type'>; seq: number }
   | { type: 'questions'; questions: Partial<QuestionsPart> & { id: string }; seq: number }
+  | { type: 'secret'; secret: Omit<SecretPart, 'type'>; seq: number }
   | { type: 'approval'; approval: Partial<ApprovalPart> & { id: string }; seq: number }
   | { type: 'inbox'; inbox: Partial<InboxPart> & { id: string }; seq: number }
   | { type: 'visual'; visual: { id: string; uploadId: string; title: string; height: number; url?: string }; seq: number }

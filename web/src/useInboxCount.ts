@@ -8,8 +8,8 @@ import { getInboxCount } from './api'
 // there is something waiting before you go looking.
 //
 // Three refresh triggers, because a badge that lies is worse than no badge:
-//   - a slow poll, for proposals that appear with nobody watching (the nightly
-//     journal ingest and the MCP server both stage them unprompted);
+//   - a slow poll, for proposals that appear with nobody watching (jobs
+//     and the MCP server both stage them unprompted);
 //   - INBOX_CHANGED, so a resolve you just did in the UI updates the badge now
 //     instead of up to a minute later;
 //   - regaining visibility, for the tab that sat open overnight.
@@ -66,7 +66,6 @@ const KIND_LABELS: Record<string, [string, string]> = {
   todo: ['task', 'tasks'],
   calendar: ['event', 'events'],
   github: ['issue', 'issues'],
-  goal: ['goal update', 'goal updates'],
 }
 
 export function describeInboxCount(open: number, byKind: Record<string, number>): string {

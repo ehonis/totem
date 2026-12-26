@@ -1,4 +1,4 @@
-// The frame the Calendar and Journal sheets share: the web's phone `.event-modal`
+// The frame the Calendar and Home sheets share: the web's phone `.event-modal`
 // (styles.css, @media max-width 720px) as a form sheet. The head (kicker, title,
 // close) stays put with a rule under it while the fields scroll; the actions share
 // the last row at full thumb height; and the scroll view keeps the focused field

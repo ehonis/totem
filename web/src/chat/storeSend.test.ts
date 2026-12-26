@@ -79,6 +79,9 @@ describe('a retried "Not sent" message', () => {
 describe('the cached chat list', () => {
   it('comes back on load', async () => {
     const at = Date.now()
+    // An earlier test's store may still be about to save its own list over this one: closing
+    // the page makes it do that now.
+    window.dispatchEvent(new Event('pagehide'))
     localStorage.setItem('chat_threads_v3', JSON.stringify({ v: 3, opened: ['c1'], threads: [{ id: 'c1', kind: 'regular', title: 'Cached chat', messages: [], messageCount: 0, createdAt: at, updatedAt: at }] }))
     const store = await freshStore()
     expect(store.getState().threads.map((t) => t.id)).toEqual(['c1'])

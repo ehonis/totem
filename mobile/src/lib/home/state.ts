@@ -147,6 +147,32 @@ export function kelvinRange(e: HomeEntity): [number, number] {
  */
 export const SWITCHABLE = ['light', 'switch', 'input_boolean']
 
+// A voice satellite's own switches, as ESPHome's Voice firmware names them.
+const VOICE_SWITCH = /[_ ](?:mute|mic(?:rophone)?[_ ]mute|wake[_ ](?:word[_ ])?sound)$/i
+const objectOf = (id: string) => id.slice(id.indexOf('.') + 1)
+
+/**
+ * The mute and wake-sound switches of the voice satellites in the snapshot. They run the
+ * microphone, not the room, so they are no part of its lights. Matched by the satellite's
+ * own name (entity id or friendly name) in front of the switch's: a plug that only ends
+ * in "mute", or one named after the satellite's room, stays a plug.
+ */
+export function voiceSwitches(entities: HomeEntity[]): Set<string> {
+  const satellites = entities.filter((e) => e.domain === 'assist_satellite')
+  const ids = new Set(satellites.map((e) => objectOf(e.id).replace(/_assist_satellite$/, '')))
+  const names = new Set(satellites.map((e) => e.name.replace(/ assist satellite$/i, '').toLowerCase()))
+  return new Set(entities.filter((e) => e.domain === 'switch' && (
+    (VOICE_SWITCH.test(objectOf(e.id)) && ids.has(objectOf(e.id).replace(VOICE_SWITCH, '')))
+    || (VOICE_SWITCH.test(e.name) && names.has(e.name.replace(VOICE_SWITCH, '').toLowerCase()))
+  )).map((e) => e.id))
+}
+
+/** What the room's list switches: lights, plugs and helpers, less Totem's own helpers and a satellite's switches. */
+function roomSwitches(snap: HomeSnapshot): HomeEntity[] {
+  const voice = voiceSwitches(snap.entities)
+  return snap.entities.filter((e) => SWITCHABLE.includes(e.domain) && !e.id.startsWith('input_boolean.totem_') && !voice.has(e.id))
+}
+
 /** Totem's own alarms: listed here, edited in the alarm editor, never in this one. */
 export const isAlarmAutomation = (a: Pick<HomeAutomation, 'id' | 'entityId'>) =>
   a.id.startsWith('totem_alarm_') || a.entityId.startsWith('automation.totem_alarm_')
@@ -156,7 +182,7 @@ export type Room = { id: string | null; name: string }
 /** The rooms to pick from: every area HA has, and "Elsewhere" when something has none. */
 export function roomsOf(snap: HomeSnapshot): Room[] {
   const rooms: Room[] = snap.areas.map((a) => ({ id: a.id, name: a.name }))
-  const stray = snap.entities.some((e) => !e.areaId && SWITCHABLE.includes(e.domain)) || snap.scenes.some((s) => !s.areaId)
+  const stray = roomSwitches(snap).some((e) => !e.areaId) || snap.scenes.some((s) => !s.areaId)
   if (stray || !rooms.length) rooms.push({ id: null, name: rooms.length ? 'Elsewhere' : 'Everything' })
   return rooms
 }
@@ -165,24 +191,56 @@ export function roomsOf(snap: HomeSnapshot): Room[] {
 export function defaultRoom(snap: HomeSnapshot, remembered: string | null | undefined): string | null {
   const rooms = roomsOf(snap)
   if (remembered !== undefined && rooms.some((r) => (r.id ?? '') === (remembered ?? ''))) return remembered ?? null
+  const switches = roomSwitches(snap)
   let best: Room = rooms[0]
   let most = -1
   for (const r of rooms) {
-    const n = snap.entities.filter((e) => e.areaId === r.id && SWITCHABLE.includes(e.domain)).length
+    const n = switches.filter((e) => e.areaId === r.id).length
     if (n > most) { most = n; best = r }
   }
   return best?.id ?? null
 }
 
-export type RoomView = { lights: HomeEntity[]; scenes: HomeSnapshot['scenes']; media: HomeMedia[]; climate: HomeEntity[] }
+/** A speaker and what to call it here: its name, with its room when another here has the same one. */
+export type RoomSpeaker = { media: HomeMedia; name: string }
+
+export type RoomView = {
+  lights: HomeEntity[]
+  scenes: HomeSnapshot['scenes']
+  /** The speakers Home Assistant can reach. */
+  speakers: RoomSpeaker[]
+  /** The ones it cannot, which take one row together. */
+  offline: RoomSpeaker[]
+  climate: HomeEntity[]
+}
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+
+/**
+ * Names for the speakers shown together. Two with one name each say their room ("Kitchen
+ * speaker · Hall", "Kitchen speaker · No room"); two in the same room are numbered.
+ */
+function speakerNames(media: HomeMedia[], roomOf: (id: string) => string | null): RoomSpeaker[] {
+  // Spaces nobody can see never tell two names apart.
+  const tidy = (name: string) => name.trim().replace(/\s+/g, ' ')
+  const key = (name: string) => tidy(name).toLowerCase()
+  const count = (names: string[]) => names.reduce((m, n) => m.set(key(n), (m.get(key(n)) ?? 0) + 1), new Map<string, number>())
+  const same = count(media.map((m) => m.name))
+  const placed = media.map((m) => ({ media: m, name: (same.get(key(m.name)) ?? 0) > 1 ? `${tidy(m.name)} · ${tidy(roomOf(m.id) ?? 'No room')}` : tidy(m.name) }))
+  const still = count(placed.map((p) => p.name))
+  return placed.map((p) => {
+    if ((still.get(key(p.name)) ?? 0) < 2) return p
+    // By entity id, so a number stays with its speaker whatever order they come in.
+    const twins = placed.filter((o) => key(o.name) === key(p.name)).map((o) => o.media.id).sort()
+    return { ...p, name: `${p.name} ${twins.indexOf(p.media.id) + 1}` }
+  })
+}
 
 /** What a room holds. Speakers with no area are shown in every room: there is usually one. */
 export function roomView(snap: HomeSnapshot, room: string | null): RoomView {
   const inRoom = (areaId: string | null) => areaId === room
   const entityArea = new Map(snap.entities.map((e) => [e.id, e.areaId]))
-  const lights = snap.entities.filter((e) => SWITCHABLE.includes(e.domain) && inRoom(e.areaId) && !e.id.startsWith('input_boolean.totem_'))
+  const lights = roomSwitches(snap).filter((e) => inRoom(e.areaId))
     .sort((a, b) => (a.domain === b.domain ? 0 : a.domain === 'light' ? -1 : b.domain === 'light' ? 1 : 0) || byName(a, b))
   const scenes = snap.scenes.filter((s) => inRoom(s.areaId)).sort(byName)
   const media = snap.media.filter((m) => {
@@ -191,7 +249,10 @@ export function roomView(snap: HomeSnapshot, room: string | null): RoomView {
   })
   const climate = snap.entities.filter((e) => inRoom(e.areaId) && e.domain === 'sensor'
     && (e.attrs.device_class === 'temperature' || e.attrs.device_class === 'humidity') && e.available)
-  return { lights, scenes, media, climate }
+  const areaName = new Map(snap.areas.map((a) => [a.id, a.name]))
+  const named = speakerNames(media, (id) => areaName.get(entityArea.get(id) ?? '') ?? null)
+  const offline = named.filter((s) => s.media.state === 'unavailable')
+  return { lights, scenes, speakers: named.filter((s) => s.media.state !== 'unavailable'), offline, climate }
 }
 
 // ---- now playing ----

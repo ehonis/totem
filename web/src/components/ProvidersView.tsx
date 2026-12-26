@@ -30,10 +30,12 @@ import {
   LockClosedIcon,
 } from '../icons'
 import { IntegrationSection } from './IntegrationsSettings'
-import { SettingsNote, SettingsPage, SettingsRow as Row, SettingsSection } from './settings/ui'
+import { SettingsFailed, SettingsNote, SettingsPage, SettingsRow as Row, SettingsSection } from './settings/ui'
 import HostsSection from '../hosts/HostsSection'
 import ApiKeys from './settings/ApiKeysSection'
 import ProviderDefaults, { FALLBACK_PROVIDER } from './settings/ProviderDefaults'
+import { accountLine, accountState } from './settings/loginRows'
+import { StateWord } from './AiUsagePanel'
 import { driverLogo, driverAccent, providerInitial } from '../providers'
 
 
@@ -56,22 +58,6 @@ function ProviderLogo({ provider, size = 16 }: { provider: Provider; size?: numb
   return <img src={src} alt="" className="provider-logo-mark" style={{ width: size, height: size }} aria-hidden="true" />
 }
 
-/**
- * The one line that tells two accounts of the same CLI apart: who is signed in,
- * and on what plan. Falls back to why it can't run when nobody is.
- */
-function accountLine(p: Provider): string {
-  if (!p.installed) return `${p.cli} is not on PATH`
-  if (p.authenticated === false) return 'Not signed in'
-  const parts = []
-  if (p.account?.email) parts.push(`Authenticated as ${p.account.email}`)
-  else if (p.authenticated) parts.push('Authenticated')
-  else parts.push('Auth managed inside this CLI')
-  if (p.account?.plan) parts.push(p.account.plan)
-  else if (p.account?.organization) parts.push(p.account.organization)
-  return parts.join(' · ')
-}
-
 // ---------------------------------------------------------------------------
 // The account rail
 // ---------------------------------------------------------------------------
@@ -88,19 +74,17 @@ function RailItem({ provider, active, busy, onSelect, onToggle }: {
       className={`provider-rail-item ${active ? 'active' : ''} ${provider.enabled ? '' : 'off'}`}
       style={{ '--provider-accent': driverAccent(provider) } as React.CSSProperties}
     >
-      <button className="provider-rail-main" onClick={onSelect} aria-current={active} title={`${provider.name} — ${accountLine(provider)}`}>
+      <button className="provider-rail-main" onClick={onSelect} aria-current={active} title={[provider.name, accountLine(provider)].filter(Boolean).join(' · ')}>
         <span className="provider-logo"><ProviderLogo provider={provider} /></span>
         <span className="provider-rail-text">
           <strong>
             {provider.name}
-            {provider.default && <span className="tiny-badge default">Default</span>}
-            {!provider.enabled && <span className="tiny-badge off">Off</span>}
+            {provider.default && <span className="provider-default">Default</span>}
           </strong>
-          {/* Always the account, never just "Disabled": with two logins of one
-              CLI in the list, the identity is the only thing that tells the
-              rows apart, and a disabled account is exactly the one you're about
-              to go looking for. */}
-          <span>{accountLine(provider)}</span>
+          {/* The account, also when it is off: with two logins of one CLI, who is
+              signed in is what tells the rows apart. The switch says it is off. */}
+          {accountLine(provider) && <span>{accountLine(provider)}</span>}
+          <StateWord state={accountState(provider)} />
         </span>
       </button>
       {/* The default account is always enabled — it's what an unqualified
@@ -375,7 +359,7 @@ function ModelRow({ model, index, count, saving, onFavorite, onMove, onHide, onR
 // the next read, so say what the rule is instead.
 const CLOSED_CATALOG: Record<string, string> = {
   codex: 'Codex publishes its own catalog, so this list is whatever ChatGPT serves this account — nothing else can be added or run.',
-  claude: 'Claude Code has no model list command, so these are its aliases; each always resolves to the latest version of that model.',
+  claude: 'Totem uses the Claude version you select. New releases appear as separate choices.',
 }
 
 interface ProviderModelsProps {
@@ -506,12 +490,8 @@ function ProviderDetail({
         <span className="provider-logo lg"><ProviderLogo provider={provider} size={20} /></span>
         <div className="provider-detail-title">
           <strong>{provider.name}</strong>
-          <span>{accountLine(provider)}</span>
-        </div>
-        <div className="provider-detail-badges">
-          {provider.default && <span className="tiny-badge default">Default</span>}
-          {provider.streaming && <span className="tiny-badge">Streaming</span>}
-          <span className={`provider-led ${provider.ready ? 'ok' : ''}`} />
+          {/* Who is signed in is in the list beside this; only what stops it is said again. */}
+          <StateWord state={accountState(provider)} />
         </div>
       </header>
 
@@ -569,7 +549,7 @@ function ProviderDetail({
 
       {provider.supportsModelPicker && (
         <>
-          <div className="settings-section-title"><span /><strong>Models</strong></div>
+          <h3 className="provider-subhead">Models</h3>
           <section className="provider-card">
             <ProviderModels
               driver={provider.driver}
@@ -688,7 +668,8 @@ export default function ProvidersView({ onAuthError }: ProvidersViewProps) {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  useErrorToast(error)
+  // Until the accounts are in, the page says what failed itself.
+  useErrorToast(data ? error : null)
   const [saving, setSaving] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   // Model catalogs are fetched lazily per account (on first view) and cached here
@@ -898,6 +879,8 @@ export default function ProvidersView({ onAuthError }: ProvidersViewProps) {
       )}
       {loading && !data ? (
         <p className="muted">Loading…</p>
+      ) : !data ? (
+        <SettingsFailed title="Couldn’t load the accounts" error={error || 'The server did not answer.'} onRetry={() => void load()} />
       ) : (
         <>
           <ProviderDefaults
@@ -928,21 +911,21 @@ export default function ProvidersView({ onAuthError }: ProvidersViewProps) {
               </button>
             ))}
           >
-            <div className="provider-workbench">
-              <aside className="provider-rail">
-                {providers.map((p) => (
-                  <RailItem
-                    key={p.id}
-                    provider={p}
-                    active={current?.id === p.id}
-                    busy={saving === p.id}
-                    onSelect={() => setSelected(p.id)}
-                    onToggle={() => toggleEnabled(p)}
-                  />
-                ))}
-              </aside>
+            {current ? (
+              <div className="provider-workbench">
+                <aside className="provider-rail">
+                  {providers.map((p) => (
+                    <RailItem
+                      key={p.id}
+                      provider={p}
+                      active={current?.id === p.id}
+                      busy={saving === p.id}
+                      onSelect={() => setSelected(p.id)}
+                      onToggle={() => toggleEnabled(p)}
+                    />
+                  ))}
+                </aside>
 
-              {current ? (
                 <ProviderDetail
                   provider={current}
                   saving={saving}
@@ -953,10 +936,12 @@ export default function ProvidersView({ onAuthError }: ProvidersViewProps) {
                   onToggleStreaming={() => toggleStreaming(current)}
                   onRemove={() => removeAccount(current)}
                 />
-              ) : (
-                <div className="provider-detail-pane muted">No agent CLIs found on this server.</div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="setting-list sg">
+                <Row title="No agent CLIs found on this server" description="Install one, like Claude Code or Codex, and sign it in there." />
+              </div>
+            )}
           </SettingsSection>
 
           {/* The owner's other computers that can run a chat's AI (docs/agent-hosts.md). */}

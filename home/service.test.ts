@@ -516,6 +516,7 @@ test('a read that was out when the registry changed again does not clear pending
   const service = createHomeService({ client, registryDebounceMs: 10, registrySettleMs: 200 })
   const gates = []
   const reply = []
+  let open = false
   try {
     await service.snapshot()
     const oldList = [...fake.entityRegistry.values()]
@@ -523,7 +524,7 @@ test('a read that was out when the registry changed again does not clear pending
     fake.onCommand('config/entity_registry/list', async () => {
       const n = reply.length
       reply.push(null)
-      await new Promise((resolve) => { gates[n] = resolve })
+      if (!open) await new Promise((resolve) => { gates[n] = resolve })
       return n === 0 ? oldList : [...fake.entityRegistry.values()]
     })
     fake.fireEvent('entity_registry_updated', { action: 'update', entity_id: 'light.kitchen' })
@@ -540,7 +541,9 @@ test('a read that was out when the registry changed again does not clear pending
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.throws(() => service.checkCall({ domain: 'automation', service: 'turn_off', target: { entity_id: 'automation.morning_lights' } }), (e: any) => e.code === 'not_ready')
     assert.equal(await service.getState('sensor.phone_conn'), null, 'hidden while its read is out')
-    // The current read lands: settled, and the phone's platform hides it for good.
+    // The current read lands: settled, and the phone's platform hides it for good. On a busy
+    // machine one more read can start after this, so later ones are answered at once.
+    open = true
     for (let i = 1; i < gates.length; i++) gates[i]?.()
     await waitFor(() => { try { return service.checkCall({ domain: 'automation', service: 'turn_off', target: { entity_id: 'automation.morning_lights' } }) } catch { return false } }, { what: 'settled' })
     assert.equal(await service.getState('sensor.phone_conn'), null)

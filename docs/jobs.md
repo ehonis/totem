@@ -280,7 +280,6 @@ the common shape: the instructions are yours to edit, the state handling isn't.
 | Runner | Is |
 |---|---|
 | `morning-brief` | Runs the job's skill, files it on the morning channel |
-| `journal-ingest` | Runs the job's skill, then advances the journal watermark — only on success |
 | `plaud-meetings-ingest` | Runs the job's skill, stamps the processed-meetings ledger |
 | `whoop-sleep` | One call to Bushido and a file write. Agentless — no AI to pick |
 | `git-sync` | Keeps the watched repo current on several hosts: on each one in the job's `gitSync` list it fetches the ref, fast-forwards only, and runs the optional install script. Agentless, so no sandbox or permission prompt can block it. Skipped when every host was already current, ok when something moved, and a failure (ssh, a checkout that can't fast-forward or is on another branch, an installer that skipped something) fails the run so it notifies |
@@ -306,7 +305,6 @@ and fails with a message saying so, rather than silently falling through.
 | id | Default | Runs |
 |---|---|---|
 | `daily-brief` | 07:30 | `morning-brief` + the `daily-brief` skill |
-| `journal-ingest` | 07:00 | `journal-ingest` + the `journal-ingest` skill. Needs Plaud |
 | `plaud-meetings-ingest` | 08:00 | `plaud-meetings-ingest` + the `plaud-action-items-ingest` skill. Needs Plaud |
 | `whoop-sleep-ingest` | 11:00 | `whoop-sleep`. See `docs/whoop-sleep-ingest.md` |
 | `linkedin-networking` | Monday and Wednesday, 09:00 | An agent totem (its `prompt`, `linkedin/totem.ts`): reads LinkedIn and stages at most five cards for the owner to do himself. Off unless `LINKEDIN_NETWORKING_ENABLED`. See `docs/linkedin.md` |
@@ -322,12 +320,22 @@ Deleting one is allowed and is remembered in `deletedSeeds`, so it stays gone
 across restarts. **Built-ins you deleted** at the bottom of the Totems page offers them
 back (`POST /api/jobs/restore`).
 
+A job Totem stopped shipping goes in the store's `retiredIds` (`bridge.ts`) and is dropped when
+`data/jobs.json` is read, whatever the owner had set on it: the two task syncs, and since #555
+`goals-review` and `journal-ingest`.
+
 ## Gotchas
 
 - **Delete `data/jobs.json` and every job returns to its env-seeded default**,
   including being switched off, and every deletion you made is forgotten. Run
   history survives (separate file), and your *skills* are untouched — they live in
   `data/skills/`.
+- **A `data/jobs.json` that cannot be read is not a missing one.** Totem leaves it as it
+  is instead of writing the defaults over it: no scheduled job runs, the Totems page
+  shows the error, and you get a notification after the third failed read in a row.
+  Pushes, alarms and everything else on the tick carry on. A run that ends meanwhile is
+  recorded, and its report sent, once the file reads again. Fix the file or restore it
+  from a backup; no restart is needed.
 - **`Run now` deliberately doesn't move the schedule.** Testing a job at 09:00
   must not cancel its real 11:00 run.
 - **The old `lastRunDate` day-guards are gone.** The store's persisted `nextRunAt`

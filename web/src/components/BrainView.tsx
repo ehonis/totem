@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react'
-import { getBrain, getNote, AuthError } from '../api'
-import { useErrorToast } from '../toast'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AuthError, getBrain, getNote } from '../api'
+import BrainGraph from '../brain/BrainGraph'
+import { buildGraph, type Dot } from '../brain/layout'
+import { brainFolders, noteBody, type BrainFolder } from '../brain/notes'
+import { Hi, MagnifyingGlassIcon, XMarkIcon } from '../icons'
+import { headingIndexAtLine, requestLanding, useLandOn } from '../landing'
+import { walkRows } from '../walkRows'
 import Markdown from './Markdown'
-import { headingIndexAtLine, useLandOn } from '../landing'
-
-const COLORS: Record<string, string> = { folder: '#7c5cff', note: '#5b8cff', topic: '#3fb950', person: '#e3b341' }
-const colorFor = (n: any) => COLORS[n.type] || '#8a91a3'
-const radius = (n: any) => 4 + (n.val || 3) * 0.9
+import '../brain/brain.css'
 
 interface BrainViewProps {
   onAuthError: () => void
@@ -14,329 +15,256 @@ interface BrainViewProps {
   openPath?: string
 }
 
-/**
- * The graph is still once, for CALM_FRAMES frames in a row, no node has more than STILL px of
- * motion left and no node is still being pushed. A node's motion left is its speed times
- * r/(1-r), r being how its speed shrinks from one frame to the next, so a slow drift (a node
- * held only by weak gravity) counts in full, not just its speed. Speed alone is not enough:
- * at a spring's turning point a node is slow for a frame while the spring pulls it back, so
- * the net force on each node (the velocity it gained this frame) must be small too. PUSHED is
- * the force that the weakest pull back, gravity's (0.003 per px), exerts STILL px out.
- */
-const STILL = 0.25
-const PUSHED = 0.003 * STILL
-const CALM_FRAMES = 45
+interface OpenNote { path: string; markdown?: string; failed?: string }
+
+const plain = (s: string) => s.replace(/[#*`]/g, '').trim().toLowerCase()
 
 export default function BrainView({ onAuthError, openPath }: BrainViewProps) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const sim = useRef<any>({ nodes: [], links: [], view: { x: 0, y: 0, scale: 1 }, hover: null })
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<any>(null)
-  useErrorToast(error)
-  const [stats, setStats] = useState({ notes: 0, links: 0 })
-  const [note, setNote] = useState<any>(null) // { path, markdown }
+  const [data, setData] = useState<{ nodes: any[] } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [tries, setTries] = useState(0)
+  const [filter, setFilter] = useState('')
+  /** A folder, person or shared tag he clicked: the list shows its notes. */
+  const [about, setAbout] = useState<Dot | null>(null)
+  const [note, setNote] = useState<OpenNote | null>(null)
+  const [lit, setLit] = useState<string | null>(null)
+  const search = useRef<HTMLInputElement>(null)
 
+  useEffect(() => {
+    let alive = true
+    setFailed(null)
+    getBrain().then(
+      (d) => { if (alive) { setData(d); setAbout(null) } },
+      (e: any) => {
+        if (!alive) return
+        if (e instanceof AuthError) onAuthError()
+        else setFailed(e.message)
+      },
+    )
+    return () => { alive = false }
+  }, [onAuthError, tries])
+
+  // ---- the open note ----
+  const asked = useRef(0)
+  /** Where the focus goes when the note closes. */
+  const cameFrom = useRef<HTMLElement | null>(null)
   const openNote = useCallback(async (path: string) => {
+    const turn = ++asked.current
+    setNote({ path })
     try {
-      setNote({ path, markdown: 'Loading…' })
       const n = await getNote(path)
-      setNote(n)
+      if (turn === asked.current) setNote({ path, markdown: String(n.markdown ?? '') })
     } catch (e: any) {
-      if (e instanceof AuthError) return onAuthError()
-      setNote({ path, markdown: `Could not load note: ${e.message}` })
+      if (turn !== asked.current) return
+      if (e instanceof AuthError) onAuthError()
+      else setNote({ path, failed: e.message })
     }
   }, [onAuthError])
-
+  const openFromList = useCallback((path: string) => {
+    cameFrom.current = document.activeElement as HTMLElement | null
+    openNote(path)
+  }, [openNote])
+  const close = () => {
+    asked.current += 1
+    setNote(null)
+    const back = cameFrom.current
+    cameFrom.current = null
+    // On a narrow page the list is only back once the note is gone.
+    requestAnimationFrame(() => (back?.isConnected ? back : search.current)?.focus())
+  }
   useEffect(() => { if (openPath && /\.md$/i.test(openPath)) openNote(openPath) }, [openPath, openNote])
 
-  // A search hit lands on the heading its section starts at (landing.ts), once the
-  // note it names is open; text before the first heading lands on the note's start.
-  const drawerRef = useRef<HTMLDivElement>(null)
+  const graph = useMemo(() => (data ? buildGraph(data) : null), [data])
+  const byPath = useMemo(() => new Map(graph?.dots.filter((d) => d.path).map((d) => [d.path!, d])), [graph])
+  const total = byPath.size
+
+  const folders = useMemo(() => {
+    const only = about && new Set([...about.near].map((d) => d.path))
+    return brainFolders(only ? data?.nodes.filter((n) => only.has(n.path)) : data?.nodes, filter)
+  }, [data, filter, about])
+  const shown = useMemo(() => {
+    if (!filter.trim() && !about) return null
+    const dots = new Set<Dot>(folders.flatMap((f) => f.data).map((n) => byPath.get(n.path)!))
+    if (about) dots.add(about)
+    return dots
+  }, [folders, filter, about, byPath])
+
+  const pick = useCallback((dot: Dot) => {
+    cameFrom.current = null
+    if (dot.path) { openNote(dot.path); return }
+    const notes = [...dot.near].filter((d) => d.path)
+    if (notes.length !== 1 || dot.type === 'folder') { setFilter(''); setAbout(dot); return }
+    if (dot.id.startsWith('section:')) requestLanding('note', notes[0].path, { heading: dot.label })
+    openNote(notes[0].path!)
+  }, [openNote])
+
+  // ---- landing on a section, from Search or from its dot ----
+  const reader = useRef<HTMLElement>(null)
+  const title = (note && byPath.get(note.path)?.label) || note?.path.split('/').pop()?.replace(/\.md$/i, '') || ''
+  const body = note?.markdown === undefined ? '' : noteBody(note.markdown, title)
   useLandOn('note', {
     find: ({ id, extra }) => {
-      if (!note || note.path !== id || note.markdown === 'Loading…' || !drawerRef.current) return null
+      const el = reader.current
+      if (note?.path !== id || note.markdown === undefined || !data || !el) return null
+      const text = el.querySelector<HTMLElement>('.brain-note')
+      const headings = [...(text?.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6') ?? [])]
+      const top = el.querySelector<HTMLElement>('h2')
+      if (extra.heading) return headings.find((h) => plain(h.textContent ?? '') === plain(extra.heading)) ?? top
       const k = headingIndexAtLine(note.markdown, Number(extra.line) || 1)
-      const body = drawerRef.current.querySelector<HTMLElement>('.note-body')
-      if (k === null) return body?.firstElementChild as HTMLElement | null
-      return body?.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')[k] ?? null
+      // The first heading is the note's title when the text under it would only repeat it.
+      const all = body === note.markdown ? headings : [top!, ...headings]
+      return (k === null ? text?.firstElementChild as HTMLElement : all[k]) ?? top
     },
   })
 
-  // Load graph data.
-  useEffect(() => {
-    let alive = true
-    ;(async () => {
-      try {
-        const data = await getBrain()
-        if (!alive) return
-        const byId = new Map()
-        const w = wrapRef.current?.clientWidth || 800
-        const h = wrapRef.current?.clientHeight || 600
-        const nodes = data.nodes.map((n: any, i: number) => {
-          const a = (i / data.nodes.length) * Math.PI * 2
-          const r = 40 + (i % 9) * 26
-          const node = { ...n, x: w / 2 + Math.cos(a) * r, y: h / 2 + Math.sin(a) * r, vx: 0, vy: 0 }
-          byId.set(n.id, node)
-          return node
-        })
-        const links = data.links
-          .map((l: any) => ({ ...l, source: byId.get(l.source), target: byId.get(l.target) }))
-          .filter((l: any) => l.source && l.target)
-        sim.current.nodes = nodes
-        sim.current.links = links
-        setStats({ notes: nodes.filter((n: any) => n.type === 'note').length, links: links.length })
-        setLoading(false)
-      } catch (e: any) {
-        if (!alive) return
-        if (e instanceof AuthError) return onAuthError()
-        setError(e.message)
-        setLoading(false)
-      }
-    })()
-    return () => { alive = false }
-  }, [onAuthError])
+  if (failed && !data) {
+    return (
+      <div className="brain-state" role="alert">
+        <h1>Couldn’t load your notes</h1>
+        <p>{failed}</p>
+        <button type="button" className="btn" onClick={() => setTries((n) => n + 1)}>Try again</button>
+      </div>
+    )
+  }
+  if (!data || !graph) return <div className="brain-state" role="status"><p>Loading your notes…</p></div>
+  if (!total && !note) {
+    return (
+      <div className="brain-state">
+        <h1>No notes yet</h1>
+        <p>Ask Totem in a chat to remember something, and its note shows up here.</p>
+      </div>
+    )
+  }
 
-  // Simulation + rendering + interaction.
-  useEffect(() => {
-    const canvas = canvasRef.current
-    const wrap = wrapRef.current
-    if (!canvas || !wrap) return
-    const ctx = canvas.getContext('2d')
-    let raf = 0
-    let dpr = window.devicePixelRatio || 1
-
-    function resize() {
-      dpr = window.devicePixelRatio || 1
-      canvas.width = wrap.clientWidth * dpr
-      canvas.height = wrap.clientHeight * dpr
-      canvas.style.width = wrap.clientWidth + 'px'
-      canvas.style.height = wrap.clientHeight + 'px'
-    }
-    resize()
-    // A new size clears the canvas, so it is drawn again.
-    const ro = new ResizeObserver(() => { resize(); wake() })
-    ro.observe(wrap)
-
-    let calm = 0 // frames in a row the graph has been still
-    /** One tick of the simulation; true until the graph has been still for CALM_FRAMES frames. */
-    function step() {
-      const { nodes, links } = sim.current
-      for (const n of nodes) { n.px = n.vx; n.py = n.vy }
-      // repulsion
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i]
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j]
-          let dx = a.x - b.x, dy = a.y - b.y
-          let d2 = dx * dx + dy * dy || 0.01
-          const f = 1400 / d2
-          const d = Math.sqrt(d2)
-          const fx = (dx / d) * f, fy = (dy / d) * f
-          a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy
-        }
-      }
-      // springs
-      for (const l of links) {
-        const len = l.kind === 'contains' ? 60 : 95
-        let dx = l.target.x - l.source.x, dy = l.target.y - l.source.y
-        const d = Math.sqrt(dx * dx + dy * dy) || 0.01
-        const f = (d - len) * 0.03
-        const fx = (dx / d) * f, fy = (dy / d) * f
-        l.source.vx += fx; l.source.vy += fy
-        l.target.vx -= fx; l.target.vy -= fy
-      }
-      // gravity to center + integrate
-      const cx = wrap.clientWidth / 2, cy = wrap.clientHeight / 2
-      let left = 0
-      let push = 0
-      for (const n of nodes) {
-        if (n.fixed) { n.vx = 0; n.vy = 0; n.speed = 0; continue }
-        n.vx += (cx - n.x) * 0.003
-        n.vy += (cy - n.y) * 0.003
-        push = Math.max(push, Math.hypot(n.vx - n.px, n.vy - n.py))
-        n.vx *= 0.86; n.vy *= 0.86
-        n.x += n.vx; n.y += n.vy
-        const speed = Math.hypot(n.vx, n.vy)
-        const shrink = n.speed > 0 ? speed / n.speed : 1
-        n.speed = speed
-        if (speed > 1e-6) left = Math.max(left, shrink < 1 ? (speed * shrink) / (1 - shrink) : Infinity)
-      }
-      calm = left <= STILL && push <= PUSHED ? calm + 1 : 0
-      return calm < CALM_FRAMES
-    }
-
-    function draw() {
-      const { nodes, links, view, hover } = sim.current
-      ctx.save()
-      ctx.scale(dpr, dpr)
-      ctx.clearRect(0, 0, wrap.clientWidth, wrap.clientHeight)
-      ctx.translate(view.x, view.y)
-      ctx.scale(view.scale, view.scale)
-
-      const neighbors = new Set()
-      if (hover) {
-        neighbors.add(hover.id)
-        for (const l of links) {
-          if (l.source === hover) neighbors.add(l.target.id)
-          if (l.target === hover) neighbors.add(l.source.id)
-        }
-      }
-      // edges
-      for (const l of links) {
-        const active = hover && (l.source === hover || l.target === hover)
-        ctx.strokeStyle = active ? '#5b8cff99' : '#ffffff12'
-        ctx.lineWidth = (active ? 1.4 : 0.6) / view.scale
-        ctx.beginPath()
-        ctx.moveTo(l.source.x, l.source.y)
-        ctx.lineTo(l.target.x, l.target.y)
-        ctx.stroke()
-      }
-      // nodes
-      for (const n of nodes) {
-        const dim = hover && !neighbors.has(n.id)
-        ctx.globalAlpha = dim ? 0.25 : 1
-        ctx.fillStyle = colorFor(n)
-        ctx.beginPath()
-        ctx.arc(n.x, n.y, radius(n), 0, Math.PI * 2)
-        ctx.fill()
-        if (n === hover) {
-          ctx.lineWidth = 2 / view.scale
-          ctx.strokeStyle = '#fff'
-          ctx.stroke()
-        }
-        const showLabel = n.type === 'folder' || n.type === 'person' || n === hover || (view.scale > 1.3 && !dim)
-        if (showLabel) {
-          ctx.globalAlpha = dim ? 0.3 : 1
-          ctx.fillStyle = '#cdd2de'
-          ctx.font = `${(n.type === 'folder' ? 12 : 11) / view.scale}px -apple-system, sans-serif`
-          ctx.fillText(n.label, n.x + radius(n) + 3 / view.scale, n.y + 3 / view.scale)
-        }
-        ctx.globalAlpha = 1
-      }
-      ctx.restore()
-    }
-
-    // The graph settles (the speeds decay by 0.86 a frame), and then nothing on it moves
-    // until he drags, hovers, zooms or resizes it. The loop sleeps meanwhile, and while
-    // the window is in the background, instead of redrawing a still picture every frame.
-    function loop() {
-      raf = 0
-      const moving = step()
-      draw()
-      if ((moving || drag) && document.hasFocus()) raf = requestAnimationFrame(loop)
-    }
-    function wake() { if (!raf) raf = requestAnimationFrame(loop) }
-    const onBlur = () => { cancelAnimationFrame(raf); raf = 0 }
-    window.addEventListener('focus', wake)
-    window.addEventListener('blur', onBlur)
-
-    // ---- interaction ----
-    const view = sim.current.view
-    const toWorld = (mx: number, my: number) => ({ x: (mx - view.x) / view.scale, y: (my - view.y) / view.scale })
-    const pick = (mx: number, my: number) => {
-      const p = toWorld(mx, my)
-      const { nodes } = sim.current
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const n = nodes[i]
-        const r = radius(n) + 4
-        if ((n.x - p.x) ** 2 + (n.y - p.y) ** 2 <= r * r) return n
-      }
-      return null
-    }
-    const rel = (e: MouseEvent) => {
-      const b = canvas.getBoundingClientRect()
-      return { mx: e.clientX - b.left, my: e.clientY - b.top }
-    }
-
-    let drag: any = null // { node?, lastX, lastY, moved }
-    function onDown(e: MouseEvent) {
-      const { mx, my } = rel(e)
-      const node = pick(mx, my)
-      drag = { node, lastX: mx, lastY: my, moved: 0 }
-      if (node) node.fixed = true
-      wake()
-    }
-    function onMove(e: MouseEvent) {
-      const { mx, my } = rel(e)
-      if (!drag) {
-        const hover = pick(mx, my)
-        if (hover !== sim.current.hover) wake()
-        sim.current.hover = hover
-        canvas.style.cursor = hover ? 'pointer' : 'grab'
-        return
-      }
-      wake()
-      const dx = mx - drag.lastX, dy = my - drag.lastY
-      drag.moved += Math.abs(dx) + Math.abs(dy)
-      drag.lastX = mx; drag.lastY = my
-      if (drag.node) { const p = toWorld(mx, my); drag.node.x = p.x; drag.node.y = p.y }
-      else { view.x += dx; view.y += dy }
-    }
-    function onUp() {
-      if (drag) {
-        if (drag.node) {
-          drag.node.fixed = false
-          if (drag.moved < 5 && drag.node.type === 'note') openNote(drag.node.path)
-        }
-        wake()
-      }
-      drag = null
-    }
-    function onWheel(e: WheelEvent) {
-      e.preventDefault()
-      const { mx, my } = rel(e)
-      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
-      const ns = Math.max(0.25, Math.min(4, view.scale * factor))
-      view.x = mx - (mx - view.x) * (ns / view.scale)
-      view.y = my - (my - view.y) * (ns / view.scale)
-      view.scale = ns
-      wake()
-    }
-
-    canvas.addEventListener('mousedown', onDown)
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-    canvas.addEventListener('wheel', onWheel, { passive: false })
-    loop()
-
-    return () => {
-      cancelAnimationFrame(raf)
-      ro.disconnect()
-      window.removeEventListener('focus', wake)
-      window.removeEventListener('blur', onBlur)
-      canvas.removeEventListener('mousedown', onDown)
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-      canvas.removeEventListener('wheel', onWheel)
-    }
-  }, [loading, openNote])
-
+  const found = folders.reduce((n, f) => n + f.data.length, 0)
   return (
-    <div className="brain-wrap" ref={wrapRef}>
-      {error ? (
-        <div className="empty">Couldn’t load your brain graph.</div>
-      ) : loading ? (
-        <div className="empty">Building your brain graph…</div>
-      ) : (
-        <>
-          <canvas className="brain-canvas" ref={canvasRef} />
-          <div className="brain-legend">
-            <span><span className="dot" style={{ background: COLORS.folder }} />folder</span>
-            <span><span className="dot" style={{ background: COLORS.note }} />note</span>
-            <span><span className="dot" style={{ background: COLORS.topic }} />topic</span>
-            <span><span className="dot" style={{ background: COLORS.person }} />person</span>
-          </div>
-          <div className="brain-hint">{stats.notes} notes · {stats.links} links · drag to pan · scroll to zoom · click a note to read</div>
-          {note && (
-            <div className="note-drawer" ref={drawerRef}>
-              <button className="btn close" onClick={() => setNote(null)}>✕</button>
-              <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>{note.path}</div>
-              <Markdown text={note.markdown} className="note-body" />
-            </div>
+    <div
+      className="brain-page"
+      // A click on the graph puts the focus here, so Esc still closes the note.
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || !note) return
+        e.preventDefault()
+        close()
+      }}
+    >
+      <div className={`brain${note ? ' reading' : ''}`}>
+        <div className="brain-side" onKeyDown={walkRows}>
+          <header>
+            <h1>Brain</h1>
+            <span>{total} {total === 1 ? 'note' : 'notes'}</span>
+          </header>
+          <label className="brain-filter">
+            <Hi icon={MagnifyingGlassIcon} size={15} />
+            <input
+              ref={search}
+              type="search"
+              value={filter}
+              placeholder="Filter notes"
+              aria-label="Filter notes"
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.preventDefault(); setFilter('') } }}
+            />
+          </label>
+          {about && (
+            <p className="brain-about">
+              <span>{about.type === 'folder' ? 'In' : 'With'} <strong>{about.label}</strong></span>
+              <button type="button" aria-label="Show every note" title="Show every note" onClick={() => setAbout(null)}><Hi icon={XMarkIcon} size={14} /></button>
+            </p>
           )}
-        </>
-      )}
+          <NoteList folders={folders} open={note?.path ?? null} onOpen={openFromList} onLight={setLit} />
+          {!found && <p className="brain-none">{filter.trim() ? `No note has “${filter.trim()}” in its name.` : about?.type === 'folder' ? `No notes in ${about.label}.` : `No notes mention ${about?.label}.`}</p>}
+          <span className="sr-only" role="status">{shown ? `${found} ${found === 1 ? 'note' : 'notes'}` : ''}</span>
+        </div>
+        <div className="brain-stage">
+          <BrainGraph
+            graph={graph}
+            selected={(note && byPath.get(note.path)) || null}
+            lit={(lit && byPath.get(lit)) || null}
+            shown={shown}
+            reading={!!note}
+            onPick={pick}
+          />
+          {note && (
+            <Reader key={note.path} ref={reader} title={title} note={note} body={body} onClose={close} onRetry={() => openNote(note.path)} />
+          )}
+        </div>
+      </div>
     </div>
   )
 }
+
+/** Memoised: pointing at a row lights its dot, which must not draw a few hundred rows again. */
+const NoteList = memo(function NoteList({ folders, open, onOpen, onLight }: {
+  folders: BrainFolder[]
+  open: string | null
+  onOpen: (path: string) => void
+  onLight: (path: string | null) => void
+}) {
+  const list = useRef<HTMLElement>(null)
+  // A note opened from the graph or from Search shows where it is filed.
+  useEffect(() => { list.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' }) }, [open])
+  return (
+    <nav className="brain-notes" aria-label="Notes" ref={list}>
+      {folders.map((f) => (
+        <section key={f.id} aria-label={f.title}>
+          <h2>{f.title}</h2>
+          <ul>
+            {f.data.map((n) => (
+              <li key={n.path}>
+                <button
+                  type="button"
+                  data-row
+                  title={n.path}
+                  aria-current={n.path === open || undefined}
+                  onClick={() => onOpen(n.path)}
+                  onPointerEnter={() => onLight(n.path)}
+                  onPointerLeave={() => onLight(null)}
+                  onFocus={() => onLight(n.path)}
+                  onBlur={() => onLight(null)}
+                >
+                  <span>{n.label}</span>
+                  {n.hint && <small>{n.hint}</small>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </nav>
+  )
+})
+
+/** The note, over the graph's right side, or all of it when there is no room beside. */
+const Reader = React.forwardRef<HTMLElement, {
+  title: string
+  note: OpenNote
+  body: string
+  onClose: () => void
+  onRetry: () => void
+}>(function Reader({ title, note, body, onClose, onRetry }, ref) {
+  const scroller = useRef<HTMLDivElement>(null)
+  // The keyboard goes with the note, so the arrows scroll it and Esc closes it.
+  useEffect(() => { scroller.current?.focus({ preventScroll: true }) }, [])
+  return (
+    <article className="brain-reader" ref={ref} aria-label={title}>
+      <button type="button" className="brain-close" aria-label="Close note" title="Close (Esc)" onClick={onClose}><Hi icon={XMarkIcon} size={18} /></button>
+      <div className="brain-reader-scroll" ref={scroller} tabIndex={0} role="group" aria-label={title}>
+        <h2>{title}</h2>
+        <p className="brain-path">{note.path}</p>
+        {note.failed !== undefined ? (
+          <div className="brain-failed" role="alert">
+            <p>Couldn’t open this note: {note.failed}</p>
+            <button type="button" className="btn sm" onClick={onRetry}>Try again</button>
+          </div>
+        ) : note.markdown === undefined ? (
+          <p className="muted" role="status">Opening…</p>
+        ) : body.trim() ? (
+          <Markdown text={body} className="brain-note" />
+        ) : (
+          <p className="muted">This note is empty.</p>
+        )}
+      </div>
+    </article>
+  )
+})

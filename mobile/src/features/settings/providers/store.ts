@@ -238,19 +238,3 @@ export const modelActions = {
     })
   },
 }
-
-/**
- * The one line that tells two accounts of the same CLI apart: who is signed in,
- * and on what plan. Falls back to why it can't run when nobody is.
- */
-export function accountLine(p: Provider): string {
-  if (!p.installed) return `${p.cli} is not on PATH`
-  if (p.authenticated === false) return 'Not signed in'
-  const parts: string[] = []
-  if (p.account?.email) parts.push(`Authenticated as ${p.account.email}`)
-  else if (p.authenticated) parts.push('Authenticated')
-  else parts.push('Auth managed inside this CLI')
-  if (p.account?.plan) parts.push(p.account.plan)
-  else if (p.account?.organization) parts.push(p.account.organization)
-  return parts.join(' · ')
-}

@@ -8,7 +8,7 @@ marks the card done, or denies it.
 
 Code: `linkedin/` (URLs, the in-page reader, the reader with its sign-in and page budget,
 the proposal rules, the tools, the totem's instructions), `browser/read-only.ts` and
-`readPage` in `browser/manager.ts` (the GET-only page load), the "LinkedIn" blocks in
+`readPage` in `browser/read-page.ts` (the GET-only page load), the "LinkedIn" blocks in
 `bridge.ts` (the `linkedin` inbox kind), `web/src/components/InboxView.tsx` and
 `mobile/src/features/inbox/InboxScreen.tsx` (`LinkedinCard`).
 
@@ -49,7 +49,13 @@ Every read is one page in a fresh browser context made from the saved sign-in, t
 out **only GET and HEAD requests over https to `linkedin.com` and `licdn.com`**, and no
 images, media or fonts. Everything else the page's own script tries is aborted before it is
 sent: a reaction, a comment, a "seen" or read receipt, a tracking beacon. WebSockets are
-closed, service workers blocked, popups closed, downloads refused. The connector's code
+closed, service workers blocked, popups closed, downloads refused. And the page's Chromium has
+one way to the network, Totem's read-only proxy (`browser/read-proxy.ts`), which passes only a
+GET or HEAD with no body to those hosts and refuses everything else, so what the page's own
+policy cannot see (a sandboxed frame in another process, a worker, a report the network service
+sends itself) still only reads (`docs/feed.md` → The X reader). LinkedIn refusing that
+connection (a 403 or 429, a bot check, no connection) is `LinkedIn blocked the read (…)`
+(`LINKEDIN_BLOCKED`), never worked around. The connector's code
 never clicks, types or submits; `linkedin/linkedin.test.ts` checks its source for any of
 that, and that the browser is used through `readPage` alone.
 

@@ -12,7 +12,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bridgePort, untilListening } from '../scripts/test-bridge.ts';
+import { bridgePort, FAST_SQLITE, removeTree, untilListening } from '../scripts/test-bridge.ts';
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const SECRET = 'mcp-sync-test-secret';
@@ -64,14 +64,14 @@ async function startBridge(t, { mcpMode = 'gateway', enabled = ['codex'], homeFi
       setTimeout(() => child.kill('SIGKILL'), 3000).unref();
       await exited;
     }
-    rmSync(dir, { recursive: true, force: true });
+    await removeTree(dir);
   });
   // Its own bridge on a port no other test file was handed (scripts/test-bridge.ts).
   let port = 0;
   for (let tries = 0; ; tries++) {
     port = await bridgePort();
     output = '';
-    child = spawn(process.execPath, ['bridge.ts'], {
+    child = spawn(process.execPath, [...FAST_SQLITE, 'bridge.ts'], {
       cwd: app,
       // No agent CLIs on PATH: Codex's sync only writes config.toml.
       env: { PATH: `${binDir}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', TZ: 'UTC', ...env },
@@ -103,6 +103,9 @@ test('in gateway mode, Codex keeps only the gateway through every Connections ch
     const toml = codexConfig();
     assert.deepEqual(serverIds(toml), ['mine', 'totem-gateway'], `${step}:\n${toml}`);
     assert.match(toml, /^model = "gpt-test"$/m, step);
+    // Codex's own 10 s start-up wait is shorter than the gateway's tool list can take.
+    assert.match(toml, /^\[mcp_servers\."totem-gateway"\]\ncommand = .+\nargs = .+\nstartup_timeout_sec = 60$/m, step);
+    assert.match(toml, /^\[mcp_servers\."totem-gateway"\.env\]\n(?:.+\n)*MCP_GATEWAY_LIST_MS = "50000"$/m, step);
   };
 
   for (const [step, path, body] of [
@@ -201,4 +204,46 @@ test('an MCP-off sent while the boot reconcile runs leaves no gateway behind', {
   await new Promise((r) => setTimeout(r, 4000));
   assert.deepEqual(serverIds(codexConfig()), [], codexConfig());
   assert.deepEqual(JSON.parse(read('.cursor/mcp.json')).mcpServers, {});
+});
+
+test("adding or removing a connection keeps the owner's own OpenCode and Grok Build settings, or leaves the file", { timeout: 90_000 }, async (t) => {
+  const own = `{
+  // my model
+  "model": "a/b",
+  "permission": { "edit": { "src/**/*.ts": "allow" } },
+  "mcp": { "mine": { "type": "remote", "url": "http://127.0.0.1:1/mine" } },
+}`;
+  const { post, read, home } = await startBridge(t, {
+    enabled: ['opencode', 'cursor'],
+    homeFiles: () => ({ '.config/opencode/opencode.jsonc': own, '.cursor/mcp.json': '{"mcpServers": {"mine": {"url": "http://127.0.0.1:1/mine"}},}' }),
+  });
+  const rowOf = (res, provider) => res.json.synced.find((r) => r.provider === provider);
+  for (const [path, body] of [
+    ['/api/mcp/add', { custom: { id: 'gamma', url: 'http://127.0.0.1:1/gamma' } }],
+    ['/api/mcp/toggle', { id: 'alpha', enabled: false }],
+    ['/api/mcp/remove', { id: 'gamma' }],
+  ] as const) {
+    const res = await post(path, body);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const { model, permission, mcp } = JSON.parse(read('.config/opencode/opencode.jsonc'));
+    assert.deepEqual({ model, permission, mine: mcp.mine.url }, { model: 'a/b', permission: { edit: { 'src/**/*.ts': 'allow' } }, mine: 'http://127.0.0.1:1/mine' }, path);
+    // Not JSON Totem can read: the row says so and the file stays.
+    assert.equal(rowOf(res, 'cursor').ok, false, path);
+    assert.match(rowOf(res, 'cursor').message, /was not changed/);
+    assert.equal(read('.cursor/mcp.json'), '{"mcpServers": {"mine": {"url": "http://127.0.0.1:1/mine"}},}');
+  }
+  // Off says so too, rather than leaving the server wired in unnoticed.
+  const off = await post('/api/mcp/mode', { mode: 'off' });
+  assert.equal(rowOf(off, 'cursor').ok, false);
+  assert.equal(rowOf(off, 'opencode').ok, true);
+  assert.deepEqual(Object.keys(JSON.parse(read('.config/opencode/opencode.jsonc')).mcp), ['mine']);
+  // With nothing of Totem's left in it, another Off neither rewrites nor backs it up.
+  const backups = () => readdirSync(join(home, '.config', 'opencode')).filter((f) => f.includes('.totem-backup-')).sort();
+  const kept = backups();
+  writeFileSync(join(home, '.config', 'opencode', 'opencode.jsonc'), own);
+  await post('/api/mcp/mode', { mode: 'off' });
+  assert.equal(read('.config/opencode/opencode.jsonc'), own);
+  assert.deepEqual(backups(), kept);
+  // The file as he wrote it, comments and all, is kept beside it.
+  assert.equal(readFileSync(join(home, '.config', 'opencode', kept[0]), 'utf8'), own);
 });

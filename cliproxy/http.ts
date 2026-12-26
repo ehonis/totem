@@ -1,7 +1,7 @@
 // cliproxy/http.ts — the `/api/cliproxy` adapter, behind the /api/* auth gate.
 //
 //   GET  /api/cliproxy                       logins, quota, pools, pending sign-ins
-//   GET  /api/cliproxy/status                { configured } (cheap: decides the rail tab)
+//   GET  /api/cliproxy/status                { configured } (controls the Analytics section and Manage accounts)
 //   GET  /api/cliproxy/accounts/models?name=  models one login can use
 //   GET  /api/cliproxy/login?state=           a sign-in's progress
 //   GET  /api/cliproxy/grants?name=           Claude reset grants

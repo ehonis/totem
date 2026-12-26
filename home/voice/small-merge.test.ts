@@ -503,7 +503,7 @@ test('checks, paths, diffs, the prompt and the verdict', () => {
   assert.equal(checksState([CI('CANCELLED'), CI('', 'QUEUED')]), 'failed')
   assert.equal(checksState([CI('SOMETHING_NEW')]), 'failed', 'an unknown result is no pass')
   for (const p of ['web/src/x.tsx', 'chat/store.ts', 'README.md']) assert.equal(heldPath(p), null, p)
-  for (const p of ['.GitHub/workflows/ci.yml', 'Auth/owner.ts', 'web/src/approvalCode.ts', 'web/src/oauth.ts', 'packages/api/migrations/1.sql', 'mobile/ios/Podfile', 'mobile/app.json', '.env.example', 'web/.env.local', 'data/x.json', 'secrets/key.pem', 'Dockerfile', 'assistant-bridge.service', 'dev/change.ts', 'home/voice/t3-threads.ts', 'runner/totem-runner.ts', 'runner/build.ts']) assert.ok(heldPath(p), p)
+  for (const p of ['.GitHub/workflows/ci.yml', 'Auth/owner.ts', 'web/src/approvalCode.ts', 'web/src/oauth.ts', 'packages/api/migrations/1.sql', 'mobile/ios/Podfile', 'mobile/app.json', '.env.example', 'web/.env.local', 'data/x.json', 'secrets/key.pem', 'Dockerfile', 'assistant-bridge.service', 'dev/change.ts', 'providers/on-demand.ts', 'home/voice/t3-threads.ts', 'runner/totem-runner.ts', 'runner/build.ts']) assert.ok(heldPath(p), p)
   assert.deepEqual(diffFacts(SMALL.diff), { paths: ['web/src/components/LoginForm.tsx', 'web/src/components/LoginForm.test.tsx'], files: 2, lines: 10, odd: '' })
   assert.equal(diffFacts('diff --git "a/x y" "b/x y"\n').odd, 'a file name it cannot read')
   assert.equal(diffFacts('diff --git a/x b/x\nindex 1111111..2222222 160000\n').odd, 'a symlink or submodule')

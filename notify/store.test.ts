@@ -120,7 +120,7 @@ test('a failed send retries, then gives up and stays visible', async () => {
 
 test('a revalidation miss is a success of the design, not a failure', async () => {
   const { store } = await freshStore()
-  const { entry } = await store.enqueue({ category: 'goal.nearcomplete', title: 'one more', deliverAt: T0 })
+  const { entry } = await store.enqueue({ category: 'goal.slipping', title: 'one more', deliverAt: T0 })
   await store.claimDue({ at: T0 })
   const done = await store.finish(entry.id, { outcome: 'stale' })
   assert.equal(done.state, 'stale')
@@ -130,7 +130,7 @@ test('a revalidation miss is a success of the design, not a failure', async () =
 test('delivering with the resolved title records what was actually sent', async () => {
   const { store } = await freshStore()
   const { entry } = await store.enqueue({
-    category: 'goal.nearcomplete', title: 'one more to go', resolvedTitle: 'done for the week', deliverAt: T0,
+    category: 'goal.slipping', title: 'one more to go', resolvedTitle: 'done for the week', deliverAt: T0,
   })
   await store.claimDue({ at: T0 })
   const sent = await store.finish(entry.id, { outcome: 'delivered', title: 'done for the week' })
@@ -153,7 +153,7 @@ test('applying a plan supersedes the earlier run and leaves delivered entries al
   await store.finish(claimed[0].id, { outcome: 'delivered' })
 
   const result = await store.applyPlan(plan([
-    { category: 'goal.nearcomplete', factKind: 'goal.near-target', title: 'one more', deliverAt: T0 + 10800_000 },
+    { category: 'goal.slipping', factKind: 'metric.off-goal', title: 'one more', deliverAt: T0 + 10800_000 },
   ]))
   assert.equal(result.superseded, 1) // only the undelivered one
   const queue = await store.listQueue()

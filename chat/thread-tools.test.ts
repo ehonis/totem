@@ -82,6 +82,8 @@ test('finds where a new chat goes: project, folder, a folder by name alone, or a
   assert.equal(findChatPlace(ps, { project: 'm+n' }).projectId, 'mn')
   assert.deepEqual(findChatPlace(ps, { project: 'Work', folder: 'Tickets' }), { projectId: null, newFolder: { name: 'Tickets', parentId: 'work' } })
   assert.throws(() => findChatPlace(ps, { project: 'Nope' }), /no project or folder called "Nope".*"Work" \(work\)/)
+  // /mcp and the gateway list this under different names, so the error names neither.
+  assert.throws(() => findChatPlace(ps, { project: 'Nope' }), (e: any) => !/threads__|totem_threads_/.test(e.message))
   assert.throws(() => findChatPlace(ps, { folder: 'x' }), /lives in a project/)
   assert.throws(() => findChatPlace(ps, { project: 'M+N', folder: 'x' }), /cannot hold folders/)
   assert.throws(() => findChatPlace([...ps, { id: 'w2', name: 'work' }], { project: 'Work' }), /2 projects are called/)

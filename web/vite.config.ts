@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -5,6 +6,8 @@ import { buildVersion } from './build-version.ts'
 import { precompress } from './precompress.ts'
 import { pageCss } from './page-css.ts'
 import { serviceWorker } from './sw-build.ts'
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 
 // Built to web/dist and served by bridge.ts on :8787. The dev-server proxy below
 // is only used if you run `npm run dev`; in the shipped setup the bridge serves
@@ -14,9 +17,9 @@ export default defineConfig({
   // the Home admin's and the voice test's own lazy parts may have sheets of their own.
   // serviceWorker: src/sw.ts, its types stripped, at /sw.js with no hash (sw-build.ts).
   // precompress: a .br and .gz beside each text file, which the bridge serves (http/static.ts).
-  plugins: [pageCss({ splitSheets: ['AdminView', 'VoiceTest'] }), react(), tailwindcss(), serviceWorker(), precompress()],
+  plugins: [pageCss({ splitSheets: ['AdminView', 'VoiceTest'] }), react(), tailwindcss(), serviceWorker(), precompress(repoRoot)],
   // Shown in the rail: goes up by one with every merge to main (build-version.ts).
-  define: { __TOTEM_VERSION__: JSON.stringify(buildVersion(new URL('..', import.meta.url).pathname)) },
+  define: { __TOTEM_VERSION__: JSON.stringify(buildVersion(repoRoot)) },
   server: {
     proxy: {
       // `ws: true` so the terminal panel's WebSocket (/api/terminal/ws) proxies

@@ -1,8 +1,7 @@
 /* ==========================================================================
    Page glows. A dark top and two slow-drifting colour lights rising from the
    bottom corners, behind a page's content. Each page that has one gets its own
-   pair of colours (App.tsx sets data-glow on <main> and adds a .page-glow layer; a chat draws its
-   own, coloured per thread, in ChatView); the rest stay plain --bg.
+   pair of colours (App.tsx sets data-glow on <main> and adds a .page-glow layer).
    The lights are transformed pseudo-elements, so the motion stays on the GPU.
    ========================================================================== */
 
@@ -44,50 +43,10 @@
   opacity: .8;
   animation: glow-drift-b calc(var(--glow-speed, 28s) * 1.3) ease-in-out infinite alternate;
 }
-/* Registered so a chat switching colours fades between them instead of jumping. */
+/* Interpolate the colours when the active page changes. */
 @property --glow-a { syntax: '<color>'; inherits: true; initial-value: #6633ee; }
 @property --glow-b { syntax: '<color>'; inherits: true; initial-value: #4f46e5; }
 .page-glow { transition: filter 1.2s ease, --glow-a 1.4s ease, --glow-b 1.4s ease; }
-
-/* While an agent is replying the lights swing, slide and pulse. Three phase
-   values loop on the chat's glow at different speeds, and --glow-amp scales
-   how far they move: it rises from 0 when a reply starts and falls back when it
-   ends, so the motion swells in and dies away rather than switching. The swing
-   rides on the separate scale/rotate/translate properties, on top of the slow
-   drift. The phases are paused between replies: animated custom properties run
-   on the main thread, restyling and repainting the glow every frame, and with
-   --glow-amp at 0 they move nothing. Paused, they hold their values, so the
-   swing still dies away smoothly. */
-@property --glow-amp { syntax: '<number>'; inherits: true; initial-value: 0; }
-@property --glow-w { syntax: '<number>'; inherits: true; initial-value: 0; }
-@property --glow-v { syntax: '<number>'; inherits: true; initial-value: 0; }
-@property --glow-p { syntax: '<number>'; inherits: true; initial-value: 0; }
-.vc .page-glow {
-  animation: glow-phase-w 2.6s ease-in-out infinite alternate, glow-phase-v 3.4s ease-in-out infinite alternate, glow-phase-p 1.1s ease-in-out infinite alternate;
-  transition: --glow-amp 1.1s ease, --glow-a 1.4s ease, --glow-b 1.4s ease;
-  animation-play-state: paused;
-}
-/* Only while a reply runs or its swing dies away (ChatView's settling, 1.2 s):
-   even at brightness(1) a filter costs a full-size render pass every frame. */
-.vc .page-glow.live, .vc .page-glow.settling {
-  filter: brightness(calc(1 + var(--glow-amp) * (.3 + .55 * var(--glow-p)))) saturate(calc(1 + var(--glow-amp) * .12));
-}
-.vc .page-glow.live { --glow-amp: 1; animation-play-state: running; }
-/* In a chat the lights sit lower, their brightest at the page's foot under the composer. */
-.vc .page-glow { --glow-y: 84%; }
-.vc .page-glow::before {
-  scale: calc(1 + var(--glow-amp) * .1 * var(--glow-w));
-  rotate: calc(var(--glow-amp) * 3deg * var(--glow-v));
-  translate: calc(var(--glow-amp) * 4% * var(--glow-v)) calc(var(--glow-amp) * -3% * var(--glow-w));
-}
-.vc .page-glow::after {
-  scale: calc(1 - var(--glow-amp) * .09 * var(--glow-v));
-  rotate: calc(var(--glow-amp) * -3.5deg * var(--glow-w));
-  translate: calc(var(--glow-amp) * -4.5% * var(--glow-w)) calc(var(--glow-amp) * -2.5% * var(--glow-v));
-}
-@keyframes glow-phase-w { from { --glow-w: -1; } to { --glow-w: 1; } }
-@keyframes glow-phase-v { from { --glow-v: 1; } to { --glow-v: -1; } }
-@keyframes glow-phase-p { from { --glow-p: 0; } to { --glow-p: 1; } }
 
 @keyframes glow-drift-a {
   0%   { transform: translate3d(-7%, 3%, 0) scale(1); }
@@ -99,24 +58,13 @@
   50%  { transform: translate3d(-5%, -5%, 0) scale(1); }
   100% { transform: translate3d(-9%, 1%, 0) scale(1.14); }
 }
-/* The drift runs at the display's refresh rate for as long as a page is open, and
-   anything see-through over it is recomposited each frame. Nobody is watching
-   it while the window is in the background, so it holds still (App.tsx sets
-   glow-paused on blur), and so does the reply's swing: its phases are custom
-   properties, restyled on the main thread every frame. Paused, they hold their
-   values and carry on from there when he comes back. */
+/* Hold the page glows still while the window is in the background or resizing. */
 :root.glow-paused .page-glow::before,
 :root.glow-paused .page-glow::after,
-:root.glow-paused .vc .page-glow.live { animation-play-state: paused; }
-/* Held still while a panel is dragged or the window resized too: the lights
-   blend with each other (screen), and a moving blend over a page that is
-   changing size was most of a drag's cost on the compositor. The drift takes
-   half a minute, so a pause for a drag cannot be seen; paused, it resumes from
-   where it stood. The reply swing is left running. */
 body.panel-resizing .page-glow::before, body.panel-resizing .page-glow::after,
 :root.window-resizing .page-glow::before, :root.window-resizing .page-glow::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .page-glow::before, .page-glow::after, .vc .page-glow { animation: none; }
+  .page-glow::before, .page-glow::after { animation: none; }
 }
 
 .main[data-glow='overview']     { --glow-a: #6633ee; --glow-b: #4f46e5; }
@@ -126,3 +74,4 @@ body.panel-resizing .page-glow::before, body.panel-resizing .page-glow::after,
 .main[data-glow='fleet']        { --glow-a: #14b8a6; --glow-b: #6366f1; --glow-speed: 34s; }
 .main[data-glow='messages']     { --glow-a: #22c55e; --glow-b: #14b8a6; --glow-speed: 34s; }
 .main[data-glow='settings']     { --glow-a: #ec4899; --glow-b: #8b5cf6; --glow-speed: 36s; }
+.main[data-glow='feed']         { --glow-a: #7c5cff; --glow-b: #00b4c8; --glow-speed: 30s; }

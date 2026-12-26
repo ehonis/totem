@@ -39,7 +39,6 @@ const validUploadId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
 
-export const MEMORY_MAX = 40_000
 const FILE_SOURCES = new Set(['upload', 'chat', 'agent'])
 const FILE_KINDS = new Set(['image', 'file', 'text'])
 
@@ -195,9 +194,19 @@ export function createProjectStore({ dir }: { dir?: string } = {}) {
     return next
   }
 
+  const missing = (e) => e?.code === 'ENOENT' || e?.code === 'ENOTDIR' // ENOTDIR: a stray file beside the projects
+  const unreadable = (id, why) => Object.assign(new Error(`The files of project ${id} could not be read, so they were left as they are: ${why}`), { code: 'PROJECT_UNREADABLE' })
+
+  // Null only when there is no such project; one that is there but cannot be read throws.
   async function rawRead(id) {
     if (!validProjectId(id)) return null
-    try { return JSON.parse(await readFile(join(folder(id), 'project.json'), 'utf8')) } catch { return null }
+    let raw
+    try { raw = JSON.parse(await readFile(join(folder(id), 'project.json'), 'utf8')) } catch (e) {
+      if (missing(e)) return null
+      throw unreadable(id, e?.message || e)
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.files ?? [])) throw unreadable(id, 'it does not hold a project')
+    return raw
   }
 
   async function rawWrite(project) {
@@ -213,14 +222,22 @@ export function createProjectStore({ dir }: { dir?: string } = {}) {
     return raw ? normalizeProject(raw, id) : null
   }
 
-  /** Every project and folder, archived ones included. */
-  async function listAll() {
+  /**
+   * Every project and folder, archived ones included. One that cannot be read is left
+   * out, or fails the list when `every` is set, for a caller that must not miss one.
+   */
+  async function listAll({ every = false }: { every?: boolean } = {}) {
     let names = []
-    try { names = await readdir(dir) } catch { return [] }
+    try { names = await readdir(dir) } catch (e) {
+      if (e?.code === 'ENOENT') return []
+      throw e
+    }
     const out = []
     for (const name of names) {
-      const p = await get(name)
-      if (p) out.push(p)
+      try {
+        const p = await get(name)
+        if (p) out.push(p)
+      } catch (e) { if (every) throw e }
     }
     return out.sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -293,14 +310,19 @@ export function createProjectStore({ dir }: { dir?: string } = {}) {
     return removed
   })
 
+  /** The whole memory file, however long: the owner saves it, and entries move between folders, from this. */
   async function readMemory(id) {
     if (!validProjectId(id)) return ''
-    try { return (await readFile(memoryPath(id), 'utf8')).slice(0, MEMORY_MAX) } catch { return '' }
+    try { return await readFile(memoryPath(id), 'utf8') } catch (e) {
+      if (missing(e)) return ''
+      throw unreadable(id, e?.message || e)
+    }
   }
 
   async function writeMemory(id, text) {
     if (!(await rawRead(id))) throw Object.assign(new Error('project not found'), { status: 404 })
-    await writeFile(memoryPath(id), String(text || '').slice(0, MEMORY_MAX))
+    await readMemory(id) // throws when what is there cannot be read, so it is not replaced unseen
+    await writeFile(memoryPath(id), String(text || ''))
   }
 
   /** Put a project (with its folders) or a folder away. Refused when it is not in use. */
@@ -321,7 +343,7 @@ export function createProjectStore({ dir }: { dir?: string } = {}) {
   /** Every upload id any project holds (archived ones too), so thread cleanup and the orphan sweep leave them be. */
   async function fileIds() {
     const ids = new Set()
-    for (const p of await listAll()) {
+    for (const p of await listAll({ every: true })) {
       for (const f of p.files) ids.add(f.id)
       if (p.image) ids.add(p.image)
     }

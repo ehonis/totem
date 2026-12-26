@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createSearchIndex, ftsQuery, matchPart, plainMarks, MARK_START, MARK_END } from './index.ts'
-import { markdownSections, noteSource, chatSource, journalSource, listSource, goalSource, projectSource, totemSource } from './sources.ts'
+import { markdownSections, noteSource, chatSource, listSource, projectSource, totemSource } from './sources.ts'
 
 const fixed = (docs, kind = 'note') => ({ kind, load: async () => docs })
 
@@ -47,7 +47,7 @@ test('kind filter, get by id, and a failing source does not break the rest', asy
     sources: [
       fixed([{ id: '1', title: 'Watch note', body: 'x', target: { tab: 'brain', path: 'a.md' } }]),
       fixed([{ id: '2', title: 'Buy a watch', body: 'y' }], 'task'),
-      { kind: 'journal', load: async () => { throw new Error('boom') } },
+      { kind: 'list', load: async () => { throw new Error('boom') } },
     ],
   })
   const res = await index.search('watch', { kinds: ['task'] })
@@ -58,8 +58,8 @@ test('kind filter, get by id, and a failing source does not break the rest', asy
   assert.equal(doc.body, 'x')
   assert.deepEqual(doc.target, { tab: 'brain', path: 'a.md' })
   assert.equal(await index.get('note:nope'), null)
-  assert.match(logs.join('\n'), /journal source failed: boom/)
-  assert.deepEqual((await index.status()).errors, [{ kind: 'journal', error: 'boom' }])
+  assert.match(logs.join('\n'), /list source failed: boom/)
+  assert.deepEqual((await index.status()).errors, [{ kind: 'list', error: 'boom' }])
 })
 
 test('rebuilds only once stale, and concurrent searches share one build', async () => {
@@ -84,7 +84,7 @@ test('markdownSections splits at headings, ignores # inside code fences, keeps l
   assert.match(s[1].body, /# not a heading/)
 })
 
-test('note, journal and chat sources produce openable docs', async () => {
+test('note and chat sources produce openable docs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'search-notes-'))
   try {
     await mkdir(join(root, 'personal'))
@@ -99,9 +99,6 @@ test('note, journal and chat sources produce openable docs', async () => {
   } finally {
     await rm(root, { recursive: true, force: true })
   }
-
-  const journal = await journalSource({ store: { list: async () => [{ id: 'j1', title: 'Recap', date: '2026-09-22', transcript: { text: 'talked about watches' } }] } }).load()
-  assert.equal(journal[0].body, 'talked about watches')
 
   const chats = await chatSource({ threads: { list: async () => [{ id: 't1', title: 'Watch talk', updatedAt: 1, messages: [
     { id: 'm1', role: 'user', content: 'Which watch should I get?', createdAt: Date.UTC(2026, 8, 1) },
@@ -138,16 +135,6 @@ test('a list hit names the matched item in its target, and the items stay in the
   const [byTitle] = (await index.search('packing')).results
   assert.deepEqual(byTitle.target, { tab: 'productivity', app: 'lists', id: 'L1' })
   assert.equal((await index.get('list:L1')).body, '- [ ] Passport\n- [x] Watch charger')
-})
-
-test('a goal target carries its period, and a step its parent goal and that goal\'s period', async () => {
-  const db = new DatabaseSync(':memory:')
-  db.exec(`CREATE TABLE goals (id TEXT, parent_id TEXT, title TEXT, notes TEXT, period_type TEXT, period_start TEXT, period_end TEXT, completed_at TEXT, abandoned_at TEXT, deleted_at TEXT);
-    INSERT INTO goals VALUES ('g1', NULL, 'Ride 100 km', NULL, 'month', '2026-11-01', '2026-11-30', NULL, NULL, NULL),
-      ('g2', 'g1', 'Fix the bike', NULL, NULL, NULL, NULL, NULL, NULL, NULL)`)
-  const [goal, step] = await goalSource({ db }).load()
-  assert.deepEqual(goal.target, { tab: 'productivity', app: 'goals', id: 'g1', period: 'month', start: '2026-11-01', end: '2026-11-30' })
-  assert.deepEqual(step.target, { tab: 'productivity', app: 'goals', id: 'g2', parent: 'g1', period: 'month', start: '2026-11-01', end: '2026-11-30' })
 })
 
 test('project and totem targets say which section matched', async () => {

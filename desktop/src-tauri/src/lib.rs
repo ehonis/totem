@@ -211,14 +211,20 @@ fn window_chrome() -> Option<&'static str> {
 /// that doesn't answer a frameless window by setting `html[data-desktop]` (a
 /// Totem server older than this app) gets the system title bar back, so the
 /// window can still be moved and closed.
-fn desktop_script(server: &Url, chrome: Option<&str>, version: &str) -> String {
+///
+/// `key` is what the page repeats when it asks for the runner (`runner::asked_by_page`).
+/// Only the server's own top page has it: not a frame inside it, nor a sandboxed page (a
+/// chart) opened on its own, whose address is the server's but whose origin is not.
+fn desktop_script(server: &Url, chrome: Option<&str>, version: &str, key: &str) -> String {
     let origin = serde_json::to_string(&server.origin().ascii_serialization()).unwrap();
     let version = serde_json::to_string(version).unwrap();
+    let key = serde_json::to_string(key).unwrap();
+    let key = format!("window.origin === {origin} ? {key} : ''");
     let Some(chrome) = chrome else {
         return format!(
             r#"(() => {{
   if (location.origin !== {origin} || window !== window.top) return;
-  window.__TOTEM_DESKTOP__ = {{ version: {version}, downloads: true, runAgents: true }};
+  window.__TOTEM_DESKTOP__ = {{ version: {version}, key: {key}, downloads: true, runAgents: true }};
 }})();"#
         );
     };
@@ -226,7 +232,7 @@ fn desktop_script(server: &Url, chrome: Option<&str>, version: &str) -> String {
     format!(
         r#"(() => {{
   if (location.origin !== {origin} || window !== window.top) return;
-  window.__TOTEM_DESKTOP__ = {{ version: {version}, chrome: {chrome}, downloads: true, runAgents: true }};
+  window.__TOTEM_DESKTOP__ = {{ version: {version}, key: {key}, chrome: {chrome}, downloads: true, runAgents: true }};
   window.addEventListener('load', () => setTimeout(() => {{
     if (document.documentElement.dataset.desktop) return;
     const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
@@ -282,6 +288,8 @@ fn build_main(app: &AppHandle, server: Option<&Url>, visible: bool, native_title
     };
     let opener = app.clone();
     let access_server = server.cloned();
+    let page_key = runner::page_key();
+    let asked_key = page_key.clone();
     let mut builder = WebviewWindowBuilder::new(app, MAIN, url)
         .title("Totem")
         .inner_size(1280.0, 860.0)
@@ -307,9 +315,10 @@ fn build_main(app: &AppHandle, server: Option<&Url>, visible: bool, native_title
                     // The buttons on the bundled sign-in page (src/access/mod.rs).
                     Some("signin") => access::action(&opener, url.path()),
                     // "Run AI on this computer" (web/src/hosts/HostsSection.tsx, src/runner.rs).
-                    // Only from the server's own page: never a sign-in page or anything
-                    // else the window shows, which could pair it with another server.
-                    Some("runner") if on_server_page(&opener, access_server.as_ref()) => {
+                    // Only from the server's own page: never a sign-in page, a frame or
+                    // anything else the window shows. This runs for frames too, and is
+                    // not told which one asked, so the page proves itself with its key.
+                    Some("runner") if on_server_page(&opener, access_server.as_ref()) && runner::asked_by_page(url, &asked_key) => {
                         let saver = opener.clone();
                         runner::action(&opener, url, access_server.as_ref(), move |on| {
                             let state = saver.state::<AppState>();
@@ -341,7 +350,7 @@ fn build_main(app: &AppHandle, server: Option<&Url>, visible: bool, native_title
         let chrome = window_chrome().filter(|_| !native_title_bar);
         // The version CI stamped into tauri.conf.json, which is what the updater compares.
         let version = app.package_info().version.to_string();
-        builder = builder.initialization_script(&desktop_script(server, chrome, &version));
+        builder = builder.initialization_script(&desktop_script(server, chrome, &version, &page_key));
         let download_origin = server.origin();
         builder = builder.on_download(move |webview, event| {
             if webview.url().ok().map(|url| url.origin()) == Some(download_origin.clone()) {

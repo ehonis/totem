@@ -159,9 +159,8 @@ export type ReactionKind = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' |
 /** A classic tapback on a chat's newest message, through the Totem Tapback helper. */
 export const sendReaction = (chat: number, message: number, kind: ReactionKind) =>
   call<{ ok: true; removed: boolean; messageId: number }>(`/api/apple/chats/${chat}/react`, { method: 'POST', body: JSON.stringify({ message, kind }) })
-/** The agent's draft of the owner's next message; `hint` is what he typed, if anything. */
-export const draftReply = (chat: number, hint: string) =>
-  call<{ text: string }>(`/api/apple/chats/${chat}/draft`, { method: 'POST', body: JSON.stringify({ hint }) })
+export const draftReply = (chat: number, hint: string, context: string, signal: AbortSignal) =>
+  call<{ text: string }>(`/api/apple/chats/${chat}/draft`, { method: 'POST', body: JSON.stringify({ hint, context }), signal })
 export const getReplies = (chat: number, guid: string) =>
   call<ThreadPage>(`/api/apple/chats/${chat}${qs({ thread: guid, limit: 500 })}`)
 export interface SharedItems {

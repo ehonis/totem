@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtemp, readFile, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createOwnerAuth, readCookie, clientKey, SESSION_COOKIE, normalizeAuthMode } from './owner.ts'
@@ -112,6 +112,33 @@ test('the owner survives a restart', async () => {
   const again = createOwnerAuth({ file, bridgeSecret: SECRET })
   assert.equal(await again.init(), null, 'no new setup token once an owner exists')
   assert.equal(again.authenticate(req({ cookie })).ok, true)
+})
+
+test('an auth.json that cannot be read is no fresh install: nothing is set up or saved over it', async () => {
+  const { auth, token, file } = await fresh()
+  const cookie = cookieFrom(await auth.setup(req(), { token, password: PASSWORD }))
+  const good = await readFile(file, 'utf8')
+  const damaged = good.replace(',', ',,')
+  await writeFile(file, damaged)
+  const again = createOwnerAuth({ file, bridgeSecret: SECRET })
+  assert.equal(await again.init(), null, 'no setup link')
+  assert.equal(again.status(req()).setupRequired, false)
+  await assert.rejects(() => again.approvalPolicy(), { code: 'AUTH_UNREADABLE' })
+  await assert.rejects(() => again.login(req(), { password: PASSWORD }), { code: 'AUTH_UNREADABLE' })
+  await assert.rejects(() => again.updateApprovalPolicy({ install: 'existing' }), { code: 'AUTH_UNREADABLE' })
+  assert.equal(await readFile(file, 'utf8'), damaged)
+  // A bridge already running keeps its owner signed in, and saves nothing either.
+  assert.equal(auth.authenticate(req({ cookie })).ok, true)
+  await assert.rejects(() => auth.logout(req({ cookie })), { code: 'AUTH_UNREADABLE' })
+  assert.equal(await readFile(file, 'utf8'), damaged)
+  // Once it can be read again, sessions and signing in work without a restart.
+  await writeFile(file, good)
+  const server = http.createServer((q, s) => createAuthHttpHandler(again)(q, s, new URL(q.url, 'http://x')))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as any
+  const status: any = await fetch(`http://127.0.0.1:${port}/api/auth/status`, { headers: { cookie } }).then((r) => r.json()).finally(() => server.close())
+  assert.equal(status.authenticated, true)
+  assert.ok(await again.login(req(), { password: PASSWORD }))
 })
 
 test('the bearer secret still works, before and after setup', async () => {

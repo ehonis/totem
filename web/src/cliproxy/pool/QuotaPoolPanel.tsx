@@ -280,7 +280,6 @@ function PoolCard({
       <PoolChart
         model={model}
         mode={settings.mode}
-        hourly={settings.window === "five-hour"}
         startMs={view.startMs}
         endMs={view.endMs}
         bounds={range}
@@ -370,7 +369,6 @@ export function QuotaPoolPanel({
 
   const limits = OFFSET_LIMITS[settings.window];
   const rangeText = poolRangeText({
-    window: settings.window,
     range,
     view,
     zoomed,
@@ -413,9 +411,7 @@ export function QuotaPoolPanel({
               label: t(
                 value === "weekly"
                   ? "quota_management.pool_window_weekly"
-                  : value === "five-hour"
-                    ? "quota_management.pool_window_five_hour"
-                    : "quota_management.pool_window_combined",
+                  : "quota_management.pool_window_combined",
               ),
             }))}
           />

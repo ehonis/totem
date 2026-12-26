@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { plainError } from './plainError'
-import { Hi, ArrowPathIcon, ChevronDownIcon, FlagIcon } from '../icons'
+import { matches } from '../connections/search'
+import { Hi, ArrowPathIcon, ChevronDownIcon } from '../icons'
 import { AuthError } from '../api'
 import {
   getSourceHealth, getSourceRuns, since, sortSources, sourceSummary, waitingLabel,
@@ -54,17 +55,14 @@ function SourceRow({ source, compact, onAuthError }: { source: SourceHealth; com
         </span>
         {!compact && (
           <span className="app-row-status">
-            <span className={`app-row-chip ${CHIP[source.state]}`}>{STATE_LABEL[source.state]}</span>
+            {source.state !== 'ok' && <span className={`app-row-chip ${CHIP[source.state]}`}>{STATE_LABEL[source.state]}</span>}
           </span>
         )}
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${open ? 'up' : ''}`} />
       </button>
-      {!open && problem && (source.error || source.goals.length > 0) && (
+      {!open && problem && source.error && (
         <div className="source-detail">
-          {source.error && <p className="source-error plain">{plainError(source.error)}</p>}
-          {source.goals.map((g) => (
-            <span key={g.id} className="source-goal-tag"><Hi icon={FlagIcon} size={11} /> {g.title}</span>
-          ))}
+          <p className="source-error plain">{plainError(source.error)}</p>
         </div>
       )}
       {open && (
@@ -77,9 +75,6 @@ function SourceRow({ source, compact, onAuthError }: { source: SourceHealth; com
                 <p className="source-error in-body">{source.error}</p>
               </details>
             </>
-          )}
-          {source.goals.length > 0 && (
-            <p className="app-row-hint">Feeds {source.goals.map((g) => g.title).join(', ')}.</p>
           )}
           {source.via && <p className="app-row-hint">{source.label} is {source.via}.</p>}
           <SourceRuns source={source.source} onAuthError={onAuthError} />
@@ -112,6 +107,12 @@ function SourceFold({ tone, label, sources, onAuthError }: { tone: string; label
   )
 }
 
+/** The sources a search on the Connections page finds, worst first. */
+export function sourceMatches(query: string, data: SourceHealthPayload | null, exclude?: (s: SourceHealth) => boolean): SourceHealth[] {
+  const { problems, healthy, waiting } = sortSources(data, { exclude })
+  return [...problems, ...healthy, ...waiting].filter((s) => matches(query, [s.label, s.source]))
+}
+
 interface SourceHealthPanelProps {
   onAuthError?: () => void
   /** Leave these sources out (the web's MCP section shows MCP servers itself). */
@@ -120,9 +121,11 @@ interface SourceHealthPanelProps {
   onLoad?: (data: SourceHealthPayload | null) => void
   /** Changing it checks again, keeping what is shown until the answer arrives. */
   reloadKey?: number
+  /** The page's search: only the sources it finds, in the open. */
+  query?: string
 }
 
-export default function SourceHealthPanel({ onAuthError, exclude, onLoad, reloadKey = 0 }: SourceHealthPanelProps) {
+export default function SourceHealthPanel({ onAuthError, exclude, onLoad, reloadKey = 0, query = '' }: SourceHealthPanelProps) {
   const [data, setData] = useState<SourceHealthPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -154,7 +157,7 @@ export default function SourceHealthPanel({ onAuthError, exclude, onLoad, reload
     <div className="conn-section-head">
       <h2>Data sources</h2>
       <span className="conn-section-meta">{meta}</span>
-      <div className="conn-section-actions">
+      <div className="conn-section-actions" hidden={!!query}>
         <button className="icon-btn small" onClick={load} disabled={loading} title="Check source health again" aria-label="Refresh data sources">
           <Hi icon={ArrowPathIcon} size={14} className={loading ? 'spin' : ''} />
         </button>
@@ -162,6 +165,16 @@ export default function SourceHealthPanel({ onAuthError, exclude, onLoad, reload
     </div>
   )
 
+  if (query) {
+    const found = sourceMatches(query, data, exclude)
+    if (!found.length) return null
+    return (
+      <section className="conn-section source-health" id="conn-sources">
+        {head('')}
+        <div className="conn-list">{found.map((s) => <SourceRow key={s.source} source={s} onAuthError={onAuthError} />)}</div>
+      </section>
+    )
+  }
   if (data?.disabled) {
     return (
       <section className="conn-section source-health" id="conn-sources">

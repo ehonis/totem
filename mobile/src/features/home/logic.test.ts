@@ -16,8 +16,8 @@ test('Home joins the Overview app row after Fleet only when it is set up', () =>
   assert.deepEqual(withHomeApp([{ id: 'a' }], true, { id: 'home' }).map((a) => a.id), ['a', 'home'])
 })
 
-test('the connection pill says Offline before Reconnecting', () => {
-  assert.equal(connectionWord(true, false), 'Live')
+test('the connection pill says Offline before Reconnecting, and nothing while both work', () => {
+  assert.equal(connectionWord(true, false), null)
   assert.equal(connectionWord(true, true), 'Reconnecting')
   assert.equal(connectionWord(false, true), 'Offline')
 })
@@ -25,11 +25,11 @@ test('the connection pill says Offline before Reconnecting', () => {
 test('the room line counts lights only, then the climate', () => {
   const view = {
     lights: [light(), light({ id: 'light.b', state: 'off' }), light({ id: 'switch.plug', domain: 'switch' })],
-    scenes: [], media: [],
+    scenes: [], speakers: [], offline: [],
     climate: [{ ...light({ id: 'sensor.t', domain: 'sensor', state: '21.5' }), attrs: { unit_of_measurement: '°C' } }],
   }
   assert.equal(roomSummary(view), '1 of 2 lights on · 21.5 °C')
-  assert.equal(roomSummary({ lights: [], scenes: [], media: [], climate: [] }), 'Nothing here yet')
+  assert.equal(roomSummary({ lights: [], scenes: [], speakers: [], offline: [], climate: [] }), 'Nothing here yet')
   assert.equal(roomSummary({ ...view, lights: [light({ state: 'off' })], climate: [] }), 'Lights off')
 })
 

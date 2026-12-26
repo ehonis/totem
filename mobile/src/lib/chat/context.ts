@@ -107,7 +107,7 @@ export function compactBeforeSendTokens(input: {
   const messages = thread.messages || []
   if (!messages.some((m) => m.role === 'user' && !isCompactionTurn(m))) return null
   const last = messages[messages.length - 1]
-  if (last?.role === 'assistant' && (last.parts || []).some((p) => (p.type === 'questions' || p.type === 'approval') && p.status === 'pending')) return null
+  if (last?.role === 'assistant' && (last.parts || []).some((p) => (p.type === 'questions' || p.type === 'approval' || p.type === 'secret') && p.status === 'pending')) return null
   const ctx = latestContext(messages, input.provider)
   if (!ctx || ctx.used < COMPACTION_MIN_TOKENS || !ctx.at) return null
   return input.now - ctx.at >= (ctx.cacheTtlMs ?? CACHE_TTL_FALLBACK_MS) ? ctx.used : null

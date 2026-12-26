@@ -1,6 +1,6 @@
 # Inbox — pending proposals
 
-Confirm-only action items staged by the nightly journal ingest. The morning briefing reads
+Confirm-only proposals, such as action items from a meeting. The morning briefing reads
 these; the user confirms or rejects. Mark done as `- [x]` with a short result note; leave
 untouched proposals alone.
 

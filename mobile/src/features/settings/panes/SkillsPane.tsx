@@ -5,13 +5,14 @@ import React, { useCallback, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { AuthError, getSkills, updateSkill } from '../../../lib/api'
-import { Hi, ClockIcon, CommandLineIcon, PlusIcon, SparklesIcon } from '../../../lib/icons'
+import { Hi, PlusIcon } from '../../../lib/icons'
+import { isEdited, scheduleWords } from '../../../lib/components/settings/skillRows'
 import { iconFor } from '../../../lib/studio'
 import { pushError } from '../../../lib/toast'
 import { colors } from '../../../theme'
 import { T } from '../../../ui/Text'
 import { Btn } from '../../../ui/kit'
-import { Link, Loading, Notice, Pill, Row, Section, Switch, copy } from '../ui'
+import { Failed, Link, Loading, Notice, Row, Section, Switch, copy } from '../ui'
 
 export const openSkill = (id: string) => router.push({ pathname: '/settings/skill', params: { id } })
 export const newSkill = () => router.push({ pathname: '/settings/skill', params: { new: '1' } })
@@ -19,28 +20,24 @@ export const newSkill = () => router.push({ pathname: '/settings/skill', params:
 function SkillRow({ skill, busy, onToggle }: { skill: any; busy: boolean; onToggle: (on: boolean) => void }) {
   const Icon = iconFor(skill.iconName, skill.kind === 'seeded' ? 'sparkles' : 'command')
   const on = skill.enabled !== false
+  const schedule = scheduleWords(skill)
   return (
     <Row
       title={skill.name}
-      icon={<Hi icon={Icon} size={16} color={skill.kind === 'seeded' ? colors.accent2 : colors.accent} />}
+      icon={<Hi icon={Icon} size={17} color={colors.muted} />}
       onPress={() => openSkill(skill.id)}
       chevron
       control={<Switch value={on} disabled={busy} label={`${on ? 'Turn off' : 'Turn on'} ${skill.name}`} onChange={onToggle} />}
       description={
-        <View style={{ gap: 5 }}>
-          {skill.command ? <T size={12.5} mono color={colors.accent}>{skill.command}</T> : null}
-          <T size={12.5} muted numberOfLines={1} lineHeight={17}>{skill.description || 'No description.'}</T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-            <Pill label={skill.kind === 'seeded' ? 'Default' : 'Yours'} />
-            {skill.modified ? <Pill label="Edited" tone="warn" /> : null}
-            {!on ? <Pill label="Off" /> : null}
-            {(skill.usedBy || []).map((job: any) => (
-              <View key={job.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                <Hi icon={ClockIcon} size={11} color={colors.muted} />
-                <T size={11.5} muted>{job.scheduleLabel}</T>
-              </View>
-            ))}
-          </View>
+        <View style={{ gap: 3 }}>
+          <T size={12.5} muted numberOfLines={1} lineHeight={17}>{skill.description || 'No description'}</T>
+          {skill.command || schedule || isEdited(skill) ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10 }}>
+              {skill.command ? <T size={12} mono muted>{skill.command}</T> : null}
+              {schedule ? <T size={12} muted>{schedule}</T> : null}
+              {isEdited(skill) ? <T size={12} color={colors.accent}>Edited</T> : null}
+            </View>
+          ) : null}
         </View>
       }
     />
@@ -61,7 +58,7 @@ export default function SkillsPane(_: { target?: string }) {
   useFocusEffect(load)
 
   const skills: any[] = payload?.skills || []
-  // Defaults first, then yours, as the web lists them.
+  // Yours first, as the web lists them, so New skill is at the top.
   const [seeded, mine] = useMemo(() => [skills.filter((s) => s.kind === 'seeded'), skills.filter((s) => s.kind !== 'seeded')], [skills])
 
   async function toggle(skill: any, enabled: boolean) {
@@ -79,41 +76,33 @@ export default function SkillsPane(_: { target?: string }) {
     }
   }
 
-  if (!payload) return <Loading error={error} />
-
-  const intro = (
-    <T size={12.5} muted lineHeight={17}>
-      Every prompt Totem runs, the built-in ones included. Each is a Markdown file on the server, so you can edit it here or in your editor
-      {payload.dir ? <> (<Link title="copy the folder path" onPress={() => void copy(payload.dir, 'Folder path copied')} />)</> : null}.
-    </T>
-  )
+  if (!payload) return error ? <Failed title="Couldn’t load the skills" error={error} onRetry={load} /> : <Loading />
 
   return (
     <>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <Section id="skills" plain>
-        <View style={{ gap: 12, paddingHorizontal: 4 }}>
-          {intro}
-          <Btn kind="primary" icon={PlusIcon} title="New skill" onPress={newSkill} style={{ alignSelf: 'flex-start' }} />
-        </View>
-      </Section>
-
-      <Section title="Ships with Totem">
-        {seeded.length ? seeded.map((s) => <SkillRow key={s.id} skill={s} busy={busy === s.id} onToggle={(v) => void toggle(s, v)} />) : (
+      <Section id="skills" title="Yours" action={<Btn compact icon={PlusIcon} title="New skill" onPress={newSkill} />}>
+        {mine.length ? mine.map((s) => <SkillRow key={s.id} skill={s} busy={busy === s.id} onToggle={(v) => void toggle(s, v)} />) : (
           <Row
-            icon={<Hi icon={SparklesIcon} size={16} color={colors.muted} />}
-            title="No default skills"
-            description="You’ve deleted every default skill. New ones still arrive when Totem ships them."
+            title="None yet"
+            description="Write one here, or change a skill that ships with Totem."
           />
         )}
       </Section>
 
-      <Section title="Yours">
-        {mine.length ? mine.map((s) => <SkillRow key={s.id} skill={s} busy={busy === s.id} onToggle={(v) => void toggle(s, v)} />) : (
+      <Section
+        title="Ships with Totem"
+        description={
+          <View style={{ gap: 6, alignItems: 'flex-start' }}>
+            <T size={12.5} muted lineHeight={17}>The instructions Totem runs. Each is a Markdown file on the server, so your own editor works too.</T>
+            {payload.dir ? <Link title="Copy the folder path" onPress={() => void copy(payload.dir, 'Folder path copied')} /> : null}
+          </View>
+        }
+      >
+        {seeded.length ? seeded.map((s) => <SkillRow key={s.id} skill={s} busy={busy === s.id} onToggle={(v) => void toggle(s, v)} />) : (
           <Row
-            icon={<Hi icon={CommandLineIcon} size={16} color={colors.muted} />}
-            title="No skills of your own yet"
-            description="Create one, or copy a default and change it."
+            title="No default skills"
+            description="You deleted them all. New ones still arrive when Totem ships them."
           />
         )}
       </Section>

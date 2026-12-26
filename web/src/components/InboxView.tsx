@@ -2,15 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { getInbox, resolveInboxItem, releaseInboxItem, getApprovalCodeStatus, AuthError, ApiError } from '../api'
 import { approvalBanner, useHasApprovalCode, APPROVAL_REFUSALS, type ApprovalCodeStatus } from '../approvalCode'
 import { notifyInboxChanged } from '../useInboxCount'
-import { useErrorToast, pushError, pushSuccess } from '../toast'
+import { pushError, pushSuccess } from '../toast'
 import { copyText } from '../clipboard'
 import IconBrandLinkedin from '@tabler/icons-react/dist/esm/icons/IconBrandLinkedin.mjs'
 import Markdown from './Markdown'
 import {
   Hi, ArrowPathIcon, InboxStackIcon, CalendarDaysIcon,
-  DocumentTextIcon, CircleStackIcon, ChevronRightIcon, WarnIcon, TrophyIcon,
+  DocumentTextIcon, CircleStackIcon, ChevronRightIcon, WarnIcon,
   CommandLineIcon, ChatBubbleOvalLeftIcon, EnvelopeIcon, GlobeAltIcon,
-  ArrowTopRightOnSquareIcon, ClipboardDocumentIcon,
+  ArrowTopRightOnSquareIcon, ClipboardDocumentIcon, SparklesIcon,
 } from '../icons'
 
 // Tabler's stroke is 2; Heroicons' outline is 1.5, so the two sit together at 1.5.
@@ -19,16 +19,16 @@ const LinkedinIcon = (props: any) => <IconBrandLinkedin stroke={1.5} {...props} 
 // Per-kind glyph for the destination chip, so "where is this going" reads at a
 // glance. Unknown kinds (future sources) fall back to the generic inbox icon.
 // `agent` is a retired kind that now files a plain issue, same as `github`.
-export const KIND_ICON: Record<string, any> = { todo: DocumentTextIcon, calendar: CalendarDaysIcon, agent: CircleStackIcon, github: CircleStackIcon, goal: TrophyIcon, command: CommandLineIcon, prompt: CommandLineIcon, imessage: ChatBubbleOvalLeftIcon, email: EnvelopeIcon, away: GlobeAltIcon, linkedin: LinkedinIcon }
+export const KIND_ICON: Record<string, any> = { todo: DocumentTextIcon, calendar: CalendarDaysIcon, agent: CircleStackIcon, github: CircleStackIcon, command: CommandLineIcon, prompt: CommandLineIcon, imessage: ChatBubbleOvalLeftIcon, email: EnvelopeIcon, away: GlobeAltIcon, linkedin: LinkedinIcon, skill: SparklesIcon }
 
 const ACTION_LABEL: Record<string, string> = {
-  todo: 'Add task', calendar: 'Add event', goal: 'Log progress', away: 'Add time away',
+  todo: 'Add task', calendar: 'Add event', away: 'Add time away',
   github: 'File issue', agent: 'File issue', command: 'Run command', prompt: 'Open in T3 Code',
-  imessage: 'Send message', email: 'Send email', linkedin: 'Mark done',
+  imessage: 'Send message', email: 'Send email', linkedin: 'Mark done', skill: 'Write section',
 }
 
 const DETAIL_LABEL: Record<string, string> = {
-  imessage: 'message', email: 'email', prompt: 'prompt', linkedin: 'post and draft', command: 'command',
+  imessage: 'message', email: 'email', prompt: 'prompt', linkedin: 'post and draft', command: 'command', skill: 'proposed section',
 }
 
 // Chips summarise the line; anything long or verbatim (the issue body, the gh
@@ -38,7 +38,7 @@ const DETAIL_LABEL: Record<string, string> = {
 // An email's file path is noise too; the email itself is shown in full below.
 // `thread` and `run` name the chat that staged it, linked on the card instead.
 // A LinkedIn card's link and file are shown on the card itself.
-const CHIP_SKIP = new Set(['when', 'src', 'prompt', 'prompt_ref', 'issue', 'source', 'goal', 'metric', 'to', 'message', 'email', 'thread', 'run', 'card', 'target'])
+const CHIP_SKIP = new Set(['when', 'src', 'prompt', 'prompt_ref', 'issue', 'source', 'to', 'message', 'email', 'thread', 'run', 'card', 'target'])
 
 function metaLabel(key: string, kind: string) {
   if (key === 'recipient') return 'To'
@@ -127,7 +127,8 @@ export function InboxDetails({ item, inInbox = false }: { item: any; inInbox?: b
   const p = item.preview || {}
   const isMessage = item.kind === 'imessage'
   const repeatsCommand = inInbox && item.kind === 'command' && p.body === p.command
-  const showBody = p.body && !isMessage && !repeatsCommand
+  const isSkill = item.kind === 'skill'
+  const showBody = p.body && !isMessage && !isSkill && !repeatsCommand
   const fields = inInbox
     ? p.fields?.filter(([key, value]: [string, string]) => value !== item.title || !['Task', 'Event', 'Issue title'].includes(key))
     : p.fields
@@ -157,6 +158,14 @@ export function InboxDetails({ item, inInbox = false }: { item: any; inInbox?: b
         <div className="inbox-detail-block">
           <div className="inbox-detail-label">Message, exactly as it will be sent</div>
           <pre className="inbox-command" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</pre>
+        </div>
+      )}
+      {isSkill && p.skill && (
+        <div className="inbox-detail-block">
+          <div className="inbox-detail-label">Section it writes at the end of /{p.skill.name}, between Totem's markers, exactly as it will be written</div>
+          <pre className="inbox-command" style={{ whiteSpace: 'pre-wrap' }}>{p.skill.section}</pre>
+          <div className="inbox-detail-label">{p.skill.previous ? 'Replaces' : 'Replaces nothing: the skill has no taste section yet'}</div>
+          {p.skill.previous && <pre className="inbox-command" style={{ whiteSpace: 'pre-wrap', opacity: 0.7 }}>{p.skill.previous}</pre>}
         </div>
       )}
       {showBody && (
@@ -193,7 +202,9 @@ function InboxCard({ item, busy, focused, onResolve, onRelease }: InboxCardProps
   // A LinkedIn card opens showing its draft and link too: they are the action.
   const isLinkedin = item.kind === 'linkedin'
   const actionLabel = ACTION_LABEL[item.kind] || 'Accept'
-  const [open, setOpen] = useState(focused || isEmail || isLinkedin)
+  // A proposed skill edit opens showing the section: reading it is the decision.
+  const isSkill = item.kind === 'skill'
+  const [open, setOpen] = useState(focused || isEmail || isLinkedin || isSkill)
   const isPrompt = item.kind === 'prompt'
   // Refused (a hidden character) or unreadable as staged: the bridge refuses the
   // accept, and never reads the file again to send it, so there is nothing to accept.
@@ -251,6 +262,7 @@ function InboxCard({ item, busy, focused, onResolve, onRelease }: InboxCardProps
                 : isEmail ? `Send this email to ${item.meta?.recipient || 'them'} now`
                   : isPrompt ? 'Open this prompt in a new T3 Code thread'
                     : isLinkedin ? 'Mark done - you did it on LinkedIn'
+                      : isSkill ? `Write this section into your /${item.meta?.skill || ''} skill`
                       : item.kind === 'github' || item.kind === 'agent' ? 'File a GitHub issue'
                         : item.kind === 'away' ? actionLabel : `${actionLabel} in ${item.destination}`}
               onClick={accept}
@@ -299,8 +311,8 @@ export default function InboxView({ onAuthError, focusId = null }: InboxViewProp
   const [approval, setApproval] = useState<ApprovalCodeStatus | null>(null)
   const hasCode = useHasApprovalCode()
 
-  // Surface load failures as a bottom-left toast instead of an inline banner.
-  useErrorToast(error)
+  const listed = useRef(false)
+  listed.current = items.length > 0
 
   const loadApproval = useCallback(() => { getApprovalCodeStatus().then(setApproval).catch(() => {}) }, [])
   useEffect(() => { loadApproval() }, [loadApproval])
@@ -317,6 +329,8 @@ export default function InboxView({ onAuthError, focusId = null }: InboxViewProp
     } catch (e) {
       if (e instanceof AuthError) return onAuthError()
       setError(e.message)
+      // A list that could not be refreshed looks current, so every failed try is said; with none, the page itself says so.
+      if (listed.current) pushError(e.message)
     } finally {
       setLoading(false)
     }
@@ -387,7 +401,7 @@ export default function InboxView({ onAuthError, focusId = null }: InboxViewProp
       <div className="view-head">
         <h1>
           <span className="inbox-page-title">Inbox</span>
-          <span className="inbox-count">{loading ? 'Loading…' : `${waiting.length} waiting`}</span>
+          {!loading && items.length > 0 && <span className="inbox-count">{waiting.length} waiting</span>}
         </h1>
         <button className="btn compact" onClick={load} title="Refresh" aria-label="Refresh inbox">
           <Hi icon={ArrowPathIcon} size={15} />
@@ -409,11 +423,18 @@ export default function InboxView({ onAuthError, focusId = null }: InboxViewProp
       )}
 
       {loading ? (
-        <div className="empty">Loading proposals…</div>
-      ) : waiting.length === 0 && held.length === 0 ? (
-        <div className="empty">
-          <Hi icon={InboxStackIcon} size={28} /><br />
-          Inbox zero. Nothing waiting on your decision.
+        <div className="inbox-empty" role="status">Loading your inbox…</div>
+      ) : items.length === 0 && error ? (
+        <div className="inbox-empty" role="alert">
+          <h2>Couldn’t load your inbox</h2>
+          <p>{String(error)}</p>
+          <button className="btn" onClick={load}>Try again</button>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="inbox-empty">
+          <Hi icon={InboxStackIcon} size={28} />
+          <h2>Nothing is waiting on you</h2>
+          <p>When Totem needs a yes or no from you, it shows up here.</p>
         </div>
       ) : (
         <div className="inbox-list">

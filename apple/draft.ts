@@ -13,3 +13,15 @@ export function pickDraftProvider({ preferred, instances = [], driverOf }) {
   if (preferred && driverOf(preferred) === 'claude') return preferred
   return instances.find((i) => i.driver === 'claude')?.id || null
 }
+
+export function draftInstructions(unsentText: string, context: string) {
+  if (!context) return unsentText
+    ? `What the owner wants the message to say (turn these words into the message): ${unsentText}`
+    : 'Reply to the newest messages naturally. Keep it noncommittal if unsure.'
+  return [
+    "Follow the owner's request even if it starts a new topic. Use the conversation for tone and relevant details.",
+    'Use background to shape the message. Do not repeat the instructions, include every detail by default, or invent events.',
+    `Request and background from the owner:\n${context}`,
+    unsentText && `Unsent text to work from, where it fits the request:\n${unsentText}`,
+  ].filter(Boolean).join('\n\n')
+}

@@ -1,17 +1,13 @@
 // Overview glyphs. Tabler, deep-imported per icon so the package tree-shakes
 // (AGENTS.md › Gotchas: never hand-draw an icon). Kept apart from chat/icons.ts
 // so the two surfaces can change without touching each other.
-export { default as IconArrowUp } from '@tabler/icons-react-native/dist/esm/icons/IconArrowUp.mjs'
 export { default as IconArrowRight } from '@tabler/icons-react-native/dist/esm/icons/IconArrowRight.mjs'
 export { default as IconChevronRight } from '@tabler/icons-react-native/dist/esm/icons/IconChevronRight.mjs'
 export { default as IconRefresh } from '@tabler/icons-react-native/dist/esm/icons/IconRefresh.mjs'
 export { default as IconCalendarEvent } from '@tabler/icons-react-native/dist/esm/icons/IconCalendarEvent.mjs'
 export { default as IconChecklist } from '@tabler/icons-react-native/dist/esm/icons/IconChecklist.mjs'
 export { default as IconFlame } from '@tabler/icons-react-native/dist/esm/icons/IconFlame.mjs'
-export { default as IconTarget } from '@tabler/icons-react-native/dist/esm/icons/IconTarget.mjs'
 export { default as IconListCheck } from '@tabler/icons-react-native/dist/esm/icons/IconListCheck.mjs'
-export { default as IconBulb } from '@tabler/icons-react-native/dist/esm/icons/IconBulb.mjs'
-export { default as IconMicrophone2 } from '@tabler/icons-react-native/dist/esm/icons/IconMicrophone2.mjs'
 export { default as IconBrandGithub } from '@tabler/icons-react-native/dist/esm/icons/IconBrandGithub.mjs'
 export { default as IconBrain } from '@tabler/icons-react-native/dist/esm/icons/IconBrain.mjs'
 export { default as IconHistory } from '@tabler/icons-react-native/dist/esm/icons/IconHistory.mjs'

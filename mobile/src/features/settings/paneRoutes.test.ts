@@ -66,6 +66,7 @@ test('every search hit the app keeps is a row its own pane draws', () => {
     skills: ['panes/SkillsPane.tsx'],
     connections: ['panes/ConnectionsPane.tsx'],
     tasks: ['panes/TasksPane.tsx'],
+    feed: ['panes/FeedPane.tsx', 'panes/FeedSourcesSection.tsx'],
     archive: ['panes/ArchivePane.tsx'],
     security: ['panes/SecurityPane.tsx'],
     logs: ['panes/ActivityPane.tsx'],
@@ -86,6 +87,11 @@ test('the files ported from the web are the web’s, byte for byte', () => {
   for (const [web, app] of [
     ['web/src/components/settings/sections.ts', 'mobile/src/lib/components/settings/sections.ts'],
     ['web/src/components/settings/searchIndex.ts', 'mobile/src/lib/components/settings/searchIndex.ts'],
+    ['web/src/components/settings/skillRows.ts', 'mobile/src/lib/components/settings/skillRows.ts'],
+    ['web/src/components/settings/pushDevices.ts', 'mobile/src/lib/components/settings/pushDevices.ts'],
+    ['web/src/components/settings/loginRows.ts', 'mobile/src/lib/components/settings/loginRows.ts'],
+    ['web/src/components/settings/activityLog.ts', 'mobile/src/lib/components/settings/activityLog.ts'],
+    ['web/src/components/settings/useActivityLog.ts', 'mobile/src/lib/components/settings/useActivityLog.ts'],
     ['web/src/sources/plainError.ts', 'mobile/src/lib/sources/plainError.ts'],
     ['web/src/connections/state.ts', 'mobile/src/lib/connections/state.ts'],
   ]) assert.equal(read(repo, app), read(repo, web), app)

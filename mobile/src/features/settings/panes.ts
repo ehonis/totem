@@ -16,6 +16,7 @@ import IconSparkles from '@tabler/icons-react-native/dist/esm/icons/IconSparkles
 import IconPlugConnected from '@tabler/icons-react-native/dist/esm/icons/IconPlugConnected.mjs'
 import IconCircleCheck from '@tabler/icons-react-native/dist/esm/icons/IconCircleCheck.mjs'
 import IconArchive from '@tabler/icons-react-native/dist/esm/icons/IconArchive.mjs'
+import IconNews from '@tabler/icons-react-native/dist/esm/icons/IconNews.mjs'
 import IconShieldLock from '@tabler/icons-react-native/dist/esm/icons/IconShieldLock.mjs'
 import IconActivity from '@tabler/icons-react-native/dist/esm/icons/IconActivity.mjs'
 import type { IconType } from '../../lib/icons'
@@ -33,6 +34,7 @@ import SkillsPane from './panes/SkillsPane'
 import ConnectionsPane from './panes/ConnectionsPane'
 import TasksPane from './panes/TasksPane'
 import ArchivePane from './panes/ArchivePane'
+import FeedPane from './panes/FeedPane'
 import SecurityPane from './panes/SecurityPane'
 import ActivityPane from './panes/ActivityPane'
 
@@ -59,6 +61,7 @@ const PANE: Record<PaneId, Omit<Pane, 'id' | 'label'> & { label?: string }> = {
   skills: { icon: IconSparkles, component: SkillsPane },
   connections: { icon: IconPlugConnected, component: ConnectionsPane },
   tasks: { icon: IconCircleCheck, component: TasksPane },
+  feed: { icon: IconNews, component: FeedPane },
   archive: { icon: IconArchive, component: ArchivePane },
   security: { icon: IconShieldLock, component: SecurityPane },
   logs: { icon: IconActivity, component: ActivityPane },

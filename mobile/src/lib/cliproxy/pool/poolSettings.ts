@@ -4,18 +4,15 @@ import type { PoolChartMode } from './poolChartLayout';
 import type { QuietHours, RoutingStrategy } from './poolModel';
 import type { TimeView } from './poolZoom';
 
-export const POOL_WINDOWS = ['weekly', 'five-hour', 'combined'] as const;
+export const POOL_WINDOWS = ['weekly', 'combined'] as const;
 export type PoolWindow = (typeof POOL_WINDOWS)[number];
 
 export const BURN_WINDOWS = [1, 3, 6] as const;
 /**
- * Paging bounds, in pages (a week in weekly view, a day in 5-hour view). The
- * server keeps 21 days of history; beyond a page or two ahead the projection is
- * only a repeating sawtooth.
+ * Paging bounds in weeks. The server keeps 21 days of history.
  */
 export const OFFSET_LIMITS: Record<PoolWindow, { min: number; max: number }> = {
   weekly: { min: -2, max: 1 },
-  'five-hour': { min: -14, max: 1 },
   combined: { min: -2, max: 1 },
 };
 
@@ -105,7 +102,7 @@ export interface PoolSettings {
   providers: PoolProviderMode;
   /** How the projection spreads future usage across accounts. */
   strategy: RoutingStrategy;
-  /** Pages away from today: weeks in weekly and combined view, days in 5-hour view. */
+  /** Weeks away from today. */
   offset: number;
   /** The zoomed part of the page's range every chart shows; null for all of it. */
   zoom: TimeView | null;

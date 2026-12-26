@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getUnreadNotificationCount } from './push'
 
-// The badge on the utilities button. Polled rather than pushed: the count only
+// The dot on the bell (and on the rail's More). Polled rather than pushed: the count only
 // changes when the bridge raises something, and a minute late on a dot is not a
 // failure worth a socket. It reads the count alone (GET /api/push/unread), not the
 // bell's history, and not while the page is hidden; showing the page reads it when the

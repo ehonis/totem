@@ -57,6 +57,22 @@ export async function libraryConnect({ host, port = ESPHOME_PORT, encryptionKey,
       const list = await conn.listEntitiesService()
       return list.filter((e) => e.component === 'MediaPlayer').map((e) => ({ key: e.entity.key, name: e.entity.name, objectId: e.entity.objectId }))
     },
+    readVolume(key: number) {
+      return new Promise<number | undefined>((resolve) => {
+        const event = 'message.MediaPlayerStateResponse'
+        const timer = setTimeout(() => finish(), 300)
+        function finish(volume?: number) {
+          clearTimeout(timer)
+          conn.off(event, onState)
+          resolve(volume)
+        }
+        function onState(state) {
+          if (state.key === key) finish(state.volume)
+        }
+        conn.on(event, onState)
+        try { conn.subscribeStatesService() } catch { finish() }
+      })
+    },
     mediaCommand({ key, command, volume, mediaUrl, announcement }: { key: number; command?: number; volume?: number; mediaUrl?: string; announcement?: boolean }) {
       const m = new pb.MediaPlayerCommandRequest()
       m.setKey(key)
@@ -114,7 +130,7 @@ export function createSatelliteRinger({
   setTimer?: (fn: () => void, ms: number) => any
   clearTimer?: (timer: any) => void
 } = {}) {
-  let active = null // { conn, key, timer, stopAt }
+  let active = null
 
   const configured = () => Boolean(String(host() || '').trim())
   /** Errors from the device or the network, with the key taken out. */
@@ -148,14 +164,17 @@ export function createSatelliteRinger({
   async function ring({ url, volume = 1 }) {
     if (active) return { ok: true, player: active.player, already: true }
     const conn = await open()
+    let previousVolume
+    let player
     try {
-      const player = await mediaPlayerOf(conn)
+      player = await mediaPlayerOf(conn)
+      try { previousVolume = await conn.readVolume(player.key) } catch {}
       const play = () => {
         conn.mediaCommand({ key: player.key, volume })
         conn.mediaCommand({ key: player.key, mediaUrl: url, announcement: true })
       }
       play()
-      const state = { conn, key: player.key, player: player.name || player.objectId || 'media player', stopAt: Date.now() + maxMs, timer: null }
+      const state = { conn, key: player.key, previousVolume, player: player.name || player.objectId || 'media player', stopAt: Date.now() + maxMs, timer: null }
       const again = () => {
         if (active !== state) return
         if (Date.now() >= state.stopAt) { stop(); return }
@@ -168,18 +187,26 @@ export function createSatelliteRinger({
       active = state
       return { ok: true, player: state.player }
     } catch (e) {
+      restoreVolume(conn, player?.key, previousVolume)
       conn.close()
       throw new Error(scrub(e?.message || e))
     }
   }
 
-  /** Stop a backup ring: the player stops and the connection closes. */
+  function restoreVolume(conn, key, volume) {
+    if (Number.isFinite(volume) && volume >= 0 && volume <= 1) {
+      try { conn.mediaCommand({ key, volume }) } catch {}
+    }
+  }
+
+  /** An untagged stop on Voice PE stops the underlying media instead of the announcement. */
   function stop() {
     const state = active
     if (!state) return false
     active = null
     clearTimer(state.timer)
-    try { state.conn.mediaCommand({ key: state.key, command: MEDIA_COMMAND.stop }) } catch {}
+    restoreVolume(state.conn, state.key, state.previousVolume)
+    try { state.conn.mediaCommand({ key: state.key, command: MEDIA_COMMAND.stop, announcement: true }) } catch {}
     state.conn.close()
     return true
   }

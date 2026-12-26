@@ -27,7 +27,7 @@ describe('lists/items', () => {
 
   it('says how far along a list is', () => {
     expect(listProgress({ itemCount: 5, checkedCount: 1 })).toEqual({ label: '1 of 5', ratio: 0.2, done: false })
-    expect(listProgress({ itemCount: 0, checkedCount: 0 })).toEqual({ label: 'Empty', ratio: 0, done: false })
+    expect(listProgress({ itemCount: 0, checkedCount: 0 })).toEqual({ label: 'No items', ratio: 0, done: false })
     expect(listProgress({ itemCount: 2, checkedCount: 2 }).done).toBe(true)
   })
 

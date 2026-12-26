@@ -1,6 +1,6 @@
 /**
  * The usage snapshot grouped by provider, for every limits surface (the rail and
- * chat-header pills, the utilities launcher's limits panel).
+ * chat-header pills, the AI usage limits quick panel).
  *
  * The bridge computes each account's `state` and `headroomPct` and each
  * provider's pool (ai-usage/pools.ts); this file only groups and words them. A
@@ -68,8 +68,8 @@ export interface ProviderGroup {
   accounts: UsageAccount[]
 }
 
-const ORDER: Record<string, number> = { claude: 0, codex: 1, antigravity: 2, cursor: 3 }
-const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Grok Build' }
+const ORDER: Record<string, number> = { claude: 0, codex: 1, antigravity: 2, cursor: 3, opencode: 4 }
+const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Grok Build', opencode: 'OpenCode' }
 
 /** Model-scoped windows only badge an account; the main ones decide its headroom. */
 export const isScopedMeter = (m: UsageMeter) =>
@@ -169,7 +169,7 @@ export function fableMeter(a: UsageAccount): UsageMeter | undefined {
   return (a.meters || []).find((m) => typeof m.remainingPct === 'number' && isFableMeter(m))
 }
 
-/** "in 40m", "at 12:50 AM", "Mon 10 AM". */
+/** "in 40m", "at 12:50 AM", "Mon 10 AM", and "Jan 23, 10 AM" once a weekday could mean a nearer day. */
 export function whenLabel(ts?: number | null, now = Date.now()) {
   if (!ts) return ''
   const ms = ts - now
@@ -178,8 +178,13 @@ export function whenLabel(ts?: number | null, now = Date.now()) {
   const d = new Date(ts)
   const clock = d.toLocaleTimeString([], { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined })
   const sameDay = new Date(now).toDateString() === d.toDateString()
-  return sameDay ? `at ${clock}` : `${d.toLocaleDateString([], { weekday: 'short' })} ${clock}`
+  if (sameDay) return `at ${clock}`
+  return ms < 6 * 86400_000
+    ? `${d.toLocaleDateString([], { weekday: 'short' })} ${clock}`
+    : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clock}`
 }
+
+export const RECENT_USE = 'Used recently'
 
 /** What an account's row says next to its name. */
 export function stateLabel(a: UsageAccount, now = Date.now()) {
@@ -187,7 +192,7 @@ export function stateLabel(a: UsageAccount, now = Date.now()) {
     case 'disabled': return 'Off'
     case 'error': return a.authProblem ? 'Sign in again' : 'Can’t read'
     case 'limited': return a.limitedUntil ? `Back ${whenLabel(a.limitedUntil, now)}` : 'Limited'
-    default: return a.stale ? 'Stale' : a.servingRecently ? 'In use' : ''
+    default: return a.stale ? 'Stale' : a.servingRecently ? RECENT_USE : ''
   }
 }
 

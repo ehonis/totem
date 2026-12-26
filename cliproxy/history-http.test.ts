@@ -32,6 +32,18 @@ test('old proxies report unsupported history; scope refusals remain actionable',
   await assert.rejects(harness(403).manager.history(), (e: any) => e.code === 'scope_refused')
 })
 
+test('the history store gets the answer as bytes, for the hours it asks, with no more of a login than its id', async () => {
+  const { manager, calls } = harness()
+  const { body, files } = await manager.historyRaw(3)
+  assert.ok(body instanceof ArrayBuffer)
+  assert.equal(JSON.parse(new TextDecoder().decode(body)).samples.length, 1)
+  assert.deepEqual(files, [{ name: 'a.json', provider: 'claude', auth_index: 'idx' }])
+  assert.equal(calls[0].query, '?hours=3')
+  assert.equal(await harness(404).manager.historyRaw(3), null)
+  await assert.rejects(harness(403).manager.historyRaw(3), (e: any) => e.code === 'scope_refused')
+  assert.equal(await createCliproxyManager({ client: createCliproxyClient({ url: () => '', key: () => '' }) }).historyRaw(3), null)
+})
+
 test('a large history goes gzipped to a client that takes it, and plain to one that does not', async () => {
   const { gunzipSync } = await import('node:zlib')
   const samples = Array.from({ length: 400 }, (_, i) => ({ t: now - i * 60_000, auth_index: 'idx', provider: 'claude', windows: { five_hour: { used: i % 100 }, seven_day: { used: 40 } } }))

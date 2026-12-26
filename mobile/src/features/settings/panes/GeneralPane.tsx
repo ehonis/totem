@@ -2,19 +2,22 @@
 // opens, whether it polls, the address other devices reach Totem at, and which
 // build is running.
 import React from 'react'
+import { View } from 'react-native'
 import Constants from 'expo-constants'
 import * as Updates from 'expo-updates'
+import { googleReturnCopy, publicUrlNote } from '../../../lib/connections/signin'
 import { DEFAULTS, setSetting, useSettings } from '../../../lib/settings'
-import { PRODUCTIVITY_APPS, TOOL_LABELS } from '../../../shell/routes'
+import { PRODUCTIVITY_APPS, TOOL_LABELS, isRetiredApp } from '../../../shell/routes'
 import { IntegrationFieldRow, useIntegrations } from '../integrations'
-import { Loading, Picker, Row, Section, Switch } from '../ui'
+import { Btn } from '../../../ui/kit'
+import { Code, Loading, Picker, Row, Section, Switch, copy } from '../ui'
 import { RestoreDeviceDefaults } from './restoreDefaults'
 
-// The pages the app has (routes.ts), in the web's groups. The web's Dev and Brain
-// are left out: the app has no page for them. Every
+// The pages the app has (routes.ts), in the web's groups. The web's Dev is
+// left out: the app has no page for it. Every
 // Productivity tool is its own page here, and "productivity" opens the hub.
 const PAGES = [
-  { options: [{ value: 'overview', label: 'Overview' }, { value: 'chat', label: 'Chat' }, { value: 'inbox', label: 'Inbox' }, { value: 'search', label: 'Search' }] },
+  { options: [{ value: 'chat', label: 'Chat' }, { value: 'overview', label: 'Overview' }, { value: 'inbox', label: 'Inbox' }, { value: 'search', label: 'Search' }] },
   {
     title: 'Productivity',
     options: [
@@ -22,7 +25,7 @@ const PAGES = [
       ...PRODUCTIVITY_APPS.map((app) => ({ value: app, label: TOOL_LABELS[app] })),
     ],
   },
-  { title: 'More', options: [{ value: 'totems', label: 'Totems' }, { value: 'fleet', label: 'Fleet' }] },
+  { title: 'More', options: [{ value: 'totems', label: 'Totems' }, { value: 'fleet', label: 'Fleet' }, { value: 'brain', label: 'Brain' }] },
 ]
 
 function buildLine(): string {
@@ -37,7 +40,11 @@ function buildLine(): string {
 export default function GeneralPane() {
   const s = useSettings()
   const { data, saving, save, error } = useIntegrations()
-  const known = PAGES.some((g) => g.options.some((o) => o.value === s.landingTab))
+  const google = data?.googleRedirect
+  const googleCopy = google && googleReturnCopy(google)
+  // A tool that has gone opens Productivity (routes.ts), so that is what a saved one shows as.
+  const saved = isRetiredApp(s.landingTab) ? 'productivity' : s.landingTab
+  const landing = PAGES.some((g) => g.options.some((o) => o.value === saved)) ? saved : 'overview'
   return (
     <>
       <Section title="Startup">
@@ -46,7 +53,7 @@ export default function GeneralPane() {
           title="Open on"
           description="The page the app shows when you open it fresh."
           onReset={s.landingTab !== DEFAULTS.landingTab ? () => setSetting('landingTab', DEFAULTS.landingTab) : undefined}
-          control={<Picker label="Open on" value={known ? s.landingTab : 'overview'} groups={PAGES} onChange={(v) => setSetting('landingTab', v)} />}
+          control={<Picker label="Open on" value={landing} groups={PAGES} onChange={(v) => setSetting('landingTab', v)} />}
         />
         <Row
           id="auto-refresh"
@@ -64,10 +71,37 @@ export default function GeneralPane() {
             field={data.publicUrl}
             placeholder="https://totem.example.com"
             description="The address you open Totem at from other devices. Setup links are built from it."
+            note={publicUrlNote(data)}
             saving={saving}
             onSave={(v) => save({ [data.publicUrl.name]: v })}
           />
         ) : <Loading error={error} />}
+        {google && googleCopy ? (
+          <Row
+            id="google-return"
+            title="Google sign-ins finish by themselves"
+            description={`Google sends you back to the public URL, so there is no address to paste. Calendar, Gmail, Drive and YouTube. ${googleCopy.note}`}
+            control={(
+              <Switch
+                label="Google sign-ins finish by themselves"
+                value={google.on}
+                disabled={saving || google.field.source === 'env' || (!googleCopy.ready && !google.on)}
+                onChange={(on) => void save({ [google.field.name]: on ? 'true' : null })}
+              />
+            )}
+          >
+            {googleCopy.ready ? (
+              <View style={{ gap: 8 }}>
+                {google.addresses.map((a) => (
+                  <View key={a} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1 }}><Code>{a}</Code></View>
+                    <Btn compact title="Copy" label={`Copy ${a}`} onPress={() => void copy(a, 'Address copied')} />
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </Row>
+        ) : null}
       </Section>
 
       <Section id="about" title="About">

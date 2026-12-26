@@ -2,7 +2,8 @@
 // refusal before the run starts, the same restore from `retryUnsent`, and
 // `listAnswered` moving only on a list the bridge answered; and, for the composer's
 // `$` (#378), a new chat's `$pin` and `$snooze` sent with its first message and a
-// folder made from `$` that leaves the screen alone. The store runs for
+// folder made from `$` that leaves the screen alone; and a run's events told to the
+// screen once a frame. The store runs for
 // real; React, React Native, the bridge calls and the toasts are stand-ins
 // (loader hooks below), driven from `globalThis.__fake`.
 import test, { beforeEach } from 'node:test'
@@ -205,4 +206,65 @@ test('a folder made from `$` leaves the screen where it is; New project still op
   assert.ok(store.getState().projects.some((p) => p.id === 'f1'), 'it is listed at once')
   await store.createProject({ name: 'Opened' })
   assert.equal(store.getState().projectId, 'f2')
+})
+
+// A run's events change the state at once and tell the screen later (the store's
+// notifySoon): told per word, the whole app redrew for each and the reply's text, let out
+// by animation frame, never showed until the run ended.
+function framed(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  let frames = []
+  globalThis.requestAnimationFrame = (f) => { frames.push(f); return frames.length }
+  globalThis.cancelAnimationFrame = () => { frames = [] }
+  t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame })
+  return { pending: () => frames.length, run: () => { const due = frames; frames = []; due.forEach((f) => f(0)) } }
+}
+function streaming(id) {
+  const run = bridgeRun()
+  store.send({ threadId: id, text: 'go', kind: 'regular' })
+  run.event({
+    type: 'start', threadId: id, seq: 1, provider: 'claude', mode: 'chat',
+    userMessage: { id: `u-${id}`, role: 'user', content: 'go', createdAt: 1 },
+    assistantMessage: { id: `a-${id}`, role: 'assistant', content: '', parts: [], status: 'streaming', createdAt: 1 },
+  })
+  return run
+}
+const reply = (id) => store.getState().threads.find((t) => t.id === id).messages.at(-1)
+
+test('the open chat’s words are applied at once and told once a frame', (t) => {
+  const frames = framed(t)
+  const run = streaming('f1')
+  store.setActive('f1')
+  let told = 0
+  t.after(store.subscribe(() => { told++ }))
+  const runs = store.getState().runs
+  for (let i = 2; i <= 41; i++) run.event({ type: 'delta', seq: i, text: `w${i} ` })
+  assert.match(reply('f1').content, /^w2 .*w41 $/)
+  assert.equal(told, 0)
+  assert.equal(frames.pending(), 1)
+  frames.run()
+  assert.equal(told, 1)
+  assert.equal(store.getState().runs, runs, 'where the stream has got to is no news')
+  assert.equal(runs.f1.seq, 41, 'but it is kept, to attach again from')
+  // A frame that never comes (the app in the background) is covered by a timer.
+  run.event({ type: 'delta', seq: 42, text: 'x' })
+  t.mock.timers.tick(100)
+  assert.equal(told, 2)
+})
+
+test('another chat’s words are told at most every OTHER_RUN_MS; what waits on the owner at once', (t) => {
+  const frames = framed(t)
+  const run = streaming('f2')
+  store.setActive('f1')
+  frames.run()
+  let told = 0
+  t.after(store.subscribe(() => { told++ }))
+  for (let i = 2; i <= 20; i++) run.event({ type: 'delta', seq: i, text: 'w ' })
+  assert.equal(frames.pending(), 0)
+  t.mock.timers.tick(store.OTHER_RUN_MS - 1)
+  assert.equal(told, 0)
+  t.mock.timers.tick(1)
+  assert.equal(told, 1)
+  run.event({ type: 'questions', seq: 21, part: { type: 'questions', id: 'q', status: 'pending', questions: [{ id: 'q1', question: 'Which?' }] } })
+  assert.equal(told, 2)
 })

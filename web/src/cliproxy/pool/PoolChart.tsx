@@ -60,8 +60,6 @@ export interface PoolChartProps {
   endMs: number;
   now: number;
   showAccounts: boolean;
-  /** Hour columns instead of day columns, for the 5-hour view. */
-  hourly?: boolean;
   /** Nightly block with no projected usage, shaded from now onward. */
   idle?: IdleSchedule;
   /** Accessible name, e.g. "Claude pool". */
@@ -91,7 +89,6 @@ export function PoolChart({
   endMs,
   now,
   showAccounts,
-  hourly = false,
   idle,
   label,
   minResetLabel = 0,
@@ -168,7 +165,7 @@ export function PoolChart({
     [model, frame, now, eventKinds],
   );
 
-  const hourColumns = usesHourColumns(hourly, span);
+  const hourColumns = usesHourColumns(span);
   const days = useMemo(
     () => timeColumns({ startMs, endMs, now, locale, hourColumns, zoomed: zoom.zoomed, plotW }),
     [startMs, endMs, now, locale, hourColumns, plotW, zoom.zoomed],
@@ -202,13 +199,7 @@ export function PoolChart({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (zoom.onZoomKey(event)) return;
     // A zoomed view gets finer steps: about a hundredth of what is on screen.
-    const base = hourly
-      ? event.shiftKey
-        ? HOUR_MS
-        : 15 * 60_000
-      : event.shiftKey
-        ? DAY_MS
-        : HOUR_MS;
+    const base = event.shiftKey ? DAY_MS : HOUR_MS;
     const step = Math.max(60_000, Math.min(base, event.shiftKey ? span / 4 : span / 96));
     const inView = (t: number) => t >= startMs && t <= endMs;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

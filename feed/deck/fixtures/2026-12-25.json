@@ -1,0 +1,1448 @@
+{
+ "_license": "Text from Wikipedia (https://en.wikipedia.org), CC BY-SA 4.0, shortened. Each page's address is in content_urls.",
+ "tfa": {
+  "type": "standard",
+  "titles": {
+   "normalized": "Unser Mund sei voll Lachens, BWV 110"
+  },
+  "description": "Church cantata by Johann Sebastian Bach",
+  "extract": "Unser Mund sei voll Lachens, BWV 110, is a church cantata by Johann Sebastian Bach. He composed the Christmas cantata in Leipzig for Christmas Day and first performed it on 25 December 1725.",
+  "content_urls": {
+   "desktop": {
+    "page": "https://en.wikipedia.org/wiki/Unser_Mund_sei_voll_Lachens%2C_BWV_110"
+   }
+  },
+  "originalimage": {
+   "source": "https://upload.wikimedia.org/wikipedia/commons/6/66/Page_5_from_Unser_Mund_sei_voll_Lachens%2C_BWV_110_by_J.S._Bach_I1%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+   "width": 2560,
+   "height": 4096
+  },
+  "thumbnail": {
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/Page_5_from_Unser_Mund_sei_voll_Lachens%2C_BWV_110_by_J.S._Bach_I1%29.jpg/960px-Page_5_from_Unser_Mund_sei_voll_Lachens%2C_BWV_110_by_J.S._Bach_I1%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "width": 960,
+   "height": 1536
+  }
+ },
+ "mostread": {
+  "articles": []
+ },
+ "onthisday": [
+  {
+   "text": "After the loss of aircraft systems, Azerbaijan Airlines Flight 8243 crashed near Aktau International Airport while attempting to perform an emergency landing after being hit by a Russian defense missile.",
+   "year": 2024,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Aircraft systems"
+     },
+     "description": "",
+     "extract": "Aircraft systems are those required to operate an aircraft efficiently and safely. Their complexity varies with the type of aircraft.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Aircraft_systems"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/82/OV-10D%2B_Cockpit_OV-10_Squadron_2019.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1772,
+      "height": 2048
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/OV-10D%2B_Cockpit_OV-10_Squadron_2019.jpg/330px-OV-10D%2B_Cockpit_OV-10_Squadron_2019.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 381
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Azerbaijan Airlines Flight 8243"
+     },
+     "description": "2024 aircraft shootdown over Russia",
+     "extract": "Azerbaijan Airlines Flight 8243 was a scheduled international passenger flight from Heydar Aliyev International Airport in Baku, Azerbaijan, to Kadyrov Grozny International Airport near Grozny, Russia, operated by Azerbaijan Airlines. On 25 December 2024, the Embraer E190 operating the flight was severely damaged by a Russian surface-to-air missile during the aircraft's approach to Grozny. The pilots attempted to divert but the hydraulic system failed, leading to a loss of control and ultimately a crash near Aktau",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Azerbaijan_Airlines_Flight_8243"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/d5/Azerbaijan_Airlines_-_Embraer_190AR_%28ERJ-190-100IGW%29_4K-AZ65_Antalya_Airport_June_18%2C_2016.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1280,
+      "height": 853
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Azerbaijan_Airlines_-_Embraer_190AR_%28ERJ-190-100IGW%29_4K-AZ65_Antalya_Airport_June_18%2C_2016.jpg/330px-Azerbaijan_Airlines_-_Embraer_190AR_%28ERJ-190-100IGW%29_4K-AZ65_Antalya_Airport_June_18%2C_2016.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     },
+     "coordinates": {
+      "lat": 43.8825,
+      "lon": 51.01
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Aktau International Airport"
+     },
+     "description": "Airport in Kazakhstan",
+     "extract": "Aktau International Airport, formerly Shevchenko-Central, is an international airport in Mangystau Region, Kazakhstan. It is the primary international airport serving the city of Aktau on the Caspian Sea. The airport is the eighth-busiest international air passenger gateway into Central Asia, the 50th-busiest airport in the post-Soviet states, and the fourth-busiest airport in Kazakhstan.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Aktau_International_Airport"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/1/14/Aktauair.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1600,
+      "height": 1000
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Aktauair.jpg/330px-Aktauair.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 206
+     },
+     "coordinates": {
+      "lat": 43.86,
+      "lon": 51.09194444
+     }
+    }
+   ]
+  },
+  {
+   "text": "A Tupolev Tu-154 of the Russian Ministry of Defence crashed into the Black Sea shortly after taking off from Sochi International Airport, killing all 92 people on board.",
+   "year": 2016,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Tupolev Tu-154"
+     },
+     "description": "Soviet and Russian medium-range trijet airliner",
+     "extract": "The Tupolev Tu-154 is a three-engined, medium-range, narrow-body airliner designed in the mid-1960s and manufactured by Tupolev. A workhorse of Soviet and (subsequently) Russian airlines for several decades, it carried half of all passengers flown by Aeroflot and its subsidiaries, remaining the standard domestic-route airliner of Russia and former Soviet states until the mid-2000s. It was exported to 17 non-Russian airlines and used as a head-of-state transport by the air forces of several countries.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Tupolev_Tu-154"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Tupolev_Tu-154M%2C_Iran_Air_Tours_JP6511800.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1024,
+      "height": 683
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Tupolev_Tu-154M%2C_Iran_Air_Tours_JP6511800.jpg/330px-Tupolev_Tu-154M%2C_Iran_Air_Tours_JP6511800.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Ministry of Defence (Russia)"
+     },
+     "description": "Government ministry of Russia",
+     "extract": "The Ministry of Defence of the Russian Federation is the governing body of the Russian Armed Forces. The president of Russia is the commander-in-chief of the forces and directs the activity of the ministry. The minister of defence exercises day-to-day administrative and operational authority over the forces. The General Staff of the Armed Forces executes the instructions and orders of the president and the defence minister.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Ministry_of_Defence_(Russia)"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Middle_emblem_of_the_Ministry_of_Defence_of_the_Russian_Federation_%2821.07.2003-present%29.svg/960px-Middle_emblem_of_the_Ministry_of_Defence_of_the_Russian_Federation_%2821.07.2003-present%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 620,
+      "height": 420
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Middle_emblem_of_the_Ministry_of_Defence_of_the_Russian_Federation_%2821.07.2003-present%29.svg/330px-Middle_emblem_of_the_Ministry_of_Defence_of_the_Russian_Federation_%2821.07.2003-present%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 224
+     },
+     "coordinates": {
+      "lat": 55.72777778,
+      "lon": 37.58944444
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "2016 Russian Defence Ministry Tupolev Tu-154 crash"
+     },
+     "description": "2016 aircraft accident in the Black Sea",
+     "extract": "On 25 December 2016, a Tupolev Tu-154 jetliner of the Russian Defence Ministry crashed into the Black Sea shortly after taking off from Sochi International Airport, Russia, while en route to Khmeimim Air Base, Syria, during the Russian military intervention in the war in Syria. All 92 passengers and crew on board, including 64 members of the Alexandrov Ensemble choir of the Russian Armed Forces, were killed. The aircraft had flown from Chkalovsky Airport and had landed at Sochi to refuel.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/2016_Russian_Defence_Ministry_Tupolev_Tu-154_crash"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/aa/%D0%A2%D1%83%D0%BF%D0%BE%D0%BB%D0%B5%D0%B2_%D0%A2%D1%83-154%D0%91-2_%28RA-85572%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1500,
+      "height": 989
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/%D0%A2%D1%83%D0%BF%D0%BE%D0%BB%D0%B5%D0%B2_%D0%A2%D1%83-154%D0%91-2_%28RA-85572%29.jpg/330px-%D0%A2%D1%83%D0%BF%D0%BE%D0%BB%D0%B5%D0%B2_%D0%A2%D1%83-154%D0%91-2_%28RA-85572%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 218
+     },
+     "coordinates": {
+      "lat": 43.425,
+      "lon": 39.83694444
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Sochi International Airport"
+     },
+     "description": "Airport in Russia",
+     "extract": "Sochi International Airport is an international airport located in the Adler District of the resort city of Sochi, on the coast of the Black Sea in the federal subject of Krasnodar Krai, Russia. Sochi International Airport is among the ten largest Russian airports, with an annual passenger turnover of 5.2 million.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Sochi_International_Airport"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/c/c8/Sochi_Airport_Logo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1024,
+      "height": 536
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/en/thumb/c/c8/Sochi_Airport_Logo.png/330px-Sochi_Airport_Logo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 173
+     },
+     "coordinates": {
+      "lat": 43.45,
+      "lon": 39.95666667
+     }
+    }
+   ]
+  },
+  {
+   "text": "Aboard Northwest Airlines Flight 253, Umar Farouk Abdulmutallab attempted to detonate plastic explosives hidden in his underwear.",
+   "year": 2009,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Northwest Airlines Flight 253"
+     },
+     "description": "2009 failed airliner bombing attempt",
+     "extract": "The attempted bombing of Northwest Airlines Flight 253 occurred on December 25, 2009, aboard an Airbus A330 as it prepared to land at Detroit Metropolitan Airport following a transatlantic flight from Amsterdam. Attributed to the terrorist organization al-Qaeda in the Arabian Peninsula (AQAP), the act was undertaken by 23-year-old Nigerian national Umar Farouk Abdulmutallab using chemical explosives sewn to his underwear. These circumstances, including the date, led to Abdulmutallab being commonly nicknamed either",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Northwest_Airlines_Flight_253"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Northwest_Airlines_Flight_253_bomb_component_3.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 975,
+      "height": 394
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/Northwest_Airlines_Flight_253_bomb_component_3.jpg/330px-Northwest_Airlines_Flight_253_bomb_component_3.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 133
+     },
+     "coordinates": {
+      "lat": 42.2162,
+      "lon": -83.3554
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Umar Farouk Abdulmutallab"
+     },
+     "description": "Nigerian attempted bomber (born 1986)",
+     "extract": "Umar Farouk Abdulmutallab popularly referred to as the \"Underwear Bomber\" or \"Christmas Bomber\", is a Nigerian terrorist who attempted to detonate plastic explosives hidden in his underwear while on board Northwest Airlines Flight 253, en route from Amsterdam to Detroit, Michigan, U.S., on 25 December 2009.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Umar_Farouk_Abdulmutallab"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/d4/UmarFarouk.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 928,
+      "height": 1298
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d4/UmarFarouk.jpg/330px-UmarFarouk.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 462
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Plastic explosive"
+     },
+     "description": "Type of explosive material",
+     "extract": "Plastic explosive is a soft and hand-moldable solid form of explosive material. Within the field of explosives engineering, plastic explosives are also known as putty explosives.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Plastic_explosive"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Preparation_of_the_demolition_with_explosive_charges_and_wire_%2822731570152%29.jpg/3840px-Preparation_of_the_demolition_with_explosive_charges_and_wire_%2822731570152%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 5760,
+      "height": 3840
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Preparation_of_the_demolition_with_explosive_charges_and_wire_%2822731570152%29.jpg/330px-Preparation_of_the_demolition_with_explosive_charges_and_wire_%2822731570152%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     }
+    }
+   ]
+  },
+  {
+   "text": "A fire destroyed Longford's 19th-century St Mel's Cathedral, considered the \"flagship cathedral\" of the Irish midlands.",
+   "year": 2009,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Longford"
+     },
+     "description": "Town in County Longford, Ireland",
+     "extract": "Longford is the county town of County Longford in Ireland. It had a population of 10,952 at the 2022 census. It is the biggest town in the county and about one third of the county's population lives there. Longford lies at the meeting of Ireland's N4 and N5 roads, which means that traffic travelling between Dublin and County Mayo, or north County Roscommon passes around the town. Longford railway station, on the Dublin-Sligo line, is used heavily by commuters.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Longford"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6e/Longford_-_aerial_-_2024-12-27_04.jpg/3840px-Longford_-_aerial_-_2024-12-27_04.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 4032,
+      "height": 2268
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6e/Longford_-_aerial_-_2024-12-27_04.jpg/330px-Longford_-_aerial_-_2024-12-27_04.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 186
+     },
+     "coordinates": {
+      "lat": 53.727,
+      "lon": -7.8
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "St Mel's Cathedral"
+     },
+     "description": "Cathedral in Longford, Ireland",
+     "extract": "The Cathedral Church of St Mel is the cathedral church of the Roman Catholic Diocese of Ardagh and Clonmacnoise, located in the town of Longford in Ireland. Built between 1840 and 1856, with the belfry and portico as later additions, it has been considered the \"flagship cathedral\" of the Irish midlands region, Longford's \"landmark building\" and \"one of the finest Catholic churches in Ireland\". The cathedral is dedicated to Saint Mél, who came to Ireland with Saint Patrick and who was ordained bishop at Ardagh,",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/St_Mel's_Cathedral"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/St._Mel%27s_Cathedral%2C_Longford_-_aerial_-_2024-12-27_04.jpg/3840px-St._Mel%27s_Cathedral%2C_Longford_-_aerial_-_2024-12-27_04.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 4032,
+      "height": 2268
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/St._Mel%27s_Cathedral%2C_Longford_-_aerial_-_2024-12-27_04.jpg/330px-St._Mel%27s_Cathedral%2C_Longford_-_aerial_-_2024-12-27_04.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 186
+     },
+     "coordinates": {
+      "lat": 53.72722222,
+      "lon": -7.79611111
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Midland Region, Ireland"
+     },
+     "description": "NUTS 3 region in Ireland",
+     "extract": "The Midland Region is a NUTS Level III statistical region of Ireland. It consists of the territory of the counties of Laois, Offaly, Westmeath and Longford. The Midland Region spans 6,652 km2, 9.5% of the total area of the state and, according to the 2022 census, had a population of 317,999.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Midland_Region%2C_Ireland"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/Ireland_location_map_Midlands.svg/1920px-Ireland_location_map_Midlands.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1450,
+      "height": 1807
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/Ireland_location_map_Midlands.svg/330px-Ireland_location_map_Midlands.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 411
+     },
+     "coordinates": {
+      "lat": 53.42361111,
+      "lon": -7.9425
+     }
+    }
+   ]
+  },
+  {
+   "text": "A tiger at the San Francisco Zoo escaped from its enclosure and attacked three patrons before it was shot and killed.",
+   "year": 2007,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "San Francisco Zoo"
+     },
+     "description": "Zoo and gardens in San Francisco, California, United States",
+     "extract": "The San Francisco Zoo and Gardens is a 100-acre (40 ha) zoo located on the West Side of San Francisco, in the southwestern corner of the city between Lake Merced and the Pacific Ocean along the Great Highway. The zoo's main entrance is to the west, on the ocean side. The SF Zoo is owned by the San Francisco Recreation & Parks Department, and managed by the San Francisco Zoological Society, a non-profit 501(c)(3) organization. under a public-private partnership since 1993, receives $4.2 million annually from the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/San_Francisco_Zoo"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/3/33/San_Francisco_Zoo_logo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 200,
+      "height": 139
+     },
+     "thumbnail": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/3/33/San_Francisco_Zoo_logo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 200,
+      "height": 139
+     },
+     "coordinates": {
+      "lat": 37.73305556,
+      "lon": -122.50305556
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "San Francisco Zoo tiger attacks"
+     },
+     "description": "2006 and 2007 attacks on humans",
+     "extract": "Two tiger attacks occurred at the San Francisco Zoo, in 2006 and 2007, both involving a female Siberian tiger named Tatiana who died on December 25, 2007. In the first incident, a zookeeper was bitten on the arm during a public feeding. In the second incident, one person was killed and two others were injured before police shot and killed Tatiana on the scene.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/San_Francisco_Zoo_tiger_attacks"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Tatiana_San_Francisco_Zoo-Dec_2007-adj.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 659,
+      "height": 1024
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Tatiana_San_Francisco_Zoo-Dec_2007-adj.jpg/330px-Tatiana_San_Francisco_Zoo-Dec_2007-adj.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 513
+     }
+    }
+   ]
+  },
+  {
+   "text": "Russian president Vladimir Putin signed into law a bill officially adopting a new national anthem, with music by Alexander Vasilyevich Alexandrov originally composed for the anthem of the Soviet Union.",
+   "year": 2000,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Vladimir Putin"
+     },
+     "description": "President of Russia (1999–2008; since 2012)",
+     "extract": "Vladimir Vladimirovich Putin is a Russian politician and former intelligence officer who has served as President of Russia since 2012, having previously served from 1999 to 2008. Putin also served as Prime Minister of Russia from 1999 to 2000 and again from 2008 to 2012. He has been described as the de facto leader of Russia since 1999.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Vladimir_Putin"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Vladimir_Putin_%282026_02_23%29_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 666,
+      "height": 917
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Vladimir_Putin_%282026_02_23%29_%28cropped%29.jpg/330px-Vladimir_Putin_%282026_02_23%29_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 454
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "National anthem of Russia"
+     },
+     "description": "",
+     "extract": "The State Anthem of the Russian Federation is the national anthem of Russia. It uses the same melody as the State Anthem of the Soviet Union, composed by Alexander Alexandrov, and new lyrics by Sergey Mikhalkov, who had collaborated with Gabriel El-Registan on the original anthem. From 1944, that earliest version replaced \"The Internationale\" as a new, more Soviet- and Russia-centric Soviet anthem. The same melody, but without lyrics, was used after 1956. A second version of the lyrics was written by Mikhalkov in",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/National_anthem_of_Russia"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/8d/Hymn_of_Russia_sheet_music_2001.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 900,
+      "height": 1432
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/Hymn_of_Russia_sheet_music_2001.png/330px-Hymn_of_Russia_sheet_music_2001.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 525
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Alexander Vasilyevich Alexandrov"
+     },
+     "description": "Soviet and Russian composer (1883–1946)",
+     "extract": "Alexander Vasilyevich Alexandrov was a Soviet and Russian composer and founder of the Alexandrov Ensemble, who wrote the music for the State Anthem of the Soviet Union, which in 2000 became the National Anthem of the Russian Federation. During his career, he also worked as a professor of the Moscow Conservatory, and became a Doctor of Arts. His work was recognized by the awards of the title of People's Artist of the USSR and two Stalin Prizes.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Alexander_Vasilyevich_Alexandrov"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/d0/A_B_Alexandrov.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1298,
+      "height": 1796
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/A_B_Alexandrov.jpg/330px-A_B_Alexandrov.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 457
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "State Anthem of the Soviet Union"
+     },
+     "description": "",
+     "extract": "The State Anthem of the Union of Soviet Socialist Republics was the national anthem of the Soviet Union and the regional anthem of the Russian Soviet Federative Socialist Republic from 1944 to 1991, replacing \"The Internationale\". Its original lyrics were written by Sergey Mikhalkov (1913–2009) in collaboration with El-Registan (1899–1945), and its music was composed by Alexander Vasilyevich Alexandrov (1883–1946), initially as the Hymn of the Bolshevik Party. For a two-decade interval following de-Stalinization,",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/State_Anthem_of_the_Soviet_Union"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/USSR_Anthem_Music_Sheet.InstrumentalSimple.svg/960px-USSR_Anthem_Music_Sheet.InstrumentalSimple.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 666,
+      "height": 454
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/USSR_Anthem_Music_Sheet.InstrumentalSimple.svg/330px-USSR_Anthem_Music_Sheet.InstrumentalSimple.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 225
+     }
+    }
+   ]
+  },
+  {
+   "text": "In a nationally televised speech, Mikhail Gorbachev resigned as President of the Soviet Union.",
+   "year": 1991,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Mikhail Gorbachev"
+     },
+     "description": "Leader of the Soviet Union from 1985 to 1991",
+     "extract": "Mikhail Sergeyevich Gorbachev was a Soviet and Russian politician who was the last leader of the Soviet Union from 1985 until the country's dissolution in 1991. He served as General Secretary of the Communist Party from 1985, and additionally as head of state from 1988. Ideologically, he initially adhered to Marxism–Leninism, but moved towards social democracy by the 1980s.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Mikhail_Gorbachev"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/5/57/RIAN_archive_850809_General_Secretary_of_the_CPSU_CC_M._Gorbachev_%28crop%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 480,
+      "height": 640
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/RIAN_archive_850809_General_Secretary_of_the_CPSU_CC_M._Gorbachev_%28crop%29.jpg/330px-RIAN_archive_850809_General_Secretary_of_the_CPSU_CC_M._Gorbachev_%28crop%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 440
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "President of the Soviet Union"
+     },
+     "description": "Head of state of the USSR in 1990–91; only held by Mikhail Gorbachev",
+     "extract": "The president of the Soviet Union, officially the president of the Union of Soviet Socialist Republics, abbreviated as president of the USSR, was the executive head of state of the Union of Soviet Socialist Republics from 15 March 1990 to 25 December 1991.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/President_of_the_Soviet_Union"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/1/1b/GorbachevMS.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2800,
+      "height": 4050
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1b/GorbachevMS.jpg/330px-GorbachevMS.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 477
+     }
+    }
+   ]
+  },
+  {
+   "text": "British computer programmer Tim Berners-Lee introduced WorldWideWeb, the world's first web browser and WYSIWYG HTML editor.",
+   "year": 1990,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Tim Berners-Lee"
+     },
+     "description": "English computer scientist (born 1955)",
+     "extract": "Sir Timothy John Berners-Lee, also known as TimBL, is an English computer scientist best known as the inventor of the World Wide Web, HTML, the URL system, and HTTP. He is a professorial research fellow at the University of Oxford and a professor emeritus at the Massachusetts Institute of Technology (MIT).",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Tim_Berners-Lee"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/d1/Tim_Berners-Lee_at_the_2025_Web_Summit_%28Cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3124,
+      "height": 2343
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d1/Tim_Berners-Lee_at_the_2025_Web_Summit_%28Cropped%29.jpg/330px-Tim_Berners-Lee_at_the_2025_Web_Summit_%28Cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 248
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "WorldWideWeb"
+     },
+     "description": "First web browser, later renamed Nexus",
+     "extract": "WorldWideWeb is the first web browser and web page editor. It was discontinued in 1994. It was the first WYSIWYG HTML editor.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/WorldWideWeb"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/8c/WorldWideWeb_Icon.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 62,
+      "height": 55
+     },
+     "thumbnail": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/8c/WorldWideWeb_Icon.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 62,
+      "height": 55
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Web browser"
+     },
+     "description": "Software used to access websites",
+     "extract": "A web browser, often abbreviated as browser, is an application for accessing websites. When a user requests a web page from a particular website, the browser retrieves its files from a web server and then displays the page on the user's screen. Browsers can also display content stored locally on the user's device.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Web_browser"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Safari_15.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3078,
+      "height": 2012
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Safari_15.png/330px-Safari_15.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 216
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "WYSIWYG"
+     },
+     "description": "Acronym for \"what you see is what you get\" in computing",
+     "extract": "In computing, WYSIWYG is software that allows content to be edited in a form that resembles its appearance when printed or displayed as a finished product, such as a printed document, web page, or slide presentation. WYSIWYG implies a user interface that allows the user to view something very similar to the result while the document is being created. In general, WYSIWYG implies the ability to directly manipulate the layout of a document without having to type or remember names of layout commands.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/WYSIWYG"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/68/VisualEditor_lists_4_indentation_menu.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1006,
+      "height": 514
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/VisualEditor_lists_4_indentation_menu.png/330px-VisualEditor_lists_4_indentation_menu.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 169
+     }
+    }
+   ]
+  },
+  {
+   "text": "Romanian Revolution: Communist dictator Nicolae Ceaușescu and his wife Elena were condemned to death on a wide range of charges and executed.",
+   "year": 1989,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Romanian revolution"
+     },
+     "description": "1989 popular uprising in Romania",
+     "extract": "The Romanian Revolution, also known as the Christmas Revolution, was a period of violent civil unrest in the Socialist Republic of Romania during December 1989 as a part of the revolutions of 1989 that occurred in several countries around the world, primarily within the Eastern Bloc. The Romanian revolution started in the city of Timișoara and soon spread throughout the country, ultimately culminating in the drumhead trial and execution of longtime Romanian Communist Party (PCR) General Secretary Nicolae Ceaușescu",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Romanian_revolution"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Revolutia_Bucuresti_1989_000.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 800,
+      "height": 505
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/Revolutia_Bucuresti_1989_000.JPG/330px-Revolutia_Bucuresti_1989_000.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 208
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Nicolae Ceaușescu"
+     },
+     "description": "Leader of Romania from 1965 to 1989",
+     "extract": "Nicolae Ceaușescu was a Romanian politician who was the second and last leader of the Socialist Republic of Romania as general secretary of the Romanian Communist Party from 1965 until his overthrow and execution in 1989. He was also the country's head of state from 1967 to 1989, serving as President of the State Council from 1967 to 1974 and as President of the Republic from 1974 until 1989.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Nicolae_Ceau%C8%99escu"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/ed/Nicolae_Ceau%C8%99escu_%283x4_cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1055,
+      "height": 1406
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ed/Nicolae_Ceau%C8%99escu_%283x4_cropped%29.jpg/330px-Nicolae_Ceau%C8%99escu_%283x4_cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 440
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Elena Ceaușescu"
+     },
+     "description": "Wife of Nicolae Ceaușescu (1919–1989)",
+     "extract": "Elena Ceaușescu was a Romanian politician and doctor of chemistry who was the wife of Nicolae Ceaușescu, General Secretary of the Romanian Communist Party and leader of the Socialist Republic of Romania. She was also the Deputy Prime Minister of Romania. Following the Romanian Revolution in 1989, she was executed alongside her husband on 25 December.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Elena_Ceau%C8%99escu"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/93/Elena_Ceausescu_portrait.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 886,
+      "height": 1238
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/Elena_Ceausescu_portrait.jpg/330px-Elena_Ceausescu_portrait.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 461
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Trial and execution of Nicolae and Elena Ceaușescu"
+     },
+     "description": "1989 deaths of Romanian leader and his wife",
+     "extract": "Nicolae Ceaușescu and his wife Elena were executed following trial on 25 December 1989 in Târgoviște, Romania. The trial was conducted by an Extraordinary Military Tribunal, a drumhead court-martial created at the request of a newly formed group called the National Salvation Front. Its outcome was predetermined, and it resulted in guilty verdicts and death sentences for former Romanian President and General Secretary of the Romanian Communist Party Nicolae Ceaușescu, and his wife, Elena Ceaușescu. The main charge",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Trial_and_execution_of_Nicolae_and_Elena_Ceau%C8%99escu"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "text": "Families of striking Dalit workers were massacred by a gang in Kilvenmani, India, allegedly led by their landlords.",
+   "year": 1968,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Dalit"
+     },
+     "description": "Marginalised castes in the Indian subcontinent",
+     "extract": "Dalit, also called Harijans, is a term used for untouchables and outcasts, who represent the lowest stratum of the castes in the Indian subcontinent. Dalits were excluded from the fourfold varna of the caste hierarchy in Hinduism and were seen as forming a fifth varna, also known by the name of Panchama.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Dalit"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/8b/A_school_of_untouchables_near_Bangalore_by_Lady_Ottoline_Morrell_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2229,
+      "height": 1620
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/A_school_of_untouchables_near_Bangalore_by_Lady_Ottoline_Morrell_2.jpg/330px-A_school_of_untouchables_near_Bangalore_by_Lady_Ottoline_Morrell_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 240
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Kilvenmani massacre"
+     },
+     "description": "1968 massacre in Tamil Nadu, India",
+     "extract": "The Kilvenmani massacre was an incident in Kizhavenmani village, Nagapattinam district of Tamil Nadu state in India on 25 December 1968 in which a group of around 44 people, the families of striking Dalit village labourers, were murdered by a gang, allegedly led by their landlords. The chief accused was Gopalakrishnan Naidu.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Kilvenmani_massacre"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Vens.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 368,
+      "height": 400
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Vens.jpg/330px-Vens.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 359
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Kizhavenmani"
+     },
+     "description": "Village in Tamil Nadu, India",
+     "extract": "Kizhavenmani is a village in Nagapattinam district of Tamil Nadu state in India. The village is about 25 km from the district headquarters town of Nagapattinam. It is in the fertile river Cauvery Delta, known for its agrarian economy.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Kizhavenmani"
+      }
+     },
+     "coordinates": {
+      "lat": 10.71,
+      "lon": 79.73444444
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Việt Nam Quốc Dân Đảng, a revolutionary socialist political party that sought Vietnamese independence from French colonial rule, was formed in Hanoi.",
+   "year": 1927,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Việt Nam Quốc Dân Đảng"
+     },
+     "description": "Vietnamese nationalist and democratic socialist political party (1927–1975)",
+     "extract": "The Việt Nam Quốc Dân Đảng, also known as the Vietnamese Nationalist Party and abbreviated VNQDĐ, was a nationalist and democratic socialist political group that sought independence from French colonial rule in Vietnam during the early 20th century. Its origins lie in a group of young Hanoi-based intellectuals who began publishing revolutionary material in the mid-1920s. In 1927, after the publishing house failed because of French harassment and censorship, the VNQDĐ was formed under the leadership of Nguyễn Thái",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Vi%E1%BB%87t_Nam_Qu%E1%BB%91c_D%C3%A2n_%C4%90%E1%BA%A3ng"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Flag_of_VNQDD.svg/3840px-Flag_of_VNQDD.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 2401,
+      "height": 1651
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Flag_of_VNQDD.svg/330px-Flag_of_VNQDD.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 227
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "French colonial empire"
+     },
+     "description": "Overseas territories controlled by France (1534–1980)",
+     "extract": "The French colonial empire consisted of the overseas colonies, protectorates, and mandate territories that came under French rule from the 16th century onward. A distinction is generally made between the \"first French colonial empire\", that existed until 1814, by which time most of it had been lost or sold, and the \"second French colonial empire\", which began with the conquest of Algiers in 1830. On the eve of World War I, France's colonial empire was the second-largest in the world after the British Empire.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/French_colonial_empire"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Royal_Standard_of_the_King_of_France.svg/1280px-Royal_Standard_of_the_King_of_France.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1200,
+      "height": 800
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Royal_Standard_of_the_King_of_France.svg/330px-Royal_Standard_of_the_King_of_France.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Hanoi"
+     },
+     "description": "Capital and centrally-governed city of Vietnam",
+     "extract": "Hanoi is the capital and second-most populous centrally-governed city of Vietnam. It covers an area of 3,358.6 km2 (1,296.8 mi2), and as of 2026 has a population of 8.7 million. Hanoi had the second-highest gross regional domestic product of all Vietnamese provinces and centrally-governed cities at US$48 billion in 2023, behind Ho Chi Minh City. It hosts 83 foreign embassies, the headquarters of the Vietnam People's Army (VPA), its Vietnam National University system, and other governmental organizations. Hanoi had",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Hanoi"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Hanoi_skyline_with_Ba_Vi_Mountain.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2048,
+      "height": 1093
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Hanoi_skyline_with_Ba_Vi_Mountain.jpg/330px-Hanoi_skyline_with_Ba_Vi_Mountain.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 176
+     },
+     "coordinates": {
+      "lat": 21,
+      "lon": 105.85
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Royal Navy armed trawler Night Hawk sank after striking a mine, with the loss of six of her crew.",
+   "year": 1914,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "HMT Night Hawk"
+     },
+     "description": "Royal Navy armed trawler",
+     "extract": "Night Hawk was an armed trawler of the Royal Navy that served in the First World War. She was built in 1911 as a fishing trawler but was requisitioned by the Navy at the start of the war. While working to clear a minefield laid by the Germans during the raid on Scarborough, Hartlepool and Whitby Night Hawk struck a mine and sank on Christmas Day 1914, with the loss of six of her crew.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/HMT_Night_Hawk"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "text": "Samuel Sharpe, a Baptist preacher, began an unsuccessful eleven-day slave revolt in Jamaica.",
+   "year": 1831,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Samuel Sharpe"
+     },
+     "description": "Jamaican slave-rebellion leader (1801–1832)",
+     "extract": "Samuel Sharpe, or Sharp, also known as Sam Sharpe, was an enslaved Jamaican who was the leader of the widespread 1831–32 Baptist War slave rebellion in Jamaica.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Samuel_Sharpe"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/c/cc/Samsharpe.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1600,
+      "height": 1200
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cc/Samsharpe.JPG/330px-Samsharpe.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 248
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Baptists"
+     },
+     "description": "Denomination of Protestant Christianity",
+     "extract": "Baptists are a Protestant tradition of Christianity distinguished by baptizing only believers and doing so by total immersion. Modern Baptist churches generally subscribe to the doctrines of soul competency, sola fide, sola scriptura and congregationalist ecclesiastical polity. Baptists generally recognize at least two sacraments or ordinances: baptism and the Lord's Supper.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Baptists"
+      }
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Baptist War"
+     },
+     "description": "1831 failed slave rebellion in British-ruled Jamaica",
+     "extract": "The Baptist War was an eleven-day rebellion that started on 25 December 1831 and involved up to 60,000 of the 300,000 slaves in the Colony of Jamaica. The uprising was led by a black Baptist deacon, Samuel Sharpe, and waged largely by his followers. The revolt, though militarily unsuccessful, played a major part in the abolition of slavery throughout the British Empire.\nIt is also known as the Sam Sharp Rebellion, the Christmas Rebellion, the Christmas Uprising and the Great Jamaican Slave Revolt of 1831–32.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Baptist_War"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/9d/Duperly_%281833%29_Destruction_of_the_Roehampton_Estate_January_1832.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 830,
+      "height": 445
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Duperly_%281833%29_Destruction_of_the_Roehampton_Estate_January_1832.png/330px-Duperly_%281833%29_Destruction_of_the_Roehampton_Estate_January_1832.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 177
+     }
+    }
+   ]
+  },
+  {
+   "text": "American physician Ephraim McDowell performed the world's first removal of an ovarian tumor.",
+   "year": 1809,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Ephraim McDowell"
+     },
+     "description": "American physician (1771–1830)",
+     "extract": "Ephraim McDowell was an American medical doctor and pioneer surgeon. The first person to successfully remove an ovarian tumor, he has been called \"the father of ovariotomy\" as well as founding father of abdominal surgery.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Ephraim_McDowell"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/6d/Ephraim_McDowell.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1044,
+      "height": 1179
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Ephraim_McDowell.jpg/330px-Ephraim_McDowell.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 373
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Ovarian tumor"
+     },
+     "description": "Benign, borderline, or malignant neoplasm involving the ovary",
+     "extract": "Ovarian tumors, or ovarian neoplasms, are tumors in the ovary. Not all are ovarian cancer. They consist of mainly solid tissue, while ovarian cysts contain fluid.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Ovarian_tumor"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/ed/Ovarian_carcinoma.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2995,
+      "height": 1781
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ed/Ovarian_carcinoma.JPG/330px-Ovarian_carcinoma.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 196
+     }
+    }
+   ]
+  },
+  {
+   "text": "Based on predictions by Edmond Halley in 1705, Johann Georg Palitzsch observed a comet that was later named Halley's Comet.",
+   "year": 1758,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Edmond Halley"
+     },
+     "description": "English astronomer, mathematician and physicist (1656–1742)",
+     "extract": "Edmond Halley was an English astronomer, mathematician and physicist. He was the second astronomer royal in Britain, succeeding John Flamsteed in 1720.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Edmond_Halley"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/e1/Edmund_Halley.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3059,
+      "height": 3724
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Edmund_Halley.jpg/330px-Edmund_Halley.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 402
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Johann Georg Palitzsch"
+     },
+     "description": "German astronomer",
+     "extract": "Johann Georg Palitzsch – 21 February 1788 in Prohlis) was a German astronomer who became famous for recovering Comet 1P/Halley on Christmas Day, 1758. The periodic nature of this comet had been deduced by its namesake Edmond Halley in 1705, but Halley had died before seeing if his prediction would come true.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Johann_Georg_Palitzsch"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Johann_Georg_Palitzsch.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 597,
+      "height": 783
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Johann_Georg_Palitzsch.jpg/330px-Johann_Georg_Palitzsch.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 433
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Halley's Comet"
+     },
+     "description": "Periodic comet",
+     "extract": "Halley's Comet is the only known short-period comet that is consistently visible to the naked eye from Earth, appearing roughly every 74–79 years. It last appeared in the inner parts of the Solar System in 1986 and will next appear in mid-2061. Officially designated 1P/Halley, it is also commonly called Comet Halley, or sometimes simply Halley.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Halley's_Comet"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/2/2a/Lspn_comet_halley.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1492,
+      "height": 1036
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/Lspn_comet_halley.jpg/330px-Lspn_comet_halley.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 229
+     }
+    }
+   ]
+  },
+  {
+   "text": "J. S. Bach led the first performance of the Christmas cantata Unser Mund sei voll Lachens, BWV 110, making laughter audible in singing.",
+   "year": 1725,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Johann Sebastian Bach"
+     },
+     "description": "German composer (1685–1750)",
+     "extract": "Johann Sebastian Bach was a German composer and musician of the late Baroque period. He is known for his prolific output across a variety of instruments and forms, including the orchestral Brandenburg Concertos; solo instrumental works such as the Cello Suites and Sonatas and Partitas for Solo Violin; keyboard works such as the Goldberg Variations and The Well-Tempered Clavier; organ works such as the Schübler Chorales and the Toccata and Fugue in D minor; and choral works such as the St Matthew Passion and the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Johann_Sebastian_Bach"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Johann_Sebastian_Bach.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1376,
+      "height": 1786
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/Johann_Sebastian_Bach.jpg/330px-Johann_Sebastian_Bach.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 428
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Christmas cantata"
+     },
+     "description": "Cantata intended to be performed for Christmas",
+     "extract": "A Christmas cantata or Nativity cantata is a cantata, music for voice or voices in several movements, for Christmas. The importance of the feast inspired many composers to write cantatas for the occasion, some designed to be performed in church services, others for concert or secular celebration. The Christmas story, telling of music of the angels and suggesting music of the shepherds and cradle song, invited musical treatment. The term is called Weihnachtskantate in German, and Cantate de Noël in French.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Christmas_cantata"
+      }
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Unser Mund sei voll Lachens, BWV 110"
+     },
+     "description": "Church cantata by Johann Sebastian Bach",
+     "extract": "Unser Mund sei voll Lachens, BWV 110, is a church cantata by Johann Sebastian Bach. He composed the Christmas cantata in Leipzig for Christmas Day and first performed it on 25 December 1725.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Unser_Mund_sei_voll_Lachens%2C_BWV_110"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/66/Page_5_from_Unser_Mund_sei_voll_Lachens%2C_BWV_110_by_J.S._Bach_I1%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2560,
+      "height": 4096
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/Page_5_from_Unser_Mund_sei_voll_Lachens%2C_BWV_110_by_J.S._Bach_I1%29.jpg/330px-Page_5_from_Unser_Mund_sei_voll_Lachens%2C_BWV_110_by_J.S._Bach_I1%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 528
+     }
+    }
+   ]
+  },
+  {
+   "text": "Johann Sebastian Bach led the first performance of Gelobet seist du, Jesu Christ, based on the Christmas hymn written by Martin Luther in 1524.",
+   "year": 1724,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Johann Sebastian Bach"
+     },
+     "description": "German composer (1685–1750)",
+     "extract": "Johann Sebastian Bach was a German composer and musician of the late Baroque period. He is known for his prolific output across a variety of instruments and forms, including the orchestral Brandenburg Concertos; solo instrumental works such as the Cello Suites and Sonatas and Partitas for Solo Violin; keyboard works such as the Goldberg Variations and The Well-Tempered Clavier; organ works such as the Schübler Chorales and the Toccata and Fugue in D minor; and choral works such as the St Matthew Passion and the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Johann_Sebastian_Bach"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Johann_Sebastian_Bach.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1376,
+      "height": 1786
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/Johann_Sebastian_Bach.jpg/330px-Johann_Sebastian_Bach.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 428
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Gelobet seist du, Jesu Christ, BWV 91"
+     },
+     "description": "1724 church cantata by Johann Sebastian Bach",
+     "extract": "Gelobet seist du, Jesu Christ, BWV 91, is a church cantata by Johann Sebastian Bach. He wrote the Christmas cantata in Leipzig in 1724 for Christmas Day and first performed it on 25 December. It is based on the hymn \"Gelobet seist du, Jesu Christ\" by Martin Luther which was 200 years old when Bach wrote the work.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Gelobet_seist_du%2C_Jesu_Christ%2C_BWV_91"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Lucas_Cranach_d.%C3%84._-_Portr%C3%A4t_des_Martin_Luther%2C_1525_%28Bristol%29.jpg/3840px-Lucas_Cranach_d.%C3%84._-_Portr%C3%A4t_des_Martin_Luther%2C_1525_%28Bristol%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 5162,
+      "height": 7912
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Lucas_Cranach_d.%C3%84._-_Portr%C3%A4t_des_Martin_Luther%2C_1525_%28Bristol%29.jpg/330px-Lucas_Cranach_d.%C3%84._-_Portr%C3%A4t_des_Martin_Luther%2C_1525_%28Bristol%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 506
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Gelobet seist du, Jesu Christ"
+     },
+     "description": "Lutheran hymn",
+     "extract": "\"Gelobet seist du, Jesu Christ\" is a Lutheran hymn, written by Martin Luther in 1524. It was first published in 1524 in the Eyn geystlich Gesangk Buchleyn. For centuries the chorale has been the prominent hymn (Hauptlied) for Christmas Day in German speaking Lutheranism, but has also been used in different translations internationally. It has appeared in hymnals of various denominations including the Catholic Church.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Gelobet_seist_du%2C_Jesu_Christ"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/5/59/WalterGelobet.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1088,
+      "height": 685
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/WalterGelobet.jpg/330px-WalterGelobet.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 208
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Martin Luther"
+     },
+     "description": "German priest, theologian and author (1483–1546)",
+     "extract": "Martin Luther was a German priest, theologian, author, hymnwriter, professor, and former Augustinian friar. Luther was the seminal figure of the Protestant Reformation, and his theological beliefs form the basis of Lutheranism. He is considered one of the most influential figures in Western and Christian history.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Martin_Luther"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/90/Lucas_Cranach_d.%C3%84._-_Martin_Luther%2C_1528_%28Veste_Coburg%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2148,
+      "height": 3400
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Lucas_Cranach_d.%C3%84._-_Martin_Luther%2C_1528_%28Veste_Coburg%29.jpg/330px-Lucas_Cranach_d.%C3%84._-_Martin_Luther%2C_1528_%28Veste_Coburg%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 522
+     }
+    }
+   ]
+  },
+  {
+   "text": "Baldwin I was crowned the first king of Jerusalem (depicted) in the Church of the Nativity in Bethlehem.",
+   "year": 1100,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Baldwin I of Jerusalem"
+     },
+     "description": "King of Jerusalem from 1100 to 1118",
+     "extract": "Baldwin I was the first count of Edessa from 1098 to 1100 and king of Jerusalem from 1100 to his death in 1118. He was the youngest son of Count Eustace II of Boulogne and Ida of Lorraine and married a Norman noblewoman, Godehilde of Tosny. He received the County of Verdun in 1096, but he soon joined the crusader army of his brother Godfrey of Bouillon and became one of the most successful commanders of the First Crusade.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Baldwin_I_of_Jerusalem"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Baldwin_1_of_Jerusalem.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 642,
+      "height": 509
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Baldwin_1_of_Jerusalem.jpg/330px-Baldwin_1_of_Jerusalem.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 262
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Monarch of Jerusalem"
+     },
+     "description": "Crusader state ruler (1099–1291)",
+     "extract": "The monarch of Jerusalem was the supreme ruler of the Kingdom of Jerusalem, a Crusader state founded in Jerusalem by the Latin Catholic leaders of the First Crusade, when the city was conquered in 1099. Most of them were men, but there were also five queens regnant of Jerusalem, either reigning alone suo jure, or as co-rulers of husbands who reigned as kings of Jerusalem jure uxoris.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Monarch_of_Jerusalem"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Arms_of_the_Kingdom_of_Jerusalem_%28Str%C3%B6hl%29.svg/330px-Arms_of_the_Kingdom_of_Jerusalem_%28Str%C3%B6hl%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 252,
+      "height": 292
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Arms_of_the_Kingdom_of_Jerusalem_%28Str%C3%B6hl%29.svg/330px-Arms_of_the_Kingdom_of_Jerusalem_%28Str%C3%B6hl%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 382
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Church of the Nativity"
+     },
+     "description": "Basilica in Bethlehem, Palestine",
+     "extract": "The Church of the Nativity, or Basilica of the Nativity, is a basilica located in Bethlehem, West Bank, Palestine. The grotto holds a prominent religious significance to Christians of various denominations as the birthplace of Jesus. The grotto is the oldest site continuously used as a place of worship in Christianity, and the basilica is the oldest major church in the Holy Land.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Church_of_the_Nativity"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Church_of_the_Nativity_%287703592746%29.jpg/3840px-Church_of_the_Nativity_%287703592746%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 4288,
+      "height": 2848
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Church_of_the_Nativity_%287703592746%29.jpg/330px-Church_of_the_Nativity_%287703592746%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 219
+     },
+     "coordinates": {
+      "lat": 31.70430556,
+      "lon": 35.20758333
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Bethlehem"
+     },
+     "description": "City in the West Bank, Palestine",
+     "extract": "Bethlehem is a city in the West Bank, Palestine, located about ten kilometres south of Jerusalem, and the capital of the Bethlehem Governorate. It had a population of 28,591 people, as of 2017. The city's economy is strongly linked to tourism, especially during the Christmas period, when Christians embark on a pilgrimage to the Church of the Nativity, which is revered as the location of the birth of Jesus.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Bethlehem"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Church_of_the_Nativity_%287703592746%29.jpg/3840px-Church_of_the_Nativity_%287703592746%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 4288,
+      "height": 2848
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Church_of_the_Nativity_%287703592746%29.jpg/330px-Church_of_the_Nativity_%287703592746%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 219
+     },
+     "coordinates": {
+      "lat": 31.70444444,
+      "lon": 35.20638889
+     }
+    }
+   ]
+  }
+ ],
+ "dyk": [
+  {
+   "html": "... that Dickens's <i id=\"mwDg\">A Christmas Carol</i> influenced the canon of <b id=\"mwDw\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Christmas_food\" title=\"Christmas food\" id=\"mwEA\">Christmas food</a></b> <i id=\"mwEQ\"></i><span style=\"padding-left:0.15em;\" about=\"#mwt20\" typeof=\"mw:Transclusion\" data-mw=\"{&quot;parts&quot;:[{&quot;template&quot;:{&quot;target&quot;:{&quot;wt&quot;:&quot;-?&quot;,&quot;href&quot;:&quot;./Template:-%3F&quot;},&quot;params&quot;:{},&quot;i&quot;:0}}]}\" id=\"mwEg\"><span typeof=\"mw:Entity\">?</span></span>",
+   "text": "... that Dickens's A Christmas Carol influenced the canon of Christmas food?"
+  },
+  {
+   "html": "... that Sufjan Stevens dressed up as a unicorn when performing his song \"<b id=\"mwFA\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Christmas_Unicorn\" title=\"Christmas Unicorn\" id=\"mwFQ\">Christmas Unicorn</a></b>\" live?",
+   "text": "... that Sufjan Stevens dressed up as a unicorn when performing his song \"Christmas Unicorn\" live?"
+  },
+  {
+   "html": "... that a producer of <i id=\"mwFw\"><b id=\"mwGA\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Shoestring_Theatre\" title=\"Shoestring Theatre\" id=\"mwGQ\">Shoestring Theatre</a></b></i> wrote the episode <i id=\"mwGg\">Santa Baby</i> as too few scripts had been received?",
+   "text": "... that a producer of Shoestring Theatre wrote the episode Santa Baby as too few scripts had been received?"
+  },
+  {
+   "html": "... that a five-metre-high (16<span typeof=\"mw:Entity\" id=\"mwHA\">&nbsp;</span>ft) bridge was built in 2015 for use by Christmas Island red crabs during <b id=\"mwHQ\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Christmas_Island_red_crab_migration\" title=\"Christmas Island red crab migration\" id=\"mwHg\">their annual migration</a></b>?",
+   "text": "... that a five-metre-high (16 ft) bridge was built in 2015 for use by Christmas Island red crabs during their annual migration?"
+  },
+  {
+   "html": "... that Robbie Williams called most plagiarism lawsuits \"complete bollocks\" after \"<b id=\"mwIA\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Take_Me_Home_(4_Christmas)\" title=\"Take Me Home (4 Christmas)\" id=\"mwIQ\">Take Me Home (4<span typeof=\"mw:Entity\" id=\"mwIg\">&nbsp;</span>Christmas)</a></b>\" was compared to one of his songs?",
+   "text": "... that Robbie Williams called most plagiarism lawsuits \"complete bollocks\" after \"Take Me Home (4 Christmas)\" was compared to one of his songs?"
+  },
+  {
+   "html": "... that the <b id=\"mwJA\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/1st_Australian_Logistic_Support_Company\" title=\"1st Australian Logistic Support Company\" id=\"mwJQ\">1st Australian Logistic Support Company</a></b> obtained special permission to supply soldiers serving in the Vietnam War with two cans of beer per man on Christmas Day?",
+   "text": "... that the 1st Australian Logistic Support Company obtained special permission to supply soldiers serving in the Vietnam War with two cans of beer per man on Christmas Day?"
+  },
+  {
+   "html": "... that Cliff Richard's recent UK number-one album <i id=\"mwJw\"><b id=\"mwKA\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Only_Number_Ones\" title=\"Only Number Ones\" id=\"mwKQ\">Only Number Ones</a></b></i> comprises covers of eleven UK number-one singles and \"White Christmas\"?",
+   "text": "... that Cliff Richard's recent UK number-one album Only Number Ones comprises covers of eleven UK number-one singles and \"White Christmas\"?"
+  },
+  {
+   "html": "... that Santa parachuted from an aeroplane during the 1937 <b id=\"mwKw\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Farmers_Santa_Parade\" title=\"Farmers Santa Parade\" id=\"mwLA\">Farmers Santa Parade</a></b>, and almost hit a glass roof?",
+   "text": "... that Santa parachuted from an aeroplane during the 1937 Farmers Santa Parade, and almost hit a glass roof?"
+  },
+  {
+   "html": "... that the Advent hymn \"<b id=\"mwLg\"><a rel=\"mw:WikiLink\" href=\"https://en.wikipedia.org/wiki/Canticle_of_the_Turning\" title=\"Canticle of the Turning\" id=\"mwLw\">Canticle of the Turning</a></b>\" is commonly sung at the University of Notre Dame's \"milkshake Mass\"?",
+   "text": "... that the Advent hymn \"Canticle of the Turning\" is commonly sung at the University of Notre Dame's \"milkshake Mass\"?"
+  }
+ ]
+}

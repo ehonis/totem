@@ -1,131 +1,41 @@
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useLayoutEffect } from 'react'
 import {
-  getMcpSettings, getMcpCatalog, addMcpConnection, toggleMcpConnection,
-  removeMcpConnection, relayMcpCallback,
-  setMcpMode, getGatewayStatus, startGatewayOAuth, resetGatewayOAuth, AuthError,
+  getMcpSettings, getMcpCatalog, addMcpConnection, toggleMcpConnection, setMcpOnDemand,
+  removeMcpConnection, setMcpMode, getGatewayStatus, resetGatewayOAuth, AuthError,
   getCalendarAccounts, renameCalendarAccount, removeCalendarAccount, startCalendarAccountAuth,
   getGmailAccounts, renameGmailAccount, removeGmailAccount, startGmailAccountAuth,
   getDriveAccounts, renameDriveAccount, removeDriveAccount, startDriveAccountAuth,
+  type SignInKind,
 } from '../api'
-import { Hi, ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, TrashIcon, WrenchScrewdriverIcon, ChevronDownIcon, BoltIcon, CubeIcon, SquaresPlusIcon } from '../icons'
-import DataConnectionsPanel from './DataConnectionsPanel'
-import SourceHealthPanel, { SourceRuns } from '../sources/SourceHealthPanel'
+import { Hi, ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, TrashIcon, WrenchScrewdriverIcon, ChevronDownIcon, CubeIcon, MagnifyingGlassIcon, SquaresPlusIcon, XMarkIcon } from '../icons'
+import DataConnectionsPanel, { dataMatches } from './DataConnectionsPanel'
+import SourceHealthPanel, { SourceRuns, sourceMatches } from '../sources/SourceHealthPanel'
 import { isMcpSource, since, type SourceHealthPayload } from '../sources/health'
 import { SERVER_STATES, attentionItems, isRemote, serverState, sortServers, type AttentionItem, type ServerState } from '../connections/state'
-import ClaudeToolsPanel from './ClaudeToolsPanel'
+import ClaudeToolsPanel, { claudeToolMatches } from './ClaudeToolsPanel'
 import { WhoopConnectionRow } from './WhoopConnection'
 import { StravaConnectionRow } from './StravaConnection'
-import { pushError, pushSuccess, useErrorToast } from '../toast'
-import { copyText } from '../clipboard'
+import { FinanceConnection } from '../finance/FinanceConnection'
+import { pushError, useErrorToast } from '../toast'
+import ConnectionIcon from '../connections/ConnectionIcon'
+import ConnectionSignIn from '../connections/ConnectionSignIn'
+import { displayName } from '../connections/names'
+import PasteBack from '../connections/PasteBack'
+import { finishesAlone } from '../connections/signin'
+import { ACCOUNTS, accountMatches, appFields, customFrom, hostOf, matches } from '../connections/search'
 import { CONNECTION_ICON_CHOICES, loadConnectionIcons, resetConnectionIcon, setConnectionFavicon, setConnectionIcon, useConnectionIcon } from '../connections/icons'
 import { THREAD_ICONS } from '../chat/threadIcons.gen'
 import { uploadFile } from '../chat/api'
 import { TI } from '../chat/ui'
 import { IconUpload, IconWorld } from '../chat/icons'
-import {
-  siLinear, siNotion, siAsana, siAtlassian, siGithub, siSentry, siVercel,
-  siIntercom, siStripe, siPaypal, siAirtable, siHuggingface, siActualbudget, siGmail, siGoogledrive, siHomeassistant,
-} from 'simple-icons'
 import { IntegrationFieldRow, useIntegrations } from './IntegrationsSettings'
 import { getHomeStatus } from '../home/api'
 import type { HomeStatus } from '../home/types'
-import googleCalendarIcon from '../assets/connection-icons/google-calendar.svg'
-import plaudIcon from '../assets/connection-icons/plaud.png'
-import slackIcon from '../assets/connection-icons/slack.svg'
-import canvaIcon from '../assets/connection-icons/canva.svg'
-
-// Connections with a full-colour bundled logo (multi-tone marks simple-icons
-// doesn't carry, or brands it has dropped on trademark request).
-const CONNECTION_ICONS: Record<string, string> = {
-  'google-calendar': googleCalendarIcon,
-  plaud: plaudIcon,
-  slack: slackIcon,
-  canva: canvaIcon,
-}
-
-// Single-colour brand glyphs from simple-icons, drawn in the brand's own hue on
-// the white icon chip. Keyed by catalog id; everything else falls back to a
-// letter avatar.
-const CONNECTION_GLYPHS: Record<string, any> = {
-  linear: siLinear,
-  notion: siNotion,
-  asana: siAsana,
-  atlassian: siAtlassian,
-  github: siGithub,
-  sentry: siSentry,
-  vercel: siVercel,
-  intercom: siIntercom,
-  stripe: siStripe,
-  paypal: siPaypal,
-  airtable: siAirtable,
-  huggingface: siHuggingface,
-  actual: siActualbudget,
-  gmail: siGmail,
-  'google-drive': siGoogledrive,
-  'home-assistant': siHomeassistant,
-}
-
-// Deterministic accent per id so letter-avatar fallbacks read as distinct
-// brands without bundling a logo for every catalog entry.
-function accentFor(id = '') {
-  let h = 0
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360
-  return `hsl(${h} 55% 45%)`
-}
-
-function authBadge(auth: string) {
-  if (auth === 'oauth') return 'OAuth'
-  if (auth === 'apikey') return 'API key'
-  if (auth === 'open') return 'No auth'
-  if (auth === 'advanced') return 'Setup'
+// What adding a catalog app will ask for. An app you just sign in to asks for nothing up front.
+function addNeeds(auth: string) {
+  if (auth === 'apikey') return 'Needs an API key'
+  if (auth === 'advanced') return 'Needs setup'
   return ''
-}
-
-// A bundled logo wins; otherwise draw the simple-icons glyph in the brand hue.
-// Very light brand colours (e.g. Intercom cyan, Hugging Face yellow) wash out on
-// the white chip, so clamp those to a readable dark ink.
-function glyphColor(hex: string) {
-  const r = parseInt(hex.slice(0, 2), 16) / 255
-  const g = parseInt(hex.slice(2, 4), 16) / 255
-  const b = parseInt(hex.slice(4, 6), 16) / 255
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-  return lum > 0.7 ? '#1c1d22' : `#${hex}`
-}
-
-interface ConnectionIconProps {
-  id: string
-  name?: string
-  size?: number
-  /** Its own logo, ignoring the owner's pick (the picker's first choice). */
-  own?: boolean
-}
-
-function ConnectionIcon({ id, name, size = 34, own = false }: ConnectionIconProps) {
-  // The owner's pick (Icon, in the row) wins over the brand logo.
-  const pick = useConnectionIcon(id)
-  const picked = own ? undefined : pick
-  const pickedIcon = !picked?.imageUrl && picked?.icon ? THREAD_ICONS[picked.icon] : null
-  const src = picked?.imageUrl || (!pickedIcon ? CONNECTION_ICONS[id] : undefined)
-  const glyph = !src && !pickedIcon ? CONNECTION_GLYPHS[id] : null
-  const fallback = !src && !glyph
-  return (
-    <span
-      className={`connection-icon ${fallback ? 'fallback' : ''}`}
-      style={{ width: size, height: size, ...(fallback ? { background: accentFor(id), color: '#fff' } : {}) }}
-    >
-      {pickedIcon ? (
-        <TI icon={pickedIcon} size={Math.round(size * 0.6)} />
-      ) : src ? (
-        <img src={src} alt="" aria-hidden="true" />
-      ) : glyph ? (
-        <svg viewBox="0 0 24 24" role="img" aria-hidden="true" fill={glyphColor(glyph.hex)} width={Math.round(size * 0.68)} height={Math.round(size * 0.68)}>
-          <path d={glyph.path} />
-        </svg>
-      ) : (
-        (name || id || '?').slice(0, 1).toUpperCase()
-      )}
-    </span>
-  )
 }
 
 const ICON_CHOICES = CONNECTION_ICON_CHOICES.filter((name) => THREAD_ICONS[name])
@@ -240,22 +150,23 @@ interface GoogleAccountsApi {
   rename: (from: string, to: string) => Promise<any>
   remove: (label: string) => Promise<any>
   start: (label: string) => Promise<any>
+  kind: SignInKind
   /** What stops working when an account is disconnected, for the confirm. */
   removes: string
 }
 
 const CALENDAR_ACCOUNTS: GoogleAccountsApi = {
-  list: getCalendarAccounts, rename: renameCalendarAccount, remove: removeCalendarAccount, start: startCalendarAccountAuth,
+  list: getCalendarAccounts, rename: renameCalendarAccount, remove: removeCalendarAccount, start: startCalendarAccountAuth, kind: 'calendar',
   removes: 'Its calendar stops syncing here.',
 }
 
 const GMAIL_ACCOUNTS: GoogleAccountsApi = {
-  list: getGmailAccounts, rename: renameGmailAccount, remove: removeGmailAccount, start: startGmailAccountAuth,
+  list: getGmailAccounts, rename: renameGmailAccount, remove: removeGmailAccount, start: startGmailAccountAuth, kind: 'gmail',
   removes: 'Agents lose access to its mail, and Totem asks Google to revoke the grant.',
 }
 
 const DRIVE_ACCOUNTS: GoogleAccountsApi = {
-  list: getDriveAccounts, rename: renameDriveAccount, remove: removeDriveAccount, start: startDriveAccountAuth,
+  list: getDriveAccounts, rename: renameDriveAccount, remove: removeDriveAccount, start: startDriveAccountAuth, kind: 'drive',
   removes: 'Agents lose access to its files, and Totem asks Google to revoke the grant.',
 }
 
@@ -274,7 +185,7 @@ function GoogleAccountsPanel({ onAuthError, accountsApi = CALENDAR_ACCOUNTS }: G
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')          // label (or '__add__') being mutated
   const [err, setErr] = useState('')
-  const [authMsg, setAuthMsg] = useState<any>(null)  // { label, authUrl } after starting OAuth
+  const [authMsg, setAuthMsg] = useState<{ label: string; alone: boolean; returns: boolean } | null>(null)  // once its sign-in page has opened
 
   const apply = useCallback((list: any[]) => {
     setAccounts(list)
@@ -289,6 +200,18 @@ function GoogleAccountsPanel({ onAuthError, accountsApi = CALENDAR_ACCOUNTS }: G
   }, [apply, onAuthError, accountsApi])
 
   useEffect(() => { load() }, [load])
+
+  // Back from Google's page: take the account in once it is there. Until then nothing
+  // here moves, a label being typed least of all.
+  useEffect(() => {
+    if (!authMsg) return
+    const look = async () => {
+      const list = (await accountsApi.list().catch(() => null))?.accounts
+      if (list?.some((a: any) => a.label === authMsg.label)) { apply(list); setAuthMsg(null) }
+    }
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [authMsg, accountsApi, apply])
 
   async function run(label: string, fn: () => Promise<any>) {
     setBusy(label); setErr('')
@@ -316,7 +239,7 @@ function GoogleAccountsPanel({ onAuthError, accountsApi = CALENDAR_ACCOUNTS }: G
     try {
       const res = await accountsApi.start(label)
       window.open(res.authUrl, '_blank', 'noopener')
-      setAuthMsg({ label, authUrl: res.authUrl })
+      setAuthMsg({ label, alone: finishesAlone(res, window.location.host), returns: res.returns === true })
       setNewLabel('')
     } catch (e: any) {
       if (e instanceof AuthError) return onAuthError?.()
@@ -350,7 +273,7 @@ function GoogleAccountsPanel({ onAuthError, accountsApi = CALENDAR_ACCOUNTS }: G
                   aria-label={`Label for ${a.email || a.label}`}
                 />
                 <span className="gcal-acct-email" title={a.error || a.email}>
-                  {a.status === 'error' ? (a.error || 'Token error - re-add this account') : (a.email || 'resolving…')}
+                  {a.status === 'error' ? (a.error || 'Its sign-in stopped working. Add this account again.') : (a.email || 'Loading…')}
                 </span>
               </div>
               {(edits[a.label] ?? a.label).trim() !== a.label && (edits[a.label] ?? '').trim() && (
@@ -366,8 +289,8 @@ function GoogleAccountsPanel({ onAuthError, accountsApi = CALENDAR_ACCOUNTS }: G
 
       {authMsg && (
         <div className="gcal-auth-note">
-          A Google sign-in tab opened for <strong>{authMsg.label}</strong>. Finish there, then hit refresh.
-          <br />On your phone? Open <code>{authMsg.authUrl}</code> and swap <code>localhost</code> for this box's Tailscale host.
+          <p>A Google sign-in tab opened for <strong>{authMsg.label}</strong>. {authMsg.alone ? 'Approve access there, then come back here.' : 'Approve access there. The last page then won’t open: copy its address and paste it here.'}</p>
+          <PasteBack key={authMsg.label} kind={accountsApi.kind} id={authMsg.label} folded={authMsg.alone} returns={authMsg.returns} onAuthError={onAuthError} onDone={() => { setAuthMsg(null); void load() }} />
         </div>
       )}
 
@@ -413,18 +336,20 @@ function GoogleServiceRow({ onAuthError, onProblem, reloadKey, id, name, summary
   }, [onAuthError, expanded, accountsApi, reloadKey])
   const count = info?.accounts?.length || 0
   const broken = info?.accounts?.some((a: any) => a.status === 'error')
-  const chip = !info ? '' : info.error ? 'Error' : !info.configured ? 'Not set up' : !count ? 'Not signed in' : broken ? 'Reconnect needed' : `${count} account${count === 1 ? '' : 's'}`
-  const tone = info?.configured && count && !broken ? 'on' : broken || info?.error ? 'bad' : ''
+  const chip = !info ? '' : info.error ? 'Not working' : !info.configured ? 'Not set up' : !count ? 'Not signed in' : broken ? 'Reconnect needed' : ''
+  const tone = broken || info?.error ? 'bad' : ''
   useEffect(() => { if (info) onProblem(name, tone === 'bad') }, [info, tone, name, onProblem])
   return (
     <section className={`app-row ${expanded ? 'open' : ''} ${info && !info.configured ? 'disabled' : ''}`}>
       <button className="app-row-head" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
-        <ConnectionIcon id={id} name={name} size={30} />
+        <ConnectionIcon id={id} name={name} />
         <span className="app-row-title">
           <strong>{name}</strong>
           <span>{summary}</span>
         </span>
-        <span className="app-row-status">{chip && <span className={`app-row-chip ${tone}`}>{chip}</span>}</span>
+        <span className="app-row-status">
+          {chip ? <span className={`app-row-chip ${tone}`}>{chip}</span> : count > 1 ? <span className="app-row-count">{count} accounts</span> : null}
+        </span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
       </button>
       {expanded && (
@@ -495,13 +420,13 @@ function HomeAssistantConnectionRow({ onAuthError, onProblem, reloadKey }: { onA
     const t = setTimeout(load, 3000)
     return () => clearTimeout(t)
   }, [status, load])
-  const chip = !status ? '' : !status.configured ? 'Not set up' : status.connected ? `Connected${status.haVersion ? ` · ${status.haVersion}` : ''}` : 'Not connected'
-  const tone = status?.configured ? (status.connected ? 'on' : 'bad') : ''
+  const chip = !status ? '' : !status.configured ? 'Not set up' : status.connected ? '' : 'Not connected'
+  const tone = status?.configured && !status.connected ? 'bad' : ''
   useEffect(() => { if (status) onProblem('Home Assistant', tone === 'bad') }, [status, tone, onProblem])
   return (
     <section className={`app-row ${expanded ? 'open' : ''} ${status && !status.configured ? 'disabled' : ''}`} id="home-assistant">
       <button className="app-row-head" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
-        <ConnectionIcon id="home-assistant" name="Home Assistant" size={30} />
+        <ConnectionIcon id="home-assistant" name="Home Assistant" />
         <span className="app-row-title">
           <strong>Home Assistant</strong>
           <span>Lights, scenes, speakers and automations.</span>
@@ -516,6 +441,7 @@ function HomeAssistantConnectionRow({ onAuthError, onProblem, reloadKey }: { onA
             <code>home__*</code> tools to control devices and edit automations, never to administer Home Assistant, and
             never see the token (<code>docs/home.md</code>).
           </p>
+          {status?.connected && status.haVersion && <p className="app-row-hint">Running Home Assistant {status.haVersion}.</p>}
           {status?.configured && !status.connected && status.error && <p className="app-row-hint">{status.error}</p>}
           {data?.notice && <p className="app-row-hint">{data.notice}</p>}
           {info?.fields.map((f) => (
@@ -537,66 +463,52 @@ function HomeAssistantConnectionRow({ onAuthError, onProblem, reloadKey }: { onA
   )
 }
 
-function hostOf(app: any) {
-  if (app.url) {
-    try { return new URL(app.url).host } catch { return app.url }
-  }
-  return [app.command, app.package].filter(Boolean).join(' ') || 'Local command'
-}
-
 interface ServerRowProps {
   app: any
   state: ServerState
   health?: any
   /** "failing since 3h ago" from the run log, for a server that keeps failing. */
   failingFor?: string | null
-  mcpOn?: boolean
   gatewayLoading?: boolean
   busy?: boolean
   expanded?: boolean
-  busyAuth?: boolean
   onToggleExpand: () => void
   onToggle: (app: any, enabled: boolean) => void
+  onOnDemand: (app: any, onDemand: boolean) => void
   onRemove: (app: any) => void
-  onAuthenticate: (id: string) => void
-  onDeauth: (id: string) => void
+  onAuthenticate: (app: any) => void
+  onDeauth: (app: any) => void
   onAuthError: () => void
 }
 
 // One installed MCP server. Its health is the gateway's (every provider reaches it
-// there), so a sign-in happens once, here, and the button sits on the row itself.
-function ServerRow({ app, state, health, failingFor, mcpOn = true, gatewayLoading, busy, expanded, busyAuth, onToggleExpand, onToggle, onRemove, onAuthenticate, onDeauth, onAuthError }: ServerRowProps) {
+// there), so a sign-in happens once, here, and the button sits on the row itself. Its
+// state shows only when it needs the owner or is off (docs/connections.md).
+function ServerRow({ app, state, health, failingFor, gatewayLoading, busy, expanded, onToggleExpand, onToggle, onOnDemand, onRemove, onAuthenticate, onDeauth, onAuthError }: ServerRowProps) {
   const remote = isRemote(app)
-  const chip = {
-    signin: 'Needs sign-in',
-    error: 'Not working',
-    checking: gatewayLoading ? 'Checking…' : 'Not checked',
-    live: mcpOn ? 'Live' : 'Ready',
-    off: 'Off',
-  }[state]
-  const chipTone = state === 'live' && !mcpOn ? '' : SERVER_STATES[state].chip
+  const name = displayName(app.name, app.id)
+  // A working server says nothing; its line already has its tools and its address.
+  const chip = { signin: 'Needs sign-in', error: 'Not working', checking: gatewayLoading ? 'Checking…' : 'Not checked', live: '', off: 'Off' }[state]
   const sub = state === 'error' && health?.error && !expanded
     ? [health.error, failingFor].filter(Boolean).join(' · ')
     : state === 'live' ? `${health.toolCount} tool${health.toolCount === 1 ? '' : 's'} · ${hostOf(app)}` : hostOf(app)
   return (
     <section className={`app-row server-row ${expanded ? 'open' : ''} ${state === 'off' ? 'disabled' : ''}`}>
       <div className="app-row-line">
-        <button className="app-row-head" onClick={onToggleExpand} aria-expanded={expanded}>
-          <ConnectionIcon id={app.id} name={app.name} size={30} />
+        <button className="app-row-head" data-conn-row={app.id} onClick={onToggleExpand} aria-expanded={expanded}>
+          <ConnectionIcon id={app.id} name={app.name} />
           <span className="app-row-title">
-            <strong>{app.name}</strong>
+            <strong>{name}</strong>
             <span className={state === 'error' && !expanded ? 'bad' : ''}>{sub}</span>
           </span>
           {state === 'signin' && remote ? null : (
-            <span className="app-row-status"><span className={`app-row-chip ${chipTone}`}>{chip}</span></span>
+            <span className="app-row-status">{chip && <span className={`app-row-chip ${SERVER_STATES[state].chip}`}>{chip}</span>}</span>
           )}
           {state === 'signin' && remote ? null : <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />}
         </button>
         {state === 'signin' && remote && (
           <>
-            <button className="btn compact primary row-action" disabled={busyAuth} onClick={() => onAuthenticate(app.id)} aria-label={`Sign in to ${app.name}`}>
-              {busyAuth ? 'Starting…' : 'Sign in'}
-            </button>
+            <button className="btn compact primary row-action" onClick={() => onAuthenticate(app)} aria-label={`Sign in to ${name}`}>Sign in</button>
             {/* A larger target for the mouse; the row's head is the toggle for everyone else. */}
             <span className="row-caret" onClick={onToggleExpand} aria-hidden="true">
               <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
@@ -620,17 +532,35 @@ function ServerRow({ app, state, health, failingFor, mcpOn = true, gatewayLoadin
               <SourceRuns source={`mcp:${app.id}`} onAuthError={onAuthError} />
             </div>
           )}
-          <IconField id={app.id} name={app.name} />
+          <IconField id={app.id} name={name} />
+          {typeof app.onDemand === 'boolean' && state !== 'off' && (
+            <div className="server-demand">
+              <span>
+                <strong id={`demand-${app.id}`}>Load tools on demand</strong>
+                <span id={`demand-why-${app.id}`}>Agents search {name}’s tools instead of listing them all, so chats start lighter. For Claude Code on Full access.</span>
+              </span>
+              <button
+                type="button"
+                className={`provider-switch ${app.onDemand ? 'on' : ''}`}
+                disabled={busy}
+                onClick={() => onOnDemand(app, !app.onDemand)}
+                role="switch"
+                aria-checked={app.onDemand}
+                aria-labelledby={`demand-${app.id}`}
+                aria-describedby={`demand-why-${app.id}`}
+              >
+                <span />
+              </button>
+            </div>
+          )}
           <div className="app-row-controls">
             {remote && state !== 'off' && (state === 'live' ? (
               <>
-                <button className="btn compact" disabled={busyAuth} onClick={() => onAuthenticate(app.id)} aria-label={`Sign in to ${app.name} again`}>Sign in again</button>
-                <button className="btn compact danger" disabled={busyAuth} onClick={() => onDeauth(app.id)}>Sign out</button>
+                <button className="btn compact" onClick={() => onAuthenticate(app)} aria-label={`Sign in to ${name} again`}>Sign in again</button>
+                <button className="btn compact danger" disabled={busy} onClick={() => onDeauth(app)} aria-label={`Sign out of ${name}`}>Sign out</button>
               </>
             ) : state !== 'signin' ? (
-              <button className="btn compact" disabled={busyAuth} onClick={() => onAuthenticate(app.id)} aria-label={`Sign in to ${app.name}`}>
-                {busyAuth ? 'Starting…' : state === 'error' ? 'Sign in again' : 'Sign in'}
-              </button>
+              <button className="btn compact" onClick={() => onAuthenticate(app)} aria-label={`Sign in to ${name}${state === 'error' ? ' again' : ''}`}>{state === 'error' ? 'Sign in again' : 'Sign in'}</button>
             ) : null)}
             <span className="server-switch-label">{state === 'off' ? 'Off' : 'On'}</span>
             <button
@@ -640,11 +570,11 @@ function ServerRow({ app, state, health, failingFor, mcpOn = true, gatewayLoadin
               title={app.enabled ? 'Switch off for every agent' : 'Switch on for every agent'}
               role="switch"
               aria-checked={Boolean(app.enabled)}
-              aria-label={`${app.name} for every agent`}
+              aria-label={`${name} for every agent`}
             >
               <span />
             </button>
-            <button className="icon-btn small danger" disabled={busy} onClick={() => onRemove(app)} title="Remove this server" aria-label={`Remove ${app.name}`}>
+            <button className="icon-btn small danger" disabled={busy} onClick={() => onRemove(app)} title="Remove this server" aria-label={`Remove ${name}`}>
               <Hi icon={TrashIcon} size={14} />
             </button>
           </div>
@@ -667,12 +597,12 @@ function CatalogRow({ app, busy, expanded, onToggleExpand, onAdd }: CatalogRowPr
   return (
     <section className={`app-row catalog-row ${expanded ? 'open' : ''}`}>
       <button className="app-row-head" onClick={onToggleExpand} aria-expanded={expanded}>
-        <ConnectionIcon id={app.id} name={app.name} size={30} />
+        <ConnectionIcon id={app.id} name={app.name} />
         <span className="app-row-title">
           <strong>{app.name}</strong>
           {!expanded && <span>{app.description}</span>}
         </span>
-        <span className="app-row-status"><span className="catalog-badge">{authBadge(app.auth) || 'Add'}</span></span>
+        <span className="app-row-status">{addNeeds(app.auth) && <span className="app-row-count">{addNeeds(app.auth)}</span>}</span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
       </button>
       {expanded && (
@@ -687,25 +617,25 @@ function CatalogRow({ app, busy, expanded, onToggleExpand, onAdd }: CatalogRowPr
 
 interface CatalogFoldProps {
   apps: any[]
+  /** The page's search: only matching apps, in the open. */
+  query: string
   busyAdd: string | null
   expanded: string | null
   onExpand: (id: string) => void
   onAdd: (app: any, values: any) => void
 }
 
-// Every catalog app not yet added, folded into one row until asked for.
-function CatalogFold({ apps, busyAdd, expanded, onExpand, onAdd }: CatalogFoldProps) {
-  const [open, setOpen] = useState(false)
-  const [q, setQ] = useState('')
-  const needle = q.trim().toLowerCase()
-  const shown = apps.filter((a) => !needle || `${a.name} ${a.category} ${a.description}`.toLowerCase().includes(needle))
+// Every catalog app not yet added, folded into one row until asked for or searched.
+function CatalogFold({ apps, query, busyAdd, expanded, onExpand, onAdd }: CatalogFoldProps) {
+  const [unfolded, setUnfolded] = useState(false)
+  const open = unfolded || !!query
+  const shown = apps.filter((a) => matches(query, appFields(a, a.name, true)))
   const groups: Record<string, any[]> = {}
   for (const app of shown) (groups[app.category || 'Other'] ||= []).push(app)
-  const categories = Object.keys(groups).sort()
   if (!apps.length) return null
   return (
     <section className={`app-row catalog-fold ${open ? 'open' : ''}`}>
-      <button className="app-row-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+      <button className="app-row-head catalog-fold-head" hidden={!!query} onClick={() => setUnfolded((v) => !v)} aria-expanded={open}>
         <span className="connection-icon fallback catalog-fold-icon" style={{ width: 30, height: 30 }}>
           <Hi icon={SquaresPlusIcon} size={16} />
         </span>
@@ -717,83 +647,74 @@ function CatalogFold({ apps, busyAdd, expanded, onExpand, onAdd }: CatalogFoldPr
       </button>
       {open && (
         <div className="catalog-fold-body">
-          <input className="claude-tools-search" type="search" placeholder={`Filter ${apps.length} apps`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter the catalog" />
-          {categories.map((cat) => (
+          {Object.keys(groups).sort().map((cat) => (
             <div key={cat} className="catalog-fold-group">
-              <div className="conn-list-label">{cat}</div>
+              <div className="conn-list-label" hidden={!!query}>{cat}</div>
               {groups[cat].map((app) => (
                 <CatalogRow key={app.id} app={app} busy={busyAdd === app.id} expanded={expanded === app.id} onToggleExpand={() => onExpand(app.id)} onAdd={onAdd} />
               ))}
             </div>
           ))}
-          {!shown.length && <p className="app-row-hint">Nothing in the catalog matches. Add it as a custom server below.</p>}
         </div>
       )}
     </section>
   )
 }
 
-interface BuiltinFoldProps {
-  servers: any[]
-}
+// Totem's own tool sets (tasks, lists, …). Always there, so one row, folded.
+const builtinMatches = (query: string, s: any) => matches(query, ['Built into Totem', displayName(s.id), s.id])
 
-// Totem's own tool slices (tasks, goals, …). Always there, so one row, folded.
-function BuiltinFold({ servers }: BuiltinFoldProps) {
-  const [open, setOpen] = useState(false)
+function BuiltinFold({ servers, query }: { servers: any[]; query: string }) {
+  const [unfolded, setUnfolded] = useState(false)
+  const open = unfolded || !!query
   if (!servers.length) return null
   const tools = servers.reduce((n, s) => n + (s.toolCount || 0), 0)
   const down = servers.filter((s) => !s.ok)
+  const shown = servers.filter((s) => builtinMatches(query, s))
   return (
     <section className={`app-row ${open ? 'open' : ''}`}>
-      <button className="app-row-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+      <button className="app-row-head" onClick={() => setUnfolded((v) => !v)} aria-expanded={open}>
         <span className="connection-icon fallback builtin-icon" style={{ width: 30, height: 30 }}>
           <Hi icon={CubeIcon} size={16} />
         </span>
         <span className="app-row-title">
           <strong>Built into Totem</strong>
-          <span>{servers.length} tool sets · {tools} tools: {servers.slice(0, 5).map((s) => s.id).join(', ')}{servers.length > 5 ? '…' : ''}</span>
+          <span>{tools} tools: {servers.slice(0, 5).map((s) => displayName(s.id)).join(', ')}{servers.length > 5 ? '…' : ''}</span>
         </span>
         <span className="app-row-status">
-          <span className={`app-row-chip ${down.length ? 'bad' : 'on'}`}>{down.length ? `${down.length} not working` : 'Live'}</span>
+          {down.length > 0 && <span className="app-row-chip bad">{down.length} not working</span>}
         </span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${open ? 'up' : ''}`} />
       </button>
       {open && (
         <div className="app-row-body">
-          <div className="gateway-grid">{servers.map((s) => <GatewayServerChip key={s.id} server={s} />)}</div>
+          <ul className="builtin-sets">
+            {shown.map((s) => (
+              <li key={s.id} title={s.error || undefined}>
+                <strong>{displayName(s.id)}</strong>
+                <span className={s.ok ? '' : 'bad'}>{s.ok ? `${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}` : 'Not working'}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </section>
   )
 }
 
-function GatewayServerChip({ server }: { server: any }) {
-  const cls = server.ok ? 'ok' : (server.needsAuth ? 'warn' : 'bad')
-  const label = server.ok ? `${server.toolCount} tool${server.toolCount === 1 ? '' : 's'}` : (server.needsAuth ? 'Needs sign-in' : 'Error')
-  return (
-    <div className={`gw-chip ${cls}`} title={server.error || label}>
-      <span className="gw-chip-text">
-        <strong>{server.id}</strong>
-        <em>{label}</em>
-      </span>
-    </div>
-  )
-}
-
-// The line at the top: what needs the owner, each a jump to its section. Says
-// nothing is wrong only once the gateway and the source log have both answered.
+// The line at the top: what needs the owner, each a jump to its section. Says all is
+// well only once the gateway and the source log have both answered.
 // One live region stays mounted across states, so a change is announced.
-function AttentionSummary({ items, quiet, checking }: { items: AttentionItem[]; quiet: string; checking: boolean }) {
+function AttentionSummary({ items, checking }: { items: AttentionItem[]; checking: boolean }) {
   const jump = (id: string) => {
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     document.getElementById(id)?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
   }
-  const state = items.length ? 'attention' : checking ? 'checking' : 'ok'
-  const heading = items.length ? 'Needs you' : checking ? 'Checking your connections…' : 'Everything connected is working.'
+  const heading = items.length ? 'Needs you' : checking ? 'Checking your connections…' : 'Everything is working.'
   return (
-    <div className={`conn-summary ${state}`}>
+    <div className={`conn-summary ${items.length ? 'attention' : ''}`}>
       <span className="sr-only" role="status">{items.length ? `Needs you: ${items.map((it) => it.text).join(', ')}.` : heading}</span>
-      <Hi icon={items.length ? ExclamationTriangleIcon : checking ? ArrowPathIcon : CheckCircleIcon} size={16} className={!items.length && checking ? 'spin' : ''} />
+      {items.length > 0 && <Hi icon={ExclamationTriangleIcon} size={16} />}
       <span aria-hidden="true">{heading}</span>
       {items.length > 0 && (
         <div className="conn-summary-items">
@@ -802,19 +723,51 @@ function AttentionSummary({ items, quiet, checking }: { items: AttentionItem[]; 
           ))}
         </div>
       )}
-      {quiet && <em>{quiet}</em>}
+    </div>
+  )
+}
+
+// The page's one search. `data-pane-search` is how Settings finds it for "/" and
+// leaves Escape to it while it holds something (SettingsView.tsx).
+function ConnectionSearch({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="conn-search">
+      <Hi icon={MagnifyingGlassIcon} size={16} />
+      <input
+        ref={input} data-pane-search type="text" role="searchbox" value={value} placeholder="Search connections" aria-label="Search connections"
+        autoComplete="off" spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Escape' && value && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); onChange('') } }}
+      />
+      {value
+        ? <button type="button" className="icon-btn small" aria-label="Clear search" onClick={() => { onChange(''); input.current?.focus() }}><Hi icon={XMarkIcon} size={15} /></button>
+        : <kbd aria-hidden="true">/</kbd>}
     </div>
   )
 }
 
 interface CustomConnectionFormProps {
   busy?: boolean
+  /** A search that found nothing, turned into the start of a server; a new object opens the form on it. */
+  seed: { id: string; name: string; url: string } | null
   onAdd: (custom: any, onDone: () => void) => void
 }
 
-function CustomConnectionForm({ busy, onAdd }: CustomConnectionFormProps) {
+function CustomConnectionForm({ busy, seed, onAdd }: CustomConnectionFormProps) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_CUSTOM)
+  const idField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!seed) return
+    setForm({ ...EMPTY_CUSTOM, ...seed })
+    setOpen(true)
+  }, [seed])
+  useEffect(() => {
+    if (!seed || !open) return
+    idField.current?.scrollIntoView?.({ block: 'center' })
+    idField.current?.focus({ preventScroll: true })
+  }, [seed, open])
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   function submit(e: React.FormEvent) {
@@ -835,14 +788,13 @@ function CustomConnectionForm({ busy, onAdd }: CustomConnectionFormProps) {
   return (
     <section className={`app-row custom-row ${open ? 'open' : ''}`}>
       <button className="app-row-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <span className="connection-icon fallback" style={{ width: 30, height: 30, background: '#5b8cff', color: '#fff' }}>
+        <span className="connection-icon fallback" style={{ width: 30, height: 30 }}>
           <Hi icon={WrenchScrewdriverIcon} size={15} />
         </span>
         <span className="app-row-title">
-          <strong>Custom MCP server</strong>
+          <strong>Custom server</strong>
           <span>Any URL or local command</span>
         </span>
-        <span className="app-row-status"><span className="catalog-badge">Custom</span></span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${open ? 'up' : ''}`} />
       </button>
       {open && (
@@ -850,8 +802,8 @@ function CustomConnectionForm({ busy, onAdd }: CustomConnectionFormProps) {
           <form className="catalog-form" onSubmit={submit}>
             <label className="catalog-field">
               <span>ID</span>
-              <input value={form.id} onChange={set('id')} placeholder="my-server" />
-              <em>Letters, numbers, dash, underscore. Used as the MCP server name.</em>
+              <input ref={idField} value={form.id} onChange={set('id')} placeholder="my-server" />
+              <em>Letters, numbers, dashes and underscores.</em>
             </label>
             <label className="catalog-field">
               <span>Display name</span>
@@ -900,138 +852,13 @@ function CustomConnectionForm({ busy, onAdd }: CustomConnectionFormProps) {
   )
 }
 
-interface ActionPanelProps {
-  result: any
-  onDismiss: () => void
-  onRefresh: () => void
-  onRelay: (callbackUrl: string) => void
-  relaying?: boolean
-}
-
-function ActionPanel({ result, onDismiss, onRefresh, onRelay, relaying }: ActionPanelProps) {
-  const [callbackUrl, setCallbackUrl] = useState('')
-  if (!result) return null
-  const canOpen = Boolean(result.authUrl)
-  const needsRelay = Boolean(result.callback?.local)
-  return (
-    <div className={`mcp-action-panel ${result.ok ? 'ok' : 'bad'}`}>
-      <Hi icon={result.ok ? CheckCircleIcon : ExclamationTriangleIcon} size={17} />
-      <div>
-        <strong>{result.provider} / {result.id}</strong>
-        <span>{result.message}</span>
-        {canOpen && <code>{result.authUrl}</code>}
-        {needsRelay && (
-          <div className="mcp-callback-helper">
-            <strong>Phone callback helper</strong>
-            <span>
-              If the auth page lands on a failed localhost, 127.0.0.1, or Tailscale callback, paste that full browser URL here.
-              Totem will replay it from this Linux box.
-            </span>
-            <div className="mcp-callback-row">
-              <input value={callbackUrl} onChange={(e) => setCallbackUrl(e.target.value)} placeholder="http://127.0.0.1:PORT/callback/..." />
-              <button className="btn compact" disabled={relaying || !callbackUrl.trim()} onClick={() => onRelay(callbackUrl)}>
-                {relaying ? 'Completing...' : 'Complete auth'}
-              </button>
-            </div>
-          </div>
-        )}
-        {result.output && <details><summary>Command output</summary><pre>{result.output}</pre></details>}
-      </div>
-      <div className="mcp-action-buttons">
-        {canOpen && (
-          <button className="btn compact primary" onClick={() => window.open(result.authUrl, '_blank', 'noopener,noreferrer')}>
-            Open auth page
-          </button>
-        )}
-        <button className="btn compact" onClick={onRefresh}>Refresh</button>
-        <button className="icon-btn small" onClick={onDismiss} title="Dismiss">×</button>
-      </div>
-    </div>
-  )
-}
-
-interface GatewayAuthPanelProps {
-  session: any
-  busy?: boolean
-  onCreds: (id: string, clientId: string, clientSecret: string) => void
-  onCancel: () => void
-}
-
-// Walks you through signing a remote app into the gateway from anywhere. Three
-// states: collect manually-registered client creds (only when a service can't
-// self-register), show the auth link + Tailscale host-swap instructions, and the
-// done confirmation once the polling sees the token land.
-function GatewayAuthPanel({ session, busy, onCreds, onCancel }: GatewayAuthPanelProps) {
-  const [cid, setCid] = useState('')
-  const [csec, setCsec] = useState('')
-  useEffect(() => { setCid(''); setCsec('') }, [session?.id, session?.needsCreds])
-  // Escape closes the dialog; lock background scroll while it's open.
-  useEffect(() => {
-    if (!session) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
-  }, [session, onCancel])
-  if (!session) return null
-  const dashHost = typeof window !== 'undefined' ? window.location.host : ''
-  return (
-    <div className="modal-backdrop" onClick={onCancel}>
-      <div className="gateway-auth-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div className="gw-modal-title">
-            <span className={`gateway-badge ${session.done ? 'done' : ''}`}>
-              <Hi icon={session.done ? CheckCircleIcon : BoltIcon} size={18} />
-            </span>
-            <div>
-              <div className="modal-kicker">Gateway sign-in</div>
-              <h2>Authenticate {session.id}</h2>
-            </div>
-          </div>
-          <button className="icon-btn small" onClick={onCancel} title="Close" aria-label="Close">×</button>
-        </div>
-
-        {session.done ? (
-          <p className="gw-modal-done">Signed in. The gateway holds the token now, so every provider can use {session.id} - no per-provider login.</p>
-        ) : session.needsCreds ? (
-          <div className="mcp-callback-helper">
-            <span>{session.message}</span>
-            <strong>Paste the OAuth app credentials</strong>
-            <span>Create an app in the service's developer console with redirect URI <code>{session.redirectUri}</code>, then paste:</span>
-            <label className="catalog-field"><span>Client ID</span><input value={cid} autoComplete="off" onChange={(e) => setCid(e.target.value)} /></label>
-            <label className="catalog-field"><span>Client secret (leave blank if none)</span><input type="password" autoComplete="off" value={csec} onChange={(e) => setCsec(e.target.value)} /></label>
-            <button className="btn compact primary" disabled={busy || !cid.trim()} onClick={() => onCreds(session.id, cid.trim(), csec.trim())}>
-              {busy ? 'Starting…' : 'Start sign-in'}
-            </button>
-          </div>
-        ) : (
-          <div className="mcp-callback-helper">
-            <strong>Finish from your phone</strong>
-            <span>
-              Open the link below and approve. Your browser will then try to load{' '}
-              <code>http://{session.redirectHost}:{session.redirectPort}/…</code> and fail - that's expected.
-              In the address bar, swap <code>{session.redirectHost}:{session.redirectPort}</code> for{' '}
-              <code>{dashHost || 'your Tailscale IP:port'}</code> (this dashboard's address) and load it. The gateway finishes the sign-in and this flips to Live on its own.
-            </span>
-            <code className="auth-url">{session.authUrl}</code>
-            <div className="mcp-callback-row">
-              <button className="btn compact primary" onClick={() => window.open(session.authUrl, '_blank', 'noopener,noreferrer')}>Open auth page</button>
-              <button className="btn compact" onClick={() => copyText(session.authUrl).then((ok) => (ok ? pushSuccess('Link copied') : pushError('Could not copy; select the link above')))}>Copy link</button>
-            </div>
-            <span className="auth-waiting">Waiting for you to finish - this updates automatically.</span>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
 interface McpSettingsViewProps {
   onAuthError: () => void
+  /** A jump to one of this page's sections (a Settings search hit, a link); a new object each time. */
+  landing?: { target?: string }
 }
 
-export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
+export default function McpSettingsView({ onAuthError, landing }: McpSettingsViewProps) {
   const [data, setData] = useState<any>(null)        // settings payload (verify:false - fast)
   const [catalog, setCatalog] = useState<any>(null)
   const [gateway, setGateway] = useState<any>(null)  // live gateway --status report
@@ -1050,23 +877,31 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
   const [busyMode, setBusyMode] = useState(false)
   const [busyAdd, setBusyAdd] = useState<string | null>(null)
   const [busyConn, setBusyConn] = useState<string | null>(null)
-  const [relaying, setRelaying] = useState(false)
-  const [authSession, setAuthSession] = useState<any>(null) // active gateway OAuth walkthrough
-  const [busyAuth, setBusyAuth] = useState(false)
+  const [signIn, setSignIn] = useState<{ id: string; name: string; again: boolean } | null>(null)  // the open sign-in dialog
+  const [query, setQuery] = useState('')
+  // A section the search hides can't be landed on. Before paint, so Settings finds it showing.
+  useLayoutEffect(() => { if (landing?.target) setQuery('') }, [landing])
+  const [dataConns, setDataConns] = useState<any[] | undefined>(undefined)       // Built-in data, once loaded
+  const [claudeServers, setClaudeServers] = useState<any[] | undefined>(undefined)  // Claude tools, once loaded
+  const [seed, setSeed] = useState<ReturnType<typeof customFrom> | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useErrorToast(error)
+  useErrorToast(data ? error : null)  // with nothing loaded the page itself says so
 
   const mcpOn = data?.mcpMode === 'gateway'
 
+  // Checks can overlap (a check takes seconds); only the newest one's answer counts.
+  const gatewayCheck = useRef(0)
   const loadGateway = useCallback((force = false) => {
+    const mine = ++gatewayCheck.current
     setGatewayLoading(true)
     getGatewayStatus({ force })
-      .then((g) => setGateway(g))
+      .then((g) => { if (mine === gatewayCheck.current) setGateway(g) })
       .catch((e) => {
+        if (mine !== gatewayCheck.current) return
         if (e instanceof AuthError) onAuthError?.()
         else setGateway((g: any) => ({ servers: [], totalTools: 0, ...g, ok: false, error: e?.message || 'The gateway status check failed.' }))
       })
-      .finally(() => setGatewayLoading(false))
+      .finally(() => { if (mine === gatewayCheck.current) setGatewayLoading(false) })
   }, [onAuthError])
 
   // Fast load only - catalog (static) + manifest/providers (no CLI probes). The
@@ -1090,31 +925,6 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
 
   const reloadAll = () => { load(); setSourcesKey((k) => k + 1) }
 
-  // While an auth walkthrough is open, re-probe the gateway until the target app
-  // reports a live token (the callback completes on the box, out-of-band), then
-  // mark the panel done. Capped at ~3 min so it can't poll forever.
-  useEffect(() => {
-    if (!authSession?.id || authSession.needsCreds || authSession.done) return
-    const target = authSession.id
-    let alive = true
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const tick = async () => {
-      try {
-        const g = await getGatewayStatus({ force: true })
-        if (!alive) return
-        setGateway(g)
-        if ((g.servers || []).find((s: any) => s.id === target)?.ok) {
-          setAuthSession((s: any) => (s && s.id === target ? { ...s, done: true } : s))
-          return
-        }
-      } catch {}
-      if (alive) timer = setTimeout(tick, 5000)
-    }
-    timer = setTimeout(tick, 4000)
-    const stop = setTimeout(() => { alive = false; if (timer) clearTimeout(timer) }, 180000)
-    return () => { alive = false; if (timer) clearTimeout(timer); clearTimeout(stop) }
-  }, [authSession])
-
   const connections = data?.connections || []
   const connById = Object.fromEntries(connections.map((c: any) => [c.id, c]))
   const syncResults = data?.synced || []
@@ -1137,8 +947,6 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
     installed.push({ ...conn, enabled: conn.enabled !== false, custom: true, category: conn.category || 'Custom' })
   }
   const rows = sortServers(installed.map((app) => ({ app, state: serverState(app, gatewayHealthById[app.id]) })))
-  const count = (state: ServerState) => rows.filter((r) => r.state === state).length
-  const live = count('live')
   const tools = gateway?.totalTools
   const failingFor = (id: string) => {
     const s = sources?.sources.find((x) => x.source === `mcp:${id}`)
@@ -1150,38 +958,52 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
     accounts: Object.keys(accountIssues).filter((k) => accountIssues[k]),
   })
   const checking = !gateway || sources === undefined
-  // The MCP section's head carries the server counts; this only says what it cannot.
-  const quiet = !gateway ? 'Checking servers…' : mcpOn ? '' : 'MCP is off'
 
-  // Each section of the list, in order, with a small label row above it.
-  let lastGroup = ''
-  const serverList = rows.map(({ app, state }) => {
-    const group = SERVER_STATES[state].group
-    const label = group !== lastGroup ? <div className="conn-list-label" key={`label-${group}`}>{group} · {count(state)}</div> : null
-    lastGroup = group
-    return (
-      <React.Fragment key={app.id}>
-        {label}
-        <ServerRow
-          app={app}
-          state={state}
-          health={gatewayHealthById[app.id]}
-          failingFor={failingFor(app.id)}
-          mcpOn={mcpOn}
-          gatewayLoading={gatewayLoading}
-          busy={busyAdd === app.id || busyConn === app.id}
-          expanded={expanded === app.id}
-          busyAuth={busyAuth && authSession?.id === app.id}
-          onToggleExpand={() => setExpanded(expanded === app.id ? null : app.id)}
-          onToggle={toggleConnection}
-          onRemove={removeConnection}
-          onAuthenticate={(id) => startAuth(id)}
-          onDeauth={deauth}
-          onAuthError={onAuthError}
-        />
-      </React.Fragment>
-    )
-  })
+  // One search over every section. Each keeps its rows mounted while they are filtered
+  // out, so an open row or a half-filled form is still there when the search is cleared.
+  const q = query.trim()
+  const shownRows = rows.filter(({ app }) => matches(q, appFields(app, displayName(app.name, app.id))))
+  const shownBuiltins = mcpOn ? builtins.filter((s) => builtinMatches(q, s)) : []
+  const showsAccount = (key: string) => accountMatches(q, key)
+  // WHOOP and Strava draw nothing until their status loads.
+  const accountLoaded = (key: string) => !['WHOOP', 'Strava'].includes(key) || key in accountIssues
+  const hits = {
+    sources: sourceMatches(q, sources ?? null, isMcpSource).length,
+    servers: shownRows.length + shownBuiltins.length,
+    accounts: ACCOUNTS.filter((a) => a.key !== 'Google Calendar' && accountLoaded(a.key) && showsAccount(a.key)).length,
+    data: dataMatches(q, dataConns).length,
+    claude: claudeToolMatches(q, claudeServers).length,
+    catalog: available.filter((a) => matches(q, appFields(a, a.name, true))).length,
+  }
+  const found = Object.values(hits).reduce((n, x) => n + x, 0)
+  const stillLoading = !gateway || sources === undefined || !dataConns || !claudeServers
+  const hiddenBy = (n: number) => !!q && !n
+
+  function addAsCustom() {
+    setSeed(customFrom(q))
+    setQuery('')
+  }
+
+  const serverList = rows.map(({ app, state }) => (
+    <div key={app.id} hidden={!shownRows.some((r) => r.app === app)}>
+      <ServerRow
+        app={app}
+        state={state}
+        health={gatewayHealthById[app.id]}
+        failingFor={failingFor(app.id)}
+        gatewayLoading={gatewayLoading}
+        busy={busyAdd === app.id || busyConn === app.id}
+        expanded={expanded === app.id}
+        onToggleExpand={() => setExpanded(expanded === app.id ? null : app.id)}
+        onToggle={toggleConnection}
+        onOnDemand={changeOnDemand}
+        onRemove={removeConnection}
+        onAuthenticate={(a) => setSignIn({ id: a.id, name: displayName(a.name, a.id), again: state === 'live' })}
+        onDeauth={deauth}
+        onAuthError={onAuthError}
+      />
+    </div>
+  ))
 
   async function switchMode(mode: string) {
     setBusyMode(true)
@@ -1198,42 +1020,18 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
     }
   }
 
-  // Kick off (or restart) a gateway OAuth flow. With no creds we try automatic
-  // registration; a 'needs-client-credentials' reply opens the manual form.
-  async function startAuth(id: string, clientId?: string, clientSecret?: string) {
-    setBusyAuth(true)
+  async function deauth(app: any) {
+    if (!window.confirm(`Sign out of ${displayName(app.name, app.id)}? Your agents can't use it until you sign in again.`)) return
+    setBusyConn(app.id)
     setError(null)
     try {
-      const r = await startGatewayOAuth(id, clientId ? { clientId, clientSecret } : {})
-      if (r.ok) {
-        setAuthSession({ id, authUrl: r.authUrl, redirectHost: r.redirectHost, redirectPort: r.redirectPort })
-        window.open(r.authUrl, '_blank', 'noopener,noreferrer')
-      } else if (r.code === 'needs-client-credentials') {
-        setAuthSession({ id, needsCreds: true, message: r.message, redirectUri: r.redirectUri })
-      } else {
-        setError(r.message || 'Could not start sign-in')
-      }
-    } catch (e: any) {
-      if (e instanceof AuthError) onAuthError?.()
-      else setError(e.message || String(e))
-    } finally {
-      setBusyAuth(false)
-    }
-  }
-
-  async function deauth(id: string) {
-    if (!window.confirm(`Sign ${id} out of the gateway? Models lose access until you sign in again.`)) return
-    setBusyAuth(true)
-    setError(null)
-    try {
-      setData(await resetGatewayOAuth(id))
-      if (authSession?.id === id) setAuthSession(null)
+      setData(await resetGatewayOAuth(app.id))
       loadGateway(true)
     } catch (e: any) {
       if (e instanceof AuthError) onAuthError?.()
       else setError(e.message || String(e))
     } finally {
-      setBusyAuth(false)
+      setBusyConn(null)
     }
   }
 
@@ -1246,7 +1044,11 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
       setCatalog(await getMcpCatalog())
       setCatalogOpen(null)
       setExpanded(app.id)
+      // Found by what it is for ("design"), it would be hidden the moment it is a server.
+      if (!matches(query, appFields(app, app.name))) setQuery('')
       loadGateway(true)
+      // The next thing it needs, so it does not have to be found in the list above.
+      if (app.auth === 'oauth') setSignIn({ id: app.id, name: app.name, again: false })
     } catch (e: any) {
       if (e instanceof AuthError) onAuthError?.()
       else setError(e.message || String(e))
@@ -1288,8 +1090,17 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
     }
   }
 
+  async function changeOnDemand(app: any, onDemand: boolean) {
+    setBusyConn(app.id)
+    setError(null)
+    try { setData(await setMcpOnDemand(app.id, onDemand)) } catch (e: any) {
+      if (e instanceof AuthError) onAuthError?.()
+      else setError(e.message || String(e))
+    } finally { setBusyConn(null) }
+  }
+
   async function removeConnection(app: any) {
-    if (!window.confirm(`Remove ${app.name} from MCP?`)) return
+    if (!window.confirm(`Remove ${displayName(app.name, app.id)}? Your agents lose it, and its settings here are deleted.`)) return
     setBusyConn(app.id)
     setError(null)
     try {
@@ -1308,14 +1119,6 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
     }
   }
 
-  async function runRelay(callbackUrl: string) {
-    setRelaying(true)
-    setError(null)
-    try { setData(await relayMcpCallback(callbackUrl)) }
-    catch (e: any) { if (e instanceof AuthError) onAuthError?.(); else setError(e.message || String(e)) }
-    finally { setRelaying(false) }
-  }
-
   // Re-push the current MCP config to every provider (re-applies the gateway entry
   // when on, re-strips it when off).
   async function runSync() {
@@ -1329,13 +1132,16 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
     finally { setBusy(null) }
   }
 
+  const closeSignIn = useCallback(() => setSignIn(null), [])
+  const signedIn = useCallback(() => loadGateway(true), [loadGateway])
+
   return (
     <div className="view connections-view">
       <div className="settings-shell connections-shell">
         <header className="settings-top connections-top">
           <div>
             <h1>Connections</h1>
-            <p>The apps and data your agents can reach. Anything that needs you comes first.</p>
+            <p>The apps and data your agents can reach.</p>
           </div>
           <div className="settings-actions">
             <button className="icon-btn small" onClick={reloadAll} title="Check everything again" aria-label="Refresh connections">
@@ -1344,99 +1150,118 @@ export default function McpSettingsView({ onAuthError }: McpSettingsViewProps) {
           </div>
         </header>
 
+        {(loading || data) && <ConnectionSearch value={query} onChange={setQuery} />}
         {loading && !data ? (
-          <div className="spinner">Loading...</div>
+          <p className="conn-loading" role="status">Loading your connections…</p>
+        ) : !data ? (
+          // Nothing below can be told truthfully without the settings: MCP would read as off.
+          <div className="conn-none" role="alert">
+            <p>Totem couldn’t load your connections.</p>
+            {error && <p className="conn-none-why">{error}</p>}
+            <button className="btn" onClick={reloadAll}>Try again</button>
+          </div>
         ) : (
           <>
-            <AttentionSummary items={attention} quiet={quiet} checking={checking} />
+            <p className="conn-found" role="status" hidden={!q || !found}>
+              {q && found ? `${found} match${found === 1 ? '' : 'es'}${stillLoading ? ', still checking the rest…' : ''}` : ''}
+            </p>
+            {q && !found && (
+              <div className="conn-none" role="status">
+                {stillLoading ? <p>Still checking your connections…</p> : (
+                  <>
+                    <p className="conn-none-query">Nothing matches “{q}”.</p>
+                    <button className="btn" onClick={addAsCustom}>Add it as a custom server</button>
+                  </>
+                )}
+              </div>
+            )}
 
-            {syncResults.length ? (
+            {!q && <AttentionSummary items={attention} checking={checking} />}
+
+            {!q && syncResults.length ? (
               <div className="mcp-sync-strip">{syncResults.map((r: any, i: number) => <SyncResult key={`${r.provider}-${i}`} result={r} />)}</div>
             ) : null}
 
-            <ActionPanel
-              result={data?.actionResult}
-              onDismiss={() => setData((c: any) => c ? { ...c, actionResult: null } : c)}
-              onRefresh={load}
-              onRelay={runRelay}
-              relaying={relaying}
-            />
+            {signIn && (
+              <ConnectionSignIn
+                key={signIn.id}
+                id={signIn.id}
+                name={signIn.name}
+                again={signIn.again}
+                gateway={gatewayLoading ? null : gateway}
+                mcpOff={!mcpOn}
+                onSignedIn={signedIn}
+                onClose={closeSignIn}
+                onAuthError={onAuthError}
+              />
+            )}
 
-            <GatewayAuthPanel
-              session={authSession}
-              busy={busyAuth}
-              onCreds={startAuth}
-              onCancel={() => setAuthSession(null)}
-            />
+            <SourceHealthPanel reloadKey={sourcesKey} onAuthError={onAuthError} exclude={isMcpSource} onLoad={setSources} query={q} />
 
-            <SourceHealthPanel reloadKey={sourcesKey} onAuthError={onAuthError} exclude={isMcpSource} onLoad={setSources} />
-
-            <section className="conn-section" id="conn-mcp">
+            <section className="conn-section" id="conn-mcp" hidden={hiddenBy(hits.servers)}>
               <div className="conn-section-head">
                 <h2>MCP servers</h2>
-                <span className="conn-section-meta">
-                  {mcpOn ? `${live} live${tools != null ? ` · ${tools} tools` : ''}` : 'Off'}
-                </span>
-                <div className="conn-section-actions">
-                  <button className="icon-btn small" disabled={gatewayLoading} onClick={() => loadGateway(true)} title="Check every server again" aria-label="Check servers again">
-                    <Hi icon={ArrowPathIcon} size={14} className={gatewayLoading ? 'spin' : ''} />
-                  </button>
-                  <button className="btn compact" disabled={busy === 'sync' || !installed.length} onClick={runSync} title="Write the gateway into every agent's MCP config again">
-                    {busy === 'sync' ? 'Syncing…' : 'Re-sync'}
-                  </button>
-                  <span className="server-switch-label" aria-hidden="true">{mcpOn ? 'On' : 'Off'}</span>
-                  <button
-                    className={`provider-switch ${mcpOn ? 'on' : ''}`}
-                    disabled={busyMode}
-                    onClick={() => switchMode(mcpOn ? 'off' : 'gateway')}
-                    title={mcpOn ? 'Turn MCP off for every agent' : 'Turn MCP on for every agent'}
-                    role="switch"
-                    aria-label="MCP for every agent"
-                    aria-checked={mcpOn}
-                  >
-                    <span />
-                  </button>
-                </div>
+                {!q && (
+                  <>
+                    <span className="conn-section-meta">
+                      {mcpOn ? [installed.length ? `${installed.length} server${installed.length === 1 ? '' : 's'}` : '', tools != null ? `${tools} tools` : ''].filter(Boolean).join(' · ') : 'Off'}
+                    </span>
+                    <div className="conn-section-actions">
+                      <button className="icon-btn small" disabled={gatewayLoading} onClick={() => loadGateway(true)} title="Check every server again" aria-label="Check servers again">
+                        <Hi icon={ArrowPathIcon} size={14} className={gatewayLoading ? 'spin' : ''} />
+                      </button>
+                      <button className="btn compact" disabled={busy === 'sync' || !installed.length} onClick={runSync} title="Send this list to every agent again">
+                        {busy === 'sync' ? 'Syncing…' : 'Re-sync'}
+                      </button>
+                      <button
+                        className={`provider-switch ${mcpOn ? 'on' : ''}`}
+                        disabled={busyMode}
+                        onClick={() => switchMode(mcpOn ? 'off' : 'gateway')}
+                        title={mcpOn ? 'Turn MCP off for every agent' : 'Turn MCP on for every agent'}
+                        role="switch"
+                        aria-label="MCP for every agent"
+                        aria-checked={mcpOn}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
-              <p className="conn-section-note">
-                {mcpOn
-                  ? 'Every agent reaches these through one gateway, so each server is added and signed in to once, here.'
-                  : 'MCP is off, so no agent can reach these servers. Switch it on to serve them all through one gateway.'}
-              </p>
-              {gateway && gateway.ok === false && <div className="error settings-error">{gateway.error || 'The gateway did not answer its status check.'}</div>}
+              {!mcpOn && <p className="conn-section-note">MCP is off, so no agent can reach these servers.</p>}
+              {!q && gateway && gateway.ok === false && <div className="error settings-error">{gateway.error || 'Totem could not check these servers.'}</div>}
               <div className={`conn-list ${mcpOn ? '' : 'muted'}`}>
                 {serverList}
-                {!installed.length && <p className="app-row-hint conn-list-empty">No servers yet. Add one from the catalog below.</p>}
-                {mcpOn && builtins.length > 0 && <div className="conn-list-label">Built in</div>}
-                {mcpOn && <BuiltinFold servers={builtins} />}
+                {!installed.length && !q && <p className="app-row-hint conn-list-empty">No servers yet. Add one from the catalog below.</p>}
+                {mcpOn && <div hidden={!shownBuiltins.length}><BuiltinFold servers={builtins} query={q} /></div>}
               </div>
             </section>
 
-            <section className="conn-section" id="conn-accounts">
+            <section className="conn-section" id="conn-accounts" hidden={hiddenBy(hits.accounts)}>
               <div className="conn-section-head">
                 <h2>Accounts</h2>
-                <span className="conn-section-meta">Served by Totem itself, not through MCP</span>
               </div>
               <div className="conn-list">
-                <GmailConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} />
-                <DriveConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} />
-                <WhoopConnectionRow onProblem={reportAccount} reloadKey={sourcesKey} />
-                <StravaConnectionRow onProblem={reportAccount} reloadKey={sourcesKey} />
-                <HomeAssistantConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} />
+                <div hidden={!showsAccount('Gmail')}><GmailConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} /></div>
+                <div hidden={!showsAccount('Google Drive')}><DriveConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} /></div>
+                <div hidden={!accountLoaded('WHOOP') || !showsAccount('WHOOP')}><WhoopConnectionRow onProblem={reportAccount} reloadKey={sourcesKey} /></div>
+                <div hidden={!accountLoaded('Strava') || !showsAccount('Strava')}><StravaConnectionRow onProblem={reportAccount} reloadKey={sourcesKey} /></div>
+                <div hidden={!showsAccount('Money')}><FinanceConnection onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} /></div>
+                <div hidden={!showsAccount('Home Assistant')}><HomeAssistantConnectionRow onAuthError={onAuthError} onProblem={reportAccount} reloadKey={sourcesKey} /></div>
               </div>
             </section>
 
-            <DataConnectionsPanel onAuthError={onAuthError} />
+            <DataConnectionsPanel onAuthError={onAuthError} query={q} onLoad={setDataConns} />
 
-            <ClaudeToolsPanel onAuthError={onAuthError} />
+            <ClaudeToolsPanel onAuthError={onAuthError} query={q} onLoad={setClaudeServers} />
 
-            <section className="conn-section" id="conn-add">
+            <section className="conn-section" id="conn-add" hidden={hiddenBy(hits.catalog)}>
               <div className="conn-section-head">
                 <h2>Add a connection</h2>
               </div>
               <div className="conn-list">
-                <CatalogFold apps={available} busyAdd={busyAdd} expanded={catalogOpen} onExpand={(id) => setCatalogOpen(catalogOpen === id ? null : id)} onAdd={addConnection} />
-                <CustomConnectionForm busy={busyAdd === 'custom'} onAdd={addCustom} />
+                <CatalogFold apps={available} query={q} busyAdd={busyAdd} expanded={catalogOpen} onExpand={(id) => setCatalogOpen(catalogOpen === id ? null : id)} onAdd={addConnection} />
+                <div hidden={!!q}><CustomConnectionForm busy={busyAdd === 'custom'} seed={seed} onAdd={addCustom} /></div>
               </div>
             </section>
           </>

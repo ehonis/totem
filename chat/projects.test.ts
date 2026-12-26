@@ -1,14 +1,14 @@
 // node --test chat/projects.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { createProjectStore, MEMORY_MAX, memoryEntries, moveMemoryEntries, projectModelDefault } from './projects.ts'
+import { createProjectStore, memoryEntries, moveMemoryEntries, projectModelDefault } from './projects.ts'
 import { newChatChoice, settingsFromSpec, turnModelFields } from './route.ts'
 import { createThreadStore } from './store.ts'
 import { projectBlock } from './turn.ts'
-import { memoryFileStats, memorySummary, outsideDir, MEMORY_HEAD_CHARS } from './memory-ref.ts'
+import { memoryFileStats, memoryRef, memorySummary, outsideDir, MEMORY_HEAD_CHARS } from './memory-ref.ts'
 
 const tmp = () => mkdtemp(join(tmpdir(), 'totem-projects-'))
 
@@ -66,13 +66,43 @@ test('concurrent additions to one project all land', async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-test('memory is capped and a missing project refuses writes', async () => {
+test('a long memory is kept whole, and a missing project refuses writes', async () => {
   const dir = await tmp()
   const store = createProjectStore({ dir })
   const p = await store.create({ name: 'Mem' })
-  await store.writeMemory(p.id, 'x'.repeat(MEMORY_MAX + 10))
-  assert.equal((await store.readMemory(p.id)).length, MEMORY_MAX)
+  const long = `${'- a note\n'.repeat(6_000)}- the last one`
+  await store.writeMemory(p.id, long)
+  assert.equal(await store.readMemory(p.id), long)
   await assert.rejects(store.writeMemory('nope', 'hi'), /not found/)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a project or memory that cannot be read is never taken for an empty one', async () => {
+  const dir = await tmp()
+  const store = createProjectStore({ dir })
+  const good = await store.create({ name: 'Good', image: 'cccccccccc' })
+  const bad = await store.create({ name: 'Bad' })
+  await writeFile(join(dir, 'a-stray-file'), 'not a project')
+  assert.deepEqual([...(await store.fileIds())], ['cccccccccc'])
+  // Folders where the files were: a read that fails for a reason other than "missing", whoever runs this.
+  await rm(store.memoryPath(good.id))
+  await mkdir(store.memoryPath(good.id))
+  await assert.rejects(store.readMemory(good.id), { code: 'PROJECT_UNREADABLE' })
+  // Nor is an agent told the memory is empty, which would invite it to start the file afresh.
+  const told = memoryRef('Memory', await memoryFileStats(store.memoryPath(good.id)), 'x')
+  assert.match(told, /could not be read/)
+  assert.match(told, /Do not write to it/)
+  assert.doesNotMatch(told, /empty/)
+  await writeFile(join(dir, bad.id, 'project.json'), '{"name": "Bad", "files": [')
+  assert.deepEqual((await store.listAll()).map((p) => p.id), [good.id])
+  await assert.rejects(store.fileIds(), { code: 'PROJECT_UNREADABLE' })
+  await assert.rejects(store.patch(bad.id, { name: 'New' }), { code: 'PROJECT_UNREADABLE' })
+  assert.equal(await readFile(join(dir, bad.id, 'project.json'), 'utf8'), '{"name": "Bad", "files": [')
+  // JSON that parses but is not a project's shape is damage too.
+  for (const damage of ['{"name": "Bad", "files": {"0": {"id": "cccccccccc"}}}', '[{"files": [{"id": "cccccccccc"}]}]']) {
+    await writeFile(join(dir, bad.id, 'project.json'), damage)
+    await assert.rejects(store.fileIds(), { code: 'PROJECT_UNREADABLE' })
+  }
   await rm(dir, { recursive: true, force: true })
 })
 
@@ -319,7 +349,7 @@ test('a chat starts on its folder\'s model, else its project\'s, else none (Sett
     const store = createProjectStore({ dir })
     const opus = { modelId: 'claude-opus-5-5', effort: 'high' }
     const work = await store.create({ name: 'Work', provider: 'claude', modelSettings: opus })
-    // A folder made with no model of its own (threads__create makes them so) follows the project.
+    // A folder made with no model of its own (chats__create makes them so) follows the project.
     const inherits = await store.create({ name: 'Client A', parentId: work.id })
     const own = await store.create({ name: 'Own', parentId: work.id, provider: 'codex', modelSettings: { modelId: 'gpt-6.1-sol' } })
     const bare = await store.create({ name: 'Bare' })

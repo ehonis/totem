@@ -70,10 +70,10 @@ function unreachable(reason, machines = [], answered = false, expired = []) {
  * server: the bridge's own small one (bridge.ts) and an agent's gateway process, whose
  * tasks tools link threads too. `gateway()` answers it connected; `ns` is its separator.
  */
-export function gatewayT3Call(gateway, ns) {
+export function gatewayT3Call(gateway, ns, source?: 'Speaker' | 'Tasks' | 'Automation') {
   // `deadline` (epoch ms) covers connecting and the call: past it the call is never sent,
   // and the gateway aborts it at whatever is left.
-  return async (tool, args, opts?: { deadline?: number }) => {
+  return async (tool, args, opts?: { deadline?: number; source?: 'Tasks' | 'Automation' }) => {
     let connected;
     try { connected = await gateway(); } catch (error) {
       throw error?.code === 'T3_LOOKUP_UNAVAILABLE' ? error : t3LookupUnavailable(error?.message);
@@ -87,7 +87,7 @@ export function gatewayT3Call(gateway, ns) {
       if (health?.timedOut) throw unreachable(health.error || 'connect timed out', ['the machine T3 Code runs on']);
       throw t3LookupUnavailable(health ? (health.error || (health.needsAuth ? 'needs sign-in' : 'no such tool')) : 'no t3code connection');
     }
-    return connected.callTool(name, args, left > 0 ? { timeoutMs: left } : undefined);
+    return connected.callTool(name, args, left > 0 ? { timeoutMs: left } : undefined, opts?.source ?? source);
   };
 }
 
@@ -278,7 +278,9 @@ export function createT3ThreadFinder({
    * Threads to link, for the picker: titles containing `query` (every thread when it is
    * empty) on this machine and each linked one, newest first, at most `limit`. A machine that
    * cannot be asked is named in `unreachable` rather than failing the rest; delegated
-   * sub-agent threads are left out. `{ threads, unreachable }`.
+   * sub-agent threads are left out. `{ threads, unreachable, capped, cutoff }`: `capped`
+   * when a machine's list or the merged one hit its cap, and `cutoff` the newest time
+   * before which a thread may have been cut (null when nothing was).
    */
   async function listThreads(query = '', { activeOnly = false, timeoutMs = LIST_TIMEOUT_MS } = {}) {
     if (typeof call !== 'function') throw t3LookupUnavailable();
@@ -286,6 +288,12 @@ export function createT3ThreadFinder({
     const askBeforeDeadline = (tool, args) => within(call(tool, args, { deadline }), Math.max(0, deadline - Date.now()), () => new Error('timed out'));
     const titleContains = typeof query === 'string' ? query.trim().slice(0, 200) : '';
     const unreachable = [];
+    // Each cut leaves out threads older than the oldest one it kept.
+    const cuts = [];
+    const oldestOf = (list) => list.reduce((min, t) => {
+      const at = typeof t?.updatedAt === 'string' ? t.updatedAt : '';
+      return at && (!min || at < min) ? at : min;
+    }, '');
     let truncated = false;
     const listOn = async (environmentId, label) => {
       let result;
@@ -306,6 +314,7 @@ export function createT3ThreadFinder({
       }
       const body = result?.isError ? null : resultJson(result);
       if (!body || !Array.isArray(body.threads)) { unreachable.push(label); return []; }
+      if (body.threads.length >= LIST_PER_MACHINE) cuts.push(oldestOf(body.threads));
       if (body.nextCursor != null || body.total > body.threads.length) truncated = true;
       return body.threads.flatMap((thread) => {
         if (typeof thread?.threadId !== 'string' || (thread.parentThreadId && thread.relationshipToParent !== 'fork')) return [];
@@ -350,7 +359,7 @@ export function createT3ThreadFinder({
     const named = new Map(others.map((link) => [link.environmentId, link.label]));
     const seen = new Set();
     const remote = elsewhere.flat();
-    const threads = [...remote, ...here.map((thread) => ({ ...thread, machine: named.get(thread.environmentId) ?? thread.machine }))]
+    const merged = [...remote, ...here.map((thread) => ({ ...thread, machine: named.get(thread.environmentId) ?? thread.machine }))]
       .filter((thread) => {
         // Without a link, an id alone can't distinguish two machines' own threads.
         if (!thread.environmentId && remote.some((r) => r.threadId === thread.threadId && r.title === thread.title)) return false;
@@ -359,9 +368,12 @@ export function createT3ThreadFinder({
         seen.add(key);
         return true;
       })
-      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
-      .slice(0, activeOnly ? Infinity : LIST_LIMIT);
-    return { threads, unreachable, ...(activeOnly && truncated ? { truncated: true } : {}) };
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+    const threads = activeOnly ? merged : merged.slice(0, LIST_LIMIT);
+    if (merged.length > threads.length) cuts.push(oldestOf(threads));
+    // A cut with no readable time could have dropped anything: the latest possible.
+    const cutoff = cuts.length ? (cuts.some((c) => !c) ? new Date(8.64e15).toISOString() : cuts.sort().at(-1)) : null;
+    return { threads, unreachable, capped: cuts.length > 0, cutoff, ...(activeOnly && truncated ? { truncated: true } : {}) };
   }
 
   return { find, titleOf, complete, listThreads };

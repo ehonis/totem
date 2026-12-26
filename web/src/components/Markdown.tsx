@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useEffect, useLayoutEffect } from 'react'
+import React, { useMemo, useRef, useLayoutEffect } from 'react'
 import { Lexer, Marked } from 'marked'
 import { markedHighlight } from 'marked-highlight'
 import hljs from './highlight'
 import DOMPurify from 'dompurify'
+import { decorateCode, decorateFileLinks, decorateTables } from './mdChrome'
 import 'highlight.js/styles/github-dark.css'
 
 // A private Marked instance, so nothing else that imports `marked` inherits the
@@ -93,32 +94,12 @@ function layoutImages(root: HTMLElement) {
   })
 }
 
-/** Code blocks get a language label and a Copy button; image-only paragraphs become galleries. */
+/** Code blocks and tables get their bars, file links their chips (mdChrome.ts); image-only paragraphs become galleries. */
 function decorate(root: HTMLElement) {
   layoutImages(root)
-  root.querySelectorAll('pre').forEach((pre) => {
-    if (pre.parentElement?.classList.contains('md-code')) return
-    const code = pre.querySelector('code')
-    const lang = (code?.className.match(/language-([\w+-]+)/)?.[1] || '').replace('plaintext', '')
-    const wrap = document.createElement('div')
-    wrap.className = 'md-code'
-    const head = document.createElement('div')
-    head.className = 'md-code-head'
-    const label = document.createElement('span')
-    label.textContent = lang || 'text'
-    const btn = document.createElement('button')
-    btn.className = 'copy-btn'
-    btn.type = 'button'
-    btn.textContent = 'Copy'
-    btn.onclick = () => {
-      navigator.clipboard?.writeText(code?.innerText || pre.innerText)
-      btn.textContent = 'Copied'
-      setTimeout(() => (btn.textContent = 'Copy'), 1200)
-    }
-    head.append(label, btn)
-    pre.replaceWith(wrap)
-    wrap.append(head, pre)
-  })
+  decorateCode(root)
+  decorateTables(root)
+  decorateFileLinks(root)
 }
 
 interface MarkdownProps {
@@ -126,12 +107,13 @@ interface MarkdownProps {
   className?: string
 }
 
-/** Markdown with a language label and copy button on each code block. */
+/** Markdown, with what mdChrome.ts adds to its code blocks, tables and file links. */
 export default React.memo(function Markdown({ text, className = '' }: MarkdownProps) {
   const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => render(text || ''), [text])
 
-  useEffect(() => {
+  // Before the layout effects above it: ChatView measures rows there to hold the view as older messages land.
+  useLayoutEffect(() => {
     if (ref.current) decorate(ref.current)
   }, [html])
 
@@ -150,7 +132,7 @@ export default React.memo(function Markdown({ text, className = '' }: MarkdownPr
 // unless the reply defines link references (`[x]: url`, read back into earlier
 // blocks) or carries raw HTML (whose tags can span blocks); either sends the reply
 // to a full render. What is drawn is exactly what `Markdown` draws for the same
-// text (chat/markdownStream.test.tsx checks every prefix, edits included), so
+// text (chat/markdownStream*.test.tsx checks every prefix, edits included), so
 // nothing moves when the reply ends and the finished `Markdown` takes over.
 
 type Block = { key: string; nodes: Node[] }

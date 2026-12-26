@@ -8,9 +8,10 @@
 //
 // Layout: one JSON file, { "<id>": { "icon": "database" } | { "image": "<upload id>" } }.
 // Only the owner writes it, from the dashboard; it carries nothing secret.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { THREAD_ICONS } from '../chat/thread-icons.ts'
+import { readJsonMap } from '../chat/uploads.ts'
 
 export const validConnectionId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
 const validUploadId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id)
@@ -28,14 +29,12 @@ export function createConnectionIconStore({ file }: { file?: string } = {}) {
   let queue: Promise<unknown> = Promise.resolve()
 
   async function all() {
-    let raw = {}
-    try { raw = JSON.parse(await readFile(file, 'utf8')) } catch {}
+    // Only a missing file is no icons: a set() would save over one it could not read.
+    const raw = await readJsonMap(file)
     const out: Record<string, { image?: string; icon?: string }> = {}
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      for (const [id, choice] of Object.entries(raw)) {
-        const clean = validConnectionId(id) ? cleanChoice(choice) : null
-        if (clean) out[id] = clean
-      }
+    for (const [id, choice] of Object.entries(raw)) {
+      const clean = validConnectionId(id) ? cleanChoice(choice) : null
+      if (clean) out[id] = clean
     }
     return out
   }

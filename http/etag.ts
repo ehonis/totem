@@ -17,15 +17,14 @@ const gzipAsync = promisify(gzip)
 // none streams, changes on every poll (usage meters, /api/jobs' generatedAt),
 // reports a run, or carries a secret, a token or an account's settings. A
 // route joins this list only if all of that stays true: the phone writes these
-// bodies to disk. The inbox (staged emails and messages) and the journal
-// (transcripts) stay off it for that reason, as does anything a search typed.
+// bodies to disk. The inbox (staged emails and messages) stays
+// off it for that reason, as does anything a search typed.
 // The chat projects list is the summaries (names, icons, folders, instructions,
 // counts, a picture's link, which has no expiry); one project, with its memory and
 // file list, is not.
 const ETAG_PATHS = new Set([
   '/api/todos', '/api/todos/board', '/api/todos/projects', '/api/todos/completed',
   '/api/todos/venture-tags', '/api/todos/preferences',
-  '/api/goals', '/api/goals/options', '/api/goals/review',
   '/api/lists',
   '/api/habits',
   '/api/calendar',
@@ -35,11 +34,11 @@ const ETAG_PATHS = new Set([
   '/api/threads',
   '/api/chat/projects',
 ])
-// One record by id: /api/todos/<id>, /api/goals/<id>, /api/lists/<id>. Not
-// /api/goals/search, whose query would land on disk, nor /api/todos/sheet, a feed
+// One record by id: /api/todos/<id>, /api/lists/<id>. Not
+// /api/todos/sheet, a feed
 // read from a sheet someone else edits, nor /api/todos/issue-states, which is live
 // GitHub state and changes without any write here.
-const ETAG_RECORD = /^\/api\/(todos|goals|lists)\/(?!(?:search|sheet|issue-states)$)[^/]+$/
+const ETAG_RECORD = /^\/api\/(todos|lists)\/(?!(?:search|sheet|issue-states)$)[^/]+$/
 // One chat (its latest window, or an older page): the phone draws it from disk
 // before the bridge answers. /api/threads already put every message on disk.
 const ETAG_THREAD = /^\/api\/threads\/[A-Za-z0-9_-]{1,128}$/

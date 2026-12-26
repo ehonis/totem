@@ -7,7 +7,6 @@
 // puts it in its text.
 import React, { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import Animated, { LinearTransition } from 'react-native-reanimated'
 import { Image } from 'expo-image'
 import type { ToolPart } from '../../lib/chat/types'
 import { T } from '../../ui/Text'
@@ -106,6 +105,9 @@ function ToolCard({ tool, onOpenImage }: { tool: ToolPart; onOpenImage?: (source
   )
 }
 
+// No layout animation here: the steps shared a reply with rows that move at once (an approval
+// card, the text under it), so an animated height left them drawn over each other, and one
+// cut short by the next event stayed that way until the reply was laid out again.
 export default function WorkLog({ items, live, onOpenImage }: { items: WorkItem[]; live: boolean; onOpenImage?: (source: ReturnType<typeof imageSource>) => void }) {
   const [open, setOpen] = useState(false)
   const tools = items.flatMap((i) => (i.kind === 'tools' ? i.tools : []))
@@ -114,7 +116,7 @@ export default function WorkLog({ items, live, onOpenImage }: { items: WorkItem[
   const ms = workElapsed(tools)
   const last = tools[tools.length - 1]
   return (
-    <Animated.View layout={LinearTransition.duration(160)}>
+    <View>
       <Press onPress={() => { tap(); setOpen((o) => !o) }} style={st.head} accessibilityRole="button" accessibilityState={{ expanded: open }}>
         {sources.length ? <SourceStack sources={sources} />
           : running ? <Spark size={15} />
@@ -131,7 +133,7 @@ export default function WorkLog({ items, live, onOpenImage }: { items: WorkItem[
             : i.tools.map((t) => <ToolCard key={t.id} tool={t} onOpenImage={onOpenImage} />))}
         </View>
       ) : null}
-    </Animated.View>
+    </View>
   )
 }
 

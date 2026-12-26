@@ -1,0 +1,32 @@
+name: This job passed
+description: The last step of a CI job, so a push to main can skip it for the same files (the `tested` job in ci.yml).
+inputs:
+  job:
+    description: The job's name in ci.yml.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        JOB: ${{ inputs.job }}
+      run: |
+        cd "$GITHUB_WORKSPACE"
+        files=$(git rev-parse 'HEAD^{tree}')
+        # The app's checks read only these, so a merge that leaves them alone skips them too.
+        if [ "$JOB" = mobile ]; then
+          files="$(git rev-parse HEAD:mobile)-$(git rev-parse HEAD:web/build-version.ts)-$(git rev-parse HEAD:.github/workflows/ci.yml)"
+        fi
+        # What the dashboard's build reads: web/ and these two files outside it.
+        if [ "$JOB" = build ]; then
+          files="$(git rev-parse HEAD:web)-$(git rev-parse HEAD:http/static.ts)-$(git rev-parse HEAD:package.json)-$(git rev-parse HEAD:tsconfig.json)-$(git rev-parse HEAD:.github/workflows/ci.yml)"
+        fi
+        echo "PASSED=tested-$JOB-$files" >> "$GITHUB_ENV"
+        echo "$GITHUB_SHA" > "$RUNNER_TEMP/passed"
+    - uses: actions/upload-artifact@v4
+      continue-on-error: true
+      with:
+        name: ${{ env.PASSED }}
+        path: ${{ runner.temp }}/passed
+        retention-days: 30
+        overwrite: true

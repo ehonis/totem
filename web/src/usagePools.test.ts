@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fableMeter, mainMeters, type UsageAccount } from './usagePools'
+import { fableMeter, mainMeters, stateLabel, type UsageAccount } from './usagePools'
 
 const claude = (meters: UsageAccount['meters']): UsageAccount => ({ id: 'claude:a', backend: 'claude', label: 'a', meters })
 
@@ -19,4 +19,11 @@ describe('fableMeter', () => {
     expect(fableMeter(claude([{ key: 'weekly_scoped:Opus', label: '7-day Opus', remainingPct: 40 }]))).toBeUndefined()
     expect(fableMeter({ ...claude([{ key: 'weekly_scoped:Fable', label: 'Fable', remainingPct: 5 }]), backend: 'codex' })).toBeUndefined()
   })
+})
+
+it('describes recent requests without hiding a limit or a stale reading', () => {
+  const account = { ...claude([]), servingRecently: true }
+  expect(stateLabel(account)).toBe('Used recently')
+  expect(stateLabel({ ...account, state: 'limited' })).toBe('Limited')
+  expect(stateLabel({ ...account, stale: true })).toBe('Stale')
 })

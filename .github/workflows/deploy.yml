@@ -363,7 +363,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          # As in ci.yml: the owner's runner has npm's cache on disk already.
+          cache: ${{ !github.event.repository.private && 'npm' || '' }}
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci --no-audit --no-fund
       # The install's identity is not in the repository (mobile/app.config.ts).

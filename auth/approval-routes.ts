@@ -7,7 +7,7 @@
 //   high      Words or work leave the owner's own data in his name, or code runs:
 //             with an approval code set, they need it.
 //   low       Changes that stay in the owner's own stores, which an agent could
-//             make directly anyway (tasks, goal metrics, a totem's instructions —
+//             make directly anyway (tasks, a totem's instructions —
 //             the bearer can PATCH /api/jobs). A signed-in session alone is
 //             enough; the bearer alone is still refused.
 //   per-item  Decided from the proposal once it is read (inboxApprovalRisk).
@@ -17,6 +17,10 @@
 // approval-code routes in auth/http.ts check the password themselves.
 
 export const APPROVAL_ROUTES = Object.freeze([
+  { method: 'POST', path: '/api/finance/settings', risk: 'low', what: 'configure the Money connection' },
+  { method: 'POST', path: '/api/finance/link', risk: 'low', what: 'start linking an institution' },
+  { method: 'POST', path: '/api/finance/finish', risk: 'low', what: 'finish linking an institution' },
+  { method: 'POST', path: '/api/finance/score', risk: 'low', what: 'record a credit score' },
   { method: 'POST', path: '/api/inbox/resolve', risk: 'per-item', what: 'accept, deny or save-as-draft an inbox proposal' },
   { method: 'POST', path: '/api/approvals/approve', risk: 'high', what: 'activate an MCP approval session (it can then accept commands)' },
   { method: 'POST', path: '/api/apple/send', risk: 'high', what: 'send an iMessage from the Messages tab' },
@@ -27,14 +31,15 @@ export const APPROVAL_ROUTES = Object.freeze([
   { method: 'POST', path: '/api/inbox/release', risk: 'low', what: 'show a proposal held after a denial, so it asks again' },
   // The run asking is an agent; the bearer alone must not let it answer itself.
   // Low, not high: it is the owner's own chat, answered with the chat open.
+  { method: 'POST', path: '/api/chat/secrets', risk: 'low', what: 'provide or decline private input for a live chat' },
   { method: 'POST', path: '/api/chat/approvals', risk: 'low', what: 'approve or decline a tool call a Claude chat run is waiting on' },
   // The owner's own hands on a chat's browser: the run that opened it is an
   // agent, and with the bearer alone it could click through what it handed him
   // (a sign-in, a captcha). The panel's socket (browser/socket.ts) asks the same.
   { method: 'POST', path: '/api/chat/browser/input', risk: 'low', what: "drive a chat's browser by hand (click, type, scroll)" },
-  // recs/http.ts decides as the owner (`via: 'dashboard'`): an agent must not
-  // accept its own recommendations or grade their outcomes with the bearer alone.
-  { method: 'POST', path: '/api/recs/:id/decision', pattern: /^\/api\/recs\/[^/]+\/(decision|outcome)$/, example: '/api/recs/no-such-rec/decision', risk: 'low', what: 'decide a recommendation or record its outcome' },
+  // An iPhone app from before #555 accepts a Weekly Wrapped suggestion here, which makes
+  // the task or note (http/retired.ts; delete with it). Same rule as Wrapped's own route.
+  { method: 'POST', path: '/api/recs/:id/decision', pattern: /^\/api\/recs\/[^/]+\/decision$/, example: '/api/recs/no-such-rec/decision', risk: 'low', what: 'accept or decline a Weekly Wrapped suggestion' },
   // away/http.ts: the owner's own edits to his trips and days off. An away day
   // holds back nudges, and agents only propose spans, so the bearer alone must not
   // write one. Accepting an agent's `away` proposal is /api/inbox/resolve, high risk.
@@ -69,6 +74,11 @@ export const APPROVAL_ROUTES = Object.freeze([
   { method: 'POST', path: '/api/hosts/pairings', risk: 'high', what: 'make a code that pairs another computer to run agents' },
   // Removing one only takes authority away, but an agent must not unpair his laptop.
   { method: 'DELETE', path: '/api/hosts/:id', pattern: /^\/api\/hosts\/[a-z0-9][a-z0-9-]{0,63}$/, example: '/api/hosts/no-such-computer', risk: 'low', what: 'remove a paired computer' },
+  // feed/extras/http.ts, feed/wrapped/http.ts (docs/feed.md → Extras, → Wrapped): a
+  // card saved to the notes repo or as a task, and an accepted Wrapped suggestion
+  // carried out, are the owner's taps. The bearer alone must not write them as his.
+  { method: 'POST', path: '/api/feed/cards/:id/save', pattern: /^\/api\/feed\/cards\/[^/]+\/(memory|task)$/, example: '/api/feed/cards/no-such-card/memory', risk: 'low', what: 'save a Feed card to memory or as a task' },
+  { method: 'POST', path: '/api/feed/wrapped/suggestions/:id/apply', pattern: /^\/api\/feed\/wrapped\/suggestions\/[^/]+\/(apply|decline)$/, example: '/api/feed/wrapped/suggestions/no-such-suggestion/apply', risk: 'low', what: 'accept or decline a Weekly Wrapped suggestion' },
   { method: 'POST', path: '/api/cliproxy/:spend', pattern: /^\/api\/cliproxy\/(grants\/claim|credits\/consume)$/, example: '/api/cliproxy/grants/claim', risk: 'high', what: 'spend a Claude reset grant or a Codex reset credit' },
 ])
 
@@ -97,7 +107,7 @@ export function approvalRouteFor(method, path) {
 // a kind this list has never heard of, is high risk.
 // `linkedin`: accepting sends nothing anywhere; it records that the owner did it
 // himself on LinkedIn (bridge.ts still takes it only from the dashboard).
-const LOW_RISK_KINDS = new Set(['todo', 'calendar', 'goal', 'linkedin'])
+const LOW_RISK_KINDS = new Set(['todo', 'calendar', 'linkedin', 'finance'])
 
 /**
  * How much proof one inbox decision needs. Denying is low: it loses nothing that

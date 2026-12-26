@@ -14,7 +14,7 @@ registerHooks({
     }
   },
 })
-const { calendarGlance, count, dayKeyOf, firstGlance, goalsGlance, habitsGlance, listsGlance, liveWeekGoals, tasksGlance } = await import('./glance.ts')
+const { calendarGlance, count, dayKeyOf, firstGlance, habitsGlance, hubRows, listsGlance, tasksGlance } = await import('./glance.ts')
 
 // Wednesday 4 November 2026, 14:00 local.
 const NOW = new Date(2026, 10, 4, 14, 0)
@@ -128,30 +128,6 @@ test('habits: a group is one row, done only once all its sub-habits are', () => 
   assert.deepEqual(habitsGlance({ today: '2026-11-04', habits: orphan, entries: { '2026-11-04': { g1: { count: 1 } } } }, NOW), { done: 1, total: 3 })
 })
 
-test('goals: done of those still in play, only for the week it is', () => {
-  const week = { type: 'week', start: '2026-11-02', end: '2026-11-08' }
-  const goals = [{ complete: true }, { complete: false }, { complete: true, abandoned: true }, { complete: false }]
-  assert.deepEqual(goalsGlance({ goals, period: week }, NOW), { done: 1, total: 3 })
-  assert.deepEqual(goalsGlance({ goals }, NOW), { done: 1, total: 3 })
-  // Last week's answer on Monday morning.
-  assert.equal(goalsGlance({ goals, period: { start: '2026-10-26', end: '2026-11-01' } }, NOW), null)
-  assert.equal(goalsGlance({}, NOW), null)
-})
-
-test('the Goals page store counts only while it shows this week', () => {
-  const window = { type: 'week', start: '2026-11-02', end: '2026-11-08' }
-  const goals = [{ complete: true }]
-  assert.deepEqual(liveWeekGoals({ tab: 'this_week', anchor: null, window, goals, loading: false }), { goals, period: window })
-  assert.equal(liveWeekGoals({ tab: 'this_month', anchor: null, window, goals, loading: false }), null)
-  assert.equal(liveWeekGoals({ tab: 'this_week', anchor: { type: 'week', start: '2026-10-26' }, window, goals, loading: false }), null)
-  assert.equal(liveWeekGoals({ tab: 'overview', anchor: null, window, goals, loading: false }), null)
-  assert.equal(liveWeekGoals({ tab: 'this_week', anchor: null, window: null, goals: [], loading: true }), null)
-  // Just switched from the month: the month's window is still there and the list is empty.
-  assert.equal(liveWeekGoals({ tab: 'this_week', anchor: null, window: { type: 'month', start: '2026-11-01', end: '2026-11-30' }, goals: [], loading: true }), null)
-  // A refresh of the week keeps showing it.
-  assert.deepEqual(liveWeekGoals({ tab: 'this_week', anchor: null, window, goals, loading: true }), { goals, period: window })
-})
-
 test('lists: unchecked items across lists', () => {
   const payload = { lists: [{ itemCount: 5, checkedCount: 2 }, { itemCount: 3, checkedCount: 3 }, { itemCount: 1 }] }
   assert.deepEqual(listsGlance(payload), { lists: 3, open: 4 })
@@ -171,4 +147,11 @@ test('count pluralises', () => {
   assert.equal(count(1, 'event'), '1 event')
   assert.equal(count(0, 'event'), '0 events')
   assert.equal(count(2, 'open item'), '2 open items')
+})
+
+test('the hub leaves no tile beside an empty place, however many tools there are', () => {
+  assert.deepEqual(hubRows(['tasks', 'calendar', 'habits', 'lists']), [['tasks', 'calendar'], ['habits', 'lists']])
+  assert.deepEqual(hubRows(['tasks', 'calendar', 'habits']), [['tasks'], ['calendar', 'habits']])
+  assert.deepEqual(hubRows(['tasks']), [['tasks']])
+  assert.deepEqual(hubRows([]), [])
 })

@@ -13,7 +13,7 @@ The repo already has an MCP component pointing the **other** way. Keep them stra
 
 | File | Direction | Role |
 |---|---|---|
-| `mcp-gateway.ts` (exists) | Totem → apps | MCP **client** hub. Serves built-in local tasks beside configured Calendar / Plaud tools over **stdio** to the agent CLIs. |
+| `mcp-gateway.ts` (exists) | Totem → apps | MCP **client** hub. Serves in-process local tools, bridge `/mcp` slices (over one shared HTTP client per session), per-run `/agent-mcp` tools, and manifest MCP servers over **stdio** to the agent CLIs. |
 | `/mcp` in `bridge.ts` (this spec) | Clients → Totem | MCP **server**. Exposes Totem itself over **Streamable HTTP** to ChatGPT / Claude. |
 
 They share nothing but the protocol. This one is the *front door*; that one is the *back door*.
@@ -78,9 +78,9 @@ of stdin. Factor that dispatch into a shared helper rather than copy-pasting it.
 
 | Method | Behavior |
 |---|---|
-| `initialize` | Returns `serverInfo` `{name: "totem", version}`, `capabilities: {tools:{}, resources:{}}`, and the `instructions` block from §5. |
+| `initialize` | Returns `serverInfo` `{name: "totem", version}`, `capabilities: {tools:{}, resources:{}}`, and the `instructions` block from §5. Logs `mcp: <client> connected` once per session (`Mcp-Session-Id`). |
 | `ping` | `{}` |
-| `tools/list` | Full tool table (§6). No pagination — it's ~20 tools. |
+| `tools/list` | Full enabled tool table (§6) in one response (no pagination; per-tool availability checks are isolated so one failing set does not drop the others). |
 | `tools/call` | Dispatch. Tool failures return `{isError: true, content:[…]}`, **not** JSON-RPC errors, so the model sees the message and can recover. |
 | `resources/list` / `resources/read` | The self-description documents (§5). |
 
@@ -217,14 +217,184 @@ Namespace with a `totem_` prefix — ChatGPT shows tools from all connectors in 
 Every tool response is `content: [{type:"text", text: <compact JSON>}]`. Prefer compact JSON over
 prose: the cloud model is the one doing the reasoning, so give it data, not sentences.
 
+### 6.0 The registry — one entry per tool
+
+Every tool Totem has is one entry in `mcp/registry/<family>.ts`. All of these are generated
+from it, so none can disagree with another:
+
+| Surface | What it takes from the registry |
+|---|---|
+| `/mcp` (`totem_*`) | the list, titles, schemas, hints, the action-log verb and the server instructions |
+| the gateway (`<family>__<tool>`) | the apps it lists, each tool's short name and its instructions |
+| a chat run's `/agent-mcp` | `mcp/registry/run.ts`: which tools a run's grant offers |
+| voice | what a chat started by voice, the speaker's quick reads and the live voice may use |
+
+An entry is data. How a tool runs is a handler beside its subsystem, bound to the entry by
+name when the bridge starts. `mcp/registry/snapshots/` records what each surface offers
+(`surfaces.test.ts`), so a change to any of them shows in the diff.
+
+**Adding a tool**
+
+1. Add the entry to its family's file (or a new file, listed in `index.ts`): name (§6.0b), title,
+   description, input and output schema, one of the `ANN` hint presets.
+2. Add `audit: '<verb>'` only when the tool's whole effect is one write that no service
+   logs itself.
+3. Decide `voice`. Leave it out and every voice lane refuses the tool. `chat` lets a chat
+   started by voice use it, `live` the dashboard's live voice, and `speaker` the speaker's
+   own quick reads (read-only tools only: anyone in the room can ask).
+4. Add its handler: to the family's array in `bridge.ts`, or to the object the family's
+   `*/mcp.ts` returns. A family of the gateway names its `gateway` and `about`.
+5. Say in the family's `instructions` (for `/mcp`) or `gatewayInstructions` what an agent
+   must know before it calls anything. A tool named there must exist.
+6. `UPDATE_MCP_SNAPSHOTS=1 node --test mcp/registry/surfaces.test.ts`, and read the diff.
+
+A result or an error is served by both `/mcp` and the gateway, which list a tool under
+different names, so it says "the current usage" rather than naming either.
+
+### 6.0b Names
+
+A tool of a gateway family is listed as `<app>__<verb>[_<object>]` in the gateway and
+`totem_<app>_<verb>[_<object>]` on `/mcp`: `tasks__list`, `chats__read`, `drive__read_sheet`.
+The app says what it is about, so the verb does not repeat it. Tools only `/mcp` has
+(calendar, habits, notes, the inbox, connections) and a chat run's own `browser__*` tools
+keep the names they always had.
+
+A connected server keeps its id and its tools keep the server's names, less a repeat of that
+id at the front: `helpdesk__helpdesk_search_tickets` is listed as `helpdesk__search_tickets`.
+When two of its tools would then share a name, both keep their own. A name too long for a CLI
+(`mcp__totem-gateway__<name>` must stay under 64 characters) is cut and ends in a hash of the
+whole name. The server is always called by its own name for the tool.
+
+**Old names.** `mcp/registry/names.ts` lists every name one of Totem's tools had before. An
+old name is accepted and never listed. It is an exact string: another case, a part of a name
+or a value that is not a string is an unknown tool. A listed name is looked up first and an
+old one only when nothing lists it, on the same server, so an old name never reaches another
+server's tool.
+
+**One name, once.** Whatever takes a name from outside turns it into the current one before
+anything judges it: `currentName` for `/mcp` and the live voice, `Gateway.canonicalName` for the
+gateway, `totem_call_connection` and `wait_for`. Voice rules, permissions, waits, the action log and
+the usage log only ever see that name. For a connected server's tool, the voice limits and
+the read-only rule judge the server's own name for it, since a cut or shortened one may hide a verb.
+
+**What was saved before a rename** is read under both names and never rewritten:
+
+| Saved | Read as |
+|---|---|
+| A tool switched off (`data/claude-tools.json`) | Off under every name the tool has had. Switched on again, all of them go |
+| "Always allow in this chat" | A rule for the same tool under its name now, or left out while nothing can say which tool it was. New rules for a connected server's tool keep the server's own name for it, and one that cannot be told for certain is not saved: the approval's row says "Approved, but not saved for this chat" |
+| Skills, totem prompts | The text a run gets names tools as they are listed now, because Claude Code and Codex refuse an unlisted name before Totem sees it. The file keeps its words |
+| Rows of the usage log | Counted and shown as one tool, under its name now. Action log rows from before keep the name they were written with |
+
+**How old a server's list may be.** What `desk__close` means can change with the server's list, so
+an "Always allow", a saved prompt and a Claude run's switches on two near names are read by a
+list at most ten minutes old (`mcp/registry/live-names.ts`). An older or missing one is asked for
+app by app: a turn waits up to 3 s for an app once, an app that did not answer is asked again no
+sooner than a minute later, and one that was slow the last time is not waited for again. Until it
+answers, its rules allow nothing (he is asked again) and its switches deny every spelling. "Always
+allow" is saved by a list made after the agent asked, and not for a name seen to change its tool
+since the reply began. Nor for `desk__close` when the app's first list, made during that reply,
+has `desk_close` too: the reply may have had that one under the name. `wait_for` and the speaker
+check a switch by the list of the connection they call through, which may be up to six hours old.
+
+One change is not seen: Totem had no list of that app from just before the reply (it has
+restarted, say, or its last one was already out of date), and while the approval waits the
+server drops `close`, or swaps it for `desk_close` or back. The new list then looks as if it had
+always been so, and the rule is saved for the tool that has the name now, not the one he was
+asked about.
+
+**During a deploy** the files change before the bridge restarts. A gateway started in between
+takes the bridge's tools under either name and calls each as the bridge listed it, so nothing is
+missing before or after the restart.
+
+**Renaming a tool:** change `name` in its entry, add its old `/mcp` and gateway names to
+`OLD_NAMES`, change the prompts, seeds and docs that say it, then update the snapshots
+(their diff should be the name and nothing else). Never take a row out, and never give a new
+tool a name that is in the table.
+
+### 6.0c On demand
+
+A connected server can have well over a hundred tools, and most agent CLIs put at least every name
+in the prompt of every chat. **On demand**, the gateway lists two tools for such an app instead:
+
+| Tool | What it does |
+|---|---|
+| `<app>__find_tools` | Searches the app's tools by what they do or by name. Matches come with their arguments; with no query it lists every name |
+| `<app>__call_tool` | Runs one of them: `{ tool, arguments }` |
+
+`resend`, `neon` and `stripe` start on demand and every other server in full. The owner changes that
+per server in Settings → Connections (`onDemand` in the manifest, `POST /api/mcp/on-demand`). It
+holds from the next run on.
+
+**`call_tool` is a spelling, not a tool.** Whatever takes a call asks `realCall`
+(`mcp/registry/on-demand.ts`) first, turns the name inside into the current one, and judges, runs
+and counts that. So these are the direct call's checks, made in the same place:
+
+| Check | Through `call_tool` |
+|---|---|
+| A voice run's limits | On the real tool, by the server's own name for it |
+| A tool switched off for Claude | Refused under every name it has had, and not found by `find_tools` |
+| `wait_for` | Stores and judges the real tool: read-only, switched off, unknown |
+| Usage log | The real tool's name, never `call_tool` |
+| Waiting for a server to connect, a route, a deadline | The real tool's |
+
+It only reaches tools of its own app, and never another wrapper. A made-up name is an unknown tool.
+
+Arguments left beside `tool` instead of inside `arguments` are refused with those words, never dropped.
+
+**Which runs get it: Claude Code on Full access, and nothing else yet.** A CLI checks its own rules
+by the name in its list, so a rule on `resend__send-email` would not see that name behind
+`resend__call_tool`. An app is therefore on demand only where nothing by name can be missed
+(`providers/on-demand.ts`). All of these must hold, and whatever is missing, unreadable or not
+understood brings the full list back:
+
+- Totem started the run, on this machine, with Full access, where no permission is asked, and it is
+  not read-only. The bridge says so in the run's environment (`TOTEM_MCP_ON_DEMAND`: the apps, the
+  tools switched off). The gateway takes it only from Claude Code, and Totem never passes on one from
+  its own environment. A CLI the owner starts himself, a phone request and a run on another computer
+  get the full list.
+- The account's launch arguments are only `--model`, `--fallback-model`, `--effort`, `--verbose`,
+  `--chrome` or `--no-chrome`. Any other keeps every app in full.
+- No hook may watch an MCP tool. A hook on a tool event counts as one that may, unless each of its
+  matchers is a plain list of built-in tools, like `Edit|Write`. `mcp.*`, `email.*`, an empty matcher
+  and an event not known here all mean the full list, for every app.
+- No permission rule, setting, or tool list of an agent, skill or command names the app, or has a
+  wildcard that could tell its tools apart.
+
+The account's settings, the folder's (and every folder's above it) and an organization's are read
+before each run, with their agents, skills, commands and plugins. An organization's are the managed
+settings files and drop-ins on Linux and macOS and the ones Claude Code fetched; a macOS profile, or
+settings that name a `policyHelper` program, mean the full list without being read further. So does a
+working folder in a linked git worktree, since Claude Code then reads `settings.local.json` from the
+main checkout. Each agent and command folder is read once, however links lead to it, and past 5,000
+entries in all the folder counts as unreadable. An app kept in full for one of these is
+logged once per reason, by the file's path or the flag's name, never its contents. **Two gaps:** Claude
+Code loads skills from a `.claude/skills` in a folder *below* the working folder only once it works
+there, and those are not read; nor is a Windows policy that Claude Code on WSL is told to inherit.
+
+| CLI | What it gets | What its own check sees |
+|---|---|---|
+| Claude Code, Full access | On demand | `mcp__totem-gateway__<app>__call_tool`. Its deny rules for switched-off tools are still passed, and the gateway holds the same list |
+| Claude Code, any other access | The full list | The real name |
+| Codex | The full list | The real name. It keeps MCP tools out of the prompt itself, so there is nothing to save |
+| OpenCode, Antigravity, Grok Build | The full list | The real name |
+
+A permission ask for a wrapper can still come up (a safety check of Claude Code's own). The card names
+the real tool and shows its arguments, and **"Always allow" on it is a yes to that one call**: a rule
+for the wrapper would cover the whole app, so none is saved or handed to Claude Code (`onceOnly` in
+`chat/approvals.ts`).
+
+An agent with a shell on Full access can start another Claude Code, which inherits the variable. The
+gateway still refuses what is switched off there. Such an agent already has the owner's access.
+
 ### 6.1 Reads — direct, no agent, no confirmation
 
 Straight wrappers over functions that already exist in `bridge.ts`.
 
 | Tool | Args | Backed by |
 |---|---|---|
-| `totem_get_tasks` | `filter?`, `project?`, `includeCompleted?`, `days?` | `fetchTodos` / `fetchCompletedTodos` |
-| `totem_get_projects` | — | `fetchProjects` |
+| `totem_tasks_list` | `folder?`, `status?`, `outcome?`, `source?`, `includeCompleted?`, `days?` | `fetchTodos` / `fetchCompletedTodos` |
+| `totem_tasks_list_folders` | — | `fetchProjects` |
 | `totem_get_calendar` | `from?`, `to?`, `account?` | `/api/calendar` reader |
 | `totem_get_habits` | `days?` | `readHabits` |
 | `totem_get_inbox` | `state?: open\|all` | `readInboxItems` |
@@ -244,9 +414,9 @@ Bounded operations with no interpretation left in them. Each maps to one existin
 
 | Tool | Args | Maps to |
 |---|---|---|
-| `totem_create_task` | `content`, `dueString?`, `due?`, `priority?`, `labels?`, `projectId?`, `description?` | `createTodo` |
-| `totem_update_task` | `id`, `complete?`, fields | `updateTodo`, then `closeTodo` when `complete` |
-| `totem_link_t3_thread` | `id`, `link?` or `environmentId?`+`threadId?`, `title?`, `unlink?` | `linkT3Thread` / `unlinkT3Thread` (`docs/task-t3-threads.md`) |
+| `totem_tasks_create` | `content`, `dueString?`, `due?`, `priority?`, `labels?`, `folder?`, `description?` | `createTodo` |
+| `totem_tasks_update` | `id`, `complete?`, fields | `updateTodo`, then `closeTodo` when `complete` |
+| `totem_tasks_link_t3_thread` | `id`, `link?` or `environmentId?`+`threadId?`, `title?`, `unlink?` | `linkT3Thread` / `unlinkT3Thread` (`docs/task-t3-threads.md`) |
 | `totem_create_event` | `title`, `when`, `description?`, `account?` | `createCalendarEvent` |
 | `totem_update_event` | `id`, `title`, `start`, `end`, `allDay?`, `location?`, `description?` | `updateCalendarEvent` |
 | `totem_log_habit` | `id`, `date?`, `count?`, `delta?`, `complete?`, `note?`, `value?` | `logHabitRecord` |
@@ -264,7 +434,7 @@ Guardrails, as shipped:
 
 Three deviations from the original spec, all deliberate:
 
-1. **`totem_complete_task` folded into `totem_update_task`** as a `complete` flag, to keep the tool
+1. **`totem_complete_task` folded into `totem_tasks_update`** as a `complete` flag, to keep the tool
    count down. Fields are applied *before* the close, so a combined edit-and-complete is unambiguous.
 2. **Calendar writes are in.** The spec deferred them on multi-account alias routing. That blocker
    turned out to be already solved: `totem_get_calendar` returns composite `account:eventId` ids
@@ -329,10 +499,10 @@ So the id is never trusted:
   the server — and keeps only `visibility: "list"` entries in the **newest generation** it
   advertises. That is Sol / Terra / Luna today and follows the CLI's own picker as models ship, with
   no code change. `CODEX_MODEL_ALLOWLIST` overrides it. Claude Code publishes no catalog, so its
-  models are seeded in `MODEL_SEEDS` as full ids (Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2), each
-  with a one-line `note` on what it is for and what it costs. The aliases (`opus`, `sonnet`,
-  `haiku`, `fable`) and retired ids (`CLAUDE_SUCCESSORS`: Opus 5, Sonnet 5, Haiku 4.5, Fable 5.1) are read as
-  their current successor, so an old saved choice keeps working without falling back to Opus.
+  models are seeded in `MODEL_SEEDS` as full ids, each with a one-line `note` on what it is for
+  and what it costs. To select Opus or Sonnet 5.6, use `claude-opus-5-6` or `claude-sonnet-5-6`.
+  Saved `opus` and `sonnet` aliases still select 5.5. Retired ids map to a replacement in the
+  same family through `CLAUDE_SUCCESSORS`.
 - `resolveModelChoice(provider, model, effort)` is the single gate. **Strict** for anything being
   staged or proposed: an unknown id throws with `validModels` attached, so the caller can retry in
   one round trip instead of getting a bare refusal. **Lenient** at run time (`runAgent`, the web
@@ -386,19 +556,35 @@ client reaches all of them through this one connection.
 | Tool | Does |
 |---|---|
 | `totem_list_connections` | Servers + health + tool **names**. With `{server}`, that server's full input schemas. `{refresh:true}` reconnects. |
-| `totem_call_connection` | `{server, tool, arguments}` → dispatched downstream. Accepts an already-namespaced `server__tool` too. |
+| `totem_call_connection` | `{server, tool, arguments}` → dispatched downstream. Accepts an already-namespaced `server__tool` too, and a tool's name from before a rename (§6.0b). |
 
-**Progressive discovery, not aggregation.** The downstreams currently expose ~146 tools. Merging
-them into `tools/list` would hand a cloud model 146 schemas on every connection — more context than
+**Progressive discovery, not aggregation.** Connected downstreams can expose hundreds of tools. Merging
+them into `tools/list` would hand a cloud model hundreds of schemas on every connection — more context than
 the entire rest of this server — so the listing returns names first and schemas only for the server
 asked about. An unknown tool name comes back with that server's real tool list attached, so a wrong
 guess self-corrects in one round trip.
+
+**Gateway connection sharing.** When `mcp-gateway.ts` runs for an agent CLI, all built-in `/mcp` tool
+slices (`strava`, `finance`, `apple`, `screen`, `gmail`, `drive`, `search`, `chats`, `away`, `usage`,
+`home`, `linkedin`, `x`, `totems`) share one HTTP client to the bridge (`SharedHttpClient`): one
+`initialize`, one `notifications/initialized`, one `tools/list`, one `Mcp-Session-Id`, and one
+`mcp: totem-gateway connected` log line per gateway session. The per-run `browser` slice talks to
+`/agent-mcp` with `TOTEM_BROWSER_TOKEN` over its own client, and in-process built-ins do not dial the
+bridge. Each `/mcp` slice still appears as its own entry in `statusReport()` and health, and a failure
+in one slice never closes the shared bridge client for the other slices. Canonical `/mcp` tool
+descriptions use `totem_*` names; the gateway rewrites references to each slice's tools into the
+`<slice>__*` names its callers actually see.
 
 The pool is cached for 10 minutes and swapped-then-closed on refresh, so a concurrent call never
 lands on a gateway whose child processes have just been killed. A downstream that does not finish
 its handshake and tool listing in time (30 s for `initialize`, 15 s per `tools/list` page, 45 s per
 server, at most 50 pages) is closed and listed as `timedOut` with the `phase` it stuck at, so one
-hung server cannot hold the pool, or `node mcp-gateway.ts --status`, open. Tool calls have no
+hung server cannot hold the pool, or `node mcp-gateway.ts --status`, open. An agent CLI that runs
+the gateway over stdio gets its `tools/list` answer after at most 20 s (`listMs`,
+`MCP_GATEWAY_LIST_MS`) with the servers ready by then, because Claude Code shows no tools at all for a
+list that takes over about 30 s; servers that connect later are announced with
+`notifications/tools/list_changed`. Codex's managed config gives the gateway `startup_timeout_sec = 60`
+and a 50 s list deadline, since Codex waits only 10 s by default. Tool calls have no
 timeout: some (questions for the owner, totems) are meant to take a long time. Gated on `mcpMode === 'gateway'`;
 with MCP off, both tools say so instead of failing obscurely.
 
@@ -447,22 +633,21 @@ The additive writes in §6.2 are still unprotected; see §9.6.
 
 Every MCP client applies **pessimistic defaults** to any hint a server omits:
 `readOnlyHint` defaults false, `destructiveHint` true, `openWorldHint` true. We
-declared none, so ChatGPT rendered `totem_get_projects` — a two-line read — as
+declared none, so ChatGPT rendered `totem_tasks_list_folders` — a two-line read — as
 **PUBLIC WRITE · OPEN WORLD · DESTRUCTIVE · OUTPUT SCHEMA RECOMMENDED**. That was
 not a client bug; it was the spec's fail-safe behaviour meeting a server that said
 nothing about itself.
 
-All 27 tools now carry a `title`, all four annotation hints stated explicitly, and
-an `outputSchema`. The classification lives in one table, `MCP_TOOL_META`, so the
-whole safety matrix is reviewable as a unit rather than scattered across 27
-literals.
+Every tool carries a `title`, all four annotation hints stated explicitly, and an
+`outputSchema`, in its registry entry (§6.0). `mcp/registry/snapshots/mcp.json` has one
+line per tool, so the whole safety matrix is reviewable as a unit.
 
 | Preset | readOnly | destructive | idempotent | openWorld | Used by |
 |---|---|---|---|---|---|
 | `readLocal` | ✔ | ✘ | ✔ | ✘ | habits, brain, inbox, logs, outputs, status, usage, models, approvals |
 | `readRemote` | ✔ | ✘ | ✔ | ✔ | tasks, calendar, projects, repos, connections |
-| `addRemote` | ✘ | ✘ | ✘ | ✔ | `create_task`, `create_event` |
-| `editRemote` | ✘ | ✔ | ✔ | ✔ | `update_task`, `update_event` |
+| `addRemote` | ✘ | ✘ | ✘ | ✔ | `tasks_create`, `create_event` |
+| `editRemote` | ✘ | ✔ | ✔ | ✔ | `tasks_update`, `update_event` |
 | `appendLocal` | ✘ | ✘ | ✘ | ✘ | `write_note` |
 | `editLocal` | ✘ | ✔ | ✘ | ✘ | `log_habit` |
 | `stageLocal` | ✘ | ✘ | ✘ | ✘ | `queue_prompt`, `propose_command` |
@@ -498,12 +683,13 @@ Validating real results against the declared schemas caught two lies immediately
 which is the argument for doing it rather than eyeballing:
 
 1. `list_models` returns `models` as an **array**; the schema said object.
-2. `update_task` returns `todo: null` when only completing — the description even
+2. `tasks_update` returns `todo: null` when only completing — the description even
    said so, while the type said `object`.
 
-A **boot assertion** enforces the contract: the bridge refuses to start if a tool
-has no entry, is missing any of the four hints, claims to be both read-only and
-destructive, or declares an `outputSchema` that does not require `fetchedAt`. A
+A **boot check** (`bindTools`, `mcp/registry/bind.ts`) enforces the contract: the bridge
+refuses to start if a tool has no entry or no handler, is missing any of the four hints,
+claims to be both read-only and destructive, is opened to the speaker without being
+read-only, or declares an `outputSchema` that does not require `fetchedAt`. A
 test would be weaker, because the failure mode here is silent — an unclassified
 tool just quietly inherits the scary defaults.
 
@@ -551,39 +737,17 @@ quote miles/mph/feet unless asked, because a cloud model doing its own metre→m
 new place for it to be wrong. `totem://state` gained a `fitness` block naming the WHOOP and Strava
 states and tool lists. `serverInfo.version` is **2.1.0**.
 
-### 6.9b Goals — **BUILT**
+### 6.9b Goals and recommendations — **REMOVED**
 
-Fifteen tools (`totem_get_goals`, `totem_create_goals`, `totem_log_goal_metric`, …) covering the
-whole surface, because MCP is a *primary* write path for goals rather than a mirror of the UI: the
-authoring case is a model reading a photo of a paper notebook, unattended. Three affordances exist
-for exactly that. `totem_create_goals` takes a **whole period in one call** with steps and metrics
-nested inline and reports per-row failures rather than refusing the batch. **Periods are named
-shortcuts** (`this_week`, `next_week`, …) resolved from the server's clock, so a model never has to
-know today's date, the week-start convention and the timezone and get all three right.
-**`clientKey`** makes re-running the same import an update instead of a silently doubled week.
-
-The annotations are the inverse of the task tools, deliberately: a goal *write* never leaves the
-box (`openWorldHint: false`), while a goal *read* can reach Strava to resolve a connector-fed
-metric, so the reads are the open ones.
-
-Three rules are stated in the `instructions` block rather than left to inference, because each one
-is a thing a helpful model would otherwise get wrong: completion is the owner's to assert and is never
-implied by a full bar; postponing increments a counter that is never reset and must not move
-without him asking; and `available:false` is an unreadable connector, not zero progress.
-`totem://state` gained a `goals` block with counts and the tool list. `totem_update_goal`'s
-`abandoned` takes a step id as well as a goal's — a step decided against leaves the steps count
-rather than reading as undone, so a goal that landed with one add-on he never got to can still be
-100%. A **step holds numbers of its own**, several at once: `totem_add_goal_metric` takes a step id
-(`subGoals[].id`) exactly as it takes a goal's, `totem_add_goal_step` carries the numbers in with
-the step, and `rollsUpTo` resolves against the parent's existing labels on both — where it used to be
-accepted and silently dropped. A step with numbers counts how far through them it is, so the goal
-moves as they are logged rather than only when the step is ticked. `serverInfo.version` is
-**2.8.0**, and the gateway's is **1.3.0** — a client holding the old list has no way to know any of
-these exist, which is what those fields are for.
+`totem_get_goals`, `totem_recs_record` and the rest of both sets went in #555, with their rules in
+`instructions` and the `goals` block of `totem://state`; `serverInfo.version` went to **3.0.0** and
+the gateway's to **1.20.0**. A client holding the old list that calls one is told it is gone
+(`retiredToolMessage` in `http/retired.ts`), not "unknown tool". The rows stay in `data/todos.db`
+(`docs/retired-data.md`).
 
 ### 6.9c Lists — **BUILT**
 
-Nine tools expose lightweight checklists end to end: `totem_get_lists`, list
+Nine tools expose lightweight checklists end to end: `totem_lists_list`, list
 create/update/delete, bulk item add, item update/delete, and todo link/unlink. Create accepts a
 whole grocery or packing list in one call, while item update is the small frequent path for
 checking something off. `list_todos` is relational only: an item and a task never complete one
@@ -607,7 +771,7 @@ Three read-only tools for "where am I hitting limits, on which account, how ofte
 `totem_usage_get_current` (every account the usage poller tracks: provider, name, plan, each
 window's used %, reset and status — spent, low, ok or no data — plus each provider's pool),
 `totem_usage_get_history` (CLIProxy's recorded readings for its Claude and Codex logins, up to 21
-days, bucketed to each window's peak so the answer stays small) and `totem_usage_limit_report`
+days, bucketed to each window's peak so the answer stays small) and `totem_usage_get_limits`
 (per account and window: cap hits, counted once per window period rather than per reading;
 blocked hours from the first reading at the cap to the reset; peak and average peak; busiest days
 and hours; per provider, how long every account was capped at once; coverage, gaps, accounts with
@@ -615,7 +779,7 @@ no history, and a `method` list saying how each figure was counted). They read t
 snapshot and the same `/quota/history` the CLIProxy tab's graphs use: nothing refreshes a login or
 spends a vendor's rate limit, and no output carries a token, key or credential path. Grok Build and
 logins outside CLIProxy are live-only. Code: `ai-usage/mcp.ts`, `ai-usage/report.ts`. Gateway:
-`usage__get_current`, `usage__get_history`, `usage__limit_report` (gateway 1.16.0);
+`usage__get_current`, `usage__get_history`, `usage__get_limits` (gateway 1.16.0);
 `serverInfo.version` **2.14.0**.
 
 Two more for scheduling AI work (`ai-usage/forecast.ts`, gateway 1.17.0, `serverInfo.version`
@@ -645,10 +809,11 @@ Two more for scheduling AI work (`ai-usage/forecast.ts`, gateway 1.17.0, `server
 
 ### 6.10 Versioning and protocol negotiation — **BUILT**
 
-`serverInfo.version` is **2.9.0**. 2.9.0 renamed the field that carries a sentence for the
-owner — on `totem_request_approval`, `totem_resolve_inbox` and `totem_queue_prompt` — to
-**`tellOwner`**. The old name, `tellEthan`, is still sent with the same value as a deprecated
-alias so existing clients keep working; read `tellOwner`. The version tracks this server's surface,
+`serverInfo.version` is **4.1.0**: tasks, lists, chats and a few others are listed under the
+names of §6.0b, and the names they had before still work. The sentence for the owner on `totem_request_approval`,
+`totem_resolve_inbox` and `totem_queue_prompt` is **`tellOwner`**; 4.0.0 removed its old
+alias `tellEthan`, and the retired task fields `area`, `ventureTag`, `projectId` and the
+status `doing`, which are now refused with a message naming `folder`. The version tracks this server's surface,
 not the app's `package.json` (still 1.0.0, and a separate concern): 11 read-only
 tools became 27 covering writes, a proposal queue, shell commands behind an
 approval gate, and the audit trail. A client holding 1.0.0's tool list is looking
@@ -682,14 +847,14 @@ negotiating down to one that works.
 | Provider/MCP config writes | Remote reconfiguration of the agent backend is a foothold, not a feature. Dashboard only. |
 | ~~`totem_resolve_inbox`~~ | **Now built** behind an out-of-band approval gate. See §6.6. |
 | Deletes of any kind | Route through the dashboard, or `totem_call_connection` where the downstream offers it. |
-| Idempotency keys | Specced, not built for additive writes. See §6.2. Note `update_task`/`update_event` are marked `idempotentHint: true`, so a retry is safe there. |
+| Idempotency keys | Specced, not built for additive writes. See §6.2. Note `tasks_update`/`update_event` are marked `idempotentHint: true`, so a retry is safe there. |
 
 ---
 
 ## 7. Observability
 
 - Add `mcp` to `USAGE_CHANNELS` so the Usage tab counts it alongside `http` / `web` / `morning` /
-  `journal` / `plaud-meetings`. This answers "am I actually using the connector" with data.
+  `plaud-meetings`. This answers "am I actually using the connector" with data.
 - Log every `tools/call` to `data/assistant-usage.jsonl`: tool name, client name from
   `initialize`'s `clientInfo`, duration, ok/error. Arguments are **not** logged verbatim — they
   contain personal content; log a length and a short redacted preview, reusing the existing

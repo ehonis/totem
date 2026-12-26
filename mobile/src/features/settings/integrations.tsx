@@ -79,10 +79,12 @@ function sourceLine(field: IntegrationField) {
 }
 
 /** One value: a field, Save, and Remove once it is saved here. */
-export function IntegrationFieldRow({ id, field, description, placeholder, saving, onSave }: {
+export function IntegrationFieldRow({ id, field, description, note, placeholder, saving, onSave }: {
   id?: string
   field: IntegrationField
   description?: string
+  /** What is wrong with the value it has. */
+  note?: string
   placeholder?: string
   saving: boolean
   onSave: (value: string | null) => Promise<boolean>
@@ -104,7 +106,7 @@ export function IntegrationFieldRow({ id, field, description, placeholder, savin
       title={field.label}
       stacked={!fromEnv}
       description={`${description ? `${description} ` : ''}${sourceLine(field)}`}
-      status={said === 'saved' ? <T size={12.5} color={colors.green}>Saved</T> : said === 'removed' ? <T size={12.5} muted>Removed</T> : undefined}
+      status={said === 'saved' ? <T size={12.5} color={colors.green}>Saved</T> : said === 'removed' ? <T size={12.5} muted>Removed</T> : note || undefined}
       control={fromEnv ? <Code>{field.name}</Code> : (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Field

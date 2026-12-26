@@ -1,6 +1,6 @@
 // Small pieces both Fleet screens draw: the status dot, btop-style bars, a
 // sparkline, and the labelled number tiles.
-import React, { useState } from 'react'
+import React, { useState, type ComponentProps } from 'react'
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import Svg, { Polyline } from 'react-native-svg'
 import { colors, alpha, radius } from '../../theme'
@@ -52,6 +52,11 @@ export function StatusDot({ level, size = 9 }: { level: Health; size?: number })
   )
 }
 
+/** A figure: the page's own type with digits of one width, so a reading that changes keeps its place. */
+export function Num({ style, ...props }: ComponentProps<typeof T>) {
+  return <T {...props} style={[{ fontVariant: ['tabular-nums'] }, style]} />
+}
+
 /** A btop meter: a track filled to `pct`, coloured by heat unless given a colour. */
 export function Bar({ pct, color, height = 6, style }: { pct: number | null | undefined; color?: string; height?: number; style?: StyleProp<ViewStyle> }) {
   const p = Math.max(0, Math.min(100, pct ?? 0))
@@ -68,7 +73,7 @@ export function MeterRow({ label, pct, value, color, labelWidth = 44 }: { label:
     <View style={st.meterRow}>
       <T size={12.5} muted numberOfLines={1} style={{ width: labelWidth }}>{label}</T>
       <Bar pct={pct} color={color} style={{ flex: 1 }} />
-      <T size={12.5} mono color={colors.text} align="right" numberOfLines={1} style={{ minWidth: 52 }}>{value}</T>
+      <Num size={12.5} color={colors.text} align="right" numberOfLines={1} style={{ minWidth: 52 }}>{value}</Num>
     </View>
   )
 }
@@ -99,9 +104,9 @@ export function Sparkline({ series, height = 44, max }: { series: { values: numb
 export function Stat({ label, value, sub, style }: { label: string; value: string; sub?: string; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[{ minWidth: 0, gap: 2 }, style]}>
-      <T size={11.5} muted numberOfLines={1} style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</T>
-      <T size={17} weight={600} numberOfLines={1}>{value}</T>
-      {sub ? <T size={11.5} muted numberOfLines={1}>{sub}</T> : null}
+      <T size={12.5} muted numberOfLines={1}>{label}</T>
+      <Num size={17} weight={600} numberOfLines={1}>{value}</Num>
+      {sub ? <T size={12} muted numberOfLines={1}>{sub}</T> : null}
     </View>
   )
 }

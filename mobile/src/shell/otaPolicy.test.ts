@@ -21,7 +21,7 @@ test('nothing fetched, or voice or a recording in progress, means no reload', ()
 })
 
 test('only the Overview and a chat: any other page, sheet or editor keeps its unsaved edits', () => {
-  for (const path of ['/todo/abc', '/goal/edit', '/settings/skills', '/chat/model', '/habit/new', '/journal/123', '/fleet', '/productivity/lists', '/productivity/journal', '/inbox', '/settings']) {
+  for (const path of ['/todo/abc', '/settings/skills', '/chat/model', '/habit/new', '/fleet', '/productivity/lists', '/productivity/calendar', '/inbox', '/settings']) {
     assert.equal(safePage(path), false, path)
     assert.equal(shouldApply({ ...base, path }), false, path)
   }
@@ -51,4 +51,12 @@ test('checks are spaced out and never stack', () => {
   assert.equal(shouldCheck({ lastCheckAt: now - CHECK_EVERY_MS + 1, now, busy: false }), false)
   assert.equal(shouldCheck({ lastCheckAt: now - CHECK_EVERY_MS, now, busy: false }), true)
   assert.equal(shouldCheck({ lastCheckAt: 0, now, busy: true }), false)
+})
+
+test('an explicit restart skips only the wait', () => {
+  const manual = { ...base, awayMs: 0, manual: true }
+  assert.equal(shouldApply(manual), true)
+  for (const blocked of [{ held: true }, { pending: false }, { newChat: true }, { path: '/settings' }, { path: '/', typing: true }]) {
+    assert.equal(shouldApply({ ...manual, ...blocked }), false)
+  }
 })

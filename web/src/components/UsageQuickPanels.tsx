@@ -20,24 +20,21 @@ import {
   ComboActivityChart,
   fmtInt,
   fmtUsd,
-  ProductIcon,
   relTime,
   UsageChip,
 } from '../usageMeta'
+import { ProviderLogo } from '../chat/ui'
 import { QuotaMeter } from './AiUsagePanel'
 import { mainMeters, poolSubtitle, providerGroups, shortName, stateLabel } from '../usagePools'
 import {
   Hi,
   ArrowPathIcon,
   BoltIcon,
-  BellAlertIcon,
   ChartBarIcon,
   ChevronRightIcon,
-  CommandLineIcon,
   FolderIcon,
   MagnifyingGlassIcon,
   MinusIcon,
-  SquaresPlusIcon,
   WarnIcon,
 } from '../icons'
 
@@ -46,11 +43,6 @@ const USAGE_SECTION = { tab: 'settings', sub: 'usage' }
 interface UsageQuickPanelsProps {
   onNavigate: (target: NavTarget) => void
   onAuthError: () => void
-  terminalAvailable?: boolean
-  terminalOpen?: boolean
-  onToggleTerminal: () => void
-  unreadNotifications?: number
-  onOpenNotifications?: () => void
 }
 
 function PanelSkeleton({ rows = 3 }: { rows?: number }) {
@@ -66,24 +58,15 @@ function PanelSkeleton({ rows = 3 }: { rows?: number }) {
   )
 }
 
-export default function UsageQuickPanels({
-  onNavigate,
-  onAuthError,
-  terminalAvailable = false,
-  terminalOpen = false,
-  onToggleTerminal,
-  unreadNotifications = 0,
-  onOpenNotifications,
-}: UsageQuickPanelsProps) {
+/** The quick panels, opened from More on the rail (Shell.tsx) or their shortcuts; each comes over its command. */
+export default function UsageQuickPanels({ onNavigate, onAuthError }: UsageQuickPanelsProps) {
   const [open, setOpen] = useState<QuickPanelId | null>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
   const [limits, setLimits] = useState<any>(null)
   const [activity, setActivity] = useState<any>(null)
   const [repositories, setRepositories] = useState<any>(null)
   const [repoQuery, setRepoQuery] = useState('')
   const [errors, setErrors] = useState<Record<QuickPanelId, string | null>>({ limits: null, activity: null, repositories: null })
   const [busy, setBusy] = useState<QuickPanelId | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const repoSearchRef = useRef<HTMLInputElement>(null)
   // Live quota while this drawer is open — the stream is what makes the bars
   // move after a chat turn, instead of a 30s snapshot re-read.
@@ -168,24 +151,11 @@ export default function UsageQuickPanels({
   }, [open])
 
   useEffect(() => {
-    if (!menuOpen) return
-    const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [menuOpen])
-
-  useEffect(() => {
-    if (!open && !menuOpen) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (menuOpen) setMenuOpen(false)
-      else setOpen(null)
-    }
+    if (!open) return
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null) }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, menuOpen])
+  }, [open])
 
   const monthly = useMemo(() => limits?.usage ? (
     (limits.usage.services || [])
@@ -215,76 +185,17 @@ export default function UsageQuickPanels({
     return { total: matches.length, shown: matches.slice(0, 10) }
   }, [allRepos, repoQuery])
 
-  const selectPanel = (panel: QuickPanelId) => {
-    setMenuOpen(false)
-    setOpen(panel)
-  }
-  const toggleMenu = () => {
-    if (menuOpen) return setMenuOpen(false)
-    setOpen(null)
-    setMenuOpen(true)
-  }
-  const selectTerminal = () => {
-    setMenuOpen(false)
-    setOpen(null)
-    if (!terminalOpen) onToggleTerminal()
-  }
   const goToUsage = () => {
     setOpen(null)
     onNavigate(USAGE_SECTION)
   }
 
-  useCommand(COMMANDS.quickLimits, () => selectPanel('limits'))
-  useCommand(COMMANDS.quickActivity, () => selectPanel('activity'))
-  useCommand(COMMANDS.quickRepositories, () => selectPanel('repositories'))
+  useCommand(COMMANDS.quickLimits, () => setOpen('limits'))
+  useCommand(COMMANDS.quickActivity, () => setOpen('activity'))
+  useCommand(COMMANDS.quickRepositories, () => setOpen('repositories'))
 
   return (
     <>
-      <div className="action-launcher" ref={menuRef}>
-        <button
-          type="button"
-          className={`action-fab${menuOpen || open || terminalOpen ? ' active' : ''}`}
-          onClick={toggleMenu}
-          title="Open utilities"
-          aria-label="Open utilities"
-          aria-expanded={menuOpen}
-          aria-controls="action-menu"
-        >
-          <Hi icon={SquaresPlusIcon} size={20} />
-          {/* The dot, not the number: "is there anything new" is the whole
-              question, and a count on a 40px button is unreadable anyway. */}
-          {unreadNotifications > 0 && <span className="fab-dot" aria-hidden />}
-        </button>
-        {menuOpen && (
-          <div id="action-menu" className="action-menu" role="menu" aria-label="Utilities">
-            {onOpenNotifications && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => { setMenuOpen(false); onOpenNotifications() }}
-              >
-                <Hi icon={BellAlertIcon} size={17} /><span>Notifications</span>
-                {unreadNotifications > 0 && <kbd>{unreadNotifications}</kbd>}
-              </button>
-            )}
-            <button type="button" role="menuitem" onClick={() => selectPanel('limits')}>
-              <Hi icon={BoltIcon} size={17} /><span>AI usage limits</span>
-            </button>
-            <button type="button" role="menuitem" onClick={() => selectPanel('activity')}>
-              <Hi icon={ChartBarIcon} size={17} /><span>Totem usage</span>
-            </button>
-            <button type="button" role="menuitem" onClick={() => selectPanel('repositories')}>
-              <Hi icon={FolderIcon} size={17} /><span>Repositories</span>
-            </button>
-            {terminalAvailable && (
-              <button type="button" role="menuitem" onClick={selectTerminal}>
-                <Hi icon={CommandLineIcon} size={17} /><span>Terminal</span><kbd>Ctrl+`</kbd>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
       {open && (
         <section
           id={`usage-quick-${open}`}
@@ -352,7 +263,7 @@ export default function UsageQuickPanels({
                         <div className="prov-block" key={group.backend}>
                           <div className="prov-head">
                             <span className="usage-name">
-                              <ProductIcon id={group.backend} title={group.name} />
+                              <ProviderLogo driver={group.backend} name={group.name} size={16} />
                               {group.name}
                             </span>
                             {poolSubtitle(group) && <span className="pill usage-plan">{poolSubtitle(group)}</span>}

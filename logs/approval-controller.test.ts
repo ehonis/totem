@@ -107,14 +107,14 @@ test('dashboard decisions are logged against the reusable session id', async () 
   assert.ok(logged.every((row) => row.target === requested.approvalSessionId))
 })
 
-test('responses carry tellOwner, with tellEthan as a same-value deprecated alias', async () => {
+test('responses carry the sentence for the owner as tellOwner alone', async () => {
   const { approvals, controller } = await fixture()
   const requested = await controller.requestSession({ explanation: EXPLANATION, why: WHY }, { client: 'ChatGPT' })
   assert.match(requested.tellOwner, /Approve this conversation/)
-  assert.equal(requested.tellEthan, requested.tellOwner)
+  assert.equal('tellEthan' in requested, false)
 
   await approvals.approve({ approvalSessionId: requested.approvalSessionId })
   const resolved = await controller.resolveInbox({ id: 'P1', action: 'accept', approvalSessionId: requested.approvalSessionId }, { client: 'ChatGPT' })
   assert.equal(resolved.tellOwner, 'Accepted P1: resolved P1')
-  assert.equal(resolved.tellEthan, resolved.tellOwner)
+  assert.equal('tellEthan' in resolved, false)
 })

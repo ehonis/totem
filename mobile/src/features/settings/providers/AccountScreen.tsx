@@ -18,10 +18,11 @@ import { ProviderLogo } from '../../chat/ui'
 import { MenuView } from '@react-native-menu/menu'
 import { tap } from '../../../ui/haptics'
 import {
-  accountLine, ensureModels, loadProviders, modelActions, patchInstance, removeAccount, toggleStreaming, useProviders,
+  ensureModels, loadProviders, modelActions, patchInstance, removeAccount, toggleStreaming, useProviders,
   type Model, type Provider,
 } from '../providers/store'
-import { Code, Field, Loading, Notice, PaneScroll, Pill, Row, Section, Switch, copy } from '../ui'
+import { accountLine, accountState } from '../../../lib/components/settings/loginRows'
+import { Code, Field, Loading, Notice, PaneScroll, Row, Section, StateWord, Switch, copy } from '../ui'
 
 const ACCENT_SWATCHES = ['', '#d97757', '#5b8cff', '#40c463', '#e3b341', '#f0506e', '#7c5cff', '#2dd4bf']
 
@@ -29,7 +30,7 @@ const ACCENT_SWATCHES = ['', '#d97757', '#5b8cff', '#40c463', '#e3b341', '#f0506
 // model outside it (resolveModelChoice in bridge.mjs), so they get no add box.
 const CLOSED_CATALOG: Record<string, string> = {
   codex: 'Codex publishes its own catalog, so this list is whatever ChatGPT serves this account. Nothing else can be added or run.',
-  claude: 'Claude Code has no model list command, so these are its aliases; each always resolves to the latest version of that model.',
+  claude: 'Totem uses the Claude version you select. New releases appear as separate choices.',
 }
 
 /**
@@ -257,14 +258,8 @@ function Detail({ provider }: { provider: Provider }) {
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
           <T size={18} weight={600} numberOfLines={1}>{provider.name}</T>
-          <T size={12.5} muted numberOfLines={2}>{accountLine(provider)}</T>
-          {provider.default || provider.streaming || !provider.ready ? (
-            <View style={{ flexDirection: 'row', gap: 6, marginTop: 3 }}>
-              {provider.default ? <Pill label="Default" tone="ok" /> : null}
-              {provider.streaming ? <Pill label="Streaming" /> : null}
-              {!provider.ready ? <Pill label="Not ready" tone="warn" /> : null}
-            </View>
-          ) : null}
+          {accountLine(provider) ? <T size={12.5} muted numberOfLines={2}>{accountLine(provider)}</T> : null}
+          <StateWord state={accountState(provider)} />
         </View>
       </View>
 

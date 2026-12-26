@@ -33,18 +33,7 @@
 .pk-sub { font-size: 14px; color: var(--muted); }
 .pk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* A section head inside a page: "Waiting on you 2". */
-.pk-section {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-  margin: 6px 2px 0;
-}
-.pk-section .pk-count, .pk-chip .pk-n { font-variant-numeric: tabular-nums; }
-.pk-section .pk-count { font-size: 13px; font-weight: 500; color: var(--muted); }
+.pk-chip .pk-n { font-variant-numeric: tabular-nums; }
 
 /* Buttons: Btn in the app. */
 .pk-btn {
@@ -129,20 +118,6 @@
 .pk-chip .pk-n { font-size: 13px; color: var(--muted); font-weight: 500; }
 .pk-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dot, var(--accent)); flex: none; }
 
-/* A row of number tiles: the Recs ledger head, the Tasks summary. */
-.pk-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  overflow: hidden;
-}
-.pk-stat { padding: 14px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
-.pk-stat + .pk-stat { border-left: 1px solid var(--line); }
-.pk-stat-n { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.1; }
-.pk-stat-l { font-size: 13px; color: var(--muted); }
-
 /* A thin progress bar. */
 .pk-bar { height: 4px; border-radius: 2px; background: var(--raise); overflow: hidden; flex: 1; min-width: 0; }
 .pk-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--bar, var(--accent)); transition: width 0.4s ease; }
@@ -151,11 +126,6 @@
 .pk-empty { padding: 40px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); text-align: center; font-size: 15px; }
 .pk-empty > svg { width: 28px; height: 28px; opacity: 0.8; }
 
-/* The progress ring (Ring.tsx). */
-.pk-ring { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.pk-ring > svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-.pk-ring circle { transition: stroke-dashoffset 0.6s cubic-bezier(0.33, 1, 0.68, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .pk-ring circle, .pk-bar > span { transition: none; }
+  .pk-bar > span { transition: none; }
 }
-.pk-ring-in { position: relative; display: flex; align-items: center; justify-content: center; }

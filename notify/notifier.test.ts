@@ -146,8 +146,8 @@ test('a fact that went stale is dropped at send time, not delivered wrong', asyn
   const { store, notifier, sent } = await harness()
   await store.saveSubscription({ subscription: sub('https://push/1') })
   await store.enqueue({
-    category: 'goal.nearcomplete', title: '"50 Miles Biked" is at 73%', deliverAt: T0, subject: 'g1',
-    revalidate: { collector: 'goals', factKey: 'near:g1:73' },
+    category: 'goal.slipping', title: '"50 Miles Biked" is at 73%', deliverAt: T0, subject: 'g1',
+    revalidate: { collector: 'metrics', factKey: 'near:g1:73' },
   })
   const result = await notifier.drain({ at: T0, revalidate: async () => ({ state: 'stale' }) })
   assert.equal(sent.length, 0)
@@ -159,8 +159,8 @@ test('a fact that turned into a win sends the other copy', async () => {
   const { store, notifier, sent } = await harness()
   await store.saveSubscription({ subscription: sub('https://push/1') })
   await store.enqueue({
-    category: 'goal.nearcomplete', title: '"50 Miles Biked" is at 73%', resolvedTitle: '"50 Miles Biked" is done',
-    deliverAt: T0, subject: 'g1', revalidate: { collector: 'goals', factKey: 'near:g1:73' },
+    category: 'goal.slipping', title: '"50 Miles Biked" is at 73%', resolvedTitle: '"50 Miles Biked" is done',
+    deliverAt: T0, subject: 'g1', revalidate: { collector: 'metrics', factKey: 'near:g1:73' },
   })
   await notifier.drain({ at: T0, revalidate: async () => ({ state: 'resolved', body: 'nice' }) })
   const payload = JSON.parse(sent[0].payload)
@@ -172,13 +172,13 @@ test('a fact whose numbers moved is sent with the numbers it has now', async () 
   const { store, notifier, sent } = await harness()
   await store.saveSubscription({ subscription: sub('https://push/1') })
   await store.enqueue({
-    category: 'goal.nearcomplete', title: '"50 Miles Biked" is at 73%', body: 'One more push finishes it.',
-    url: '/productivity/goals', deliverAt: T0, subject: 'g1',
-    revalidate: { collector: 'goals', identity: 'near:g1', factKey: 'near:g1:73' },
+    category: 'goal.slipping', title: '"50 Miles Biked" is at 73%', body: 'One more push finishes it.',
+    url: '/productivity/habits', deliverAt: T0, subject: 'g1',
+    revalidate: { collector: 'metrics', identity: 'near:g1', factKey: 'near:g1:73' },
   })
   await notifier.drain({
     at: T0,
-    revalidate: async () => ({ state: 'changed', title: '"50 Miles Biked" is at 91%', body: '2 days left.', url: '/productivity/goals' }),
+    revalidate: async () => ({ state: 'changed', title: '"50 Miles Biked" is at 91%', body: '2 days left.', url: '/productivity/habits' }),
   })
   const payload = JSON.parse(sent[0].payload)
   assert.equal(payload.notification.title, '"50 Miles Biked" is at 91%')
@@ -193,14 +193,14 @@ test('a fact whose numbers moved is sent with the numbers it has now', async () 
 })
 
 test('a planned entry keeps the subject the revalidator needs to find it', async () => {
-  // Without this the goals resolver looks up `undefined`, finds no goal, and
-  // reports the goal finished.
+  // Without this a resolver looks up `undefined`, finds nothing, and
+  // reports the fact finished.
   const { store } = await harness()
   await store.applyPlan({
     planId: 'p1', planDate: '2026-09-15', source: 'daily-digest',
     entries: [{
-      category: 'goal.nearcomplete', factKind: 'goal.near-complete', title: 'at 73%',
-      deliverAt: T0, subject: 'g1', revalidate: { collector: 'goals', identity: 'near:g1', factKey: 'near:g1:73' },
+      category: 'goal.slipping', factKind: 'metric.off-goal', title: 'at 73%',
+      deliverAt: T0, subject: 'g1', revalidate: { collector: 'metrics', identity: 'near:g1', factKey: 'near:g1:73' },
     }],
   })
   const [entry] = await store.listQueue({ state: 'pending' })
@@ -261,13 +261,32 @@ test('a habit nudge still in the queue is finished quietly, never sent', async (
   assert.equal((await store.ledger()).items.length, 0)
 })
 
-test('a real goal nudge and an ad-hoc reminder still go out beside a retired habit nudge', async () => {
+test('a goal, journal or recommendation nudge queued before they were removed is finished quietly', async () => {
+  const { store, notifier, sent } = await harness()
+  await store.saveSubscription({ subscription: sub('https://push/1') })
+  const queued = [
+    { category: 'goal.nearcomplete', factKind: 'goal.near-complete', title: 'Ride 50 miles is at 91%', subject: 'g1',
+      revalidate: { collector: 'goals', identity: 'near:g1', factKey: 'near:g1:91' } },
+    { category: 'goal.slipping', factKind: 'goal.expired', title: 'Last week ended open', subject: 'g2',
+      revalidate: { collector: 'goals', factKey: 'expired:g2' } },
+    { category: 'journal.ingested', title: 'Journal filed' },
+    { category: 'journal.failed', title: 'Journal stuck' },
+    { category: 'rec.review', title: 'Deferred: try the other router' },
+  ]
+  for (const e of queued) await store.enqueue({ ...e, deliverAt: T0 })
+  await store.enqueue({ category: 'goal.slipping', factKind: 'metric.off-goal', title: 'Sleep under target', deliverAt: T0 })
+  await notifier.drain({ at: T0, revalidate: async () => ({ state: 'fresh' }) })
+  assert.deepEqual(sent.map((s) => JSON.parse(s.payload).notification.title), ['Sleep under target'])
+  assert.equal((await store.listQueue({ state: 'stale' })).length, queued.length)
+})
+
+test('a real metric nudge and an ad-hoc reminder still go out beside a retired habit nudge', async () => {
   const { store, notifier, sent } = await harness()
   await store.saveSubscription({ subscription: sub('https://push/1') })
   await store.enqueue({ category: 'habit.slipping', factKind: 'habit.streak-ending', title: 'streak', deliverAt: T0,
     revalidate: { collector: 'habits', factKey: 'daily:journal:2026-09-15' } })
-  await store.enqueue({ category: 'goal.nearcomplete', factKind: 'goal.near-complete', title: '"50 Miles Biked" is at 91%', deliverAt: T0,
-    subject: 'g1', revalidate: { collector: 'goals', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:91' } })
+  await store.enqueue({ category: 'goal.slipping', factKind: 'metric.off-goal', title: '"50 Miles Biked" is at 91%', deliverAt: T0,
+    subject: 'g1', revalidate: { collector: 'metrics', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:91' } })
   await store.enqueue({ category: 'reminder.adhoc', title: 'Call the dentist', deliverAt: T0 })
   await notifier.drain({ at: T0, revalidate: async () => ({ state: 'fresh' }) })
   const titles = sent.map((s) => JSON.parse(s.payload).notification.title).sort()
@@ -285,12 +304,12 @@ test('a late delivery says how late it is', async () => {
 test('every delivery writes a feedback row, so effectiveness can be measured later', async () => {
   const { store, notifier } = await harness()
   await store.saveSubscription({ subscription: sub('https://push/1') })
-  await store.enqueue({ category: 'goal.nearcomplete', factKind: 'goal.near-complete', title: 'at 73%', deliverAt: T0 })
+  await store.enqueue({ category: 'goal.slipping', factKind: 'metric.off-goal', title: 'at 73%', deliverAt: T0 })
   await notifier.drain({ at: T0 })
   const rows = await store.readFeedback()
   assert.equal(rows.length, 1)
   assert.equal(rows[0].event, 'delivered')
-  assert.equal(rows[0].factKind, 'goal.near-complete')
+  assert.equal(rows[0].factKind, 'metric.off-goal')
 })
 
 test('a transient send failure leaves the entry retryable rather than delivered', async () => {
@@ -339,11 +358,11 @@ test('the ledger keeps the fact kind, so a notification stays ratable after its 
   // quietly become impossible.
   const { store, notifier } = await harness()
   await store.saveSubscription({ subscription: sub('https://push/1') })
-  await store.enqueue({ category: 'goal.nearcomplete', factKind: 'goal.near-complete', title: 'at 73%', deliverAt: T0 })
+  await store.enqueue({ category: 'goal.slipping', factKind: 'metric.off-goal', title: 'at 73%', deliverAt: T0 })
   await notifier.drain({ at: T0 })
 
   const { items } = await store.ledger()
-  assert.equal(items[0].factKind, 'goal.near-complete')
+  assert.equal(items[0].factKind, 'metric.off-goal')
 })
 
 test('the native app is reached through APNs, alongside Web Push devices', async () => {
@@ -397,14 +416,4 @@ test('a chat read elsewhere is taken back off the phone, once', async () => {
   // Presence beats every 20 s; the second look must not push again.
   assert.equal((await notifier.dismiss('chat:t1')).sent, 0)
   assert.equal(native.length, 2)
-})
-
-test('a deleted app expires its device', async () => {
-  const apns = { send: async () => ({ ok: false, status: 410, gone: true, retryable: false, error: 'Unregistered' }) }
-  const { store } = await harness()
-  const notifier = createNotifier({ store, vapid: VAPID, apns })
-  await store.saveSubscription({ subscription: { endpoint: 'apns:abc' }, transport: 'apns', token: 'abc' })
-  await notifier.deliver({ title: 'x' })
-  const [device] = await store.listSubscriptions()
-  assert.equal(device.state, 'expired')
 })

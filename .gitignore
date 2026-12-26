@@ -11,6 +11,8 @@ token.json
 # node
 node_modules
 npm-debug.log*
+# What tsc remembers between type checks ("incremental" in the tsconfigs)
+*.tsbuildinfo
 .worktrees/
 .superpowers/
 

@@ -38,7 +38,7 @@ test('facts land in their natural slot, not all at the digest time', () => {
     ...base,
     facts: [
       fact({ kind: 'birthday.today', category: 'person.birthday', salience: 100, slot: 'morning', title: 'birthday' }),
-      fact({ kind: 'habit.near-target', category: 'goal.nearcomplete', slot: 'evening', title: 'one more' }),
+      fact({ kind: 'habit.near-target', category: 'goal.slipping', slot: 'evening', title: 'one more' }),
     ],
   })
   assert.deepEqual(plan.entries.map((e) => [wall(e.deliverAt), e.title]), [
@@ -60,6 +60,12 @@ test('several facts in one slot are spread out rather than stacked', () => {
   const facts = [1, 2, 3].map((n) => fact({ salience: n * 10, title: `t${n}`, slot: 'morning' }))
   const plan = planDay({ ...base, facts, settings: { cap: 4, minGapMinutes: 90 } })
   assert.deepEqual(plan.entries.map((e) => wall(e.deliverAt)), ['07:15', '08:45', '10:15'])
+})
+
+test('a cap of zero switches planning off without breaking', () => {
+  const plan = planDay({ ...base, facts: [fact({})], settings: { cap: 0 } })
+  assert.equal(plan.entries.length, 0)
+  assert.equal(plan.dropped[0].reason, 'cap')
 })
 
 test('a pinned fact beats a higher-scoring one and survives the cap', () => {
@@ -124,18 +130,6 @@ test('every entry carries what it needs to be re-checked before it fires', () =>
   })
   assert.deepEqual(plan.entries[0].revalidate, { collector: 'habits', factKey: 'weekly:business:3' })
   assert.equal(plan.entries[0].resolvedTitle, 'nice one')
-})
-
-test('a plan with no facts is an empty plan, not a "nothing to report" push', () => {
-  const plan = planDay({ ...base, facts: [] })
-  assert.deepEqual(plan.entries, [])
-  assert.deepEqual(plan.dropped, [])
-})
-
-test('a cap of zero switches planning off without breaking', () => {
-  const plan = planDay({ ...base, facts: [fact({})], settings: { cap: 0 } })
-  assert.equal(plan.entries.length, 0)
-  assert.equal(plan.dropped[0].reason, 'cap')
 })
 
 test('the plan is stamped with the local day and its source', () => {

@@ -152,7 +152,7 @@ export function WhoopConnectionRow({ onProblem, reloadKey = 0 }: { onProblem?: (
   return (
     <section className={`app-row ${expanded ? 'open' : ''} ${state === 'unconfigured' || state === 'disconnected' ? 'disabled' : ''}`}>
       <button className="app-row-head" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
-        <span className="connection-icon fallback" style={{ width: 30, height: 30, background: '#d4204c' }}>
+        <span className="connection-icon fallback" style={{ width: 30, height: 30, background: '#d4204c', color: '#fff' }}>
           <Hi icon={HeartIcon} size={17} />
         </span>
         <span className="app-row-title">
@@ -160,7 +160,7 @@ export function WhoopConnectionRow({ onProblem, reloadKey = 0 }: { onProblem?: (
           <span>Sleep, workouts and recovery · through Bushido</span>
         </span>
         <span className="app-row-status">
-          <span className={`app-row-chip ${tone}`}>{LABEL[state]}</span>
+          {state !== 'ready' && <span className={`app-row-chip ${tone}`}>{LABEL[state]}</span>}
         </span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
       </button>

@@ -11,7 +11,7 @@ import { FAB_CLEARANCE } from '../../shell/Screen'
 import { colors, textAlpha } from '../../theme'
 import { T } from '../../ui/Text'
 import { Btn, Press, Segmented, Spinner } from '../../ui/kit'
-import { Bar, Box, HEALTH_COLOR, HEALTH_LABEL, MeterRow, Sparkline, Stat, StatusDot, heatColor } from './parts'
+import { Bar, Box, HEALTH_COLOR, HEALTH_LABEL, MeterRow, Num, Sparkline, Stat, StatusDot, heatColor } from './parts'
 import { fleetDeviceContext } from '../../lib/chat/about/context'
 import { chatAboutMenu } from '../../ui/chatAbout'
 
@@ -61,12 +61,12 @@ function Cpu({ d }: { d: FleetDeviceDetail }) {
   // Two columns of cores, so a 16-core box is eight rows rather than sixteen.
   const half = Math.ceil(cores.length / 2)
   return (
-    <Box title="CPU" right={t ? <T size={13} mono muted>{t}</T> : null}>
+    <Box title="CPU" right={t ? <Num size={13} muted>{t}</Num> : null}>
       <View style={st.line}>
-        <T size={26} weight={600} lineHeight={31} color={total == null ? colors.muted : heatColor(total)}>{pct(total)}</T>
-        <T size={12.5} muted style={{ flex: 1 }} align="right">
-          load {load.length ? load.map((n) => n.toFixed(2)).join('  ') : '–'}
-        </T>
+        <Num size={26} weight={600} lineHeight={31} color={total == null ? colors.muted : heatColor(total)}>{pct(total)}</Num>
+        <Num size={12.5} muted style={{ flex: 1 }} align="right">
+          Load {load.length ? load.map((n) => n.toFixed(2)).join('  ') : '–'}
+        </Num>
       </View>
       <Sparkline series={[{ values: d.series.map((p) => p.cpu), color: colors.accent }]} max={100} />
       {cores.length ? (
@@ -75,9 +75,9 @@ function Cpu({ d }: { d: FleetDeviceDetail }) {
             <View key={c} style={{ flex: 1, gap: 5 }}>
               {col.map((p, i) => (
                 <View key={i} style={st.core}>
-                  <T size={11} mono muted style={{ width: 22 }}>{c * half + i}</T>
+                  <Num size={12} muted style={{ width: 22 }}>{c * half + i}</Num>
                   <Bar pct={p} height={5} style={{ flex: 1 }} />
-                  <T size={11} mono align="right" style={{ width: 32 }}>{Math.round(p)}%</T>
+                  <Num size={12} align="right" style={{ width: 32 }}>{Math.round(p)}%</Num>
                 </View>
               ))}
             </View>
@@ -92,7 +92,7 @@ function Memory({ d }: { d: FleetDeviceDetail }) {
   const m = d.detail?.memory ?? d.now?.mem
   if (!m) return null
   return (
-    <Box title="Memory" right={<T size={12.5} mono muted>{bytes(m.used)} / {bytes(m.total)}</T>}>
+    <Box title="Memory" right={<Num size={12.5} muted>{bytes(m.used)} / {bytes(m.total)}</Num>}>
       <MeterRow label="Used" pct={usedPct(m.used, m.total)} value={pct(usedPct(m.used, m.total))} />
       {m.swapTotal ? <MeterRow label="Swap" pct={usedPct(m.swapUsed, m.swapTotal)} value={bytes(m.swapUsed)} /> : <T size={12.5} muted>No swap</T>}
       <Sparkline series={[{ values: d.series.map((p) => p.mem), color: colors.accent2 }]} max={100} height={34} />
@@ -105,12 +105,12 @@ function Disks({ d }: { d: FleetDeviceDetail }) {
   if (!disks.length) return null
   const t = temp(d.detail?.temps.disk)
   return (
-    <Box title="Disks" right={t ? <T size={13} mono muted>{t}</T> : null}>
+    <Box title="Disks" right={t ? <Num size={13} muted>{t}</Num> : null}>
       {disks.map((k) => (
         <View key={k.mount} style={{ gap: 5 }}>
           <View style={st.line}>
             <T size={13} weight={500} numberOfLines={1} style={{ flex: 1 }}>{k.mount}</T>
-            <T size={12} mono muted>{bytes(k.used)} / {bytes(k.size)}</T>
+            <Num size={12} muted>{bytes(k.used)} / {bytes(k.size)}</Num>
           </View>
           <Bar pct={usedPct(k.used, k.size)} />
         </View>
@@ -134,8 +134,8 @@ function Network({ d }: { d: FleetDeviceDetail }) {
         { values: d.series.map((p) => p.tx), color: colors.accent },
       ]} />
       <View style={st.line}>
-        <View style={[st.dot, { backgroundColor: colors.green, marginTop: 0 }]} /><T size={11.5} muted>down</T>
-        <View style={[st.dot, { backgroundColor: colors.accent, marginTop: 0, marginLeft: 8 }]} /><T size={11.5} muted>up</T>
+        <View style={[st.dot, { backgroundColor: colors.green, marginTop: 0 }]} /><T size={12} muted>Down</T>
+        <View style={[st.dot, { backgroundColor: colors.accent, marginTop: 0, marginLeft: 8 }]} /><T size={12} muted>Up</T>
       </View>
     </Box>
   )
@@ -148,7 +148,7 @@ function GpuAndFans({ d }: { d: FleetDeviceDetail }) {
   return (
     <>
       {gpu ? (
-        <Box title="GPU" right={t ? <T size={13} mono muted>{t}</T> : null}>
+        <Box title="GPU" right={t ? <Num size={13} muted>{t}</Num> : null}>
           <T size={13} muted numberOfLines={1}>{gpu.name}</T>
           <MeterRow label="Use" pct={gpu.usage} value={pct(gpu.usage)} />
           {gpu.memTotal ? <MeterRow label="VRAM" pct={usedPct(gpu.memUsed || 0, gpu.memTotal)} value={bytes(gpu.memUsed)} /> : null}
@@ -163,7 +163,7 @@ function GpuAndFans({ d }: { d: FleetDeviceDetail }) {
               : (
                 <View key={f.name} style={st.line}>
                   <T size={12.5} muted style={{ flex: 1 }}>{f.name}</T>
-                  <T size={12.5} mono>{Math.round(f.rpm)} rpm</T>
+                  <Num size={12.5}>{Math.round(f.rpm)} rpm</Num>
                 </View>
               )
           ))}
@@ -178,8 +178,8 @@ function Part({ label, part }: { label: string; part?: PowerPart }) {
   return (
     <View style={st.line}>
       <T size={13} style={{ flex: 1 }}>{label}</T>
-      <T size={12} muted>{part.measured ? 'measured' : 'estimated'}</T>
-      <T size={13} mono style={{ width: 64 }} align="right">{watts(part.w)}</T>
+      <T size={12} muted>{part.measured ? 'Measured' : 'Estimated'}</T>
+      <Num size={13} style={{ width: 64 }} align="right">{watts(part.w)}</Num>
     </View>
   )
 }
@@ -190,8 +190,8 @@ function Power({ d }: { d: FleetDeviceDetail }) {
   return (
     <Box title="Power" right={d.now ? <T size={12} muted>{MEASURED_LABEL[d.now.measured]}</T> : null}>
       <View style={st.line}>
-        <T size={26} weight={600} lineHeight={31} style={{ flex: 1 }}>{watts(d.now?.watts ?? null)}</T>
-        <T size={12.5} muted>avg {watts(e.avgWatts)}</T>
+        <Num size={26} weight={600} lineHeight={31} style={{ flex: 1 }}>{watts(d.now?.watts ?? null)}</Num>
+        <Num size={12.5} muted>Average {watts(e.avgWatts)}</Num>
       </View>
       <Sparkline series={[{ values: d.series.map((s) => s.w ?? 0), color: colors.amber }]} height={34} />
       {p.parts ? (
@@ -230,17 +230,17 @@ function Daily({ d }: { d: FleetDeviceDetail }) {
           const date = new Date(`${x.day}T12:00:00`)
           return (
             <View key={x.day} style={st.line}>
-              <T size={11.5} mono muted style={{ width: 52 }}>
+              <Num size={12} muted style={{ width: 52 }}>
                 {date.toLocaleDateString([], { month: 'short', day: 'numeric' })}
-              </T>
+              </Num>
               <Bar pct={(x.kwh / max) * 100} color={colors.amber} height={5} style={{ flex: 1 }} />
-              <T size={11.5} mono align="right" style={{ width: 62 }}>{kwh(x.kwh)}</T>
-              <T size={11.5} mono muted align="right" style={{ width: 38 }}>{Math.round(x.upPct)}%</T>
+              <Num size={12} align="right" style={{ width: 62 }}>{kwh(x.kwh)}</Num>
+              <Num size={12} muted align="right" style={{ width: 38 }}>{Math.round(x.upPct)}%</Num>
             </View>
           )
         })}
       </View>
-      <T size={11.5} muted>Energy used each day, and the share of the day the machine was up.</T>
+      <T size={12} muted>Energy used each day, and the share of the day the machine was up.</T>
     </Box>
   )
 }
@@ -250,11 +250,11 @@ function ProcessRow({ p, open, onPress }: { p: FleetProcess; open: boolean; onPr
     <Press onPress={onPress} style={st.proc}>
       <View style={st.line}>
         <T size={13} weight={500} numberOfLines={1} style={{ flex: 1 }}>{p.name}</T>
-        <T size={12} mono align="right" color={heatColor(p.cpu)} style={{ width: 52 }}>{p.cpu.toFixed(1)}%</T>
-        <T size={12} mono align="right" style={{ width: 64 }}>{bytes(p.mem)}</T>
+        <Num size={12} align="right" color={p.cpu < 60 ? undefined : heatColor(p.cpu)} style={{ width: 52 }}>{p.cpu.toFixed(1)}%</Num>
+        <Num size={12} align="right" style={{ width: 64 }}>{bytes(p.mem)}</Num>
       </View>
-      <T size={11.5} muted numberOfLines={1}>pid {p.pid} · {p.user}{p.threads ? ` · ${p.threads} threads` : ''}</T>
-      {open ? <T size={11.5} mono selectable color={textAlpha(80)} style={st.cmd}>{p.cmd || p.name}</T> : null}
+      <T size={12} muted numberOfLines={1}>PID {p.pid} · {p.user}{p.threads ? ` · ${p.threads} threads` : ''}</T>
+      {open ? <T size={12} mono selectable color={textAlpha(80)} style={st.cmd}>{p.cmd || p.name}</T> : null}
     </Press>
   )
 }

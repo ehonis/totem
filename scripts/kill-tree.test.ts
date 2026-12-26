@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { AGENT_SPAWN, descendants, killTree } from './kill-tree.ts'
 
 test('descendants walks the whole tree, odd process names included', () => {
@@ -17,6 +17,13 @@ test('descendants walks the whole tree, odd process names included', () => {
   assert.deepEqual(descendants(20, { proc }), [])
 })
 
+// A killed process is gone a moment later, longer on a busy machine; these would live 30 s.
+async function gone(pid: number) {
+  const alive = () => { try { return process.kill(pid, 0) } catch { return false } }
+  for (const until = Date.now() + 10_000; alive() && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
+  assert.equal(alive(), false, `${pid} is still running`)
+}
+
 test('killTree takes a grandchild in its own session with it', { skip: process.platform === 'win32' }, async () => {
   // The shape cursor-agent leaves behind: a command in a new session under the CLI.
   const child = spawn(process.execPath, ['-e', `
@@ -27,8 +34,7 @@ test('killTree takes a grandchild in its own session with it', { skip: process.p
   `])
   const grandchild = await new Promise<number>((resolve) => child.stdout.once('data', (d) => resolve(Number(String(d).trim()))))
   killTree(child)
-  await new Promise((r) => setTimeout(r, 200))
-  assert.throws(() => process.kill(grandchild, 0))
+  await gone(grandchild)
 })
 
 test('descendants falls back to ps where there is no /proc', { skip: process.platform === 'win32' }, async () => {
@@ -54,6 +60,22 @@ test('killTree reaches what a dead launcher left holding its pipes, and the run 
   const closed = new Promise((r) => child.once('close', r))
   killTree(child)
   await closed
-  await new Promise((r) => setTimeout(r, 100))
-  assert.throws(() => process.kill(orphan, 0))
+  await gone(orphan)
+})
+
+test('killTree leaves nothing behind when the tree is still starting processes', { skip: process.platform === 'win32' }, async () => {
+  for (let i = 0; i < 12; i++) {
+    const mark = `31.${process.pid}${100 + i}`
+    const child = spawn('/bin/sh', ['-c', `echo; i=0; while [ $i -lt 150 ]; do sleep ${mark} & i=$((i+1)); done; wait`], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const running = () => spawnSync('pgrep', ['-xf', `sleep ${mark}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean)
+    try {
+      await new Promise((r) => child.stdout.once('data', r))
+      await new Promise((r) => setTimeout(r, i * 2)) // a different moment of the launch each time
+      killTree(child)
+      for (let n = 0; n < 100 && running().length; n++) await new Promise((r) => setTimeout(r, 20))
+      assert.deepEqual(running(), [], 'still running after the kill')
+    } finally {
+      for (const p of running()) try { process.kill(Number(p), 'SIGKILL') } catch {}
+    }
+  }
 })

@@ -18,6 +18,7 @@
 //   fake.authDelayMs = 200                         // hold auth_ok back (a slow handshake)
 //   fake.calls, fake.requests, fake.commands       // what Totem asked for
 //   fake.firedEvents                               // POST /api/events/<type>, in order
+//   fake.onFired((type, data) => {})               // called on each, after it is broadcast
 //   fake.timeZone = 'America/Chicago'               // what /api/config reports (default UTC)
 //   Admin (home/admin.ts): config entries, the registries' writes, the zha.permit service,
 //   config flows over REST, voice pipelines, updates and backups:
@@ -164,6 +165,9 @@ export async function startFakeHa({
       }
     }
   }
+
+  const firedHooks = new Set<(type: string, data: any) => void>()
+  fake.onFired = (fn) => { firedHooks.add(fn); return () => firedHooks.delete(fn) }
 
   /** Fire any HA event to every subscriber. */
   fake.fireEvent = (eventType, data = {}) => broadcast(eventType, data)
@@ -537,6 +541,7 @@ export async function startFakeHa({
       if (req.method === 'POST' && m) {
         fake.firedEvents.push({ eventType: m[1], data: body })
         broadcast(m[1], body)
+        for (const fn of firedHooks) fn(m[1], body)
         return json(200, { message: `Event ${m[1]} fired.` })
       }
       m = path.match(/^\/api\/config\/(automation|script)\/config\/([^/]+)$/)

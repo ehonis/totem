@@ -3,7 +3,7 @@
 // finished command's stdout and stderr, or one log entry's why, error and detail.
 import React, { useEffect, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError, getOutput, getRun, stopRun } from '../../../lib/api'
 import { StopSolidIcon } from '../../../lib/icons'
@@ -11,8 +11,9 @@ import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors, fonts } from '../../../theme'
 import { T } from '../../../ui/Text'
 import { Btn } from '../../../ui/kit'
-import { Loading, Pill } from '../ui'
-import { clockTime, elapsed, heldEntry, prettyDetail } from './format'
+import { actorWords, entryWords, exactTime, statusTone, statusWord } from '../../../lib/components/settings/activityLog'
+import { Link, Loading, Pill } from '../ui'
+import { askForChain, elapsed, heldEntry, prettyDetail } from './format'
 
 // What an agent did (tool, activity) reads apart from what it is saying (text).
 const STREAM_COLOR: Record<string, string> = {
@@ -29,7 +30,7 @@ function Mono({ children, color }: { children: React.ReactNode; color?: string }
 function Block({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <View style={{ gap: 6 }}>
-      <T size={12} weight={600} muted style={{ textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</T>
+      <T size={12.5} weight={600} muted>{label}</T>
       <View style={st.pre}>{children}</View>
     </View>
   )
@@ -108,7 +109,9 @@ function RunView({ id, onRetry }: { id: string; onRetry: () => void }) {
           ? <Pill label={`Running · ${elapsed(live.ms)}`} tone="warn" />
           : live.status === 'gone'
             ? <Pill label="Not live any more" />
-            : <Pill label={`${live.status === 'ok' ? 'Done' : live.error || live.status}${live.exitCode != null ? ` · exit ${live.exitCode}` : ''} · ${elapsed(live.ms)}`} tone={live.status === 'ok' ? 'ok' : 'error'} />}
+            : live.status === 'ok'
+              ? <T size={12.5} muted>Finished in {elapsed(live.ms)}</T>
+              : <Pill label={`${live.error || 'Failed'}${live.exitCode != null ? ` · exit ${live.exitCode}` : ''} · ${elapsed(live.ms)}`} tone="error" />}
       </View>
       {gone && live.status === 'gone' ? (
         <T size={12.5} muted lineHeight={17}>
@@ -149,13 +152,13 @@ function OutputView({ id }: { id: string }) {
       <View style={st.head}>
         <View style={{ flex: 1, gap: 2 }}>
           <T size={15} weight={600} style={{ fontFamily: fonts.mono }} numberOfLines={3}>{body.label || id}</T>
-          <T size={12.5} muted>{[body.id, body.cwd, body.ms != null ? `${body.ms}ms` : ''].filter(Boolean).join(' · ')}</T>
+          <T size={12.5} muted>{[body.id, body.cwd, body.ms != null ? elapsed(body.ms) : ''].filter(Boolean).join(' · ')}</T>
         </View>
-        <Pill label={`exit ${body.exitCode ?? '—'}${body.timedOut ? ' · timed out' : ''}`} tone={body.ok ? 'ok' : 'error'} />
+        {body.ok ? null : <Pill label={`Exit ${body.exitCode ?? 'unknown'}${body.timedOut ? ', timed out' : ''}`} tone="error" />}
       </View>
-      {body.stdout ? <Block label="stdout"><Mono>{body.stdout}</Mono></Block> : null}
-      {body.stderr ? <Block label="stderr"><Mono color={colors.red}>{body.stderr}</Mono></Block> : null}
-      {!body.stdout && !body.stderr ? <T muted>No output.</T> : null}
+      {body.stdout ? <Block label="Output"><Mono>{body.stdout}</Mono></Block> : null}
+      {body.stderr ? <Block label="Errors"><Mono color={colors.red}>{body.stderr}</Mono></Block> : null}
+      {!body.stdout && !body.stderr ? <T muted>It printed nothing.</T> : null}
     </>
   )
 }
@@ -164,20 +167,23 @@ function EntryView({ id }: { id: string }) {
   const e = heldEntry(id)
   if (!e) return <Loading error="This entry is no longer open. Go back to the log and tap it again." />
   const detail = prettyDetail(e.detail)
+  const words = entryWords(e)
+  const state = statusWord(e.status)
   return (
     <>
-      <Stack.Screen options={{ title: e.action }} />
+      <Stack.Screen options={{ title: 'Log entry' }} />
       <View style={st.head}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <T size={15} weight={600} style={{ fontFamily: fonts.mono }}>{e.action}</T>
-          <T size={12.5} muted>{[clockTime(e.iso, e.timezone), e.actor, e.channel, e.ms != null ? `${e.ms}ms` : ''].filter(Boolean).join(' · ')}</T>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T size={16} weight={600} lineHeight={22} selectable>{words}</T>
+          <T size={12.5} muted lineHeight={18}>{[actorWords(e.actor, e.owner), exactTime(e.ts, e.timezone), e.ms != null ? `took ${elapsed(e.ms)}` : '', e.channel ? `through ${e.channel}` : ''].filter(Boolean).join(' · ')}</T>
+          <T size={12} muted selectable style={{ fontFamily: fonts.mono }}>{e.action}</T>
         </View>
-        <Pill label={e.status} tone={e.status === 'ok' ? 'ok' : e.status === 'error' ? 'error' : undefined} />
+        {state ? <Pill label={state} tone={statusTone(e.status)} /> : null}
       </View>
-      {e.summary || e.target ? <T size={14} lineHeight={20}>{e.summary || e.target}</T> : null}
-      {e.why ? <Block label="Why"><T size={13} lineHeight={19} selectable>{e.why}</T></Block> : null}
-      {e.error ? <Block label="Error"><Mono color={colors.red}>{e.error}</Mono></Block> : null}
-      {e.correlationId ? <T size={12.5} muted selectable>Chain {e.correlationId}</T> : null}
+      {e.error ? <Block label="What went wrong"><Mono color={colors.red}>{e.error}</Mono></Block> : null}
+      {e.why && e.why !== words ? <Block label="Why"><T size={13} lineHeight={19} selectable>{e.why}</T></Block> : null}
+      {e.target && e.target !== words ? <T size={12.5} muted selectable>On {e.target}</T> : null}
+      {e.correlationId ? <Link title="Show everything in this chain" onPress={() => { askForChain(e.correlationId!); router.back() }} /> : null}
       {detail ? <Block label="Detail"><Mono>{detail}</Mono></Block> : null}
     </>
   )

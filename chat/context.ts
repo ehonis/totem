@@ -288,7 +288,7 @@ export function idleCompactionWindow(thread, { driverOf = (p) => p, now = Date.n
   // Never compact a compaction, so one idle spell compacts at most once.
   if (isCompactionMessage(user)) return null
   // Something still waits on the owner in that reply: compaction would swallow it.
-  if ((last.parts || []).some((p) => (p.type === 'questions' || p.type === 'approval') && p.status === 'pending')) return null
+  if ((last.parts || []).some((p) => (p.type === 'questions' || p.type === 'approval' || p.type === 'secret') && p.status === 'pending')) return null
   const provider = thread.provider
   if (!provider || driverOf(provider) !== 'claude' || last.provider !== provider) return null
   const session = thread.sessions?.[provider]

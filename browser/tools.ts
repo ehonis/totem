@@ -95,8 +95,8 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'preview_type', title: 'Type on the page', annotations: ACT, op: 'type',
-    description: 'Insert literal text into one input, or the focused element when no target is given. Prefer a Playwright locator; set clear=true to replace existing text.',
-    inputSchema: object({ tabId, text: { type: 'string', description: 'Literal text to insert.' }, locator, selector, clear: { type: 'boolean' }, timeoutMs }, ['text']),
+    description: 'Use text for ordinary input, optionally clear first. For a password use only secretRef from request_secret and a specific locator or selector on the approved HTTPS site. Never pass a password as text.',
+    inputSchema: object({ tabId, text: { type: 'string' }, secretRef: { type: 'string' }, locator, selector, clear: { type: 'boolean' }, timeoutMs }),
   },
   {
     name: 'preview_press', title: 'Press a key', annotations: ACT, op: 'press',
@@ -173,12 +173,22 @@ export function snapshotText(snap, { screenshotPath }: { screenshotPath?: string
  * Run one tool for a chat. `ctx.key` names the chat's browser session;
  * `ctx.saveDir` is where `save: true` writes screenshots.
  */
-export async function callBrowserTool(manager, name, args: any = {}, ctx: { key?: string; saveDir?: string } = {}) {
+export async function callBrowserTool(manager, name, args: any = {}, ctx: { key?: string; saveDir?: string; consume?: (ref: string) => { origin: string; value: string } | undefined } = {}) {
   const tool = BROWSER_TOOL_INDEX.get(name)
-  if (!tool) return { isError: true, content: [{ type: 'text', text: `Unknown tool: ${name}.` }] }
+  if (!tool) return { isError: true, content: [{ type: 'text', text: typeof name === 'string' ? `Unknown tool: ${name}.` : 'Unknown tool.' }] }
   const key = ctx.key || 'default'
   args = forgiving(tool.op, args || {})
   try {
+    if (tool.op === 'type' && args.secretRef !== undefined) {
+      const failure = { isError: true, content: [{ type: 'text', text: 'Cannot use that reference. A fresh reference and a password field on the approved site are required.' }] }
+      if (args.text !== undefined || !!args.locator === !!args.selector) return failure
+      const secret = ctx.consume?.(args.secretRef)
+      if (!secret) return failure
+      try {
+        if (await manager.fillPassword(key, args, secret)) return { content: [{ type: 'text', text: 'Password filled.' }] }
+      } catch { /* Playwright errors may contain input data. */ }
+      return failure
+    }
     if (tool.op === 'snapshot') {
       const { includeImage = true, save = false, ...rest } = args || {}
       const snap = await manager.snapshot(key, rest)

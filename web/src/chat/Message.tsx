@@ -5,6 +5,7 @@ import Markdown, { StreamingMarkdown } from '../components/Markdown'
 import TotemProposal from './TotemProposal'
 import ChangeCard from './ChangeCard'
 import { QuestionsRecord } from './QuestionsPanel'
+import SecretCard from './SecretCard'
 import ApprovalRow from './ApprovalRow'
 import InboxCardRow from './InboxCardRow'
 import { outcomeLabel } from './inboxCards'
@@ -16,7 +17,7 @@ import WorkLog from './WorkLog'
 import { foldWork } from './workFold'
 import { AgentGroup } from './AgentsPanel'
 import TurnStats from './TurnStats'
-import type { ApprovalPart, Attachment, ChangePart, ChatMessage, CompactionPart, InboxPart, Part, ProviderRow, QuestionsPart, SteerPart, ToolPart, VisualPart } from './types'
+import type { ApprovalPart, Attachment, ChangePart, ChatMessage, CompactionPart, InboxPart, Part, ProviderRow, QuestionsPart, SecretPart, SteerPart, ToolPart, VisualPart } from './types'
 import { TI, ProviderLogo, formatDuration } from './ui'
 import { IconAlertCircle,
   IconCopy, IconCheck, IconRefresh, IconVolume, IconPencil, IconFileText, IconFileTypePdf, IconClipboardText,
@@ -220,7 +221,7 @@ export function UserMessage({ m, canEdit, onEdit, onRetry, onDiscard }: { m: Cha
 
 // --- assistant -------------------------------------------------------------------
 
-type Block = { kind: 'text'; text: string; key: string } | { kind: 'tools'; tools: ToolPart[]; key: string } | { kind: 'agents'; tools: ToolPart[]; key: string } | { kind: 'image'; part: any; key: string } | { kind: 'file'; part: any; key: string } | { kind: 'proposal'; part: any; key: string } | { kind: 'change'; part: ChangePart; key: string } | { kind: 'steer'; part: SteerPart; key: string } | { kind: 'totem'; answer: TotemAnswer; key: string } | { kind: 'questions'; part: QuestionsPart; key: string } | { kind: 'approval'; part: ApprovalPart; key: string } | { kind: 'inbox'; part: InboxPart; key: string } | { kind: 'visual'; part: VisualPart; key: string } | { kind: 'compaction'; part: CompactionPart; key: string }
+type Block = { kind: 'text'; text: string; key: string } | { kind: 'tools'; tools: ToolPart[]; key: string } | { kind: 'agents'; tools: ToolPart[]; key: string } | { kind: 'image'; part: any; key: string } | { kind: 'file'; part: any; key: string } | { kind: 'proposal'; part: any; key: string } | { kind: 'change'; part: ChangePart; key: string } | { kind: 'steer'; part: SteerPart; key: string } | { kind: 'totem'; answer: TotemAnswer; key: string } | { kind: 'questions'; part: QuestionsPart; key: string } | { kind: 'secret'; part: SecretPart; key: string } | { kind: 'approval'; part: ApprovalPart; key: string } | { kind: 'inbox'; part: InboxPart; key: string } | { kind: 'visual'; part: VisualPart; key: string } | { kind: 'compaction'; part: CompactionPart; key: string }
 
 // A totem proposal arrives as a fenced block while streaming; the bridge turns it
 // into a card when the reply settles. Until then, don't show the raw JSON.
@@ -242,6 +243,7 @@ function blocks(parts: Part[]): Block[] {
     else if (p.type === 'visual') out.push({ kind: 'visual', part: p, key: `v${i}` })
     else if (p.type === 'questions') out.push({ kind: 'questions', part: p, key: `q${i}` })
     // A tool call waiting on (or decided by) the owner stands on its own, never folded.
+    else if (p.type === 'secret') out.push({ kind: 'secret', part: p, key: p.id })
     else if (p.type === 'approval') out.push({ kind: 'approval', part: p, key: `ap${i}` })
     // An inbox proposal it staged: the approval card, on its own (InboxCardRow.tsx).
     else if (p.type === 'inbox') out.push({ kind: 'inbox', part: p, key: `ib${i}` })
@@ -354,8 +356,8 @@ export function AssistantMessage({ m, live, activity, provider, modelName, isLas
   const thinking = live && !list.length
   // Mid-reply silence — between tools, or the model thinking before its next
   // sentence — gets the working line too, so a live reply never looks stalled.
-  const asking = !!m.parts?.some((p) => (p.type === 'questions' || p.type === 'approval') && p.status === 'pending')
-  const approving = !!m.parts?.some((p) => p.type === 'approval' && p.status === 'pending')
+  const asking = !!m.parts?.some((p) => (p.type === 'questions' || p.type === 'approval' || p.type === 'secret') && p.status === 'pending')
+  const approving = !!m.parts?.some((p) => (p.type === 'approval' || p.type === 'secret') && p.status === 'pending')
   // A running compaction shimmers in its own divider (CompactionMark.tsx).
   const toolRunning = !asking && !!m.parts?.some((p) => (p.type === 'tool' || p.type === 'compaction') && p.status === 'running')
   const quiet = useQuiet(live, `${m.content.length}:${m.parts?.length || 0}`)
@@ -378,6 +380,7 @@ export function AssistantMessage({ m, live, activity, provider, modelName, isLas
           if (b.kind === 'steer') return <SteerNote key={b.key} part={b.part} />
           if (b.kind === 'totem') return <TotemSays key={b.key} answer={b.answer} live={live} />
           if (b.kind === 'questions') return <QuestionsRecord key={b.key} part={b.part} />
+          if (b.kind === 'secret') return <SecretCard key={b.key} part={b.part} messageId={m.id} live={live} />
           if (b.kind === 'approval') return <ApprovalRow key={b.key} part={b.part} messageId={m.id} live={live} />
           if (b.kind === 'inbox') return <InboxCardRow key={b.key} part={b.part} messageId={m.id} />
           if (b.kind === 'visual') return <VisualFrame key={b.key} part={b.part} />

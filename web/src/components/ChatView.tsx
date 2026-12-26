@@ -4,7 +4,7 @@ import { useCommand } from '../useShortcuts'
 import { getSkills, AuthError } from '../api'
 import { setChatCommands } from '../studio'
 import {
-  useChat, initChat, send, stop, steer, queueMessage, updateQueue, setActive, setThreadModel, keepThread, threadChoice, draftFor, type DraftPick,
+  useChat, initChat, send, newId, stop, steer, queueMessage, updateQueue, setActive, setThreadModel, keepThread, threadChoice, draftFor, type DraftPick,
   threadTitle, providerById, loadCapabilities, loadProviders, ensureModels, getState, takeVoiceRequest, regenerateTitle,
   openProject, threadProject, projectById, setProjectContext, unsettleThread, wakeThread, markRead, setMembers,
   loadFiles, openArtifact, openFile, openResource, takePendingFile, respondToApproval, openThread, loadEarlier, startTaskDraft,
@@ -59,10 +59,14 @@ import WaitsBar from '../chat/WaitsBar'
 import type { Attachment, ChatMessage, ModelSettings, QueuedMessage } from '../chat/types'
 import '../chat/chat.css'
 import { chatGlow } from '../chat/glow'
+import { ChatScenery } from '../chat/scenery/ChatScenery'
 import { useSettings } from '../settings'
 import { useOwnerName } from '../useOwnerName'
 import { findLanding, landKey, useLandOn } from '../landing'
-import { createFollow } from '../chat/follow'
+import { AT_BOTTOM_PX, createFollow } from '../chat/follow'
+import { settleOpened } from '../chat/openSettle'
+import ChatFind from '../chat/ChatFind'
+import ChatMinimap from '../chat/ChatMinimap'
 import ResizeHandle, { SIDE_PANEL_VAR } from './ResizeHandle'
 import { installTaskPicker } from '../tasksnav/pick'
 
@@ -76,7 +80,7 @@ function greeting(name: string) {
 // connected to; "fill" puts text in the box for him to finish.
 const STARTERS: { text: string; fill?: boolean }[] = [
   { text: 'What’s on my plate today?' },
-  { text: 'How am I doing on this week’s goals?' },
+  { text: 'How are my habits going this week?' },
   { text: 'Plan my week around my calendar' },
   { text: 'Remind me to ', fill: true },
 ]
@@ -275,16 +279,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     if (path) openFile(path)
   }, [visible])
 
-  const glow = chatGlow(activeId)
-  const glowOn = useSettings().chatGlow
-  // The glow keeps its brightening filter while the swing dies away after a
-  // reply (glow.css), then drops it so an idle chat skips that render pass.
-  const [glowSettling, setGlowSettling] = useState(false)
-  useEffect(() => {
-    if (busy) { setGlowSettling(true); return }
-    const t = window.setTimeout(() => setGlowSettling(false), 1200)
-    return () => window.clearTimeout(t)
-  }, [busy])
+  const sceneryOn = useSettings().chatGlow
   // The chat's project (or, for a new chat, the one the panel is in).
   const project = active ? threadProject(active) : scopeProject
   const parentProject = project?.parentId ? projectById(project.parentId) : undefined
@@ -314,6 +309,12 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     onMoved: (from, to) => setStartOpts((o) => (o?.key === from ? { ...o, key: to } : o)),
     slot: !visible ? '' : empty && project ? 'project' : empty && !narrow ? 'empty' : 'dock',
   })
+  const [previewVersion, setPreviewVersion] = useState(0)
+  // Reserve the thread id before sending: the background's colours come from it, so the
+  // pair a new chat previews is the one it keeps.
+  const preview = useMemo(() => visible && !activeId ? { id: newId() } : null,
+    [visible, activeId, draftKey, previewVersion])
+  const sceneryId = activeId || preview?.id
   // A task picked in the chats panel while this page shows: what is typed goes with it (tasksnav/pick.ts).
   const startForTaskRef = useRef(startForTask)
   startForTaskRef.current = startForTask
@@ -353,15 +354,24 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const el = scrollRef.current
     // Hidden behind another tab there is no layout to judge by.
     if (!el || !el.clientHeight) return
-    const atEnd = follow.scrolled(fromBottom(el))
+    const atEnd = follow.scrolled(fromBottom(el), el.scrollTop)
     if (atEnd !== null) setAtBottom(atEnd)
+    // He may keep scrolling while an older page is on its way: hold the place he is at when it lands.
+    if (prepend.current) prepend.current.scrollTop = el.scrollTop
+    if (atEnd !== null) readEarlierSoon()
   }
+  const onScrollRef = useRef(onScroll)
+  onScrollRef.current = onScroll
   const scrollToBottom = (smooth = true) => {
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   }
   // His own wheel, touch, key or click: the view is his again.
   const onUserInput = () => { follow.interrupt() }
+  // Finding something in the chat: a reply still arriving must not pull the view away from the match.
+  const onJump = useCallback(() => follow.release(), [follow])
+  const finding = useRef(false)
+  const onFindOpen = useCallback((open: boolean) => { finding.current = open; follow.hold(open); if (!open) onScrollRef.current() }, [follow])
   // Send and the jump arrow glide down; the glide's own scroll events keep it following.
   const glideToBottom = () => { follow.glide(); setAtBottom(true); scrollToBottom(true) }
   // The view isn't rendered behind another tab, so showing it is opening the chat too.
@@ -373,7 +383,13 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     else scrollToBottom(false)
     setAtBottom(true)
   }, [activeId, visible, empty ? project?.id : null]) // eslint-disable-line react-hooks/exhaustive-deps
-  // "Load earlier": the message that was first stays where it was on screen.
+  // The chat's scroller is a new element for each chat (its `key`): see it drawn (openSettle.ts).
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!visible || !activeId || empty || pending || !el) return undefined
+    return settleOpened(el, activeId, () => follow.following)
+  }, [visible, activeId, empty, pending]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Reading an older page: the message that was first stays where it was on screen.
   const prepend = useRef<{ id: string; firstId: string; top: number; scrollTop: number } | null>(null)
   const onLoadEarlier = useCallback(() => {
     const id = shownId.current
@@ -392,6 +408,16 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const top = rowTop(el, p.firstId)
     if (top !== null) el.scrollTop = p.scrollTop + (top - p.top)
   }, [messages]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Older messages load by themselves as he scrolls up towards the first one, early enough
+  // that he rarely reaches it, and when what is loaded does not fill the view. Not after a
+  // read failed: its row offers to try again.
+  const readEarlierSoon = () => {
+    const el = scrollRef.current
+    if (!el || !el.clientHeight || earlier !== 'more') return
+    // Within AT_BOTTOM_PX of filling it, scrolling up never leaves the end, so it counts as not filled.
+    if (el.scrollHeight <= el.clientHeight + AT_BOTTOM_PX || (!follow.following && el.scrollTop < el.clientHeight * 1.5)) onLoadEarlier()
+  }
+  useEffect(() => { if (visible && !empty) readEarlierSoon() }, [visible, empty, activeId, earlier, messages.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastContent = messages[messages.length - 1]?.content.length || 0
   const lastParts = messages[messages.length - 1]?.parts?.length || 0
   useLayoutEffect(() => { if (follow.following && !empty) scrollToBottom(false) }, [messages.length, lastContent, lastParts, run?.activity]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -433,6 +459,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const ro = new ResizeObserver(() => {
       // A project's page (no chat open) is read from the top: nothing to follow.
       if (follow.following && !empty) el.scrollTop = el.scrollHeight
+      // Find holds the view while the reply grows below it: no scroll event says the end is gone.
+      else if (finding.current) onScrollRef.current()
     })
     ro.observe(el)
     if (el.firstElementChild) ro.observe(el.firstElementChild)
@@ -447,6 +475,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     setDraftPick(null)
     setDraftContextOff(false)
     askFresh()
+    setPreviewVersion((version) => version + 1)
     requestAnimationFrame(() => composer.current?.focus())
   }
   useEffect(() => {
@@ -491,7 +520,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     const snoozed = opts?.snooze
     const id: string = send({
       host: hostId,
-      threadId: activeId, text, attachments, kind: !active && draftTaskId ? 'regular' : kind, provider: draft.provider, modelSettings: draft.modelSettings,
+      threadId: activeId || preview?.id, text, attachments, kind: !active && draftTaskId ? 'regular' : kind, provider: draft.provider, modelSettings: draft.modelSettings,
       projectId: active ? undefined : project?.id, projectContextOff: !active && !!project && draftContextOff, taskId: active ? undefined : draftTaskId || undefined,
       compactFirst: compactTokens != null && !keepHistory, pinned: opts?.pinned, snoozeUntil: opts?.snooze?.until, onRefused,
       // Said once the bridge has it: one that never gets there is Not sent, and not snoozed (store.ts).
@@ -506,6 +535,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       setStartOpts(null)
       // `$snooze`: it is answered out of sight, and he stays on a new chat.
       if (snoozed) {
+        setPreviewVersion((version) => version + 1)
         requestAnimationFrame(() => composer.current?.focus())
         return
       }
@@ -726,7 +756,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       onVoice={() => setVoice(true)}
       busy={busy}
       autoFocus={visible}
-      placeholder={waitingApproval ? DECLINE_PLACEHOLDER : !active && draftTaskId ? 'What should we do about it?' : temporary ? 'Ghost chat — gone at midnight' : project && empty ? `New chat in ${project.name}` : 'Ask Totem anything'}
+      busyPlaceholder={waitingApproval ? DECLINE_PLACEHOLDER : undefined}
+      placeholder={!active && draftTaskId ? 'What should we do about it?' : temporary ? 'Ghost chat — gone at midnight' : project && empty ? `New chat in ${project.name}` : 'Ask Totem anything'}
       allowCommands={!temporary}
       destinations={active ? undefined : destinations}
       // `$regular` / `$back` / `$keep`: out of a ghost chat, before it starts or after.
@@ -807,10 +838,9 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
 
   return (
     <div className={`vc-split${artifact || browserShown || agentsShown || filesShown ? ' has-artifact' : ''}${artifact && artifactWide ? ' artifact-wide' : ''}`}>
-    <div ref={vcRef} className={`vc${glowOn ? '' : ' no-glow'}${home ? ' has-empty' : ''}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {/* This chat's own colours; they wobble while the agent is replying. Settings → Chat can turn them off on this device. */}
-      {glowOn && <div className={`page-glow${busy ? ' live' : glowSettling ? ' settling' : ''}`} style={{ '--glow-a': glow.a, '--glow-b': glow.b } as React.CSSProperties} aria-hidden />}
-      {glowOn && <div className="vc-veil" aria-hidden />}
+    <div ref={vcRef} className={`vc${sceneryOn ? '' : ' no-glow'}${home ? ' has-empty' : ''}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
+      {sceneryOn && sceneryId && <ChatScenery threadId={sceneryId} palette={chatGlow(sceneryId)} layout={home ? 'empty' : 'chat'} />}
+      {sceneryOn && <div className="vc-veil" aria-hidden />}
       <ChatHeader
         start={narrow ? 'menu' : !panelOpen ? 'panel' : null}
         onOpenMenu={onOpenMenu}
@@ -859,7 +889,12 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
         </MembersPop>
       )}
 
-      <div className={`vc-scroll${home ? ' has-empty' : ''}`} ref={scrollRef} onScroll={onScroll} onWheel={onUserInput} onTouchStart={onUserInput} onPointerDown={onUserInput} onKeyDown={onUserInput}>
+      {/* The fade above the composer is on `.vc-view`, which does not scroll: a mask on the
+          scroller itself is redrawn with every scroll, and is the suspected cause of chats
+          that opened blank in WebKit. Each chat gets a scroller of its own, so none starts from another's
+          scroll position. */}
+      <div className={`vc-view${home ? ' has-empty' : ''}`}>
+      <div key={`scroll:${activeId || 'home'}`} className={`vc-scroll${home ? ' has-empty' : ''}`} ref={scrollRef} onScroll={onScroll} onWheel={onUserInput} onTouchStart={onUserInput} onPointerDown={onUserInput} onKeyDown={onUserInput}>
         {empty && project ? (
           <ProjectHome projectId={project.id} composer={composerEl} maxUploadBytes={caps?.maxUploadBytes} cardInline={narrow} />
         ) : empty ? (
@@ -922,6 +957,13 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
             readOnly={voiceChat}
           />
         )}
+      </div>
+      {activeId && !empty && !pending && (
+        <React.Fragment key={`tools:${activeId}`}>
+          {!narrow && <ChatMinimap scroller={scrollRef} threadId={activeId} messages={messages} onJump={onJump} />}
+          <ChatFind scroller={scrollRef} earlier={earlier} onLoadEarlier={onLoadEarlier} onOpenChange={onFindOpen} />
+        </React.Fragment>
+      )}
       </div>
 
       {(!empty || (narrow && !project)) && (

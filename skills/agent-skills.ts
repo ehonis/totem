@@ -1,8 +1,10 @@
 // skills/agent-skills.ts — the owner's agent skills (Claude Code, Codex, Grok Build,
 // OpenCode, the shared ~/.agents folder), found on disk so chat can cite them.
 //
-// These are not Totem skills. Totem never edits, seeds or schedules them; it
-// reads each SKILL.md so the composer can offer `/name` anywhere in a message,
+// These are not Totem skills. Totem never seeds or schedules them, and edits one
+// only when the owner accepts a Feed taste proposal in the Inbox, and then only the
+// marked taste section at its end (feed/taste/proposal.ts, bridge.ts actionInboxItem).
+// It reads each SKILL.md so the composer can offer `/name` anywhere in a message,
 // and so a message that cites one carries the skill's instructions to whichever
 // agent CLI answers it. Codex and Grok Build do not load Claude's skills, and none of
 // them expand `/name` written mid-sentence, so the bridge inlines the text itself.

@@ -15,10 +15,11 @@
 // detail, a sheet row's detail, the composer and the lifecycle panels are
 // sheets (src/app/todo/*); the top bar carries the title.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useIsFocused } from 'expo-router'
+import { setToastFloor } from '../../ui/toastFloor'
 import { RefreshControl, StyleSheet, View } from 'react-native'
 import Animated, { LinearTransition, useReducedMotion } from 'react-native-reanimated'
 import { router } from 'expo-router'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'
 import { Press } from '../../ui/kit'
@@ -29,7 +30,7 @@ import { filterTodos } from '../../lib/todos/state'
 import type { SheetItem, Todo } from '../../lib/todos/types'
 import { sheetDone, sheetDoneToday, sheetMarkOf, sheetSnoozed } from '../../lib/todos/board.ts'
 import { loadProjects } from '../../lib/chat/store'
-import { FAB_CLEARANCE } from '../../shell/Screen'
+import { FAB_CLEARANCE, useTabBarSpace } from '../../shell/Screen'
 import TodoCard from '../todos/TodoCard'
 import SheetCard, { type SheetMarkChange } from '../todos/SheetCard'
 import TodoToolbar, { type LifecyclePanel } from '../todos/TodoToolbar'
@@ -50,10 +51,10 @@ import { dateLabel } from '../todos/format'
 import { LandFlash, useLandOn } from '../../ui/landing'
 import { farIndex } from '../../lib/landing'
 
-// The "+" sits one gap left of the new-chat button (right 16, 54 wide: shell/Screen.tsx).
+// The "+" floats at the right edge just above the tab bar, where a thumb already is.
 const NEW_TASK_SIZE = 44
-const NEW_TASK_RIGHT = 16 + 54 + 12
-// FAB_CLEARANCE clears the new-chat button; a card's "…" sits at the right edge, under the voice button stacked above it.
+const NEW_TASK_RIGHT = 16
+// FAB_CLEARANCE clears the tab bar; the "+" above it takes one more button's height.
 const LIST_FOOT = FAB_CLEARANCE + 48
 // How long a just-added task wears its accent edge.
 const FRESH_MS = 1800
@@ -74,7 +75,6 @@ function writeView(view: BoardView) {
 
 export default function TodosView({ active }: { active: boolean }) {
   const board = useBoard()
-  const insets = useSafeAreaInsets()
   const reduced = useReducedMotion()
   const [view, setView] = useState<BoardView>(readView)
   const [query, setQueryState] = useState<ListQuery>(() => ({ scope: view.scope }))
@@ -281,7 +281,14 @@ export default function TodosView({ active }: { active: boolean }) {
     setNow(new Date()); setPulling(false)
   }
 
-  const fabBottom = Math.max(insets.bottom, 14) + 8 + 5
+  const fabBottom = useTabBarSpace() + 12
+  // Error toasts sit above the "+" here, not over it.
+  const focused = useIsFocused()
+  useEffect(() => {
+    if (!focused) return
+    setToastFloor({ raise: NEW_TASK_SIZE + 12 })
+    return () => setToastFloor({ raise: 0 })
+  }, [focused])
   const error = board.error
   const todos = board.todos
   const snoozedNote = snoozedCount
@@ -367,7 +374,7 @@ export default function TodosView({ active }: { active: boolean }) {
         onScrollToIndexFailed={() => { scrollFailed.current = true; list.current?.scrollToEnd({ animated: !reduced }) }}
         keyExtractor={(row) => row.key}
         extraData={{ selection, freshId, landed, issues: board.issueStates, source, folderOf }}
-        contentContainerStyle={[st.list, { paddingBottom: LIST_FOOT + insets.bottom }]}
+        contentContainerStyle={[st.list, { paddingBottom: LIST_FOOT }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshControl={<RefreshControl refreshing={pulling} tintColor={colors.muted} onRefresh={() => void refresh()} />}
@@ -412,13 +419,13 @@ export default function TodosView({ active }: { active: boolean }) {
         </Press>
       ) : null}
       {body}
-      {/* Undo, inline at the thumb, beside the floating buttons rather than under them. */}
+      {/* Undo, inline at the thumb, beside the "+" rather than under it. */}
       {undo ? (
         <View style={[st.undo, { bottom: fabBottom }]} pointerEvents="box-none">
           <UndoLine undo={undo} onDone={clearUndo} />
         </View>
       ) : null}
-      {/* New task sits beside the chat buttons, where a thumb already is (.todo-new-task). */}
+      {/* New task, over the tab bar where a thumb already is (.todo-new-task). */}
       <Press
         accessibilityLabel="New task"
         // Added while a project's chip is picked, a task is filed there (the composer's #folder still wins).

@@ -1,6 +1,6 @@
 // The dashboard's dialog furniture (.event-modal, .modal-head, .field, .field-row,
 // .checkbox-field, .modal-actions, .cal-viewswitch) as native pieces, shared by the
-// habit and goal sheets. On a phone the web already draws these dialogs as bottom
+// habit sheets. On a phone the web already draws these dialogs as bottom
 // sheets, so here each one is a formSheet route wearing the same head and fields.
 import React from 'react'
 import { Platform, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'

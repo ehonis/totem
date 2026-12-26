@@ -35,7 +35,6 @@ export interface PoolCardData {
 /** Limit markers per view: 5-hour run-outs repeat too often for the two-week chart. */
 export const EVENT_KINDS: Record<PoolWindow, readonly PoolLimitEventKind[]> = {
   weekly: ['weekly-out', 'weekly-reset'],
-  'five-hour': ['five-out', 'weekly-out', 'weekly-reset'],
   combined: ['five-out', 'weekly-out', 'weekly-reset'],
 };
 
@@ -105,13 +104,7 @@ export function providerPoolCards({
       samples.some((s) => s.provider === type) ? model : withoutRecordedHistory(model);
     return {
       type,
-      model: display(
-        settings.window === 'weekly'
-          ? linked.weekly
-          : settings.window === 'five-hour'
-            ? linked.fiveHour
-            : linked.combined,
-      ),
+      model: display(settings.window === 'weekly' ? linked.weekly : linked.combined),
       weekly: display(linked.weekly),
       windowsLeft: fiveHourWindowsLeft(linked),
       ratios: [{ type, ratio: linked.ratio }],
@@ -146,15 +139,13 @@ export function poolCards(providerCards: PoolCardData[], together: boolean, now:
   ];
 }
 
-/** The range line: the zoomed stretch, the 5-hour page's hours, or the page's days. */
+/** The range line: the zoomed stretch or the page’s days. */
 export function poolRangeText({
-  window,
   range,
   view,
   zoomed,
   locale,
 }: {
-  window: PoolWindow;
   range: TimeView;
   view: TimeView;
   zoomed: boolean;
@@ -163,8 +154,6 @@ export function poolRangeText({
   const { t } = poolText;
   const stamp = (ms: number) => `${formatMonthDay(ms, locale)} ${formatClock(ms, locale)}`;
   if (zoomed) return t('quota_management.pool_range', { from: stamp(view.startMs), to: stamp(view.endMs) });
-  if (window === 'five-hour')
-    return t('quota_management.pool_range', { from: stamp(range.startMs), to: stamp(range.endMs) });
   return t('quota_management.pool_range', {
     from: formatMonthDay(range.startMs, locale),
     to: formatMonthDay(range.endMs - DAY_MS, locale),
@@ -276,8 +265,8 @@ export function poolLegendText(card: PoolCardData, settings: Pick<PoolSettings, 
 }
 
 /** The Fable cap, when it shares this view: weekly and combined, remaining only. */
-export function shownFable(card: PoolCardData, settings: Pick<PoolSettings, 'mode' | 'window'>) {
-  return card.fable && settings.window !== 'five-hour' && settings.mode === 'remaining' ? card.fable : null;
+export function shownFable(card: PoolCardData, settings: Pick<PoolSettings, 'mode'>) {
+  return card.fable && settings.mode === 'remaining' ? card.fable : null;
 }
 
 /** The marker kinds this view draws that have a marker inside `view`, for the legend. */

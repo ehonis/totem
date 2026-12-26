@@ -28,6 +28,7 @@ vi.mock('./api', async (orig) => ({
 }))
 
 const { default: Composer } = await import('./Composer')
+await import('./editor/PromptEditor')
 
 beforeEach(() => {
   nextId = 0

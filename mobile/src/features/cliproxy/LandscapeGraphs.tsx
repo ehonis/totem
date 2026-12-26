@@ -10,7 +10,7 @@
 import React, { useEffect, useState } from 'react'
 import { Modal, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useWindowInsets } from '../../ui/windowInsets'
 import IconX from '@tabler/icons-react-native/dist/esm/icons/IconX.mjs'
 import IconRotate2 from '@tabler/icons-react-native/dist/esm/icons/IconRotate2.mjs'
 import { EVENT_KINDS, poolCardStats, poolHeadline, poolRangeText, shownFable, type PoolCardData } from '../../lib/cliproxy/pool/poolCards'
@@ -48,7 +48,7 @@ function writeTurn(turn: Turn) {
 
 export function LandscapeGraphs({ graphs, initial, onClose, onTouching }: { graphs: PoolGraphs; initial: PoolCardData['type']; onClose: () => void; onTouching: (on: boolean) => void }) {
   const { width: W, height: H } = useWindowDimensions()
-  const insets = useSafeAreaInsets()
+  const insets = useWindowInsets()
   const [turn, setTurn] = useState<Turn>(readTurn)
   const [type, setType] = useState(initial)
   const [plot, setPlot] = useState<{ width: number; height: number } | null>(null)
@@ -68,7 +68,7 @@ export function LandscapeGraphs({ graphs, initial, onClose, onTouching }: { grap
   const headline = poolHeadline(card.model)
   const fable = shownFable(card, settings)
   const flip = () => { tap(); const next: Turn = turn === 1 ? -1 : 1; setTurn(next); writeTurn(next) }
-  const rangeText = poolRangeText({ window: settings.window, range, view, zoomed })
+  const rangeText = poolRangeText({ range, view, zoomed })
 
   return (
     <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={onClose} supportedOrientations={['portrait']}>
@@ -110,7 +110,7 @@ export function LandscapeGraphs({ graphs, initial, onClose, onTouching }: { grap
               onChange={(window) => patch({ window, offset: 0, zoom: null })}
               options={POOL_WINDOWS.map((value) => ({
                 value,
-                label: t(value === 'weekly' ? 'quota_management.pool_window_weekly' : value === 'five-hour' ? 'quota_management.pool_window_five_hour' : 'quota_management.pool_window_combined'),
+                label: t(value === 'weekly' ? 'quota_management.pool_window_weekly' : 'quota_management.pool_window_combined'),
               }))}
             />
             <Choice<PoolChartMode>
@@ -155,7 +155,6 @@ export function LandscapeGraphs({ graphs, initial, onClose, onTouching }: { grap
               <PoolChart
                 model={card.model}
                 mode={settings.mode}
-                hourly={settings.window === 'five-hour'}
                 startMs={view.startMs}
                 endMs={view.endMs}
                 bounds={range}

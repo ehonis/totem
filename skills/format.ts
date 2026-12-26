@@ -27,6 +27,26 @@
 const LIST_KEYS = new Set(['requires', 'tags'])
 const BOOL_KEYS = new Set(['enabled', 'hidden'])
 
+/** A skill id: lowercase, dash-separated, safe as a directory name. */
+export function slugify(value, fallback = '') {
+  const slug = String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return slug || fallback
+}
+
+/** Normalize a chat command to a single leading `/` or `$`, or null. */
+export function normalizeCommand(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw) return null
+  const prefix = raw[0] === '$' ? '$' : '/'
+  const slug = slugify(raw.replace(/^[/$]+/, ''))
+  return slug ? `${prefix}${slug}` : null
+}
+
 const FRONTMATTER_RE = /^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/
 
 function stripQuotes(value) {

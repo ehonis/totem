@@ -14,10 +14,11 @@ import { ProviderLogo } from '../../chat/ui'
 import { IntegrationSection } from '../integrations'
 import { ComputersSection } from '../providers/ComputersSection'
 import {
-  FALLBACK_PROVIDER, accountLine, addAccount, changeDefaultModel, ensureModels, loadProviders, makeDefault,
+  FALLBACK_PROVIDER, addAccount, changeDefaultModel, ensureModels, loadProviders, makeDefault,
   toggleEnabled, useProviders, type Provider,
 } from '../providers/store'
-import { Code, Field, Loading, Note, Notice, Picker, Pill, Row, Section, Switch } from '../ui'
+import { accountLine, accountState } from '../../../lib/components/settings/loginRows'
+import { Code, Failed, Field, Loading, Note, Notice, Picker, Row, Section, StateWord, Switch } from '../ui'
 
 export const openAccount = (id: string) => router.push({ pathname: '/settings/provider', params: { id } })
 
@@ -101,13 +102,9 @@ function Accounts() {
           key={p.id}
           title={p.name}
           icon={<ProviderLogo driver={p.driver} name={p.name} size={18} />}
-          description={accountLine(p)}
-          status={p.default || !p.enabled ? (
-            <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
-              {p.default ? <Pill label="Default" tone="ok" /> : null}
-              {!p.enabled ? <Pill label="Off" /> : null}
-            </View>
-          ) : undefined}
+          // The default is named in Defaults, above; it is said here because its switch is held on.
+          description={[p.default ? 'Default' : '', accountLine(p)].filter(Boolean).join(' · ')}
+          status={accountState(p).word ? <StateWord state={accountState(p)} /> : undefined}
           onPress={() => openAccount(p.id)}
           chevron
           control={
@@ -209,7 +206,7 @@ export default function ProvidersPane(_: { target?: string }) {
           </T>
         </Notice>
       ) : null}
-      {!data ? <Loading error={error || undefined} /> : (
+      {!data && error ? <Failed title="Couldn’t load the accounts" error={error} onRetry={() => void loadProviders()} /> : !data ? <Loading /> : (
         <>
           <Defaults />
           <Accounts />

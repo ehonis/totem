@@ -44,19 +44,19 @@ export const APPROVAL_REFUSALS = new Set([
 export function approvalBanner(status: ApprovalCodeStatus | null, hasCode: boolean): { tone: 'warn' | 'info'; text: string } | null {
   if (!status) return null
   if (status.state === 'unset') {
-    return { tone: 'warn', text: 'Set an approval code to send emails and messages, run commands and open prompts from here. Until then, those wait.' }
+    return { tone: 'warn', text: 'Set an approval code to send emails and messages, run commands, open prompts and approve skill edits from here. Until then, those wait.' }
   }
   if (status.state === 'missing') {
-    return { tone: 'warn', text: 'This Totem’s approval code file is missing, so sends, commands and prompts are refused. Set a new code.' }
+    return { tone: 'warn', text: 'This Totem’s approval code file is missing, so sends, commands, prompts and skill edits are refused. Set a new code.' }
   }
   if (status.state === 'tampered') {
-    return { tone: 'warn', text: 'This Totem’s approval code changed outside Totem, so sends, commands and prompts are refused. Set a new code.' }
+    return { tone: 'warn', text: 'This Totem’s approval code changed outside Totem, so sends, commands, prompts and skill edits are refused. Set a new code.' }
   }
   if (status.state === 'legacy') {
     return { tone: 'warn', text: 'Approving from the phone needs an approval code. Set one in Settings, and an agent can never approve its own proposal.' }
   }
   if (!hasCode) {
-    return { tone: 'warn', text: 'This device has no approval code. Enter it to send, run or open proposals from here.' }
+    return { tone: 'warn', text: 'This device has no approval code. Enter it to send, run commands, open prompts or approve skill edits from here.' }
   }
   return null
 }

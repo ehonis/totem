@@ -739,7 +739,7 @@ export function buildPlan(snapshot, samples, opts: any = {}) {
       offDays: p.options.offDays.map((d) => WEEKDAYS[d]),
     },
     method: [
-      'Every login is stepped forward in 5-minute steps with everything else spending at its recent pace (see usage__forecast\'s method). The job fits a login at the first step where its 5-hour and weekly windows both hold the job plus the reserve left for the owner.',
+      'Every login is stepped forward in 5-minute steps with everything else spending at its recent pace (the usage forecast\'s method says how). The job fits a login at the first step where its 5-hour and weekly windows both hold the job plus the reserve left for the owner.',
       'The job\'s cost is pool percent: a share of one 5-hour window on the provider\'s largest plan. A smaller plan needs proportionally more of its own window; its weekly cost follows that login\'s weekly-per-5-hour ratio unless weeklyPct is given.',
       'At the same start time, the login whose weekly window would otherwise reset with capacity unused is preferred, then the one resetting soonest.',
       'Through CLIProxy the proxy picks the login per request, so a pooled answer names the login with room, not one you can force; "startsNow" with any pooled login means the pool has room.',

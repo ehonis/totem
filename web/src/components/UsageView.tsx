@@ -1,200 +1,133 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { getUsage, getAssistantUsage, AuthError } from '../api'
 import { useSettings } from '../settings'
+import { ProviderLogo } from '../chat/ui'
 import AiUsagePanel from './AiUsagePanel'
 import AiUsageSettings from './AiUsageSettings'
-import { SettingsPage, SettingsSection } from './settings/ui'
+import { SettingsFailed, SettingsFold, SettingsPage, SettingsRow, SettingsSection } from './settings/ui'
+import { driverName, driverOfId } from './settings/loginRows'
 import {
   fmtInt, fmtUsd, fmtTok, relTime,
   CHANNEL_ORDER, CHANNEL_META, PROVIDER_ORDER, PROVIDER_META,
-  ProductIcon, Meter, ActivityChart,
+  ActivityChart, UsageChip,
 } from '../usageMeta'
-import {
-  Hi,
-  Cog6ToothIcon,
-  SparklesIcon,
-  WarnIcon,
-} from '../icons'
+import { Hi, Cog6ToothIcon } from '../icons'
 
 function renewLabel(iso: any) {
-  if (!iso) return null
+  if (!iso) return ''
   const d = new Date(iso)
-  if (isNaN(d as any)) return null
+  if (isNaN(d as any)) return ''
   const days = Math.round((d as any - Date.now()) / 86400000)
   const date = d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-  return days >= 0 ? `renews ${date} · ${days}d` : `renewed ${date}`
+  return days >= 0 ? `renews ${date}` : `renewed ${date}`
 }
 
-// `quotaElsewhere` = the live-quota panel above is drawing this service's rate
-// limits, so the card drops its own (staler, single-profile) window meters and
-// sticks to what that panel doesn't know: price, tokens, and local activity.
-function ServiceCard({ s, quotaElsewhere }: { s: any; quotaElsewhere?: boolean }) {
-  if (s.error) return <div className="usage-card"><div className="muted inline-warn"><WarnIcon /> {s.error}</div></div>
-  const u = s.usage || {}
-  const last = relTime(u.lastActivity)
+const joined = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ')
 
-  // Top models for Claude (by token volume).
-  const claudeModels = u.byModel
+/** One subscription: what it costs and what it did. Its limits are in Live quota, above. */
+export function ServiceRow({ s }: { s: any }) {
+  const u = s.usage || {}
+  const name = s.name || driverName(s.id)
+  const stats = s.error ? [] : s.id === 'claude' ? [
+    u.totalTokens != null && `${fmtTok(u.totalTokens)} tokens`,
+    u.messages != null && `${fmtInt(u.messages)} messages`,
+    u.estCostUsd != null && `worth about ${fmtUsd(u.estCostUsd)}`,
+  ] : s.id === 'codex' ? [
+    u.windows?.length ? `${fmtTok(u.totalTokens)} tokens in the last session` : 'No recent session',
+  ] : [
+    u.totalPercentUsed != null && `${Math.round(u.totalPercentUsed)}% of what is included used`,
+    u.units && `${fmtInt(u.units.used)} of ${fmtInt(u.units.limit)} units`,
+    u.aiEdits != null && `${fmtInt(u.aiEdits)} AI edits`,
+  ]
+  const models = !s.error && s.id === 'claude' && u.byModel
     ? Object.entries(u.byModel)
         .map(([model, m]: [string, any]) => ({ model, ...m }))
         .sort((a, b) => (b.tokens || 0) - (a.tokens || 0))
         .slice(0, 3)
     : []
+  const notes = s.error ? [] : [u.note, u.message, u.apiMessage].filter(Boolean)
+  const facts = joined(stats)
   return (
-    <div className="usage-card">
-      <div className="usage-card-head">
-        <span className="usage-name"><ProductIcon id={s.id} title={s.name} />{s.name}</span>
-        {s.plan && <span className="pill usage-plan">{s.plan}</span>}
+    <div className="setting-row sr lg-row">
+      <span className="lg-logo"><ProviderLogo driver={s.id} name={name} size={18} /></span>
+      <div className="setting-copy">
+        <div className="sr-title"><strong>{name}</strong></div>
+        <span className="sr-desc">
+          {joined([s.plan, renewLabel(s.renewsAt), u.lastActivity && `active ${relTime(u.lastActivity)}`]) || 'No plan on record'}
+        </span>
       </div>
-
-      <div className="usage-sub">
-        <span>{s.priceUsd != null ? `${fmtUsd(s.priceUsd)}/mo` : 'price -'}</span>
-        <span className="dotsep">·</span>
-        <span>{renewLabel(s.renewsAt) || 'renewal -'}</span>
-        {last && <><span className="dotsep">·</span><span>active {last}</span></>}
+      <div className="setting-control">
+        {s.error ? <span className="lg-state bad">Can’t read</span>
+          : s.priceUsd != null && <span className="lg-price">{fmtUsd(s.priceUsd)} a month</span>}
       </div>
-
-      {/* Live quota windows - shown for any service that publishes them
-          (Claude via its OAuth usage endpoint, Codex via its session log),
-          unless the live-quota panel is already showing them per profile. */}
-      {(!quotaElsewhere && u.windows?.length > 0) && (
-        <div className="usage-meters">
-          {u.windows.map((w: any) => <Meter key={w.label} label={w.label} pct={w.usedPercent} resetsAt={w.resetsAt} />)}
-          {u.extra?.is_enabled && (
-            <Meter label="Extra usage" pct={u.extra.utilization} resetsAt={null} />
-          )}
-        </div>
-      )}
-
-      {/* Codex: session tokens */}
-      {s.id === 'codex' && (
-        u.windows?.length ? (
-          <div className="usage-stats">
-            <div className="stat"><span className="stat-num">{fmtTok(u.totalTokens)}</span><small>session tokens</small></div>
-          </div>
-        ) : <div className="muted" style={{ fontSize: 13 }}>No recent session activity.</div>
-      )}
-
-      {/* Claude: token spend + estimated cost */}
-      {s.id === 'claude' && (
-        <>
-          <div className="usage-stats">
-            <div className="stat"><span className="stat-num">{fmtTok(u.totalTokens)}</span><small>tokens</small></div>
-            <div className="stat"><span className="stat-num">{fmtUsd(u.estCostUsd)}</span><small>est. value</small></div>
-            <div className="stat"><span className="stat-num">{fmtInt(u.messages)}</span><small>messages</small></div>
-          </div>
-          {claudeModels.map((m: any) => (
-            <div className="mini-row usage-row" key={m.model}>
-              <span className="mini-text">{m.model.replace('claude-', '')}</span>
-              <span className="pill">{fmtTok(m.tokens)}</span>
-              <span className="pill">{fmtUsd(Math.round((m.costUsd || 0) * 100) / 100)}</span>
-            </div>
+      {(s.error || facts || models.length > 0 || notes.length > 0) && (
+        <div className="sr-body lg-body">
+          {s.error && <p>{s.error}</p>}
+          {facts && <p className="lg-facts">{facts}</p>}
+          {models.map((m: any) => (
+            <p key={m.model}>{m.model.replace('claude-', '')} · {fmtTok(m.tokens)} · {fmtUsd(Math.round((m.costUsd || 0) * 100) / 100)}</p>
           ))}
-          {u.note && <div className="usage-note">{u.note}</div>}
-        </>
-      )}
-
-      {/* Grok Build: auto vs API split + included-usage units + local activity */}
-      {s.id === 'cursor' && (
-        <>
-          <div className="usage-stats">
-            {u.totalPercentUsed != null && (
-              <div className="stat"><span className="stat-num">{Math.round(u.totalPercentUsed)}%</span><small>total included</small></div>
-            )}
-            {u.units && (
-              <div className="stat"><span className="stat-num">{fmtInt(u.units.used)}<span className="stat-den">/{fmtInt(u.units.limit)}</span></span><small>usage units</small></div>
-            )}
-            {u.aiEdits != null && <div className="stat"><span className="stat-num">{fmtInt(u.aiEdits)}</span><small>AI edits</small></div>}
-          </div>
-          {u.message && <div className="usage-note">{u.message}.</div>}
-          {u.apiMessage && <div className="usage-note">{u.apiMessage}.</div>}
-          {u.note && <div className="usage-note">{u.note}.</div>}
-        </>
+          {notes.map((n: string) => <p key={n}>{n}</p>)}
+        </div>
       )}
     </div>
   )
 }
 
-function AssistantPanel({ a }: { a: any }) {
-  if (!a) return null
-  const channels = CHANNEL_ORDER
-    .map((id: any) => [id, a.byChannel?.[id] || 0])
-    .filter(([, n]: any) => n > 0)
-  // Known providers first, then any others present in the data, dropping zeros.
-  const byProvider = a.byProvider || {}
-  const providers = [...PROVIDER_ORDER, ...Object.keys(byProvider).filter((id) => !PROVIDER_ORDER.includes(id))]
-    .map((id) => [id, byProvider[id] || 0])
-    .filter(([, n]: any) => n > 0)
-  const everUsed = a.total > 0
+export function AssistantActivity({ a }: { a: any }) {
+  if (!(a?.total > 0)) {
+    return <SettingsRow title="No requests yet" description="Every request Totem answers from the chat, the phone shortcut or an MCP client is counted here." />
+  }
+  const counted = (order: string[], counts: Record<string, number> = {}) =>
+    [...order, ...Object.keys(counts).filter((id) => !order.includes(id))]
+      .map((id) => [id, counts[id] || 0] as const)
+      .filter(([, n]) => n > 0)
+  const channels = counted(CHANNEL_ORDER, a.byChannel)
+  const providers = counted(PROVIDER_ORDER, a.byProvider)
+  const recent: any[] = (a.recent || []).slice(0, 8)
   return (
-    <div className="usage-card assistant-card">
-      <div className="usage-card-head">
-        <span className="usage-name"><span className="ico"><Hi icon={SparklesIcon} size={16} /></span>Your assistant</span>
-        {a.lastUsed
-          ? <span className="pill usage-plan">last used {relTime(a.lastUsed)}</span>
-          : <span className="pill">never used</span>}
-      </div>
-
-      {!everUsed ? (
-        <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-          No requests logged yet - usage is tracked from now on. Text the Shortcut, message the bot,
-          or use the web chat and it'll show up here.
-        </div>
-      ) : (
-        <>
-          <div className="usage-stats" style={{ marginTop: 12 }}>
-            <div className="stat"><span className="stat-num">{fmtInt(a.today)}</span><small>today</small></div>
-            <div className="stat"><span className="stat-num">{fmtInt(a.last7d)}</span><small>7 days</small></div>
-            <div className="stat"><span className="stat-num">{fmtInt(a.last30d)}</span><small>30 days</small></div>
-            <div className="stat"><span className="stat-num">{fmtInt(a.total)}</span><small>all time</small></div>
-          </div>
-
-          <ActivityChart daily={a.daily} />
-
-          <div className="chan-row">
-            {channels.map(([id, n]: any) => (
-              <span className="chan-chip" key={id} style={{ '--chan-color': CHANNEL_META[id]?.color } as any}>
-                <span className="chan-ico">{CHANNEL_META[id]?.icon ? <Hi icon={CHANNEL_META[id].icon} size={14} /> : '•'}</span>{CHANNEL_META[id]?.label || id}
-                <b>{fmtInt(n)}</b>
-              </span>
+    <>
+      <SettingsRow
+        title="Requests"
+        description={joined([
+          a.since && `Since ${new Date(a.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
+          a.avgMs != null && `about ${(a.avgMs / 1000).toFixed(1)}s a reply`,
+          a.errorRate > 0 && `${a.errorRate}% failed`,
+          a.lastUsed && `last ${relTime(a.lastUsed)}`,
+        ])}
+        control={
+          <dl className="us-stats">
+            {([['Today', a.today], ['7 days', a.last7d], ['30 days', a.last30d], ['All time', a.total]] as const).map(([label, n]) => (
+              <div key={label}><dt>{label}</dt><dd>{fmtInt(n)}</dd></div>
             ))}
-          </div>
-
-          {providers.length > 0 && (
-            <div className="chan-row provider-usage-row">
-              <span className="usage-row-label">By provider</span>
-              {providers.map(([id, n]: any) => (
-                <span className="chan-chip" key={id} style={{ '--chan-color': PROVIDER_META[id]?.color || '#8a91a3' } as any}>
-                  {PROVIDER_META[id]?.label || id}
-                  <b>{fmtInt(n)}</b>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="usage-sub" style={{ marginTop: 4 }}>
-            {a.avgMs != null && <span>~{(a.avgMs / 1000).toFixed(1)}s avg reply</span>}
-            {a.errorRate > 0 && <><span className="dotsep">·</span><span>{a.errorRate}% errors</span></>}
-            {a.since && <><span className="dotsep">·</span><span>since {new Date(a.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span></>}
-          </div>
-
-          {a.recent?.length > 0 && (
-            <div className="recent-list">
-              {a.recent.slice(0, 8).map((e: any, i: number) => (
-                <div className="recent-row" key={i}>
-                  <span className="recent-when">{relTime(e.ts)}</span>
-                  <span className="chan-chip sm" style={{ '--chan-color': CHANNEL_META[e.channel]?.color } as any}>
-                    <span className="chan-ico">{CHANNEL_META[e.channel]?.icon ? <Hi icon={CHANNEL_META[e.channel].icon} size={12} /> : '•'}</span>{CHANNEL_META[e.channel]?.label || e.channel}
-                  </span>
-                  <span className="recent-text">{e.preview || <span className="muted">(no preview)</span>}</span>
-                  {!e.ok && <span className="pill due-overdue">err</span>}
-                </div>
-              ))}
-            </div>
-          )}
-        </>
+          </dl>
+        }
+      >
+        <ActivityChart daily={a.daily} />
+      </SettingsRow>
+      {channels.length > 0 && (
+        <SettingsRow title="Asked from" control={channels.map(([id, n]) => (
+          <UsageChip key={id} label={CHANNEL_META[id]?.label || id} count={n} color={CHANNEL_META[id]?.color} />
+        ))} />
       )}
-    </div>
+      {providers.length > 0 && (
+        <SettingsRow title="Answered by" control={providers.map(([id, n]) => (
+          <UsageChip key={id} label={driverName(id)} count={n} color={PROVIDER_META[driverOfId(id)]?.color || 'var(--muted)'} />
+        ))} />
+      )}
+      {recent.length > 0 && (
+        <SettingsFold title="Recent requests" description={`The last ${recent.length}`}>
+          {recent.map((e, i) => (
+            <SettingsRow
+              key={i}
+              title={e.preview || 'No preview'}
+              description={joined([relTime(e.ts), CHANNEL_META[e.channel]?.label || e.channel])}
+              control={e.ok ? undefined : <span className="lg-state bad">Failed</span>}
+            />
+          ))}
+        </SettingsFold>
+      )}
+    </>
   )
 }
 
@@ -206,9 +139,9 @@ export default function UsageView({ onAuthError }: UsageViewProps) {
   const { autoRefresh } = useSettings()
   const [data, setData] = useState<any>(null)
   const [assistant, setAssistant] = useState<any>(null)
-  const [err, setErr] = useState<any>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  // Bumped after a settings save so the quota panel re-reads the new shape.
+  const [err, setErr] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  // Bumped after a save in the editor, so the live readings take the new names.
   const [reloadKey, setReloadKey] = useState(0)
   const timer = useRef<any>(null)
 
@@ -222,7 +155,6 @@ export default function UsageView({ onAuthError }: UsageViewProps) {
     }
   }, [onAuthError])
 
-  // A rename/hide changes both the live-quota panel and the subscription cards.
   const onSettingsChanged = useCallback(() => {
     setReloadKey((k) => k + 1)
     load()
@@ -230,61 +162,43 @@ export default function UsageView({ onAuthError }: UsageViewProps) {
 
   useEffect(() => {
     load()
-    // Live-ish: re-poll every 30s while mounted, unless auto-refresh is off.
     if (!autoRefresh) return undefined
     timer.current = setInterval(load, 30000)
     return () => clearInterval(timer.current)
   }, [load, autoRefresh])
 
-  const services = data?.services || []
-  const monthly = services.reduce((sum: number, s: any) => sum + (s.priceUsd || 0), 0)
-  const subtitle = monthly
-    ? `${fmtUsd(monthly)}/mo across ${services.length} subscriptions. `
-    : ''
+  const services: any[] = data?.services || []
+  const priced = services.filter((s) => s.priceUsd)
+  const monthly = priced.reduce((sum, s) => sum + s.priceUsd, 0)
 
   return (
     <SettingsPage>
-      <SettingsSection
-        id="quota"
-        title="Live quota"
-        description={`${subtitle}What is left in each account’s limits, read live. A short bar means running out.`}
-        plain
+      {/* Not behind the reads below: a broken /api/usage is one of the things this is opened to fix. */}
+      <AiUsagePanel
+        onAuthError={onAuthError}
+        reloadKey={reloadKey}
+        description={editing ? 'Which logins are tracked, what they are called and what they cost.' : 'What is left in each login’s limits. A short bar means running out.'}
         action={
-          <>
-            <button
-              className={`btn compact ${settingsOpen ? 'on' : ''}`}
-              onClick={() => setSettingsOpen((v) => !v)}
-              title="Edit which accounts are tracked, their names and prices"
-              aria-expanded={settingsOpen}
-            >
-              <Hi icon={Cog6ToothIcon} size={15} /> {settingsOpen ? 'Done' : 'Edit tracking'}
-            </button>
-          </>
+          <button type="button" className={`btn compact ${editing ? 'on' : ''}`} onClick={() => setEditing((v) => !v)} aria-pressed={editing}>
+            <Hi icon={Cog6ToothIcon} size={15} /> {editing ? 'Done' : 'Edit tracking'}
+          </button>
         }
-      >
-        {/* Outside the data below: a broken /api/usage is one of the things you
-            open this to fix, so the editor must not depend on it loading. */}
-        {settingsOpen && <AiUsageSettings onAuthError={onAuthError} onChanged={onSettingsChanged} />}
-        {err ? <div className="muted inline-warn"><WarnIcon /> {err}</div>
-          : <AiUsagePanel onAuthError={onAuthError} autoRefresh reloadKey={reloadKey} />}
-      </SettingsSection>
-      {data && !err && (
+        editor={editing ? <AiUsageSettings onAuthError={onAuthError} onChanged={onSettingsChanged} /> : undefined}
+      />
+      {err && (
+        <SettingsFailed title="Activity and subscriptions could not be read" error={err} onRetry={() => { void load() }} />
+      )}
+      {(data || !err) && (
         <>
-          <SettingsSection id="activity" title="Assistant activity" description="Requests Totem answered, by channel and account." plain>
-            <AssistantPanel a={assistant} />
+          <SettingsSection id="activity" title="Assistant activity" description="Requests Totem answered.">
+            {data ? <AssistantActivity a={assistant} /> : <SettingsRow title={<span className="muted" role="status">Loading activity…</span>} />}
           </SettingsSection>
-          <SettingsSection id="subscriptions" title="Subscriptions" description="Price, renewal and token use per subscription." plain>
-            <div className="usage-grid">
-              {services.map((s: any) => <ServiceCard key={s.id} s={s} quotaElsewhere />)}
-            </div>
+          <SettingsSection id="subscriptions" title="Subscriptions" description={monthly ? `${fmtUsd(monthly)} a month across ${priced.length}.` : 'What each one costs and when it renews.'}>
+            {!data ? <SettingsRow title={<span className="muted" role="status">Loading subscriptions…</span>} />
+              : services.length ? services.map((s) => <ServiceRow key={s.id} s={s} />)
+                : <SettingsRow title="No subscriptions found" description="A login found on the server shows here. Its price and renewal date are set under Edit tracking." />}
           </SettingsSection>
         </>
-      )}
-      {!data && !err && (
-        // The shape of what is coming, rather than a stray "Loading…".
-        <div className="s-skeleton" role="status">
-          <span>Loading activity and subscriptions…</span><span /><span />
-        </div>
       )}
     </SettingsPage>
   )

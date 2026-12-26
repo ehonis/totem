@@ -23,17 +23,16 @@ function duration(fromIso, toIso) {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} days`
 }
 
-/** The enqueue input for a failing source. `feeds` are the titles of goals it feeds. */
-export function failingNotice(health, { feeds = [] } = {}) {
+/** The enqueue input for a failing source. */
+export function failingNotice(health) {
   const { label } = describeSourceId(health.source)
   const key = failingNoticeKey(health)
   const span = duration(health.failingSince, health.lastRunAt)
   const reads = `${health.failures} failed ${health.failures === 1 ? 'read' : 'reads'} in a row${span ? ` over ${span}` : ''}.`
-  const goals = feeds.length ? ` It feeds ${feeds.join(', ')}.` : ''
   return {
     category: 'job.failed',
     title: `${label} is failing`,
-    body: `${reads}${goals} See Settings → Connections for the error.`,
+    body: `${reads} See Settings → Connections for the error.`,
     url: '/settings/connections',
     dedupeKey: key,
     revalidate: { factKey: key },

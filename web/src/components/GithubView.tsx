@@ -127,7 +127,8 @@ export default function GithubView({ onAuthError, initialQuery = '', embedded = 
     <div className={embedded ? 'gh-view gh-embedded' : 'view gh-view'} id={embedded ? 'repositories' : undefined}>
       <div className="view-head">
         <div>
-          {embedded ? <h2 style={{ marginBottom: 2 }}>All repositories</h2> : <h1 style={{ marginBottom: 2 }}>Code</h1>}
+          {/* The Dev tab's fold around it already names it. */}
+          {!embedded && <h1 style={{ marginBottom: 2 }}>Code</h1>}
           <div className="muted" style={{ fontSize: 13 }}>
             {data
               ? `${repos.length} repositories across ${owners.length} owner${owners.length === 1 ? '' : 's'}`

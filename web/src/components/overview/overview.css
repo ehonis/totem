@@ -30,7 +30,7 @@
 .ovx-inner {
   container: overview / inline-size;
   max-width: 1080px; margin: 0 auto;
-  padding: 24px 26px 120px; /* clears the floating utilities launcher */
+  padding: 24px 26px 120px; /* clears the running chats' pill */
   display: flex; flex-direction: column; gap: 14px;
 }
 
@@ -38,7 +38,7 @@
 .ovx-head { display: flex; align-items: flex-start; gap: 12px; }
 .ovx-head-text { flex: 1; min-width: 0; }
 .ovx-head h1 { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; letter-spacing: -0.015em; color: var(--text); }
-.ovx-head p { margin: 4px 0 0; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ovx-text); }
+.ovx-head p { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ovx-text); }
 .ovx-head-sum { font-weight: 400; color: var(--ovx-faint); }
 .ovx .ovx-refresh { width: 44px; height: 44px; margin-right: -8px; }
 .ovx-refresh.spin .ti { animation: ovx-spin .8s linear infinite; }
@@ -97,23 +97,23 @@
 .ovx-attn-row.info .ovx-attn-ico { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .ovx-attn-row.warn .ovx-attn-ico { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
 .ovx-attn-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ovx-soft); }
+.ovx-attn-text.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .ovx-attn-text b { color: var(--text); font-weight: 600; }
 .ovx-attn-sub { color: var(--ovx-faint); }
 .ovx-attn-go { color: var(--ovx-faint); }
 
 /* --- apps ------------------------------------------------------------------ */
-.ovx-apps {
-  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px;
-}
+/* Six shortcuts: 6, 3 or 2 across, so every row is full. */
+.ovx-apps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
 .ovx-app {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
-  min-height: 60px; padding: 6px 0; border-radius: 10px; border: 0; background: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; min-width: 0; padding: 0 4px; border-radius: 10px; border: 0; background: none; cursor: pointer;
   transition: background .12s;
 }
 .ovx-app:hover, .ovx-app:focus-visible { background: var(--ovx-raise); }
-.ovx-app-ico { color: var(--ovx-text); }
-.ovx-app-label { font-size: 13px; font-weight: 500; color: var(--ovx-soft); }
-.ovx-app:hover .ovx-app-label { color: var(--text); }
+.ovx-app-ico { color: var(--ovx-soft); }
+.ovx-app-label { font-size: 14px; font-weight: 500; color: var(--ovx-soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovx-app:hover :is(.ovx-app-ico, .ovx-app-label) { color: var(--text); }
 
 /* --- cards ----------------------------------------------------------------- */
 .ovx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -231,28 +231,6 @@
 .ovx-stepper > span { min-width: 34px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ovx-stepper small { color: var(--ovx-faint); font-weight: 400; }
 
-/* --- goals ----------------------------------------------------------------- */
-.ovx-goals { display: flex; flex-direction: column; }
-.ovx-goal-group { display: flex; flex-direction: column; }
-.ovx-goal {
-  display: flex; flex-direction: column; gap: 6px;
-  margin: 0 -8px; padding: 9px 8px; border: 0; border-radius: 10px;
-  background: none; text-align: left; cursor: pointer;
-}
-.ovx-goal:hover { background: var(--ovx-raise); }
-.ovx-goal-top { display: flex; align-items: baseline; gap: 10px; }
-.ovx-goal-title { flex: 1; min-width: 0; font-size: 14.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ovx-goal-pct { flex: none; font-size: 13px; color: var(--ovx-soft); font-variant-numeric: tabular-nums; }
-.ovx-goal.done .ovx-goal-pct { color: var(--green); }
-.ovx-goal-sub { font-size: 13px; color: var(--ovx-faint); }
-.ovx-empty-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ovx-pill-btn {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 10px;
-  border-radius: 999px; border: 1px solid var(--ovx-line); background: var(--ovx-raise); cursor: pointer;
-  font-size: 13px; color: var(--text) !important;
-}
-.ovx-pill-btn:hover { background: rgb(255 255 255 / .1); }
-
 .ovx-bar { display: block; height: 4px; border-radius: 2px; background: var(--ovx-raise); overflow: hidden; flex: 1; min-width: 0; }
 .ovx-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--ovx-bar); transition: width .3s; }
 
@@ -299,11 +277,11 @@
 /* --- responsive ------------------------------------------------------------ */
 /* Chats and Terminal can each take a slice of the window. Fit the page itself. */
 @container overview (width < 54em) {
-  .ovx-apps { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 6px; }
   .ovx-system { grid-template-columns: 1fr 1fr; }
   .ovx-system > :first-child { grid-column: 1 / -1; }
 }
 @container overview (width < 46em) {
+  .ovx-apps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ovx-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
@@ -320,7 +298,7 @@
   .ovx .ovx-refresh { position: absolute; top: 0; right: 0; }
   .ovx-head-sum { display: block; margin-right: -44px; text-wrap: pretty; }
   .ovx-sep { display: none; }
-  .ovx-link, .ovx-more, .ovx-away-add, .ovx-away-band, .ovx-pill-btn, .ovx-task-open { min-height: 44px; }
+  .ovx-link, .ovx-more, .ovx-away-add, .ovx-away-band, .ovx-task-open { min-height: 44px; }
   .ovx-check, .ovx-habit .ovx-icon-btn, .ovx-stepper button { width: 44px; height: 44px; }
   .ovx-habit { gap: 6px; }
   .ovx-habit .habit-check { width: 40px; height: 40px; }
@@ -328,22 +306,11 @@
   .ovx-system { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
 @container overview (width < 29em) {
-  /* A sideways strip of apps, like a dock, instead of two rows pushing the day down. */
-  .ovx-apps {
-    display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
-    margin: 0 -16px; padding: 0 12px; scroll-padding: 0 12px;
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 24px), transparent);
-            mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 24px), transparent);
-  }
-  .ovx-apps::-webkit-scrollbar { display: none; }
-  .ovx-app { flex: none; min-width: 68px; padding: 6px 4px; }
   .ovx-event { gap: 8px; }
   .ovx-event-title { white-space: normal; overflow-wrap: anywhere; }
 }
-@media (min-width: 721px) {
-  @container overview (20em <= width < 29em) {
-    .ovx-apps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); -webkit-mask-image: none; mask-image: none; }
-  }
+@container overview (width < 24em) {
+  .ovx-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* --- away (trips, days off) ---------------------------------------------------- */
@@ -356,8 +323,10 @@
 }
 .ovx-away-band.now { color: var(--text); background: color-mix(in srgb, var(--away) 18%, transparent); border-left-color: var(--away); }
 .ovx-away-band:hover { background: color-mix(in srgb, var(--away) 24%, transparent); }
-.ovx-away-label { font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ovx-away-when { margin-left: auto; flex: none; font-size: 13px; color: var(--ovx-faint); }
+/* One line while both fit; then the date drops under the name, which keeps the width. */
+.ovx-away-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 12px; }
+.ovx-away-label { font-weight: 550; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ovx-away-when { max-width: 100%; font-size: 13px; color: var(--ovx-faint); font-variant-numeric: tabular-nums; }
 .ovx-away-add {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; padding: 4px 0;
   border: 0; background: none; cursor: pointer; font-size: 13px; color: var(--ovx-faint);

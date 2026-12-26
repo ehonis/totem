@@ -9,7 +9,7 @@
 // The browser holds the WebRTC call (mic in, voice out) with a short-lived key
 // minted here, so the API key never leaves the box. What makes it Totem rather
 // than a chatbot is the tools: the session is given every `totem_*` MCP tool as
-// a function (tasks, calendar, habits, goals, lists, Strava, memory search…),
+// a function (tasks, calendar, habits, lists, Strava, memory search…),
 // plus `ask_totem_agent`, which hands a request to the full agent CLI with its
 // shell, GitHub, Plaud and everything else in the gateway. The model calls a
 // function; the browser relays it to POST /api/voice/tool; the bridge runs it
@@ -23,6 +23,7 @@
 
 import { appendFile, readFile, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { toolNamed } from '../mcp/registry/index.ts'
 
 const PRICES = {
   // $ per 1M tokens: [audio in, cached audio in, audio out, text in, cached text in, text out]
@@ -59,7 +60,8 @@ function shortDescription(text) {
   return `${cut.slice(0, Math.max(cut.lastIndexOf('. '), 200) + 1)}`
 }
 
-const VOICE_SKIP = /^totem_(get_repos|get_usage|get_status|list_models|pick_provider|queue_prompt|propose_command|request_approval|check_approval|resolve_inbox|read_logs|get_output|list_connections|call_connection|link_goal|unlink_goal|delete_goal_metric|link_list_todo|unlink_list_todo|strava_get_athlete|strava_get_routes|strava_get_segments|strava_get_clubs|strava_update_athlete)$|approval|lease/
+/** Whether the live voice may use one of Totem's tools: its entry says `voice.live`. */
+export const liveVoiceTool = (name) => !!toolNamed(name)?.tool.voice?.live
 
 // The Realtime API wants every function's parameters to be a plain object
 // schema: no oneOf/anyOf/allOf/enum/const/not at the top level. One tool that
@@ -95,7 +97,7 @@ export function realtimeTools(descriptors) {
     // usage, logs, providers, approvals, command proposals) and the rarely-said
     // ones stay out: every schema is re-sent each turn, and 64 of them make the
     // model slower to pick. ask_totem_agent reaches everything that is left out.
-    if (VOICE_SKIP.test(d.name)) continue
+    if (!liveVoiceTool(d.name)) continue
     tools.push({
       type: 'function',
       name: d.name,
@@ -129,7 +131,7 @@ export const VOICE_INSTRUCTIONS = (
   + 'Sound like a sharp, warm friend, not a call '
   + 'centre: short spoken sentences, contractions, no lists or Markdown, never read out URLs or ids. Usually one to three '
   + 'sentences; go longer only when asked. You can hear them interrupt; if they do, stop and listen.\n\n'
-  + 'You can act, not just talk. Use the totem_* functions for their tasks, calendar, habits, goals, lists, notes, memory '
+  + 'You can act, not just talk. Use the totem_* functions for their tasks, calendar, habits, lists, notes, memory '
   + 'and Strava. For anything they cannot do — GitHub, Plaud recordings, files, the web, running something on their machine, '
   + 'or a multi-step job — call ask_totem_agent with the full request. Before any function that may take more than a '
   + 'moment, say a few natural words first ("one sec, checking your calendar"), then call it. Never invent their data; if a '

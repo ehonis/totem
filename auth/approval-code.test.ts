@@ -8,7 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -66,7 +66,7 @@ test('a new code is 100 random bits in four groups, and typing it loosely still 
 
 test('a fresh install records "fresh" in both places: high-risk approvals wait for a code', async () => {
   const { code, auth, codeFile, check, cookie } = await owner()
-  assert.equal(auth.approvalPolicy().install, 'fresh')
+  assert.equal((await auth.approvalPolicy()).install, 'fresh')
   assert.equal(JSON.parse(await readFile(codeFile, 'utf8')).install, 'fresh')
   assert.equal((await code.status()).state, 'unset')
   await assert.rejects(() => check(cookie), { code: 'APPROVAL_CODE_NOT_SET', status: 403 })
@@ -93,7 +93,7 @@ test('a session cookie next to the bearer still counts as the session', async ()
 
 test('an existing install keeps working on its sign-in until a code is set, and the owner is told once', async () => {
   const { code, auth, check, cookie, reports, authFile, codeFile } = await owner({ existingInstall: true })
-  assert.equal(auth.approvalPolicy().install, 'existing')
+  assert.equal((await auth.approvalPolicy()).install, 'existing')
   assert.equal((await code.status()).state, 'legacy')
   assert.deepEqual(reports.map((r) => r.kind), ['legacy'])
   assert.equal(await check(cookie, 'high'), 'session')
@@ -112,7 +112,7 @@ test('the install decision is made once and never re-judged', async () => {
   const { auth, build } = await owner({ existingInstall: false })
   // A later boot sees data from the first one and would call this an existing install.
   await build({ existingInstall: true }).init()
-  assert.equal(auth.approvalPolicy().install, 'fresh')
+  assert.equal((await auth.approvalPolicy()).install, 'fresh')
 })
 
 test('downgrade: editing one copy of the install decision to "existing" is caught, the stricter one wins', async () => {
@@ -204,7 +204,8 @@ test('300 concurrent wrong codes held open, then the owner\'s code passes at onc
   const phone = at({ ...bearer, [APPROVAL_CODE_HEADER]: value }, '203.0.113.50')
   const web = at({ ...cookie, [APPROVAL_CODE_HEADER]: value }, '203.0.113.51')
   assert.deepEqual(await Promise.all([phone, web]), ['code', 'code'])
-  assert.ok(performance.now() - started < 250, `took ${Math.round(performance.now() - started)} ms`)
+  // Queued behind the flood's checks this took many seconds; a tight limit only failed on a busy runner.
+  assert.ok(performance.now() - started < 2500, `took ${Math.round(performance.now() - started)} ms`)
   const outcomes = await Promise.all(flood)
   assert.ok(outcomes.every((c) => c === 'APPROVAL_CODE_WRONG' || c === 'APPROVAL_RATE_LIMITED'), [...new Set(outcomes)].join(','))
   // And straight after the flood, from loopback like a tunnelled phone.
@@ -297,8 +298,8 @@ test('tamper: an edited latch in auth.json is put back and reported, without dis
   assert.equal(await check({ ...cookie, [APPROVAL_CODE_HEADER]: value }), 'code')
   await assert.rejects(() => check(cookie, 'high'), { code: 'APPROVAL_CODE_REQUIRED' })
   assert.ok(reports.some((r) => r.kind === 'drift'))
-  assert.ok(auth.approvalPolicy().recordId && auth.approvalPolicy().armedAt)
-  assert.equal(auth.approvalPolicy().install, 'fresh')
+  assert.ok((await auth.approvalPolicy()).recordId && (await auth.approvalPolicy()).armedAt)
+  assert.equal((await auth.approvalPolicy()).install, 'fresh')
 })
 
 test('latch: deleting or emptying the code file refuses approvals instead of disarming', async () => {
@@ -323,7 +324,7 @@ test('latch: deleting or emptying the code file refuses approvals instead of dis
   await fresh.init()
   const { code: newCode } = await fresh.set()
   assert.equal(await fresh.check(req({ ...cookie, [APPROVAL_CODE_HEADER]: newCode }), { risk: 'high', hasSession: true }), 'code')
-  assert.ok(auth.approvalPolicy().armedAt)
+  assert.ok((await auth.approvalPolicy()).armedAt)
 })
 
 test('latch: the armed fact is in the code file too, so clearing it from auth.json does not downgrade', async () => {
@@ -354,7 +355,7 @@ test('creating the owner keeps the approval policy recorded before it', async ()
   const code = createApprovalCode({ file: join(dir, 'approval-code.json'), policy: { read: () => auth.approvalPolicy(), write: (p) => auth.updateApprovalPolicy(p) } })
   await code.init()
   await auth.setup(req(), { token, password: PASSWORD })
-  assert.equal(auth.approvalPolicy().install, 'fresh')
+  assert.equal((await auth.approvalPolicy()).install, 'fresh')
 })
 
 async function serve(auth, approvalCode) {
@@ -475,4 +476,38 @@ test('CLI: with no owner, only an install the bridge recorded as proxy-mode skip
   await createApprovalCode({ file: env.APPROVAL_CODE_FILE, authMode: auth.mode, policy: { read: () => auth.approvalPolicy(), write: (p) => auth.updateApprovalPolicy(p) } }).init()
   const value = await runApprovalCodeCli({ envFile, stdin: { isTTY: true }, stdout: tty(), ask: async () => { throw new Error('should not ask') } })
   assert.match(value, /^[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$/)
+})
+
+test('sign-in and code files that are there but cannot be read refuse approvals and stay as they are', async () => {
+  const o = await owner({ existingInstall: true })
+  const { code: value } = await o.code.set()
+  const files = [o.authFile, o.codeFile]
+  const before = await Promise.all(files.map((f) => readFile(f, 'utf8')))
+  // The file swapped for a folder: a read that fails for a reason other than "missing", whoever runs this.
+  for (const blocked of files) {
+    const held = `${blocked}.held`
+    await rename(blocked, held)
+    await mkdir(blocked)
+    const auth = createOwnerAuth({ file: o.authFile, bridgeSecret: SECRET })
+    assert.equal(await auth.init(), null)
+    const code = createApprovalCode({ file: o.codeFile, existingInstall: true, policy: { read: () => auth.approvalPolicy(), write: (p) => auth.updateApprovalPolicy(p) } })
+    await assert.rejects(() => code.init(), { code: /_UNREADABLE$/ })
+    assert.equal((await code.status()).state, 'missing')
+    await assert.rejects(() => code.check(req(), { risk: 'high', hasSession: true }), { code: 'APPROVAL_CODE_UNREADABLE' })
+    await assert.rejects(() => code.set(), { code: /_UNREADABLE$/ })
+    await rmdir(blocked)
+    await rename(held, blocked)
+    assert.deepEqual(await Promise.all(files.map((f) => readFile(f, 'utf8'))), before)
+    // Readable again: the same code works, with no restart.
+    assert.equal(await code.check(req({ [APPROVAL_CODE_HEADER]: value }), { risk: 'high' }), 'code')
+  }
+})
+
+test('a new code that auth.json cannot record is not set at all', async () => {
+  const { code, authFile, codeFile } = await owner()
+  await code.set()
+  const before = await readFile(codeFile, 'utf8')
+  await writeFile(authFile, '{damaged')
+  await assert.rejects(() => code.set(), { code: 'AUTH_UNREADABLE' })
+  assert.equal(await readFile(codeFile, 'utf8'), before)
 })

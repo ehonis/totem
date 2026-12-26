@@ -75,9 +75,16 @@ only on a Claude account (the default if it is one, else the first): Claude can 
 no tools at all (`--tools ""`) and no MCP servers (`toolless`), so the conversation, partly
 other people's words, reaches a model that can only write text. Codex's read-only sandbox still
 lets a shell read files, so Draft does not use it. With no Claude account, Draft answers 409.
-Whatever he had typed is the brief ("say yes but 7:30"). The draft lands in the box with Undo;
-nothing is sent. The conversation goes to the model provider, as any agent read of Messages does,
-and the prompt fences it as data the agent must not act on.
+Open Draft to tell Totem what to write and give it background, for example “Write a good night
+text. I loved our walk after dinner.” Press Enter there to generate or Shift+Enter for a new line.
+Leave it blank to draft from the words in the message box or, if both are empty, to reply to the
+latest messages. Each field takes up to 4,000 characters. The model provider receives both fields
+and the conversation, which the prompt marks as data.
+
+The result lands in the message box with Undo. Review it before sending. Reopen Draft to adjust
+the request. Escape or tapping Draft again closes the field and keeps the request in memory.
+Sending, choosing Cancel or leaving the conversation clears it. Only the message box is saved
+as a browser draft.
 
 ### Reactions (tapbacks)
 
@@ -179,7 +186,7 @@ Registered on `/mcp` only when enabled, and re-served by the gateway as `apple__
 `POST /api/apple/chats/<id>/unread {on}`, `POST /api/apple/chats/<id>/pin {on}`,
 `GET /api/apple/avatar?handle=`, `GET /api/apple/chats/<id>/photo`, `GET /api/apple/chats/<id>/shared`,
 `GET /api/apple/chats/<id>?thread=<guid>`, `POST /api/apple/chats/<id>/react {message, kind}`,
-`POST /api/apple/chats/<id>/draft {hint}`, `POST /api/apple/send-file?chat=&name=`,
+`POST /api/apple/chats/<id>/draft {hint, context?}`, `POST /api/apple/send-file?chat=&name=`,
 `GET /api/apple/search?q=&chat=`, `POST /api/apple/send {chat | to, service?, text}`,
 `GET /api/apple/attachments/<id>`, `GET /api/apple/contacts?q=`,
 `GET /api/apple/photos?q=&person=&album=&place=&from=&to=&favorite=&kind=`,

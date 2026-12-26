@@ -9,12 +9,14 @@
 //   PUT /api/dev/repos/:owner/:repo/ai-review     { enabled: bool }
 //   POST /api/dev/repos/:owner/:repo/pulls/:n/review   one-off review dispatch
 //   GET /api/dev/runs                              orchestrated runs (dev/runs.ts)
-//   PUT /api/dev/runs/:slug                         { archived: bool }
+//   PUT /api/dev/runs/:slug                         { archived: bool } or { incidents: [text], resolved: bool }
 // POST /api/dev/runs/:slug is the ORCH's own, matched before the gate (dev/ingest.ts).
 import { ghErrorMessage } from './github.ts'
 
 const JSON_TYPE = { 'content-type': 'application/json; charset=utf-8' }
 const MAX_BODY = 16 * 1024
+// Every incident a run can hold (50 lines of 500 characters) in one request.
+const MAX_INCIDENTS_BODY = 128 * 1024
 
 const send = (res, status, body) => { res.writeHead(status, JSON_TYPE); res.end(JSON.stringify(body)) }
 
@@ -47,8 +49,8 @@ export function createDevHttpHandler({ service, runs = null }: { service: any; r
       try { send(res, 200, await fn()) } catch (e) { send(res, e.status || 502, { error: e.status ? e.message : ghErrorMessage(e) }) }
       return true
     }
-    const body = async (check, usage) => {
-      const { body: parsed, tooLarge, invalid } = await readJson(req, MAX_BODY)
+    const body = async (check, usage, maxBytes = MAX_BODY) => {
+      const { body: parsed, tooLarge, invalid } = await readJson(req, maxBytes)
       if (tooLarge) { send(res, 413, { error: 'body too large' }); return null }
       if (invalid || !check(parsed)) { send(res, 400, { error: usage }); return null }
       return parsed
@@ -92,8 +94,10 @@ export function createDevHttpHandler({ service, runs = null }: { service: any; r
 
     const runPath = /^\/api\/dev\/runs\/([a-z0-9-]{1,64})$/.exec(path)
     if (runs && runPath && req.method === 'PUT') {
-      const b = await body((x) => typeof x?.archived === 'boolean', 'body must be { "archived": true | false }')
-      return b ? attempt(() => runs.setArchived(runPath[1], b.archived)) : true
+      const marks = (x) => Array.isArray(x?.incidents) && x.incidents.every((t) => typeof t === 'string') && typeof x.resolved === 'boolean'
+      const b = await body((x) => typeof x?.archived === 'boolean' || marks(x), 'body must be { "archived": true | false } or { "incidents": ["text"], "resolved": true | false }', MAX_INCIDENTS_BODY)
+      if (!b) return true
+      return attempt(() => (marks(b) ? runs.setIncidentsResolved(runPath[1], b.incidents, b.resolved) : runs.setArchived(runPath[1], b.archived)))
     }
 
     const toggle = /^\/api\/dev\/repos\/([^/]+)\/([^/]+)\/ai-review$/.exec(path)

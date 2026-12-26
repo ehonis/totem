@@ -39,7 +39,8 @@ propose.
 - **The owner**, from the Overview: the schedule card's band (or "Add time away") opens an
   editor (`web/src/components/AwayEditor.tsx`; the app's `features/overview/AwaySheet.tsx`).
   It calls `GET/POST /api/away` and `GET/PATCH/DELETE /api/away/:id` (`away/http.ts`), behind
-  the usual auth gate. `GET /api/away` leaves out spans that already ended unless it gets
+  the usual auth gate. A band shows the trip's name and its dates on one line where both fit;
+  otherwise the dates go under the name, never the other way round. `GET /api/away` leaves out spans that already ended unless it gets
   `?all=1` or `?from=YYYY-MM-DD`.
 - **Agents only propose.** `totem_away_list` reads; `totem_away_propose` stages an `away`
   inbox item with the dates, a label and the evidence (`why`). The span exists only once the
@@ -77,9 +78,8 @@ Every notification category says what happens on an away day, in its `away` colu
 `notify/categories.ts`: `'send'` or `'hold'`. It is stated per row, not derived from the
 quiet-hours column, so a new category has to decide. `'send'`: reminders the owner set, task
 reminders, calendar alerts, Shortcut receipts and answers, birthdays, approvals, chat
-answers and questions, job failures, outside alerts, a machine going offline, a failed
-journal ingest. `'hold'`: digests, tasks due and overdue, goal nudges, news, usage, inbox
-proposals, recommendations to decide again, a journal ingested. An entry queued with `quietHours: 'override'` is sent whatever
+answers and questions, job failures, outside alerts, a machine going offline.
+`'hold'`: digests, tasks due and overdue, habit trends, news, usage, inbox proposals. An entry queued with `quietHours: 'override'` is sent whatever
 its category says, and a category with no `away` column is sent.
 
 On an away day (the owner's local day, so it starts and ends at local midnight) a held
@@ -109,7 +109,7 @@ the backlog (ten a tick, which took it past the catch-up grace with 700 held).
 Nothing distinct is thrown away on the way back. Of the tagged entries due, the drain drops
 only older copies of the same notification (`releasedAfterAway`): of the digests, all but
 the newest of each slot, because a digest restates the day; of anything else, only an exact
-repeat of its `dedupeKey`. Two goal nudges, two usage warnings or two stories all arrive. A
+repeat of its `dedupeKey`. Two task nudges, two usage warnings or two stories all arrive. A
 nudge that was never held is never touched, even if it is due at the same instant.
 
 Pushes that do not go through the queue are never held: a chat finishing or asking, a

@@ -183,7 +183,7 @@ function ListRow({ list, onDelete }: { list: TotemList; onDelete: (list: TotemLi
               {progress.done ? <Hi icon={CheckCircleIcon} size={16} color={colors.green} /> : null}
             </View>
             <View style={st.metaLine}>
-              <View style={st.track}><Animated.View style={[st.fill, progress.done && { backgroundColor: colors.green }, fill]} /></View>
+              {list.itemCount > 0 ? <View style={st.track}><Animated.View style={[st.fill, progress.done && { backgroundColor: colors.green }, fill]} /></View> : null}
               <T size={13} muted style={st.count}>{progress.label}</T>
               {open ? (
                 <View style={st.linked}>

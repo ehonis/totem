@@ -25,6 +25,7 @@ for (const proto of [Element.prototype, Text.prototype, Range.prototype] as unkn
 }
 
 const { default: Composer } = await import('./Composer')
+await import('./editor/PromptEditor')
 
 afterEach(cleanup)
 

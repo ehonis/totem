@@ -125,6 +125,8 @@ test('a changed URL or token drops the open socket and the next call uses the ne
   let target = { url: fake.url, token: fake.token }
   const client = clientFor({ url: () => target.url, token: () => target.token })
   try {
+    // The fake is shared: an earlier test's closed sockets can still be on their way out.
+    await waitFor(() => fake.connections() === 0, { what: 'earlier sockets closed' })
     await client.command('get_states')
     assert.equal(fake.connections(), 1)
     target = { url: second.url, token: second.token }

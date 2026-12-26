@@ -99,8 +99,8 @@ describe('pool chart layout', () => {
     expect(days).toHaveLength(2)
     expect(days[0].today).toBe(true)
     expect(columnLabels(days, f, false)).toHaveLength(2)
-    expect(usesHourColumns(false, 2 * 24 * H)).toBe(true)
-    expect(usesHourColumns(false, 7 * 24 * H)).toBe(false)
+    expect(usesHourColumns(2 * 24 * H)).toBe(true)
+    expect(usesHourColumns(7 * 24 * H)).toBe(false)
     const hours = timeColumns({ startMs: f.startMs, endMs: f.endMs, now, hourColumns: true, zoomed: false, plotW: f.plotW })
     // The whole page keeps 3- or 6-hour columns; 48 h across 540 px takes 6-hour ones.
     expect(hours.length).toBe(8)

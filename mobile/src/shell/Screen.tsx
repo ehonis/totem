@@ -1,24 +1,21 @@
-// Every screen but the chat: ChatGPT's top bar (☰, the screen's name, the AI
-// usage pill), the content, and in the bottom-right corner the new-chat button, in
-// liquid glass where iOS has it (shell.css .sh-mbar / .sh-fab). Voice mode starts from
-// the home-screen quick action and the chat's composer, not a second corner button.
-// Mirrors Shell.tsx's MobileBar and NewChatFab, except the bar's right slot: the web
-// has new chat there, the app the usage pill (new chat is the corner button), so that
-// glance is on every page.
+// Every screen but the chat: ChatGPT's top bar (☰, the screen's name, the AI usage
+// pill), then the content, which runs to the screen's bottom edge: iOS's tab bar floats
+// over it ((app)/(tabs)/_layout.tsx), and the page darkens behind it. Voice mode starts
+// from the home-screen quick action and the chat's composer. Mirrors Shell.tsx's MobileBar,
+// except the bar's right slot: the web has new chat there, the app the usage pill (new
+// chat is the Chat tab tapped again, or the drawer's), so that glance is on every page.
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useIsFocused, useNavigation } from 'expo-router'
-import { colors, textAlpha } from '../theme'
+import { LinearGradient } from 'expo-linear-gradient'
+import { alpha, colors, textAlpha } from '../theme'
 import { T } from '../ui/Text'
-import { IconBtn, Press } from '../ui/kit'
-import { Hi } from '../lib/icons'
-import { IconEdit, IconMenu } from '../lib/chat/icons'
+import { IconBtn } from '../ui/kit'
+import { IconMenu } from '../lib/chat/icons'
 import UsageChips from '../features/chat/UsageChips'
-import { newChat, openDrawer } from './nav'
+import { openDrawer } from './nav'
 import { PageGlow, type GlowPage } from '../ui/PageGlow'
-import { impact } from '../ui/haptics'
-import { FAB_TINT, GlassButton } from '../ui/glass'
 import { setToastFloor } from '../ui/toastFloor'
 import { getCacheStatus, subscribeCacheStatus } from '../lib/api'
 import { ago } from '../lib/chat/settle'
@@ -62,73 +59,62 @@ function OfflineHint() {
   )
 }
 
-const FAB_SIZE = 54
-
-/** The new-chat button in the bottom-right corner: tinted light glass, or the solid light circle without glass. */
-export function NewChatFab({ bottomOffset = 0 }: { bottomOffset?: number }) {
-  const insets = useSafeAreaInsets()
-  // Toasts at the bottom keep left of it.
-  const focused = useIsFocused()
-  useEffect(() => {
-    if (!focused) return
-    setToastFloor({ fab: true })
-    return () => setToastFloor({ fab: false })
-  }, [focused])
-  const base = Math.max(insets.bottom, 14) + 8 + bottomOffset
-  return (
-    <View style={[st.fabSpot, { bottom: base }]} pointerEvents="box-none">
-      <GlassButton
-        shape={st.fab}
-        fallback={st.fabSolid}
-        tint={FAB_TINT}
-        accessibilityRole="button"
-        accessibilityLabel="New chat"
-        onPress={() => { impact(); newChat() }}
-      >
-        <Hi icon={IconEdit} size={22} strokeWidth={2} color="#0f1115" />
-      </GlassButton>
-    </View>
-  )
-}
-
 /**
- * A drawer screen's frame. The content scrolls itself (a ScrollView or FlatList),
- * and should pad its foot by FAB_CLEARANCE so the last row clears the buttons.
+ * A page's frame. The content scrolls itself (a ScrollView or FlatList) under the tab
+ * bar, and pads its foot by FAB_CLEARANCE so the last row clears it.
  */
-export function Screen({ title, children, fab = true, glow, style }: {
+export function Screen({ title, children, glow, style }: {
   title: string
   /** Draw the page over its colour glow (PageGlow). */
   glow?: GlowPage
   children: React.ReactNode
-  fab?: boolean
   style?: StyleProp<ViewStyle>
 }) {
   const insets = useSafeAreaInsets()
+  const barSpace = useTabBarSpace()
+  // Toasts at the bottom sit above the bar while this page is in view.
+  const focused = useIsFocused()
+  useEffect(() => {
+    if (!focused) return
+    setToastFloor({ bar: barSpace })
+    return () => setToastFloor({ bar: 0 })
+  }, [focused, barSpace])
   return (
     <View style={[st.screen, { paddingTop: insets.top }, style]}>
       <MobileBar title={title} />
       <View style={{ flex: 1 }}>
         {glow ? <PageGlow page={glow} /> : null}
         {children}
+        <LinearGradient pointerEvents="none" colors={BAR_SCRIM} locations={[0, 0.4, 1]} style={[st.scrim, { height: barSpace + 16 }]} />
       </View>
-      {fab ? <NewChatFab /> : null}
     </View>
   )
 }
 
-/** Bottom padding a scrolling screen needs so its last item clears the corner button. */
-export const FAB_CLEARANCE = 14 + 56 + 40
+/**
+ * How far iOS's tab bar reaches up from the bottom edge. Inside a tab the safe-area
+ * bottom inset includes the bar; on a page outside the tabs it is the home indicator.
+ */
+export function useTabBarSpace(): number {
+  return useSafeAreaInsets().bottom
+}
+
+/** The fade at a tab page's foot, from clear to nearly the page's colour: the strip
+ * under iOS's tab bar and the glass itself sit on dark, not on the page's text. The
+ * chat's dock draws the same under its composer (ChatFrame). */
+export const BAR_SCRIM = [alpha(colors.bg, 0), alpha(colors.bg, 0.74), alpha(colors.bg, 0.94)] as const
+
+/** Bottom padding a scrolling screen needs so its last item clears the tab bar: iOS's bar
+ * reaches about 83 pt up on a phone with a home indicator, plus room to spare. */
+export const FAB_CLEARANCE = 110
 
 const st = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   // Both sides at least one width, so the title stays centred whether or not the pill
   // shows; at a large text size the pill widens its side instead of covering the title.
+  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   side: { minWidth: 76, justifyContent: 'center' },
   bar: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, backgroundColor: colors.bg, zIndex: 5 },
-  fabSpot: { position: 'absolute', right: 16, zIndex: 44 },
-  fab: { width: FAB_SIZE, height: FAB_SIZE, borderRadius: FAB_SIZE / 2 },
-  // Glass draws its own depth; the solid circle keeps its fill and drop shadow.
-  fabSolid: { backgroundColor: colors.text, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 14, shadowOffset: { width: 0, height: 10 } },
 })
 
 export { textAlpha }

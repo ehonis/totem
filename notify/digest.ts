@@ -11,12 +11,26 @@
 // deterministic wording the collectors already produced ships instead.
 import { planDay } from './plan.ts'
 import { dayKey, normalizePlanSettings, dedupeKey as buildDedupeKey } from './schedule.ts'
+import { counted } from '../jobs/words.ts'
 
 // Generous on purpose. This call happens at *plan* time — hours before the first
 // notification is due — so the only thing a long budget costs is the digest job
 // taking longer, and the only thing a short one costs is flatter wording. An
 // agent CLI cold-starting a model does not answer in eight seconds.
 const AI_BUDGET_MS = Number(process.env.DIGEST_AI_BUDGET_MS) || 90_000
+
+/** Why the planner left a fact out (notify/plan.ts), in words that fit one update or several. */
+const WHY_LEFT_OUT: Record<string, string> = { 'quiet-hours': 'due in quiet hours', 'too-late': 'too late to send' }
+
+/** Why nothing was planned. The limit is a reason only when what went out today used it up, or it is 0. */
+function whyNothing({ told, dropped, cap, sentToday }) {
+  const why = told ? ['already sent'] : []
+  for (const reason of new Set<string>(dropped.map((d) => d.reason))) {
+    if (reason !== 'cap') why.push(WHY_LEFT_OUT[reason] || reason)
+    else if (sentToday >= cap) why.push(`over the daily limit of ${cap} (${sentToday} went out today)`)
+  }
+  return why.join(', or ')
+}
 
 export function createDigest({
   collect, store, writeCopy = null, settings = () => ({}), log = (() => {}) as (...args: any[]) => void, budgetMs = AI_BUDGET_MS, categories = undefined,
@@ -35,7 +49,7 @@ export function createDigest({
     const facts = snapshot.facts || []
     if (!facts.length) {
       // A quiet day is a skipped run, not a push that says "nothing to report".
-      return { status: 'skipped', output: 'nothing worth saying today', planned: 0 }
+      return { status: 'skipped', output: 'Nothing worth sending today.', planned: 0 }
     }
 
     // The cap is a budget for the *day*, not for each run: the evening digest
@@ -75,10 +89,7 @@ export function createDigest({
     })
 
     if (!plan.entries.length) {
-      const why = sentToday >= configured.cap
-        ? `${sentToday} already sent today, at the cap of ${configured.cap}`
-        : (plan.dropped.map((d) => d.reason).join(', ') || 'nothing scheduled')
-      return { status: 'skipped', output: `${facts.length} fact(s), none scheduled (${why})`, planned: 0 }
+      return { status: 'skipped', output: `Nothing planned. ${counted(facts.length, 'update')} left out: ${whyNothing({ told: facts.length > unsaid.length, dropped: plan.dropped, cap: configured.cap, sentToday })}.`, planned: 0 }
     }
 
     let voiced = 0
@@ -97,9 +108,9 @@ export function createDigest({
     const applied = await store.applyPlan(plan)
     return {
       status: 'ok',
-      output: `${plan.entries.length} notification(s) planned${voiced ? `, ${voiced} in Totem's voice` : ' (template wording)'}`
-        + `${plan.dropped.length ? `, ${plan.dropped.length} dropped` : ''}`,
+      output: `${counted(plan.entries.length, 'notification')} planned${plan.dropped.length ? `, ${plan.dropped.length} left out` : ''}.`,
       planned: plan.entries.length,
+      voiced,
       dropped: plan.dropped.length,
       superseded: applied.superseded,
       plan,
@@ -111,7 +122,7 @@ export function createDigest({
 // rest keep the better wording.
 function applyCopy(entries, copy, log) {
   if (!Array.isArray(copy) || copy.length !== entries.length) {
-    throw new Error(`expected ${entries.length} line(s), got ${Array.isArray(copy) ? copy.length : typeof copy}`)
+    throw new Error(`expected ${counted(entries.length, 'line')}, got ${Array.isArray(copy) ? copy.length : typeof copy}`)
   }
   entries.forEach((entry, i) => {
     const line = copy[i]

@@ -22,7 +22,7 @@ import { Area, Section } from './TotemDetailScreen'
 const EXAMPLES = [
   'Watch a sold-out product page and tell me the moment it is back in stock.',
   'Every weekday morning, research AI news and write me a one-page brief.',
-  'Every Sunday evening, analyse my Strava week against my goals and tell me what to change.',
+  'Every Sunday evening, analyse my Strava week against the month before and tell me what to change.',
 ]
 
 export default function TotemBuilderScreen() {

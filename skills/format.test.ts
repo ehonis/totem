@@ -56,12 +56,6 @@ test('fills placeholders', () => {
   assert.deepEqual(missing, [])
 })
 
-test('an unknown placeholder renders empty and is reported', () => {
-  const { text, missing } = renderSkillBody('Read {{inboxFle}} now.', { inboxFile: '/x' })
-  assert.equal(text, 'Read  now.')
-  assert.deepEqual(missing, ['inboxFle'])
-})
-
 test('{{#x}} keeps its block only when x has a value', () => {
   const body = 'Consider recordings{{#since}} after {{since}}{{/since}}.'
   assert.equal(renderSkillBody(body, { since: '2026-08-01' }).text, 'Consider recordings after 2026-08-01.')

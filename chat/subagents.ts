@@ -30,8 +30,8 @@ export const MAX_STEPS = 400
 const STEP_TEXT = 4000
 const STEP_INPUT = 2000
 const STEP_OUTPUT = 3000
-const AGENT_PROMPT = 6000
-const AGENT_SUMMARY = 6000
+export const AGENT_PROMPT = 6000
+export const AGENT_SUMMARY = 6000
 
 export const AGENT_PROVIDERS = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', cursor: 'Grok Build', opencode: 'OpenCode', gemini: 'Gemini' }
 export const agentLabel = (provider) => AGENT_PROVIDERS[provider] || String(provider || 'Agent')
@@ -41,12 +41,59 @@ export const isClaudeAgentTool = (name) => name === 'Agent' || name === 'Task'
 
 // --- Spotting another agent CLI in a shell command ------------------------------
 
-// Split a command line on unquoted ; & | and newlines. Quotes are tracked so a
-// prompt containing "; then" stays one piece.
+// The simple commands of a command line, split on unquoted `;`, `&`, `|`, `&&`,
+// `||` and newlines, with `( … )`, `{ …; }` and `$( … )` opened up. Quotes are
+// tracked so a prompt holding "; then" stays one piece, a redirection's `&`
+// (`2>&1`, `&>`) is not a split, and a heredoc's body, a `# comment` and
+// `$(( … ))` are never commands.
+// `bg`: a lone `&` ends the list it is in (an and-or list, a pipeline, a group),
+// so the shell runs it in the background and the command can finish long before
+// it does, unless a later `wait` in the same shell holds it.
+// `after`: the operator before it; `list`: which list it is in, for `||`.
+// `heredoc`: the body of the first heredoc it reads.
 function segments(command) {
   const out = []
   let cur = ''
   let quote = ''
+  let after = ''
+  let lists = 0
+  let shells = 0
+  // Each depth: where its current list began in `out`, which shell runs it
+  // (`( … )` and `$( … )` are subshells, `{ …; }` is not), the bracket that
+  // closes it, how many plain parens (`arr=(…)`, `>(…)`) are open in it, the
+  // list a group after `||` is the fallback of, and for `$( … )` the word it sits in.
+  const levels = [{ start: 0, shell: 0, list: 0, close: '', parens: 0, or: null, word: null }]
+  const level = () => levels[levels.length - 1]
+  const heredocs = []
+  const push = (next) => {
+    if (cur.trim()) {
+      // A heredoc belongs to the command it was written in, pushed now.
+      for (const h of heredocs) if (h.owner == null && h.level === level()) h.owner = out.length
+      const { shell, list } = level()
+      if (/^\s*((then|do|else|!)\s+)*wait(\s[^;&|]*)?$/.test(cur)) for (const seg of out) if (seg.shell === shell) seg.bg = false
+      out.push({ text: cur, bg: false, after, shell, list, or: level().or })
+    }
+    cur = ''
+    after = next
+  }
+  const endList = (op) => {
+    push(op)
+    if (op === '&') for (let k = level().start; k < out.length; k++) out[k].bg = true
+    level().start = out.length
+    level().list = ++lists
+  }
+  const open = (close, word = null) => {
+    const or = !word && !cur.trim() && after === '||' ? out.at(-1)?.list ?? null : level().or
+    if (word) { cur = ''; after = '' } else push('')
+    levels.push({ start: out.length, shell: close === ')' ? ++shells : level().shell, list: ++lists, close, parens: 0, or, word })
+  }
+  // A command substitution's commands run first; the word it was in goes on.
+  const close = () => {
+    push('')
+    const { word } = levels.pop()
+    if (word) { cur = word.cur + '$()'; after = word.after }
+  }
+  const wordStart = () => !cur.trim() || KEYWORDS.has(cur.trim())
   for (let i = 0; i < command.length; i++) {
     const c = command[i]
     if (quote) {
@@ -57,10 +104,61 @@ function segments(command) {
     }
     if (c === '"' || c === "'") { quote = c; cur += c; continue }
     if (c === '\\' && i + 1 < command.length) { cur += c + command[++i]; continue }
-    if (c === ';' || c === '&' || c === '|' || c === '\n') { if (cur.trim()) out.push(cur); cur = ''; continue }
+    if (c === '#' && (!cur || /\s$/.test(cur))) { const nl = command.indexOf('\n', i); i = (nl < 0 ? command.length : nl) - 1; continue }
+    if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<') {
+      const m = /^<<(-?)\s*\\?(['"]?)([A-Za-z_][\w-]*)\2/.exec(command.slice(i))
+      if (m) { heredocs.push({ tag: m[3], strip: !!m[1], owner: null, level: level() }); cur += m[0]; i += m[0].length - 1; continue }
+    }
+    if (c === '\n' && heredocs.length) {
+      // Each pending heredoc's body runs to its own terminator line.
+      let at = i + 1
+      const bodies = []
+      endList('') // binds each heredoc to its command
+      for (const h of heredocs.splice(0)) {
+        const lines = []
+        for (;;) {
+          const nl = command.indexOf('\n', at)
+          const line = command.slice(at, nl < 0 ? command.length : nl)
+          at = nl < 0 ? command.length : nl + 1
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) break
+          lines.push(line)
+          if (nl < 0) break
+        }
+        bodies.push({ h, body: lines.join('\n') })
+      }
+      for (const { h, body } of bodies) if (out[h.owner] && out[h.owner].heredoc == null) out[h.owner].heredoc = body
+      i = at - 1
+      continue
+    }
+    if (c === '$' && command[i + 1] === '(' && command[i + 2] === '(') {
+      // `$(( … ))` is arithmetic, a word.
+      let depth = 0
+      let j = i + 1
+      for (; j < command.length; j++) {
+        if (command[j] === '(') depth++
+        else if (command[j] === ')' && --depth === 0) break
+      }
+      cur += command.slice(i, j + 1)
+      i = j
+      continue
+    }
+    if (c === '$' && command[i + 1] === '{') { const close = command.indexOf('}', i); cur += command.slice(i, close < 0 ? undefined : close + 1); i = close < 0 ? command.length : close; continue }
+    if (c === '$' && command[i + 1] === '(') { open(')', { cur, after }); i++; continue }
+    if (c === '(' && wordStart()) { open(')'); continue }
+    if (c === '(') { level().parens++; cur += c; continue }
+    if (c === '{' && /\s/.test(command[i + 1] || '') && wordStart()) { open('}'); continue }
+    if (c === ')' && level().parens) { level().parens--; cur += c; continue }
+    if ((c === ')' || (c === '}' && wordStart())) && level().close === c) { close(); continue }
+    if (c === '&' && (command[i - 1] === '>' || command[i - 1] === '<' || command[i + 1] === '>')) { cur += c; continue }
+    // `a && b &` backgrounds both: an and-or operator does not end the list.
+    if (c === '&' && command[i + 1] === '&') { push('&&'); i++; continue }
+    if (c === '|' && command[i + 1] === '|') { push('||'); i++; continue }
+    if (c === '|') { push('|'); if (command[i + 1] === '&') i++; continue }
+    if (c === '&') { endList('&'); continue }
+    if (c === ';' || c === '\n') { endList(''); continue }
     cur += c
   }
-  if (cur.trim()) out.push(cur)
+  endList('')
   return out
 }
 
@@ -76,11 +174,22 @@ function words(segment) {
   // The text before the first shell expansion: "$(cat brief.txt)" or "$PROMPT"
   // hand the CLI something else, so only what comes before it is known.
   let prefix = null
-  const end = () => { if (open) out.push({ text, quoted, ...(prefix != null ? { prefix } : {}) }); text = ''; quoted = false; open = false; prefix = null }
+  // A redirection (`> "out.txt"`, `2>&1`, `>"$D/x"`) and the word after a bare `>` name files.
+  let redirect = false
+  let target = false
+  const end = () => {
+    if (open) {
+      out.push({ text, quoted, ...(prefix != null ? { prefix } : {}), ...(redirect || target ? { redirect: true } : {}) })
+      target = redirect && /^\d*(>>?|>\||>&|<<?-?|&>>?|<>)$/.test(text)
+    }
+    text = ''; quoted = false; open = false; prefix = null; redirect = false
+  }
   const dq = (t) => t.replace(/\\(["\\$`])/g, '$1')
   let m
   while ((m = re.exec(segment))) {
     if (m[5] != null) { end(); continue }
+    // A here-string's text is the word after `<<<`.
+    if (m[4] === '<<<' && !text) continue
     open = true
     if (m[1] != null) { text += m[1].replace(/\\n/g, '\n').replace(/\\(.)/g, '$1'); quoted = true }
     else if (m[2] != null) {
@@ -90,6 +199,7 @@ function words(segment) {
     }
     else if (m[3] != null) { text += m[3]; quoted = true }
     else {
+      if (!text && /^\d*[<>]|^&>/.test(m[4])) redirect = true
       if (prefix == null && (m[4] === '$' || m[4].includes('`'))) prefix = text + m[4].replace(/`.*$/, '').replace(/^\$$/, '')
       text += m[4]
     }
@@ -101,23 +211,20 @@ function words(segment) {
 // An unescaped `$(`, `${`, `$NAME` or backtick: text the shell replaces.
 const EXPANSION = /(^|[^\\])(\$[({A-Za-z_]|`)/
 
-const WRAPPERS = new Set(['sudo', 'nohup', 'env', 'time', 'exec', 'command', 'timeout', 'gtimeout', 'npx', 'bunx', 'pnpx', 'stdbuf'])
+const WRAPPERS = new Set(['sudo', 'nohup', 'env', 'time', 'exec', 'command', 'timeout', 'gtimeout', 'npx', 'bunx', 'pnpx', 'stdbuf', 'setsid'])
+// Words before a command (`then codex exec …`, `if codex exec …`, `time ( … )`).
+const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time', '!'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish'])
 const base = (w) => w.replace(/^.*\//, '')
 
-// The heredoc body fed to a command (`codex exec - <<'EOF' … EOF`), if any.
-function heredoc(command) {
-  const m = /<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1[^\n]*\n([\s\S]*?)\n\s*\2\s*(?:\n|$)/.exec(command)
-  return m ? m[3] : ''
-}
-
-function cliIn(segment, command, depth) {
+// `heredoc`: the body of the heredoc this command reads (`codex exec - <<'EOF' … EOF`), if any.
+function cliIn(segment, heredoc, depth) {
   const ws = words(segment)
   let i = 0
   // Skip env assignments and wrappers (`timeout 600`, `npx -y`, `env FOO=1`).
   while (i < ws.length) {
     const w = ws[i].text
-    if (!ws[i].quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { i++; continue }
+    if (!ws[i].quoted && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || KEYWORDS.has(w))) { i++; continue }
     if (WRAPPERS.has(base(w))) {
       i++
       while (i < ws.length && (/^-/.test(ws[i].text) || /^\d+[smhd]?$/.test(ws[i].text))) i++
@@ -125,14 +232,14 @@ function cliIn(segment, command, depth) {
     }
     break
   }
-  if (i >= ws.length) return null
+  if (i >= ws.length) return []
   const head = base(ws[i].text)
   const rest = ws.slice(i + 1)
   // `zsh -lc '<command>'`: what the shell runs is the command.
   if (SHELLS.has(head) && depth < 2) {
     const at = rest.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w.text))
-    if (at >= 0 && rest[at + 1]) return detectAgentCli(rest[at + 1].text, depth + 1)
-    return null
+    if (at >= 0 && rest[at + 1]) return detectAgentClis(rest[at + 1].text, depth + 1)
+    return []
   }
   const flags = rest.map((w) => w.text)
   let provider = ''
@@ -142,7 +249,7 @@ function cliIn(segment, command, depth) {
   else if (head === 'cursor-agent' || (head === 'cursor' && flags[0] === 'agent')) provider = 'cursor'
   else if (head === 'opencode' && flags[0] === 'run') provider = 'opencode'
   else if (head === 'gemini' && flags.some((f) => f === '-p' || f === '--prompt')) provider = 'gemini'
-  if (!provider) return null
+  if (!provider) return []
   // The prompt: the longest quoted argument (or `agy --print=...`), else the heredoc it reads.
   // Codex quotes every argument, so a flag is never the prompt.
   const model = modelFlag(provider, flags)
@@ -163,14 +270,14 @@ function cliIn(segment, command, depth) {
         return [{ text: val, quoted: true, ...(eqPrefix !== undefined ? { prefix: eqPrefix } : {}) }]
       }
     }
-    return w.quoted && !/^-/.test(w.text) && !valueOf(i) ? [w] : []
+    return w.quoted && !w.redirect && !/^-/.test(w.text) && !valueOf(i) ? [w] : []
   })
   const longest = candidates.sort((a, b) => b.text.length - a.text.length)[0]
   const quoted = longest?.text || ''
-  let prompt = (quoted.length >= 12 ? quoted : heredoc(command) || quoted).trim()
+  let prompt = (quoted.length >= 12 ? quoted : heredoc || quoted).trim()
   // `codex exec "$(cat brief.txt)"`: no log holds the expression, so only the
   // text before it is searched for (none here: the log is found by its start
-  // time), and the real prompt is read from the log (createCliAgentWatch).
+  // time), and the real prompt is read from the log (createCliAgentWatch, chat/cli-agents.ts).
   let source = ''
   if (prompt && prompt === quoted.trim() && longest.prefix != null) {
     prompt = longest.prefix.trim()
@@ -181,7 +288,7 @@ function cliIn(segment, command, depth) {
   }
   // `claude -p --no-session-persistence` writes no session log to tail.
   const noLog = provider === 'claude' && flags.includes('--no-session-persistence')
-  return { provider, prompt: truncate(prompt, AGENT_PROMPT), ...(model ? { model } : {}), ...(threadId ? { threadId } : {}), ...(source ? { source } : {}), ...(noLog ? { noLog } : {}) }
+  return [{ provider, prompt: truncate(prompt, AGENT_PROMPT), ...(model ? { model } : {}), ...(threadId ? { threadId } : {}), ...(source ? { source } : {}), ...(noLog ? { noLog } : {}) }]
 }
 
 const AGY_PRINT_EQ = /^(?:-p|--print|--prompt)=([\s\S]*)$/
@@ -237,13 +344,30 @@ function promptSource(expr) {
  * `agy -p`, `cursor-agent`, `opencode run`, `gemini -p`); `codex login` does not.
  */
 export function detectAgentCli(command, depth = 0) {
+  return detectAgentClis(command, depth)[0] || null
+}
+
+/**
+ * Every agent CLI a shell command starts, in order. `bg`: the shell runs it in
+ * the background (`codex exec … &`, `( agy -p … & )`, `a | tee x &`), so it
+ * outlives the command, unless a later `wait` in the same shell holds it. A CLI
+ * after `||` is a fallback that may never run, so it counts only when nothing
+ * before it in its list did.
+ */
+export function detectAgentClis(command, depth = 0) {
   const text = String(command || '')
-  if (!/\b(codex|claude|agy|cursor-agent|cursor|opencode|gemini)\b/.test(text)) return null
+  if (!/\b(codex|claude|agy|cursor-agent|cursor|opencode|gemini)\b/.test(text)) return []
+  const out = []
+  const listsWithCli = new Set()
   for (const seg of segments(text)) {
-    const hit = cliIn(seg, text, depth)
-    if (hit) return hit
+    // A fallback after `||`, or inside a group that is one, runs only if the CLI before it failed.
+    if (listsWithCli.has(seg.or) || (seg.after === '||' && listsWithCli.has(seg.list))) continue
+    for (const { bg: innerBg, ...hit } of cliIn(seg.text, seg.heredoc || '', depth)) {
+      listsWithCli.add(seg.list)
+      out.push(seg.bg || innerBg ? { ...hit, bg: true } : hit)
+    }
   }
-  return null
+  return out
 }
 
 // --- Steps from session logs and streams ----------------------------------------
@@ -263,7 +387,7 @@ const toolStep = (id, card, extra = {}) => clipStep({
   ...(card.input ? { input: card.input } : {}), ...extra,
 })
 
-const textOf = (content) => (Array.isArray(content)
+export const textOf = (content) => (Array.isArray(content)
   ? content.map((c) => (typeof c === 'string' ? c : c?.text || '')).join('')
   : String(content || ''))
 
@@ -812,109 +936,3 @@ export function watchSessionLog({ provider, prompt = '', threadId = '', logPath 
     get file() { return file },
   }
 }
-
-/**
- * Per chat run: watches tool cards for commands that start another agent CLI,
- * and for each one tails that CLI's own log into the card. `emit` receives
- * `agent` events ({ toolId, agent, step }).
- */
-// `tail: false`: the CLI runs on another computer (docs/agent-hosts.md), so its
-// session log is not on this disk; the card says there is no live log.
-export function createCliAgentWatch({ emit, env = process.env, log = () => {}, tail = true }: Record<string, any>) {
-  const live = new Map() // toolId -> { watcher, info }
-  const finishing = new Set() // in-flight finish() promises, awaited by close()
-
-  function tool(t) {
-    if (!t?.id) return
-    if (t.phase !== 'end') {
-      if (live.has(t.id) || t.kind !== 'command') return
-      const hit = detectAgentCli(t.input || t.detail || '')
-      if (!hit) return
-      const startedAt = Date.now()
-      const title = firstLine(hit.prompt) || (hit.source ? `Prompt from ${hit.source}` : `Ran ${agentLabel(hit.provider)}`)
-      const info = { provider: hit.provider, via: 'cli', title, prompt: hit.prompt, ...(hit.model ? { model: hit.model } : {}), status: 'running', startedAt }
-      emit({ toolId: t.id, agent: info })
-      const canTail = tail && !hit.noLog && sessionRoots(hit.provider, env).length > 0
-      // The prompt as the child got it, which the command may only have named
-      // ("$(cat brief.txt)") or begun.
-      let asked = false
-      const onRecord = (r) => {
-        if (asked) return
-        const text = askedText(hit.provider, r)
-        if (text == null) return
-        asked = true
-        if (text && text.length > hit.prompt.length) emit({ toolId: t.id, agent: { prompt: truncate(text, AGENT_PROMPT), title: firstLine(text) } })
-      }
-      const watcher = canTail
-        ? watchSessionLog({
-          provider: hit.provider, prompt: hit.prompt, threadId: hit.threadId || '',
-          // For explicit CLI resumes, filter by turn start time instead of seeking EOF
-          // so fast records written before the first poll are not skipped.
-          sinceAt: hit.threadId ? startedAt - 1000 : 0,
-          startedAt, env, log, onRecord,
-          onStep: (step) => emit({ toolId: t.id, step }),
-          onPatch: (patch) => emit({ toolId: t.id, agent: patch }),
-        })
-        : null
-      if (!canTail) emit({ toolId: t.id, agent: { log: hit.noLog ? 'off' : 'none' } })
-      live.set(t.id, { watcher, info, steps: 0 })
-      return
-    }
-    const entry = live.get(t.id)
-    if (!entry) return
-    live.delete(t.id)
-    track(finish(t.id, entry, t.status === 'error' ? 'error' : 'done', t.output || ''))
-  }
-
-  function track(p) {
-    finishing.add(p)
-    p.finally(() => finishing.delete(p))
-    return p
-  }
-
-  /** A steer interrupted the parent: the delegation it was waiting on is cut off. */
-  function cut(toolId) {
-    const entry = live.get(toolId)
-    if (!entry) return
-    live.delete(toolId)
-    track(finish(toolId, entry, 'stopped', ''))
-  }
-
-  async function finish(toolId, entry, status, output) {
-    if (entry.watcher) await entry.watcher.stop().catch(() => {})
-    const endedAt = Date.now()
-    emit({ toolId, agent: { status, endedAt, ...(output ? { summary: truncate(output, AGENT_SUMMARY) } : {}) } })
-  }
-
-  /** The run is over: settle every delegation still open and wait for any already finishing. */
-  async function close(status = 'done') {
-    const open = [...live.entries()]
-    live.clear()
-    await Promise.all([
-      ...finishing,
-      ...open.map(([id, entry]) => finish(id, entry, status === 'error' ? 'error' : status === 'stopped' ? 'stopped' : 'done', '')),
-    ])
-  }
-
-  return { tool, cut, close }
-}
-
-// A session log record's prompt text if the record is the prompt, else null.
-function askedText(provider, r) {
-  if (provider === 'codex') {
-    const p = r?.type === 'event_msg' ? r.payload : null
-    if (p?.type === 'user_message') return String(p.message || '').trim()
-    if (p?.type === 'item_completed' && p.item?.type === 'UserMessage') return textOf(p.item.content).trim()
-    return null
-  }
-  if (provider === 'claude' && r?.type === 'user' && r.message && !r.isSidechain) {
-    const c = r.message.content
-    return (typeof c === 'string' ? c : textOf(c)).trim()
-  }
-  if (provider === 'antigravity' && r?.type === 'USER_INPUT' && r.content) {
-    return extractAgyPrompt(r.content)
-  }
-  return null
-}
-
-const firstLine = (s) => truncate(String(s || '').split('\n').map((l) => l.trim()).find(Boolean) || '', 140)

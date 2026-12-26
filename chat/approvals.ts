@@ -20,6 +20,8 @@
 // (Stop, a bridge restart), there is nothing left to answer, so a pending part is
 // marked expired rather than kept answerable like a question.
 
+import { isStandIn, realCall } from '../mcp/registry/on-demand.ts'
+
 export const APPROVAL_DECISIONS = ['accept', 'acceptForSession', 'decline', 'cancel']
 export const APPROVAL_STATUSES = ['pending', 'approved', 'declined', 'cancelled', 'expired']
 
@@ -30,6 +32,22 @@ export const statusForDecision = (decision) => STATUS_FOR[decision] || 'declined
 // eslint-disable-next-line no-control-regex
 const stripVt = (s) => String(s || '').replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '').trim()
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
+
+// "Always allow" is not offered when Claude says a standing grant must not be made, nor for
+// `<app>__call_tool`, whose name stands for every tool of the app (mcp/registry/on-demand.ts).
+const onceOnly = (r) => !!r.suppress_always_allow_rule || isStandIn(r.tool_name)
+
+/**
+ * The tool a request would run, by its full name: for `<app>__call_tool`, the one behind it. The
+ * web and every app build name the card by this, so a delete never reads "Call tool".
+ */
+function askedTool(r) {
+  const [, server, tool] = /^(mcp__.+?__)(.+__.+)$/.exec(r.tool_name) ?? []
+  try {
+    const { name } = realCall(tool, r.input)
+    return name.endsWith('__') ? r.tool_name : server + name
+  } catch { return r.tool_name }
+}
 
 /**
  * The part shown in the reply for one `can_use_tool` request. `describe` is the
@@ -44,7 +62,7 @@ export function approvalPart(request, { id, describe, now = Date.now() }) {
   const title = str(look.title || r.title || r.display_name || tool, 200)
   return {
     id,
-    tool,
+    tool: str(askedTool(r), 200) || tool,
     title,
     detail: str(look.detail || '', 600),
     ...(look.app ? { app: str(look.app, 80) } : {}),
@@ -54,8 +72,7 @@ export function approvalPart(request, { id, describe, now = Date.now() }) {
     ...(look.input ? { input: str(look.input, 4000) } : r.input ? { input: JSON.stringify(r.input, null, 2).slice(0, 4000) } : {}),
     ...(r.tool_use_id ? { toolUseId: str(r.tool_use_id, 160) } : {}),
     ...(r.agent_id ? { subagent: true } : {}),
-    // "Always allow" is not offered when Claude says a standing grant must not be made.
-    ...(r.suppress_always_allow_rule ? { once: true } : {}),
+    ...(onceOnly(r) ? { once: true } : {}),
     status: 'pending',
     askedAt: now,
   }
@@ -104,7 +121,7 @@ export function permissionResult(request, { decision, feedback = '' }: { decisio
       behavior: 'allow',
       updatedInput: r.input && typeof r.input === 'object' ? r.input : {},
       ...toolUse,
-      ...(decision === 'acceptForSession' && !r.suppress_always_allow_rule ? { updatedPermissions: sessionUpdates(r.tool_name, r.permission_suggestions) } : {}),
+      ...(decision === 'acceptForSession' && !onceOnly(r) ? { updatedPermissions: sessionUpdates(r.tool_name, r.permission_suggestions) } : {}),
     }
   }
   const words = String(feedback || '').trim()

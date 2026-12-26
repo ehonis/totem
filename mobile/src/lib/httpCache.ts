@@ -64,6 +64,8 @@ export interface GetOptions {
   stored?: boolean
   /** With `stored: false`: give up after this long and fail, so one stuck download cannot hold the next. */
   deadlineMs?: number
+  /** Called when the stored copy answers instead of the bridge. */
+  onStored?: () => void
 }
 
 export function createHttpCache(storage: CacheStorage, {
@@ -72,7 +74,12 @@ export function createHttpCache(storage: CacheStorage, {
   let account = ''
   // Bumped by clear(): a GET begun before it answers nothing.
   let epoch = 0
+  // Bumped per path by forget(): a GET begun before it neither answers nor keeps the old copy.
+  const forgotten = new Map<string, number>()
   const memory = new Map<string, Entry>()
+  // The request (its `seq` mark) each held entry came from, in memory only, so an
+  // older answer never replaces a newer one. Bounded with the entries it marks.
+  const marks = new Map<string, number>()
   let index: Map<string, true> | null = null
   // Disk writes run one at a time, in order, so clear() lands after any write started before it.
   let disk: Promise<unknown> = Promise.resolve()
@@ -123,16 +130,17 @@ export function createHttpCache(storage: CacheStorage, {
     return entry
   }
 
-  function write(owner: string, path: string, entry: Entry | null) {
+  function write(owner: string, path: string, entry: Entry | null, mark = 0) {
     if (!owner || owner !== account) return
     const key = keyOf(owner, path)
     const idx = keys()
-    if (entry) { memory.set(key, entry); touch(key) } else { memory.delete(key); idx.delete(key) }
+    if (entry) { memory.set(key, entry); marks.set(key, mark); touch(key) } else { memory.delete(key); marks.delete(key); idx.delete(key) }
     const evicted: string[] = []
     while (idx.size > maxEntries) {
       const oldest = idx.keys().next().value as string
       idx.delete(oldest)
       memory.delete(oldest)
+      marks.delete(oldest)
       evicted.push(oldest)
     }
     const value = entry && JSON.stringify({ etag: entry.etag, text: entry.text, savedAt: entry.savedAt })
@@ -164,10 +172,11 @@ export function createHttpCache(storage: CacheStorage, {
       path: string,
       send: (headers: Record<string, string>, signal: AbortSignal) => Promise<Response>,
       parse: (r: Response) => Promise<T>,
-      { stored = true, deadlineMs }: GetOptions = {},
+      { stored = true, deadlineMs, onStored }: GetOptions = {},
     ): Promise<T> {
-      const owner = account, began = epoch, mark = ++seq
+      const owner = account, began = epoch, mark = ++seq, generation = forgotten.get(path) ?? 0
       const entry = read(path)
+      const kept = () => (forgotten.get(path) ?? 0) === generation
       // Without the stored fallback the stored copy only answers a 304, and a bridge
       // slow or out of reach fails as it would with nothing stored.
       const fallback = stored ? entry : null
@@ -176,6 +185,7 @@ export function createHttpCache(storage: CacheStorage, {
       const fromCache = (e: Entry): T => {
         stale.set(path, { savedAt: e.savedAt, at: ++seq })
         publish()
+        onStored?.()
         return JSON.parse(e.text)
       }
 
@@ -186,22 +196,29 @@ export function createHttpCache(storage: CacheStorage, {
         response = await send(entry ? { 'if-none-match': entry.etag } : {}, abort.signal)
       } catch (cause) {
         ours()
-        if (fallback) return fromCache(fallback)
+        if (fallback && kept()) return fromCache(fallback)
         throw cause
       } finally {
         if (timer) clearTimeout(timer)
       }
       ours()
       // Not the bridge's answer: a stopped bridge behind a proxy, a sign-in or captive page.
-      if (fallback && (UNREACHABLE.has(response.status) || blocked(response) || (response.status === 200 && !isJson(response)))) {
+      if (fallback && kept() && (UNREACHABLE.has(response.status) || blocked(response) || (response.status === 200 && !isJson(response)))) {
         return fromCache(fallback)
       }
       if (entry && response.status === 304) {
+        const key = keyOf(owner, path)
+        const current = memory.get(key)
         // A newer answer replaced this entry while the 304 was out: keep that one.
-        const current = memory.get(keyOf(owner, path))
-        if (current !== entry) { reached(mark, path); return JSON.parse((current ?? entry).text) }
+        if (!kept() || (current && current !== entry && (marks.get(key) ?? 0) > mark)) {
+          reached(mark, path)
+          return JSON.parse((current ?? entry).text)
+        }
+        // The bridge says the entry this request named is current, so an older
+        // answer that replaced it meanwhile gives way to it again.
         entry.savedAt = now()
-        if (entry.savedAt - entry.storedAt >= persistEveryMs) write(owner, path, { ...entry, storedAt: entry.savedAt })
+        if (current !== entry || entry.savedAt - entry.storedAt >= persistEveryMs) write(owner, path, { ...entry, storedAt: entry.savedAt }, mark)
+        else marks.set(key, mark)
         reached(mark, path)
         return JSON.parse(entry.text)
       }
@@ -211,7 +228,10 @@ export function createHttpCache(storage: CacheStorage, {
       reached(mark, path)
       const etag = response.headers.get('etag')
       const t = now()
-      if (etag) write(owner, path, { etag, text: JSON.stringify(body), savedAt: t, storedAt: t })
+      if (!kept()) return body
+      // An answer to an older request than the one held is not kept over it.
+      if ((marks.get(keyOf(owner, path)) ?? 0) > mark) return body
+      if (etag) write(owner, path, { etag, text: JSON.stringify(body), savedAt: t, storedAt: t }, mark)
       // The route stopped tagging (it left the bridge's list): stop keeping it.
       else if (entry) write(owner, path, null)
       return body
@@ -227,8 +247,13 @@ export function createHttpCache(storage: CacheStorage, {
       if (response.ok && isJson(response) && !blocked(response)) reached(mark)
     },
 
-    /** Drop one stored answer (a route the app no longer reads), if there is one. */
+    /**
+     * Drop one stored answer (a route the app no longer reads, or one a write made
+     * stale). A GET of it already out neither falls back to the old copy nor stores
+     * its answer.
+     */
     forget(path: string) {
+      forgotten.set(path, (forgotten.get(path) ?? 0) + 1)
       if (account && keys().has(keyOf(account, path))) write(account, path, null)
     },
 
@@ -236,6 +261,7 @@ export function createHttpCache(storage: CacheStorage, {
     clear() {
       epoch++
       memory.clear()
+      marks.clear()
       index = new Map()
       stale.clear()
       publish()

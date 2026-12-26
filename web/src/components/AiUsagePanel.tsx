@@ -1,115 +1,64 @@
 /**
- * Live AI quota, rendered from the in-process poller's snapshot.
+ * Settings → Usage › Live quota: what is left in every login's limits, drawn from the
+ * bridge's own snapshot (ai-usage/), which arrives over GET /api/ai-usage/stream.
+ * Refresh forces a read; it is not how you find out a bar moved.
  *
- * The bridge owns the hard part — discovering every Claude/Codex/Grok Build profile
- * on the box, polling vendors, and pushing `GET /api/ai-usage/stream` whenever
- * the snapshot changes (see bridge.ts ▸ ai-usage). This panel is just that
- * stream, drawn in Totem's skin. Re-poll remains as a force credential refresh,
- * not as the way you find out a bar moved.
- *
- * Two conventions are deliberate:
- *  - bars draw **headroom**, not usage, so a short bar always means running out;
- *  - severity ships as a colour *plus* an icon and a word, never colour alone.
+ * Bars draw what is left, so a short bar always means running out, and a colour never
+ * says it alone: the percentage is beside it, and a word joins it once it is low.
+ * What a row says is loginRows.ts, shared with the iPhone app.
  */
 import React from 'react'
+import IconExternalLink from '@tabler/icons-react/dist/esm/icons/IconExternalLink.mjs'
 import { useAiUsageLive } from '../useAiUsageLive'
-import { ProductIcon, relTime } from '../usageMeta'
-import { Hi, ArrowPathIcon, ArrowTopRightOnSquareIcon, WarnIcon } from '../icons'
+import { relTime } from '../usageMeta'
+import { ProviderLogo, TI } from '../chat/ui'
+import { Hi, ArrowPathIcon } from '../icons'
+import { SettingsFailed, SettingsRow, SettingsSection } from './settings/ui'
+import { leftWords, loginRows, meterState, resetWords } from './settings/loginRows'
+import type { LoginRow, State } from './settings/loginRows'
 
-const BACKEND_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Grok Build' }
-
-// Keyed off remaining headroom, matching the poller's thresholds exactly.
-const SEVERITIES = [
-  { key: 'good', min: 60, icon: '●', word: 'Healthy' },
-  { key: 'warning', min: 25, icon: '▲', word: 'Watch' },
-  { key: 'serious', min: 10, icon: '◆', word: 'Low' },
-  { key: 'critical', min: -1, icon: '■', word: 'Critical' },
-]
-
-function severityFor(remainingPct?: number | null) {
-  if (remainingPct == null) return { key: 'unknown', icon: '○', word: 'Unknown' }
-  return SEVERITIES.find((s) => remainingPct > s.min) || SEVERITIES[SEVERITIES.length - 1]
+export function StateWord({ state }: { state: State }) {
+  return state.word ? <span className={`lg-state ${state.tone}`}>{state.word}</span> : null
 }
 
-const fmtPct = (v?: number | null) => (v == null ? '—' : `${Number.isInteger(v) ? v : v.toFixed(1)}%`)
-
-// "in 3h 12m" — the part you actually plan around.
-function untilLabel(ms?: number | null): string | null {
-  if (!ms) return null
-  const diff = ms - Date.now()
-  if (diff <= 0) return 'due now'
-  const mins = Math.round(diff / 60000)
-  if (mins < 60) return `in ${mins}m`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `in ${hours}h ${mins % 60}m`
-  return `in ${Math.floor(hours / 24)}d ${hours % 24}h`
-}
-
+/** One window: its name, a bar of what is left, and when it resets. */
 export function QuotaMeter({ meter, compact }: { meter: any; compact?: boolean }) {
-  const sev = severityFor(meter.remainingPct)
+  const state = meterState(meter.remainingPct)
   const width = Math.max(0, Math.min(100, meter.remainingPct ?? 0))
-  const until = untilLabel(meter.resetsAt)
-  const aria = `${meter.label}: ${fmtPct(meter.remainingPct)} remaining, ${fmtPct(meter.usedPct)} used. ${sev.word}.`
+  const reset = resetWords(meter)
   return (
-    <div className={`quota-meter${compact ? ' compact' : ''}`} data-severity={sev.key}>
-      <div className="quota-meter-top">
-        <span className="quota-meter-label">{meter.label}</span>
-        <span className="quota-sev"><span aria-hidden="true">{sev.icon}</span> {sev.word}</span>
-        <span className="quota-meter-value">{fmtPct(meter.remainingPct)} left</span>
-      </div>
-      <div className="quota-track" role="img" aria-label={aria}>
-        <div className="quota-fill" style={{ width: `${width}%` }} />
-      </div>
-      {!compact && (
-        <div className="quota-meter-foot muted">
-          {fmtPct(meter.usedPct)} used
-          {meter.resetsAt
-            ? <> · resets {new Date(meter.resetsAt).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{until ? ` · ${until}` : ''}</>
-            : ' · no reset scheduled'}
-        </div>
-      )}
+    <div className={`quota-meter${compact ? ' compact' : ''}`} data-tone={state.tone || 'ok'}>
+      <span className="quota-meter-label">{meter.label}</span>
+      <div className="quota-track" aria-hidden="true"><div className="quota-fill" style={{ width: `${width}%` }} /></div>
+      <span className="quota-meter-value"><StateWord state={state} /> {leftWords(meter.remainingPct)}</span>
+      {!compact && <span className="quota-meter-reset">{reset}</span>}
     </div>
   )
 }
 
-function AccountCard({ account, backendLabel }: { account: any; backendLabel: string }) {
-  const failed = account.status && account.status !== 'ok'
+function Login({ row }: { row: LoginRow }) {
   return (
-    <div className={`quota-card${failed ? ' failed' : ''}`}>
-      <div className="quota-card-head">
-        <span className="usage-name">
-          <ProductIcon id={account.backend} title={backendLabel} />
-          {account.displayName || account.label}
-        </span>
-        {account.plan && <span className="pill usage-plan">{account.plan}</span>}
+    <div className="setting-row sr lg-row">
+      <span className="lg-logo"><ProviderLogo driver={row.driver} name={row.title} size={18} /></span>
+      <div className="setting-copy">
+        <div className="sr-title"><strong>{row.title}</strong></div>
+        {row.line && <span className="sr-desc">{row.line}</span>}
       </div>
-      <div className="quota-card-sub muted">
-        {account.email || account.sourceFile}
-        {account.org && account.org !== account.email && <> · {account.org}</>}
+      <div className="setting-control">
+        <StateWord state={row.state} />
+        {row.url && (
+          <a className="icon-btn small" href={row.url} target="_blank" rel="noreferrer" title="Open its usage page" aria-label={`Open the usage page for ${row.title}`}>
+            <TI icon={IconExternalLink} size={15} />
+          </a>
+        )}
       </div>
-
-      {failed ? (
-        <div className="muted inline-warn"><WarnIcon /> {account.error || account.status}</div>
-      ) : account.meters?.length ? (
-        <div className="quota-meters">
-          {account.meters.map((m: any) => <QuotaMeter key={m.key} meter={m} />)}
+      {(row.problem || row.meters.length > 0 || row.notes || row.state.tone === '') && (
+        <div className="sr-body lg-body">
+          {row.meters.map((m) => <QuotaMeter key={m.key || m.label} meter={m} />)}
+          {row.problem && <p>{row.problem}</p>}
+          {!row.meters.length && !row.problem && <p>No limits reported.</p>}
+          {row.notes && <p>{row.notes}</p>}
         </div>
-      ) : (
-        <div className="muted quota-empty">No windows reported.</div>
-      )}
-      {!failed && account.stale && (
-        <div className="muted inline-warn">
-          <WarnIcon /> As of {new Date(account.fetchedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}; the latest read failed ({account.staleError})
-        </div>
-      )}
-
-      {account.notes?.length > 0 && (
-        <div className="quota-notes muted">{account.notes.join(' · ')}</div>
-      )}
-      {account.detailUrl && (
-        <a className="quota-detail-link" href={account.detailUrl} target="_blank" rel="noreferrer">
-          Vendor dashboard <Hi icon={ArrowTopRightOnSquareIcon} size={12} />
-        </a>
       )}
     </div>
   )
@@ -117,65 +66,59 @@ function AccountCard({ account, backendLabel }: { account: any; backendLabel: st
 
 interface AiUsagePanelProps {
   onAuthError: () => void
-  /** Kept so Settings › Usage can still opt into live updates; the stream is always live. */
-  autoRefresh?: boolean
-  /** Bump to force an immediate re-read — e.g. after the settings panel saves. */
+  description?: string
+  /** Bump to force an immediate re-read, e.g. after the tracking editor saves. */
   reloadKey?: number
+  /** Beside Refresh in the heading. */
+  action?: React.ReactNode
+  /** Shown in place of the readings: the tracking editor. */
+  editor?: React.ReactNode
 }
 
-export default function AiUsagePanel({ onAuthError, reloadKey = 0 }: AiUsagePanelProps) {
+export default function AiUsagePanel({ onAuthError, description, reloadKey = 0, action, editor }: AiUsagePanelProps) {
   const { data, err, busy, forceRefresh } = useAiUsageLive({ onAuthError, reloadKey })
-
-  const accounts = data?.accounts || []
-  // Group by backend so three Claude profiles read as one Claude section.
-  const backends = [...new Set(accounts.map((a: any) => a.backend))] as string[]
-  // Section titles follow Settings › Usage, falling back to the stock names.
-  const labelFor = (backend: string) => data?.providers?.[backend] || BACKEND_LABEL[backend] || backend
-
+  const rows = data?.ok ? loginRows(data) : []
+  const failed = err || (data && !data.ok ? data.error || 'The server did not say why.' : '')
   return (
-    <div className="quota-panel">
-      <div className="quota-panel-head">
-        <div className="muted quota-panel-sub">
-          {data?.ok
-            ? <>{accounts.length} account{accounts.length === 1 ? '' : 's'} · live · updated {relTime(data.updatedAt)}</>
-            : 'Live rate limits for every AI account on this box'}
-        </div>
-        <div className="quota-panel-actions">
-          <button className="btn compact" onClick={() => { void forceRefresh() }} disabled={busy} title="Force a credential refresh and re-poll">
-            <Hi icon={ArrowPathIcon} size={14} /> {busy ? 'Polling…' : 'Re-poll'}
-          </button>
-        </div>
-      </div>
-
-      {err ? (
-        <div className="muted inline-warn"><WarnIcon /> {err}</div>
+    <SettingsSection
+      id="quota"
+      title="Live quota"
+      description={description}
+      plain={!!editor || (!!failed && !data?.ok)}
+      action={
+        <>
+          {!editor && data?.ok && data.updatedAt && <span className="muted ss-meta">Updated {relTime(data.updatedAt)}</span>}
+          {!editor && (
+            <button type="button" className="icon-btn small" onClick={() => { void forceRefresh() }} disabled={busy} title="Read the limits again" aria-label="Read the limits again">
+              <Hi icon={ArrowPathIcon} size={16} className={busy ? 'spin' : ''} />
+            </button>
+          )}
+          {action}
+        </>
+      }
+    >
+      {editor || (failed && !data?.ok ? (
+        <SettingsFailed title="The limits could not be read" error={failed} onRetry={() => { void forceRefresh() }} />
       ) : !data ? (
-        <div className="muted">Loading live quota…</div>
-      ) : !data.ok ? (
-        <div className="quota-down">
-          <div className="muted inline-warn"><WarnIcon /> {data.error}</div>
-          <div className="muted quota-down-hint">
-            Polling runs inside the bridge — check <code>journalctl --user -u assistant-bridge -f</code>.
-          </div>
-        </div>
+        <SettingsRow title={<span className="muted" role="status">Reading limits…</span>} />
       ) : (
-        backends.map((backend) => {
-          const title = labelFor(backend)
-          const cards = accounts.filter((a: any) => a.backend === backend)
-          // One profile called the same thing as its service ("Claude" under
-          // "Claude") is a header saying nothing — drop it and keep the card.
-          const named = (a: any) => a.displayName || a.label
-          const redundant = cards.length === 1 && named(cards[0]).toLowerCase() === title.toLowerCase()
-          return (
-            <div key={backend} className="quota-group">
-              {!redundant && <div className="quota-group-title">{title}</div>}
-              <div className="quota-grid">
-                {cards.map((a: any) => <AccountCard key={a.id} account={a} backendLabel={title} />)}
-              </div>
-            </div>
-          )
-        })
-      )}
-    </div>
+        <>
+          {failed && (
+            <SettingsRow
+              title="The limits could not be read again"
+              description={<span role="alert">These are the last readings. {failed}</span>}
+              control={<button type="button" className="btn compact" onClick={() => { void forceRefresh() }}>Try again</button>}
+            />
+          )}
+          {data.proxy?.configured && data.proxy.reachable === false && (
+            <SettingsRow title="CLIProxy is not answering" description="These are its last readings." />
+          )}
+          {rows.map((row) => <Login key={row.id} row={row} />)}
+          {!rows.length && (
+            <SettingsRow title="No login reports its limits yet" description="Sign in to Claude or Codex on the server, or turn quota polling on under Edit tracking." />
+          )}
+        </>
+      ))}
+    </SettingsSection>
   )
 }

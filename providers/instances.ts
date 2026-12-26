@@ -41,8 +41,8 @@
  * @module providers/instances
  */
 import { homedir } from 'node:os'
-import { join, resolve, dirname, isAbsolute } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { join, resolve, dirname, basename, isAbsolute } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readdir, readlink, symlink, rm } from 'node:fs/promises'
 
 /** Drivers that can hold more than one account. */
@@ -531,6 +531,44 @@ export function claudePathRules(paths, tools) {
     const target = /\.[a-z0-9]{1,8}$/i.test(abs) ? abs : `${abs}/**`
     return tools.map((tool) => `${tool}(${target})`)
   })
+}
+
+/**
+ * Token files an env setting moved out of `dataDir` (X_SESSION_FILE, YOUTUBE_TOKENS_FILE):
+ * the `data/*-tokens.json` rule above no longer reaches them, so they need rules of their own.
+ * A path that is a symlink brings the file it points at too.
+ */
+export function movedTokenFiles(files: unknown[], dataDir: string) {
+  const data = resolve(dataDir)
+  const out = new Set<string>()
+  for (const f of files.filter(Boolean).map((f) => resolve(String(f)))) {
+    out.add(f)
+    const real = canonicalPath(f)
+    if (real) out.add(real)
+  }
+  return [...out].filter((f) => !(dirname(f) === data && /-tokens\.json$/.test(basename(f))))
+}
+
+/**
+ * Where a path really is, even before the file exists (#476 r3 M3): the nearest folder
+ * on it that exists, resolved, with the rest put back. A token file under a symlinked
+ * folder (macOS's /var is /private/var) is written there at its first sign-in.
+ */
+function canonicalPath(f: string): string | null {
+  const rest: string[] = []
+  let at = f
+  for (;;) {
+    try { return join(realpathSync(at), ...rest) } catch {}
+    const up = dirname(at)
+    if (up === at) return null
+    rest.unshift(basename(at))
+    at = up
+  }
+}
+
+/** Claude Code rules for exactly these files: no guess at a folder from a missing extension. */
+export function claudeFileRules(paths: unknown[], tools: string[]) {
+  return paths.filter(Boolean).flatMap((path) => tools.map((tool) => `${tool}(/${resolve(String(path))})`))
 }
 
 /** Claude Code deny rules keeping its file tools away from AGENT_SECRET_PATHS. */

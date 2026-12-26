@@ -11,10 +11,10 @@
  */
 
 export interface Landing {
-  /** What kind of item: `msg`, `task`, `goal`, `list`, `journal`, `note`, `project`, `totem`. */
+  /** What kind of item: `msg`, `task`, `list`, `note`, `project`, `totem`. */
   kind: string
   id: string
-  /** Anything else the destination needs to find it (a list's item, a goal's period). */
+  /** Anything else the destination needs to find it (a list's item). */
   extra: Record<string, string>
   /** When it was asked for (ms), for the timeout. */
   at: number
@@ -59,7 +59,7 @@ export function subscribeLanding(fn: () => void) {
   return () => { subs.delete(fn) }
 }
 
-const APP_KINDS: Record<string, string> = { todos: 'task', goals: 'goal', lists: 'list', journal: 'journal' }
+const APP_KINDS: Record<string, string> = { todos: 'task', lists: 'list' }
 
 /**
  * Where a search hit's target (search/sources.mjs) lands: the kind and id a
@@ -79,19 +79,7 @@ export function hitLanding(target: Record<string, any> | null | undefined): { ki
   if (t.tab === 'totems' && t.totem) return { kind: 'totem', id: String(t.totem), extra: pick(['section']) }
   if (t.tab === 'brain' && t.path) return { kind: 'note', id: String(t.path), extra: pick(['line']) }
   const kind = APP_KINDS[t.app]
-  return kind && t.id ? { kind, id: String(t.id), extra: pick(['item', 'parent', 'period', 'start', 'end']) } : null
-}
-
-/**
- * The goal period window to show for a landing on a goal filed under
- * `start`…`end` (day keys): null when that is the current one (today inside it),
- * else an anchor on its start.
- */
-export function goalAnchor(extra: Record<string, string>, today: string): { type: string; start: string } | null {
-  const { period, start, end } = extra
-  if (!period || !start) return null
-  if (end && start <= today && today <= end) return null
-  return { type: period, start }
+  return kind && t.id ? { kind, id: String(t.id), extra: pick(['item']) } : null
 }
 
 /**

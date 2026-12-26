@@ -12,6 +12,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSkillFile, skillVariables } from './format.ts'
+import { descriptionFingerprint, readShippedVersions, skillFingerprint } from './shipped.ts'
 
 const SEED_DIR = join(dirname(fileURLToPath(import.meta.url)), 'seeds')
 
@@ -21,9 +22,7 @@ const KNOWN_VARIABLES = new Set([
   'now',           // formatted local date+time, every prompt
   'weather',       // daily-brief
   'news',          // daily-brief
-  'inboxFile',     // daily-brief, journal-ingest, plaud-action-items-ingest
-  'since',         // journal-ingest — ISO watermark, may be empty
-  'sinceDate',     // journal-ingest — YYYY-MM-DD for Plaud's whole-day filter
+  'inboxFile',     // daily-brief, plaud-action-items-ingest
   'stateFile',     // plaud-action-items-ingest
   'processedSummary', // plaud-action-items-ingest
 ])
@@ -34,7 +33,6 @@ const KNOWN_VARIABLES = new Set([
 const CONTEXT_VARIABLES = {
   'daily-digest': ['facts', 'count'],
   'shortcut-summary': ['request', 'reply'],
-  'voice-journal-ingest': ['transcript', 'recordedAt', 'entryDate', 'entryDateLong', 'previousDate', 'previousDateLong', 'journalFile', 'durationMin'],
 }
 
 async function seeds() {
@@ -89,11 +87,19 @@ test('every conditional section in a seed is closed', async () => {
   }
 })
 
-// The three ingest prompts are the ones with real behaviour riding on them; if a
-// refactor drops their instructions the jobs still "succeed" while doing nothing.
-test('the ingest seeds keep the sentinel replies the bridge checks for', async () => {
+// The ingest prompt has real behaviour riding on it; if a refactor drops its
+// instructions the job still "succeeds" while doing nothing.
+test('the ingest seed keeps the sentinel replies the bridge checks for', async () => {
   const byId = Object.fromEntries((await seeds()).map((s) => [s.id, s.body]))
-  assert.match(byId['journal-ingest'], /NO_NEW_RECORDINGS/)
-  assert.match(byId['journal-ingest'], /NO_JOURNAL/)
   assert.match(byId['plaud-action-items-ingest'], /NO_NEW_MEETINGS/)
+})
+
+test('every seed is in shipped-versions.json, or its untouched copies would read as unknown', async () => {
+  const shipped = readShippedVersions()
+  for (const s of await seeds()) {
+    const text = await readFile(join(SEED_DIR, s.id, 'SKILL.md'), 'utf8')
+    const hint = `${s.id}: run \`node skills/shipped.ts --record\``
+    assert.ok(shipped[s.id]?.versions.includes(skillFingerprint(text)), hint)
+    assert.ok(shipped[s.id]?.descriptions.includes(descriptionFingerprint(s.meta.description)), hint)
+  }
 })

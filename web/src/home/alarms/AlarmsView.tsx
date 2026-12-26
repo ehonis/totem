@@ -1,9 +1,10 @@
-// /home/alarms: Totem's alarms. What rings now (Snooze, Dismiss) on top, then a quick
-// add (time, days, Add), the list with each next ring in words, skip-next with its
-// undo and an on/off switch, and the alarm settings (the backup ring test). An alarm
-// opens its editor at #edit-<id>; #new is the full editor for a new one; #<id> (the
-// `home.alarm` push) shows that alarm, ringing. docs/home.md § Alarms.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// /home/alarms: Totem's alarms. What rings now (Snooze, Dismiss) on top, then the next
+// alarm, the others that are on, the ones that are off, and spent one-offs folded under
+// Past with Set again (model.ts groupAlarms, rowWords); then a quick add (time, days,
+// Add) and the alarm settings (the backup ring test). An alarm opens its editor at
+// #edit-<id>; #new is the full editor for a new one; #<id> (the `home.alarm` push) shows
+// that alarm, ringing. docs/home.md § Alarms.
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BellAlertIcon, BellSlashIcon, ForwardIcon } from '@heroicons/react/24/outline'
 import { ApiError, AuthError } from '../../api'
 import { Hi } from '../../icons'
@@ -14,7 +15,7 @@ import type { AlarmRing, HomeSnapshot } from '../types'
 import { deleteAlarm, dismissAlarm, saveAlarm, skipNextAlarm, snoozeAlarm, testBackupRing } from './api'
 import AlarmForm from './AlarmForm'
 import {
-  alarmPayload, blankAlarm, changedFields, clockIn, inSentence, latestRing, MAX_ALARMS, nextWords, normalizeAlarm, repeatWords, ringNow, ringWords, skippableRing, specOf, timeWords, todayKey, type RingNow,
+  alarmPayload, awayDaysOf, type AwayDays, blankAlarm, changedFields, daysWords, groupAlarms, inSentence, inWords, latestRing, MAX_ALARMS, nextWords, normalizeAlarm, ringAt, ringingWords, ringNow, rowWords, setAgain, setWords, skippableRing, specOf, spentOnce, timeWords, todayKey, type RingNow,
 } from './model'
 import type { AlarmSpec, AlarmsPayload, AlarmView } from './types'
 import { useAlarms, useMinute, uses24h } from './useAlarms'
@@ -48,6 +49,7 @@ export default function AlarmsView({ snapshot, rings, changed, hash, connected, 
   const now = useMinute()
   const clock24 = useMemo(uses24h, [])
   const tz = zoneOf(data)
+  const awayDays = useMemo(() => awayDaysOf(data), [data])
   const editing = hash?.startsWith('edit-') ? hash.slice(5) : null
   const creating = hash === 'new'
   const focus = !editing && !creating ? hash : null
@@ -61,26 +63,32 @@ export default function AlarmsView({ snapshot, rings, changed, hash, connected, 
     pushToast(`${what}: ${words(e)}`, 'error')
   }, [onAuthError])
 
+  // The last thing heard of each alarm, by the stream or by this device's own Snooze or Dismiss.
+  const heard = useMemo(() => Object.fromEntries((data?.alarms ?? []).map((a) => [a.id, latestRing(rings?.[a.id], local[a.id]) as AlarmRing | null])), [data, rings, local])
+
   const ringing = useMemo(() => {
     if (!data) return [] as { alarm: AlarmView; ring: RingNow }[]
     const out: { alarm: AlarmView; ring: RingNow }[] = []
     for (const alarm of data.alarms) {
       const auto = snapshot?.automations.find((a) => a.id === `totem_alarm_${alarm.id}`)
-      const ring = ringNow(alarm, { ring: latestRing(rings?.[alarm.id], local[alarm.id]), now: Date.now(), opened: focus === alarm.id, lastTriggered: auto?.lastTriggered ?? null })
+      const ring = ringNow(alarm, { ring: heard[alarm.id], now: Date.now(), opened: focus === alarm.id, lastTriggered: auto?.lastTriggered ?? null })
       if (ring) out.push({ alarm, ring })
     }
     return out
     // `now` re-runs it each minute: a ring older than the hour stops showing.
-  }, [data, rings, local, snapshot, focus, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, heard, snapshot, focus, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The alarm a push names: its ringing card is on top already; otherwise its row is brought into view.
-  // Once, after the list and the house are in, so it never fights a scroll.
+  // Once, after the list and the house are in, so it never fights a scroll; until its row
+  // is there (AlarmList opens Past in the render that needs it) it has not landed.
   const landed = useRef<string | null>(null)
   useEffect(() => {
-    if (!focus || !data || !snapshot || landed.current === focus) return
+    if (!focus) { landed.current = null; return }
+    if (!data || !snapshot || landed.current === focus) return
+    const row = ringing.some((r) => r.alarm.id === focus) ? null : document.getElementById(`alarm-${focus}`)
+    if (!row && !ringing.some((r) => r.alarm.id === focus)) return
     landed.current = focus
-    if (ringing.some((r) => r.alarm.id === focus)) return
-    document.getElementById(`alarm-${focus}`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    row?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
   }, [focus, data, snapshot, ringing])
 
   if (editing || creating) {
@@ -96,7 +104,7 @@ export default function AlarmsView({ snapshot, rings, changed, hash, connected, 
     const start = alarm ? specOf(alarm) : pending.current ?? blankAlarm()
     return (
       <Editor
-        key={hash} start={start} isNew={!alarm} tz={tz} snapshot={snapshot} clock24={clock24} connected={connected}
+        key={hash} start={start} isNew={!alarm} tz={tz} awayDays={awayDays} snapshot={snapshot} clock24={clock24} connected={connected}
         onDone={(saved) => { pending.current = null; if (saved) put(saved); onOpen(null) }}
         onDeleted={(id) => { drop(id); onOpen(null) }}
         onAuthError={onAuthError}
@@ -106,14 +114,14 @@ export default function AlarmsView({ snapshot, rings, changed, hash, connected, 
 
   const quickAdd = data && (
     <QuickAdd
-      tz={tz} now={now} empty={!data.alarms.length} full={data.alarms.length >= MAX_ALARMS} clock24={clock24}
+      tz={tz} awayDays={awayDays} now={now} empty={!data.alarms.length} full={data.alarms.length >= MAX_ALARMS} clock24={clock24}
       onSaved={(alarm) => put(alarm)}
       onMore={(draft) => { pending.current = draft; onOpen('new') }}
       onAuthError={onAuthError}
     />
   )
-  const next = data?.nextAlarm
-  const sub = !data ? ' ' : next ? `Next: ${ringWords(Date.parse(next.at), now, tz, clock24)}` : data.alarms.some((a) => a.enabled) ? 'Nothing rings this week' : 'No alarm set'
+  // The next alarm is the first thing on the page; the head speaks only when there is none.
+  const sub = !data ? ' ' : data.alarms.some((a) => ringAt(a, now, tz, { awayDays }) !== null) ? undefined : data.alarms.some((a) => a.enabled) ? 'Nothing rings this week' : 'No alarm set'
 
   return (
     <Page title="Alarms" sub={sub} onBack={onBack} action={data && data.alarms.length > 0 && <button type="button" className="pk-btn pk-compact" onClick={() => onOpen('new')}><Hi icon={PlusIcon} size={14} /> New</button>}>
@@ -145,28 +153,14 @@ export default function AlarmsView({ snapshot, rings, changed, hash, connected, 
         <>
           <SyncNotes data={data} />
           {!data.alarms.length && quickAdd}
-          {data.alarms.length > 0 && (
-            <section className="pk-card hm-card" aria-label="Your alarms">
-              <ul className="al-list">
-                {sortAlarms(data.alarms).map((a) => (
-                  <AlarmRow key={a.id} alarm={a} now={now} tz={tz} clock24={clock24} focused={focus === a.id}
-                    onOpen={() => onOpen(`edit-${a.id}`)} onChanged={(saved) => { put(saved); void reload() }} fail={fail} />
-                ))}
-              </ul>
-            </section>
-          )}
+          <AlarmList data={data} now={now} tz={tz} awayDays={awayDays} clock24={clock24} focus={focus} rings={heard} ringing={ringing}
+            onOpen={(id) => onOpen(`edit-${id}`)} onChanged={(saved) => { put(saved); void reload() }} fail={fail} />
           {data.alarms.length > 0 && quickAdd}
           <Settings data={data} fail={fail} />
         </>
       )}
     </Page>
   )
-}
-
-/** Soonest first, then the ones that are off, by time. */
-export function sortAlarms(list: AlarmView[]): AlarmView[] {
-  const key = (a: AlarmView) => (a.nextAt ? Date.parse(a.nextAt) : Number.MAX_SAFE_INTEGER)
-  return list.slice().sort((a, b) => Number(b.enabled) - Number(a.enabled) || key(a) - key(b) || a.time.localeCompare(b.time))
 }
 
 function Page({ title, sub, onBack, action, children }: { title: string; sub?: string; onBack: () => void; action?: React.ReactNode; children: React.ReactNode }) {
@@ -200,22 +194,17 @@ function Ringing({ alarm, ring, tz, clock24, onSnooze, onDismiss }: {
   const left = alarm.snooze.max - ring.snoozes
   const snoozed = ring.state === 'snoozed'
   const title = alarm.label || `${timeWords(alarm.time, clock24)} alarm`
-  // The backup has no snooze: it rings the satellite until stopped, or 15 minutes.
-  const eyebrow = snoozed ? 'Snoozed' : ring.backup ? 'Backup ringing' : `Ringing${ring.assumed ? ' · from the alert' : ''}`
-  const meta = snoozed && ring.until ? `Rings again at ${timeWords(clockIn(ring.until, tz), clock24)}`
-    : ring.backup ? 'Home Assistant missed it, so Totem is ringing the satellite.'
-      : `Since ${timeWords(clockIn(ring.since, tz), clock24)}`
   return (
     <section className={`pk-card al-ringing${snoozed ? ' snoozed' : ''}`} role="alert" aria-label={`${title} ${snoozed ? 'snoozed' : 'ringing'}`}>
       <div className="al-ring-line">
         <span className="al-ring-icon" aria-hidden><Hi icon={snoozed ? BellIcon : BellAlertIcon} size={26} /></span>
         <div className="hm-alarm-text">
-          <span className="hm-eyebrow">{eyebrow}</span>
           <strong className="al-ring-title">{title}</strong>
-          <span className="hm-meta al-wrap">{meta}</span>
+          <span className="hm-meta al-wrap">{ringingWords(ring, tz, clock24)}</span>
         </div>
       </div>
       <div className="al-ring-actions">
+        {/* The backup has no snooze: it rings the satellite until stopped, or 15 minutes. */}
         {!snoozed && !ring.backup && (
           <button type="button" className="pk-btn al-big" disabled={busy !== null || left <= 0} onClick={run('snooze', onSnooze)}>
             {busy === 'snooze' ? 'Snoozing…' : left > 0 ? `Snooze ${alarm.snooze.minutes} min` : 'No snoozes left'}
@@ -242,8 +231,8 @@ function SyncNotes({ data }: { data: AlarmsPayload }) {
   ))}</>
 }
 
-function QuickAdd({ tz, now, empty, full, clock24, onSaved, onMore, onAuthError }: {
-  tz: string; now: number; empty: boolean; full: boolean; clock24: boolean; onSaved: (a: AlarmView) => void; onMore: (draft: AlarmSpec) => void; onAuthError: () => void
+function QuickAdd({ tz, awayDays, now, empty, full, clock24, onSaved, onMore, onAuthError }: {
+  tz: string; awayDays: AwayDays; now: number; empty: boolean; full: boolean; clock24: boolean; onSaved: (a: AlarmView) => void; onMore: (draft: AlarmSpec) => void; onAuthError: () => void
 }) {
   const [draft, setDraft] = useState<AlarmSpec>(() => blankAlarm())
   const [saving, setSaving] = useState(false)
@@ -254,8 +243,7 @@ function QuickAdd({ tz, now, empty, full, clock24, onSaved, onMore, onAuthError 
     try {
       const result = await saveAlarm(null, alarmPayload(draft, { isNew: true }))
       onSaved(result.alarm)
-      const when = result.alarm.nextAt ? ringWords(Date.parse(result.alarm.nextAt), Date.now(), tz, clock24) : null
-      pushToast(result.synced ? `Alarm set${when ? `: ${when}` : ''}` : 'Alarm saved in Totem. Home Assistant gets it when it\'s back.', result.synced ? 'success' : 'info')
+      pushToast(result.synced ? setWords(nextWords(result.alarm, Date.now(), tz, { awayDays, clock24 })) : 'Alarm saved in Totem. Home Assistant gets it when it\'s back.', result.synced ? 'success' : 'info')
       setDraft(blankAlarm(draft.time))
     } catch (e) {
       if (e instanceof AuthError) onAuthError()
@@ -271,7 +259,7 @@ function QuickAdd({ tz, now, empty, full, clock24, onSaved, onMore, onAuthError 
       {empty && <p className="hm-empty-line">Alarms ring from Home Assistant on their own, even when Totem is off. Pick a time and the days.</p>}
       {!full && (
         <AlarmForm
-          quick draft={draft} onChange={(d) => { setDraft(d); setError(null) }} onSave={() => void save()} tz={tz} now={now}
+          quick draft={draft} onChange={(d) => { setDraft(d); setError(null) }} onSave={() => void save()} tz={tz} awayDays={awayDays} now={now}
           entities={[]} saving={saving} error={error} saveLabel="Add alarm" onMore={() => onMore(draft)} clock24={clock24}
         />
       )}
@@ -279,50 +267,134 @@ function QuickAdd({ tz, now, empty, full, clock24, onSaved, onMore, onAuthError 
   )
 }
 
-function AlarmRow({ alarm, now, tz, clock24, focused, onOpen, onChanged, fail }: {
-  alarm: AlarmView; now: number; tz: string; clock24: boolean; focused: boolean
+/** Where the focus goes after a change: a part of the alarm's row, wherever the row is now. `scroll` for the keyboard only. */
+type Refocus = { id: string; part: string; scroll: boolean }
+
+/** An alarm's row. `lead` is the next alarm, drawn larger with the day it rings as its title. */
+function AlarmRow({ alarm, now, tz, awayDays, clock24, focused, onOpen, onChanged, onSettled, fail, ring = null, live = null, lead = false, past = false }: {
+  alarm: AlarmView; now: number; tz: string; awayDays: AwayDays; clock24: boolean; focused: boolean
   onOpen: () => void; onChanged: (a: AlarmView) => void; fail: (what: string, e: unknown) => void
+  /** A change made from this row is over, and the row held the focus. */
+  onSettled: (focus: Refocus) => void
+  ring?: AlarmRing | null; live?: RingNow | null; lead?: boolean; past?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [enabled, setEnabled] = useState<boolean | null>(null)
   const on = enabled ?? alarm.enabled
-  const w = nextWords({ ...alarm, enabled: on, nextAt: on === alarm.enabled ? alarm.nextAt : null }, now, tz, { clock24 })
+  const w = rowWords(alarm, now, tz, { lead, clock24, ring, live, awayDays })
+  const time = timeWords(alarm.time, clock24)
   const today = todayKey(now, tz)
-  const canSkip = on && !alarm.skipNext && skippableRing(alarm, now, tz) !== null
-  const act = async (fn: () => Promise<AlarmView>, what: string) => {
+  const canSkip = on && !alarm.skipNext && skippableRing(alarm, now, tz, { awayDays }) !== null
+  // Off with its day gone: a switch has no day to go back to, so it is set for its next time instead.
+  const spent = !alarm.enabled && spentOnce(alarm, now, tz)
+  const line = useRef<HTMLLIElement>(null)
+  const act = async (fn: () => Promise<AlarmView>, what: string, part = '.al-row-tools button') => {
+    // Read now: the button is disabled while busy, which drops its focus.
+    const at = document.activeElement
+    const held = at && line.current?.contains(at) ? { id: alarm.id, part, scroll: at.matches(':focus-visible') } : null
     setBusy(true)
-    try { onChanged(await fn()) } catch (e) { fail(what, e) } finally { setBusy(false) }
+    try { onChanged(await fn()) } catch (e) { fail(what, e) } finally { setBusy(false); if (held) onSettled(held) }
   }
   const toggle = (value: boolean) => {
     setEnabled(value)
-    void act(async () => (await saveAlarm(alarm.id, { enabled: value })).alarm, value ? 'Couldn\'t turn it on' : 'Couldn\'t turn it off').finally(() => setEnabled(null))
+    void act(async () => (await saveAlarm(alarm.id, { enabled: value })).alarm, value ? 'Couldn\'t turn it on' : 'Couldn\'t turn it off', '[role=switch]').finally(() => setEnabled(null))
   }
-  const name = alarm.label || repeatWords(alarm, today)
+  const again = () => void act(async () => {
+    const { alarm: saved, synced } = await saveAlarm(alarm.id, setAgain(alarm, Date.now(), tz))
+    pushToast(synced ? setWords(nextWords(saved, Date.now(), tz, { awayDays, clock24 })) : 'Alarm saved in Totem. Home Assistant gets it when it\'s back.', synced ? 'success' : 'info')
+    return saved
+  }, 'Couldn\'t set it again', '.al-row-main') // not a button beside it, where a second Enter would skip the ring
+  const name = alarm.label || daysWords(alarm, today)
+  const [clock, half] = time.split(' ')
   return (
-    <li id={`alarm-${alarm.id}`} className={`al-row${on ? '' : ' off'}${focused ? ' focused' : ''}`}>
-      <button type="button" className="al-row-main" onClick={onOpen} aria-label={`${timeWords(alarm.time, clock24)}, ${name}. ${w.when}. Edit`}>
-        <span className="al-row-time">{timeWords(alarm.time, clock24)}</span>
+    <li ref={line} id={`alarm-${alarm.id}`} className={`al-row${lead ? ' lead' : ''}${on ? '' : ' off'}${past ? ' past' : ''}${focused ? ' focused' : ''}`}>
+      <button type="button" className="al-row-main" onClick={onOpen} aria-label={`${time}, ${w.title}${w.detail ? `. ${w.detail}` : ''}${on || past ? '' : '. Off'}. Edit`}>
+        <span className="al-row-time">{clock}{half && <small> {half}</small>}</span>
         <span className="hm-light-text">
-          <span className="hm-name">{alarm.label ? `${alarm.label} · ${repeatWords(alarm, today)}` : repeatWords(alarm, today)}</span>
-          <span className="hm-meta">{w.skipped ? `${w.skipped} · then ${inSentence(w.when)}` : w.when}{!w.skipped && w.until && <> · <span className="al-nw">{w.until}</span></>}</span>
+          <span className="hm-name">{w.title}</span>
+          {w.detail && <span className={`hm-meta${w.missed ? ' al-missed' : ''}`}>{w.detail}</span>}
         </span>
         <Hi icon={ChevronRightIcon} size={16} className="hm-chev" />
       </button>
       <span className="al-row-tools">
         {alarm.skipNext && on && alarm.skipNext >= today ? (
-          <button type="button" className="pk-btn pk-compact" disabled={busy} onClick={() => void act(async () => (await skipNextAlarm(alarm.id, false)).alarm, 'Couldn\'t undo the skip')}>Undo skip</button>
+          <button type="button" className="pk-btn pk-compact" disabled={busy} aria-label={`Undo skip: ${time}, ${name}`} onClick={() => void act(async () => (await skipNextAlarm(alarm.id, false)).alarm, 'Couldn\'t undo the skip')}>Undo skip</button>
         ) : canSkip ? (
-          <button type="button" className="pk-btn pk-compact pk-ghost" disabled={busy} title="Skip only the next ring"
+          <button type="button" className="pk-btn pk-compact pk-ghost" disabled={busy} title="Skip only the next ring" aria-label={`Skip next: ${time}, ${name}`}
             onClick={() => void act(async () => (await skipNextAlarm(alarm.id, true)).alarm, 'Couldn\'t skip it')}><Hi icon={ForwardIcon} size={14} /> Skip next</button>
         ) : null}
-        <Switch label={`${name} ${on ? 'on' : 'off'}`} checked={on} disabled={busy} onChange={toggle} />
+        {!spent ? <Switch label={`${name} ${on ? 'on' : 'off'}`} checked={on} disabled={busy} onChange={toggle} />
+          : !live && <button type="button" className="pk-btn pk-compact" disabled={busy} aria-label={`Set ${time}, ${w.title} again`} onClick={again}>Set again</button>}
       </span>
     </li>
   )
 }
 
-function Editor({ start, isNew, tz, snapshot, clock24, connected, onDone, onDeleted, onAuthError }: {
-  start: AlarmSpec; isNew: boolean; tz: string; snapshot: HomeSnapshot | null; clock24: boolean; connected: boolean
+/** Every alarm in its place: the next one, the others that are on, the ones that are off, and Past folded away. */
+function AlarmList({ data, now, tz, awayDays, clock24, focus, rings, ringing, onOpen, onChanged, fail }: {
+  data: AlarmsPayload; now: number; tz: string; awayDays: AwayDays; clock24: boolean; focus: string | null
+  rings: Record<string, AlarmRing | null>; ringing: { alarm: AlarmView; ring: RingNow }[]
+  onOpen: (id: string) => void; onChanged: (a: AlarmView) => void; fail: (what: string, e: unknown) => void
+}) {
+  const { next, on, off, past } = groupAlarms(data.alarms, now, tz, rings, { awayDays })
+  // A link to an alarm under Past opens it, in the render that first shows it there and not
+  // an effect later, so the page finds the row to scroll to. Once per link: it can be folded again.
+  const buried = past.some((a) => a.id === focus) ? focus : null
+  const [open, setOpen] = useState(buried !== null)
+  const [openedFor, setOpenedFor] = useState(buried)
+  if (buried !== openedFor) {
+    setOpenedFor(buried)
+    if (buried) setOpen(true)
+  }
+  // Set again or a switch can move a row to another group, which draws it anew without the
+  // focus: it goes back to the row, or to Past when the row is folded away there.
+  const [refocus, setRefocus] = useState<Refocus | null>(null)
+  useLayoutEffect(() => {
+    if (!refocus) return
+    setRefocus(null)
+    const at = document.activeElement
+    if (at && at !== document.body && !(at as HTMLButtonElement).disabled) return // moved on meanwhile
+    const line = document.getElementById(`alarm-${refocus.id}`)
+    const to = line ? line.querySelector(refocus.part) ?? line.querySelector('.al-row-main') : document.querySelector('.al-fold-h button')
+    ;(to as HTMLElement | null)?.focus({ preventScroll: !refocus.scroll })
+  }, [refocus])
+  const row = (alarm: AlarmView, extra: { lead?: boolean; past?: boolean } = {}) => (
+    <AlarmRow key={alarm.id} alarm={alarm} now={now} tz={tz} awayDays={awayDays} clock24={clock24} focused={focus === alarm.id}
+      ring={rings[alarm.id]} live={ringing.find((r) => r.alarm.id === alarm.id)?.ring}
+      onOpen={() => onOpen(alarm.id)} onChanged={onChanged} onSettled={setRefocus} fail={fail} {...extra} />
+  )
+  const until = next && ringAt(next, now, tz, { awayDays })
+  return (
+    <>
+      {next && (
+        <section className="pk-card hm-card" aria-label="Next alarm">
+          <div className="hm-card-head"><h2 className="hm-h">Next alarm</h2><span className="hm-count">{until ? inWords(until, now) : ''}</span></div>
+          <ul className="al-list">{row(next, { lead: true })}</ul>
+        </section>
+      )}
+      {on.length + off.length + past.length > 0 && (
+        <section className="pk-card hm-card al-groups" aria-label="Your alarms">
+          {on.length > 0 && <div><h2 className="hm-h" id="al-on">On</h2><ul className="al-list" aria-labelledby="al-on">{on.map((a) => row(a))}</ul></div>}
+          {off.length > 0 && <div><h2 className="hm-h" id="al-off">Off</h2><ul className="al-list" aria-labelledby="al-off">{off.map((a) => row(a))}</ul></div>}
+          {past.length > 0 && (
+            <div>
+              <h2 className="al-fold-h">
+                <button type="button" className="hm-fold" aria-expanded={open} aria-controls={open ? 'al-past' : undefined} onClick={() => setOpen(!open)}>
+                  <span>Past ({past.length})</span>
+                  <Hi icon={ChevronRightIcon} size={16} className="hm-fold-chev" />
+                </button>
+              </h2>
+              {open && <ul className="al-list" id="al-past" aria-label="Past">{past.map((a) => row(a, { past: true }))}</ul>}
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  )
+}
+
+function Editor({ start, isNew, tz, awayDays, snapshot, clock24, connected, onDone, onDeleted, onAuthError }: {
+  start: AlarmSpec; isNew: boolean; tz: string; awayDays: AwayDays; snapshot: HomeSnapshot | null; clock24: boolean; connected: boolean
   onDone: (saved: AlarmView | null) => void; onDeleted: (id: string) => void; onAuthError: () => void
 }) {
   const now = useMinute()
@@ -357,7 +429,7 @@ function Editor({ start, isNew, tz, snapshot, clock24, connected, onDone, onDele
       else setError(words(e))
     }
   }
-  const w = nextWords({ ...draft, nextAt: null }, now, tz, { clock24 })
+  const w = nextWords({ ...draft, nextAt: null }, now, tz, { clock24, awayDays })
   return (
     <Page title={isNew ? 'New alarm' : draft.label || `${timeWords(draft.time, clock24)} alarm`} sub={w.skipped ? `${w.skipped} · then ${inSentence(w.when)}` : w.until ? `${w.when} · ${w.until}` : w.when} onBack={() => onDone(null)}>
       {!connected && (

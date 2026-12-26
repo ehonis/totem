@@ -84,6 +84,8 @@ export interface ActionReadOptions {
   since?: number | string | null
   correlationId?: string | null
   target?: string | null
+  /** The id of the last entry already shown: the page starts at the next older one. */
+  before?: string | null
 }
 
 export interface ActionLogOptions {
@@ -218,31 +220,38 @@ export function createActionLog({ file, log = () => {}, now = Date.now }: Action
    * Newest first. Every filter is optional and they AND together.
    *
    * `action` matches a prefix, so 'inbox' finds inbox.stage, inbox.accept and
-   * inbox.deny — which is how you actually want to read this file.
+   * inbox.deny — which is how you actually want to read this file. A comma separates
+   * alternatives ('event,calendar').
    *
-   * Rows are parsed JSON from a file an agent can append to, unvalidated, hence
-   * `unknown[]`: any JSON value can come back, `null` and wrong field types included.
+   * `before` pages: entries start after that id, while `total` still counts every match.
+   *
+   * Rows are parsed JSON from a file an agent can append to, hence `unknown[]`: a line that
+   * is not an object is skipped, but any field may be missing or of the wrong type.
    */
-  async function read({ limit = 100, action = null, actor = null, status = null, since = null, correlationId = null, target = null }: ActionReadOptions = {}): Promise<{ entries: unknown[]; total: number }> {
+  async function read({ limit = 100, action = null, actor = null, status = null, since = null, correlationId = null, target = null, before = null }: ActionReadOptions = {}): Promise<{ entries: unknown[]; total: number }> {
     let raw = ''
     try { raw = await readFile(file, 'utf8') } catch { return { entries: [], total: 0 } }
     const sinceTs = since ? (Number.isFinite(Number(since)) ? Number(since) : Date.parse(since as string)) : null
     const out = []
     const lines = raw.split('\n')
+    const prefixes = action ? action.split(',').map((p) => p.trim()).filter(Boolean) : []
     let total = 0
+    let reached = !before
     // Walk backwards: newest first, and stop as soon as the page is full.
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i].trim()
       if (!line) continue
       let row
       try { row = JSON.parse(line) } catch { continue }
-      if (action && !String(row.action || '').startsWith(action)) continue
+      if (!row || typeof row !== 'object') continue
+      if (prefixes.length && !prefixes.some((p) => String(row.action || '').startsWith(p))) continue
       if (actor && row.actor !== actor) continue
       if (status && row.status !== status) continue
       if (correlationId && row.correlationId !== correlationId) continue
       if (target && row.target !== target) continue
       if (sinceTs && !(row.ts >= sinceTs)) continue
       total++
+      if (!reached) { reached = row.id === before; continue }
       if (out.length < limit) out.push(row)
     }
     return { entries: out, total }
@@ -257,7 +266,6 @@ export function createActionLog({ file, log = () => {}, now = Date.now }: Action
     const byStatus = {}
     const byAction = {}
     const byActor = {}
-    // Read as the code always has: fields used unchecked (a null row would throw, as in read()).
     for (const e of entries as any[]) {
       byStatus[e.status] = (byStatus[e.status] || 0) + 1
       const top = String(e.action).split('.')[0]

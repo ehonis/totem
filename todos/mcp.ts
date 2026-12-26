@@ -1,51 +1,21 @@
+import { gatewayToolName } from '../mcp/registry/index.ts';
+import { descriptor } from '../mcp/registry/tool.ts';
+import { tasks } from '../mcp/registry/tasks.ts';
 import { assertSyncTarget, TodoDomainError } from './errors.ts';
 import { normalizeStatus } from './service.ts';
-import { compatibilityTodo, normalizeTodoInput, projectList } from './http.ts';
+import { compatibilityTodo, normalizeTodoInput } from './http.ts';
 import { folderList, folderPath, resolveFolder } from './folders.ts';
 import { resolveT3ThreadInput, t3ThreadIdOnly } from './t3-threads.ts';
 
-// Areas and venture tags were replaced by folders; they are still accepted from
-// older callers but organise nothing the owner sees.
-const S_VENTURE_TAG = Object.freeze({
-  type: 'string',
-  description: 'Retired: tasks are organised by folder now. Accepted from older callers only.',
-});
-const S_FOLDER = Object.freeze({
-  type: ['string', 'null'],
-  description: 'The folder to file the task under: one of the owner\'s chat projects or folders, by name ("Gizmo Labs"), path ("Work - Northwind / r+d") or id (see totem_get_projects). "Personal" or null leaves it unfiled, which the owner sees as Personal.',
-});
+// Folders replaced areas and venture tags, and a task is only open or done. A caller still
+// sending the old words is told so: ignored, a filter would answer with every task.
+const RETIRED_FIELDS = ['area', 'ventureTag', 'projectId'];
 
-const ANN_READ_LOCAL = Object.freeze({
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-});
-const ANN_WRITE_OPEN = Object.freeze({
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true,
-});
-const ANN_EDIT_OPEN = Object.freeze({
-  readOnlyHint: false,
-  destructiveHint: true,
-  idempotentHint: true,
-  openWorldHint: true,
-});
-const S_STR = { type: 'string' };
-const S_NUM = { type: 'number' };
-const S_BOOL = { type: 'boolean' };
-const S_OBJ = { type: 'object' };
-const S_LIST = description => ({ type: 'array', items: S_OBJ, description });
-const out = (properties, required = ['fetchedAt']) => ({
-  type: 'object',
-  properties: {
-    fetchedAt: { type: 'string', description: 'ISO timestamp for this result.' },
-    ...properties,
-  },
-  required,
-});
+function refuseRetired(input) {
+  const field = RETIRED_FIELDS.find(name => Object.hasOwn(input, name));
+  if (field) throw new TodoDomainError('RETIRED_FIELD', `${field} is gone: tasks are filed by folder. Pass folder instead.`, { details: { field } });
+  if (input.status === 'doing') throw new TodoDomainError('RETIRED_FIELD', 'doing is gone: a task is open (todo) or done.', { details: { field: 'status' } });
+}
 
 function conflict(message, details) {
   throw new TodoDomainError('ALIAS_CONFLICT', message, { details });
@@ -75,30 +45,11 @@ function assertDueAliases(input) {
   if (mismatch) conflict(`${normalized[0][0]} and ${mismatch[0]} disagree.`, { fields });
 }
 
-function projectClassification(projectId) {
-  return normalizeTodoInput({ projectId }, { update: true });
-}
-
-function assertClassificationAliases(input) {
-  if (!Object.hasOwn(input, 'projectId') || !Object.hasOwn(input, 'area')) return;
-  const legacy = projectClassification(input.projectId);
-  if (legacy.area !== input.area) {
-    conflict('projectId and area disagree.', { fields: ['projectId', 'area'] });
-  }
-  if (
-    legacy.ventureTag != null &&
-    Object.hasOwn(input, 'ventureTag') &&
-    legacy.ventureTag !== input.ventureTag
-  ) {
-    conflict('projectId and ventureTag disagree.', { fields: ['projectId', 'ventureTag'] });
-  }
-}
-
 function normalizeAliases(input: Record<string, any> = {}, { update = false }: Record<string, any> = {}) {
+  refuseRetired(input);
   assertSameAlias(input, 'content', 'title', value => String(value).trim());
   assertSameAlias(input, 'labels', 'tags', value => JSON.stringify(value));
   assertDueAliases(input);
-  assertClassificationAliases(input);
   const normalized = normalizeTodoInput(input, { update });
   if (!update && Object.hasOwn(input, 'status')) normalized.status = input.status;
   for (const field of ['source']) {
@@ -125,11 +76,8 @@ function daysValue(value) {
 const liveFolder = (todo, projects) => (todo.folderId && projects.some(p => p.id === todo.folderId) ? todo.folderId : null);
 
 function matchesReadFilters(todo, input, projects = []) {
-  // `doing` was retired: a filter on it means open (normalizeStatus).
   if (input.status && todo.status !== normalizeStatus(input.status)) return false;
   if (input.outcome && todo.outcome !== input.outcome) return false;
-  if (input.area && todo.area !== input.area) return false;
-  if (input.ventureTag && todo.ventureTag !== input.ventureTag) return false;
   if (Object.hasOwn(input, 'folderId') && input.folderId !== undefined && liveFolder(todo, projects) !== input.folderId) return false;
   if (input.source === 'local' && todo.externalLinks.length !== 0) return false;
   if (input.source && input.source !== 'local' && !todo.externalLinks.some(link => link.connector === input.source)) return false;
@@ -139,9 +87,9 @@ function matchesReadFilters(todo, input, projects = []) {
 function mcpTodo(todo, projects = []) {
   // A folder that was deleted reads as unfiled, as it does in every client.
   const folder = folderPath(projects, todo.folderId);
+  const { area, ventureTag, projectId, project, ...rest } = { ...todo, ...compatibilityTodo(todo) };
   return {
-    ...todo,
-    ...compatibilityTodo(todo),
+    ...rest,
     folderId: folder ? todo.folderId : null,
     folder: folder ?? 'Personal',
     source: todo.externalLinks[0]?.connector ?? 'local',
@@ -211,7 +159,8 @@ export function createTodoMcpTools({
     fields.folderId = found.id;
   }
   return {
-    async totem_get_tasks(input: Record<string, any> = {}): Promise<Record<string, any>> {
+    async totem_tasks_list(input: Record<string, any> = {}): Promise<Record<string, any>> {
+      refuseRetired(input);
       const now = fetchedAt();
       const list = await projects();
       const filters = { ...input };
@@ -230,18 +179,17 @@ export function createTodoMcpTools({
       }
       return { ...result, fetchedAt: now };
     },
-    async totem_get_projects() {
+    async totem_tasks_list_folders() {
       const list = await projects();
       return {
         folders: [
           { id: null, name: 'Personal', path: 'Personal', note: 'Unfiled: a task with no folder.' },
           ...list.map(p => ({ id: p.id, name: p.name, path: folderPath(list, p.id), parentId: p.parentId })),
         ],
-        projects: projectList(service.listVentureTags()),
         fetchedAt: fetchedAt(),
       };
     },
-    async totem_create_task(input: Record<string, any> = {}, session?) {
+    async totem_tasks_create(input: Record<string, any> = {}, session?) {
       const list = await projects();
       const fields = normalizeAliases(input);
       applyFolder(input, fields, list);
@@ -263,7 +211,7 @@ export function createTodoMcpTools({
         fetchedAt: fetchedAt(),
       };
     },
-    async totem_update_task(input: Record<string, any> = {}, session?) {
+    async totem_tasks_update(input: Record<string, any> = {}, session?) {
       if (!input.id) throw new TodoDomainError('MISSING_TODO_ID', 'id is required.');
       const { id } = input;
       const list = await projects();
@@ -320,7 +268,7 @@ export function createTodoMcpTools({
       if (notDoing) result.notDoing = true;
       return result;
     },
-    async totem_link_t3_thread(input: Record<string, any> = {}, session?) {
+    async totem_tasks_link_t3_thread(input: Record<string, any> = {}, session?) {
       if (!input.id) throw new TodoDomainError('MISSING_TODO_ID', 'id is required.');
       const list = await projects();
       const { id, unlink, ...thread } = input;
@@ -337,140 +285,6 @@ export function createTodoMcpTools({
   };
 }
 
-const CREATE_PROPERTIES = {
-  content: { type: 'string', description: 'Legacy task title.' },
-  title: { type: 'string', description: 'Task title.' },
-  description: { type: 'string' },
-  dueString: { type: 'string', description: 'Explicit YYYY-MM-DD, recurrence ending in "starting YYYY-MM-DD", or "no date".' },
-  due: { type: ['string', 'null'], description: 'YYYY-MM-DD or ISO datetime.' },
-  dueDate: { type: ['string', 'null'], description: 'YYYY-MM-DD.' },
-  dueWhen: {
-    type: ['string', 'null'],
-    enum: ['morning', 'midday', 'night', null],
-    description: 'The part of the due day: morning, midday (lunch) or night; null for any time that day. Needs a due date (send one with it, or the task must have one). A date change keeps it; clearing the date clears it. Not a clock time.',
-  },
-  priority: { type: 'number', minimum: 1, maximum: 4 },
-  labels: { type: 'array', items: S_STR },
-  tags: { type: 'array', items: S_STR },
-  folder: S_FOLDER,
-  folderId: { type: ['string', 'null'], description: 'A folder id from totem_get_projects; prefer folder.' },
-  parentId: {
-    type: ['string', 'null'],
-    description: 'Make it a sub-task of this task (its id). One level deep: the parent cannot be a sub-task, and a task with sub-tasks cannot become one. A sub-task is filed in its parent\'s folder. null takes it out from under its parent. Finishing a parent finishes its open sub-tasks.',
-  },
-  projectId: { type: 'string', description: 'Retired (area/venture tag). Use folder.' },
-  area: { type: 'string', enum: ['Personal', 'Ventures'], description: 'Retired. Use folder.' },
-  ventureTag: S_VENTURE_TAG,
-  source: { type: 'string' },
-  status: {
-    type: 'string',
-    enum: ['todo', 'doing', 'done'],
-    description: 'A task is open (todo) or done. "doing" is accepted from older callers and stored as todo.',
-  },
-  syncTarget: {
-    type: 'string',
-    enum: ['local'],
-    default: 'local',
-    description: 'Tasks stay in Totem. Sharing a task to GitHub or the sheet was removed and is refused.',
-  },
-};
-
-export const TODO_MCP_TOOL_DEFINITIONS = Object.freeze([
-  {
-    name: 'totem_get_tasks',
-    title: 'Read tasks',
-    description: 'Read Totem tasks. Returns open tasks by default and optionally recent completions — including archived ones, since completed work is swept into the archive at the end of each day. Each task carries `folder` (the chat project or folder it is filed under, or "Personal" when unfiled), `parentId` when it is a sub-task of another task, and `subtasks` ({ total, done }) when it has sub-tasks. Each finished task carries `outcome`: "completed" if it happened, "not_doing" if he decided against it.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        includeCompleted: { type: 'boolean' },
-        days: { type: 'number', minimum: 0, description: 'Completed-task look-back window. Default 30.' },
-        status: { type: 'string', enum: ['todo', 'doing'], description: 'Open tasks are todo; "doing" is accepted as todo.' },
-        outcome: {
-          type: 'string',
-          enum: ['completed', 'not_doing'],
-          description: 'Filter completions by how they ended. Only meaningful with includeCompleted.',
-        },
-        folder: { ...S_FOLDER, description: 'Only tasks filed under this folder (name, path or id); "Personal" for unfiled ones.' },
-        area: { type: 'string', enum: ['Personal', 'Ventures'], description: 'Retired. Use folder.' },
-        ventureTag: S_VENTURE_TAG,
-        source: { type: 'string', enum: ['local', 'github', 'sheet'] },
-      },
-      additionalProperties: false,
-    },
-    annotations: ANN_READ_LOCAL,
-    outputSchema: out({
-      todos: S_LIST('Open local tasks in the legacy Totem task shape.'),
-      count: S_NUM,
-      completed: S_LIST('Recently completed local tasks.'),
-      completedCount: S_NUM,
-      completedWindowDays: S_NUM,
-    }, ['fetchedAt', 'todos', 'count']),
-  },
-  {
-    name: 'totem_get_projects',
-    title: 'Read task folders',
-    description: 'List the folders tasks are filed under: the owner\'s chat projects and the folders inside them, by name, path and id. An unfiled task is Personal. `projects` is the retired area list, kept for older callers.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: ANN_READ_LOCAL,
-    outputSchema: out({
-      folders: S_LIST('Personal (unfiled), then each chat project and folder: id, name, path, parentId.'),
-      projects: S_LIST('Retired: Personal, Ventures, and each venture tag.'),
-    }, ['fetchedAt', 'folders', 'projects']),
-  },
-  {
-    name: 'totem_create_task',
-    title: 'Create a task',
-    description: 'Create a Totem task. Pass folder to file it under one of the owner\'s chat projects or folders. Created from a chat in a project, it is filed there when no folder is named, and linked to that chat if the chat has no task yet. Tasks stay local; the shared task sheet is read-only.',
-    inputSchema: {
-      type: 'object', properties: CREATE_PROPERTIES, anyOf: [{ required: ['content'] }, { required: ['title'] }], additionalProperties: false,
-    },
-    annotations: ANN_WRITE_OPEN,
-    outputSchema: out({ ok: S_BOOL, todo: S_OBJ, filedFromChat: S_BOOL, linkedToChat: S_BOOL }, ['fetchedAt', 'ok', 'todo']),
-  },
-  {
-    name: 'totem_update_task',
-    title: 'Update or complete a task',
-    description: 'Update a Totem task or change its status. Pass complete for work that happened and notDoing for work he has decided against — both land in Done, and `outcome` on the task says which. A task linked to an Action Items row is completed in the sheet; a GitHub issue link is only a link.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string' },
-        complete: { type: 'boolean' },
-        notDoing: {
-          type: 'boolean',
-          description: 'Finish the task by deciding against it. It lands in Done marked "not doing" rather than claiming the work happened, and a repeating task ends its series instead of rolling forward. Never infer this: only when the owner says he is not doing something.',
-        },
-        ...CREATE_PROPERTIES,
-      },
-      required: ['id'],
-      additionalProperties: false,
-    },
-    annotations: ANN_EDIT_OPEN,
-    outputSchema: out({ ok: S_BOOL, updated: S_BOOL, completed: S_BOOL, notDoing: S_BOOL, todo: S_OBJ }, ['fetchedAt', 'ok', 'updated', 'todo']),
-  },
-  {
-    name: 'totem_link_t3_thread',
-    title: 'Link a T3 Code thread to a task',
-    description: 'Link a T3 Code thread to a Totem task (or unlink it with unlink: true), so the task shows the thread and opens it in T3 Code with one click. Use it when work on the task happens in T3 Code: name the thread by its link (T3 Code\'s Copy → Thread, https://app.t3.codes/threads/<environment>/<thread>, or t3code://threads/…), by environmentId and threadId (from t3_thread_list or the T3 Code tools), or by threadId alone, which Totem finds on its machine through its T3 Code connection. Without a title, Totem reads the thread\'s title from T3 Code. A task lists its threads in `t3Threads`. Linking one again only updates its title.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'The task id.' },
-        link: { type: 'string', description: 'A T3 Code thread link, the Markdown link T3 Code copies, or a bare thread id.' },
-        environmentId: { type: 'string', description: 'The T3 Code environment (machine) the thread lives on. Optional with threadId: Totem finds it.' },
-        threadId: { type: 'string', description: 'The T3 Code thread id (Copy → Thread ID in T3 Code).' },
-        title: { type: 'string', description: 'The thread\'s title, shown on the task. Defaults to the Markdown label, else its title in T3 Code.' },
-        unlink: { type: 'boolean', description: 'Unlink the thread instead of linking it.' },
-      },
-      required: ['id'],
-      additionalProperties: false,
-    },
-    annotations: ANN_EDIT_OPEN,
-    outputSchema: out({ ok: S_BOOL, linked: S_BOOL, todo: S_OBJ, t3Threads: S_LIST('The task\'s linked T3 Code threads: id, environmentId, threadId, title, appUrl, webUrl, linkedAt.') }, ['fetchedAt', 'ok', 'linked', 'todo', 't3Threads']),
-  },
-]);
-
 export function todoMcpResult(payload) {
   return {
     content: [{ type: 'text', text: JSON.stringify(payload) }],
@@ -480,9 +294,9 @@ export function todoMcpResult(payload) {
 
 export function createTodoMcpClient(options?) {
   const tools = createTodoMcpTools(options);
-  const definitions = TODO_MCP_TOOL_DEFINITIONS.map(definition => ({
-    ...definition,
-    name: definition.name.replace(/^totem_/, ''),
+  const definitions = tasks.tools.map(definition => ({
+    ...descriptor(definition),
+    name: gatewayToolName(tasks, definition.name),
   }));
   const index = new Map(definitions.map(definition => [definition.name, definition]));
   return {
@@ -490,7 +304,7 @@ export function createTodoMcpClient(options?) {
     async listTools() { return definitions; },
     async callTool(name, args) {
       if (!index.has(name)) throw new Error(`unknown task tool: ${name}`);
-      return todoMcpResult(await tools[`totem_${name}`](args, { actor: 'mcp-gateway' }));
+      return todoMcpResult(await tools[`totem_tasks_${name}`](args, { actor: 'mcp-gateway' }));
     },
     close() {},
   };

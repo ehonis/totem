@@ -53,7 +53,7 @@ export function createT3SnoozeSync({ service, call = null, now = Date.now, syncE
     log(message);
   }
 
-  async function sendNow(thread) {
+  async function sendNow(thread, source: 'Tasks' | 'Automation') {
     if (typeof call !== 'function') return notConnected();
     const wake = t3SnoozeOf(thread);
     // A snooze that ran out before it reached T3 Code is dropped: an unsnooze now could lift a
@@ -67,7 +67,7 @@ export function createT3SnoozeSync({ service, call = null, now = Date.now, syncE
       ? { action: 'snooze', threadId: thread.threadId, environmentId: thread.environmentId, snoozedUntil: wake }
       : { action: 'unsnooze', threadId: thread.threadId, environmentId: thread.environmentId };
     let result;
-    try { result = await call('t3_thread_organize', args, { deadline: Date.now() + SEND_TIMEOUT_MS }); } catch (error) {
+    try { result = await call('t3_thread_organize', args, { deadline: Date.now() + SEND_TIMEOUT_MS, source }); } catch (error) {
       if (error?.code === 'T3_LOOKUP_UNAVAILABLE') return notConnected();
       const message = error?.message || String(error);
       if (!MISSING.test(message)) return { ok: false, error: message };
@@ -87,10 +87,10 @@ export function createT3SnoozeSync({ service, call = null, now = Date.now, syncE
   // after the Wake or Undo that replaced it.
   const chains = new Map();
   /** Tell T3 Code one thread's snooze: `{ ok }`, or `{ ok: false, error }` (it is sent again on the next sync). */
-  function send(thread) {
+  function send(thread, source: 'Tasks' | 'Automation' = 'Tasks') {
     const key = `${thread.environmentId}\n${thread.threadId}`;
     const next = (chains.get(key) ?? Promise.resolve())
-      .then(() => sendNow(thread))
+      .then(() => sendNow(thread, source))
       .catch((error) => ({ ok: false, error: error?.message || String(error) }));
     chains.set(key, next);
     next.finally(() => { if (chains.get(key) === next) chains.delete(key); });
@@ -143,7 +143,7 @@ export function createT3SnoozeSync({ service, call = null, now = Date.now, syncE
     const deadline = Date.now() + SYNC_TIMEOUT_MS;
     // What Totem has not managed to tell T3 Code goes first, and is Totem's to decide.
     const pending = service.t3SnoozeTargets().targets.filter((t) => t.snoozePending);
-    await Promise.all(pending.map((t) => send(t)));
+    await Promise.all(pending.map((t) => send(t, 'Automation')));
     // Then read again: what was just sent is asked about too. Only threads on a task still
     // in play are asked about.
     const { at, targets } = service.t3SnoozeTargets();

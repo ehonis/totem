@@ -8,13 +8,13 @@ mention the watches?" is a lookup, so it should cost milliseconds, not tokens.
 | Kind | Source | One result is |
 |---|---|---|
 | `note` (shown as Memory) | the notes repo (`MEMORY_ROOT`), minus `inbox.md` and `inbox-prompts/` | one heading section, with the line it starts on |
-| `journal` | voice journal entries | an entry's transcript |
 | `chat` | chat threads, totem chats included | one message |
 | `task` | the task database, deleted tasks excluded | a task with its notes, tags, area and due date |
-| `goal` | goals | a goal with its period and notes |
 | `list` | lists | a list with its items |
 | `project` | chat projects | the project's instructions, or its memory |
 | `totem` | totems | a totem's instructions, or its `memory.md` |
+
+Agents, the web and the iPhone app search all of them.
 
 ## How it works
 
@@ -33,19 +33,42 @@ and reported in `/api/search/status`; it never takes search down.
 
 - **Search tab** (`/search?q=…`, shortcut `g f`): filters by kind with counts, highlighted
   snippets, full text inline, Open (goes to the chat, project, totem or note; other kinds open
-  their area, landing on the item: see below), and **Add to chat**.
+  their area, landing on the item: see below), and **Add to chat**. Before anything is typed it
+  offers recent searches and recently opened items (next section).
 - **Add to chat**: `POST /api/search/context {id}` saves the result as Markdown in a text
   upload (`chat/uploads.ts`), the same thing a long paste becomes. The browser queues it
   (`web/src/chat/pendingContext.ts`) and the chat composer shows it as an attachment chip in a
   new chat or the chosen one. Nothing is sent until the owner sends it.
 - **HTTP**: `GET /api/search?q=&kinds=note,chat&limit=`, `GET /api/search/doc?id=`,
   `GET /api/search/status`.
-- **MCP**: `totem_search_everything` and `totem_search_read` on `/mcp`, and as
-  `search__everything` / `search__read` through the gateway (`mcp-gateway.ts` slices them
+- **MCP**: `totem_search_find` and `totem_search_read` on `/mcp`, and as
+  `search__find` / `search__read` through the gateway (`mcp-gateway.ts` slices them
   from the bridge, so the gateway needs `BRIDGE_SECRET`, as with Strava). Snippets mark
   matches with `[brackets]`. The older `totem_search_brain` is unchanged. To browse or read
-  whole chats rather than single messages, agents use `threads__list`/`threads__read`
+  whole chats rather than single messages, agents use `chats__list`/`chats__read`
   (`docs/chat.md` → Other chats), which use this index for their `query`.
+
+## Recent searches and recently opened
+
+With an empty box, Search (web and iPhone) shows the last eight searches and the last eight
+results opened from them, each with a remove button and each list with Clear. The logic is
+`web/src/search/recents.ts`, copied byte for byte to `mobile/src/lib/search/recents.ts`
+(`mobile/src/features/search/shared.test.ts`).
+
+- They are the owner's own words, so they are kept on the device alone: `localStorage` under
+  `totem.search.recents`, on each device separately, never in the browser's history or a log.
+  Recent searches are not sent anywhere until he runs one again. An opened item is looked up on
+  Totem itself, by its id or its note's path (below).
+- A search counts once a result is opened or read in full, or Enter is pressed: never per
+  keystroke. Add to chat counts as neither.
+- Each time the empty page shows, every opened item is looked up (`lookUp`:
+  `GET /api/search/doc`, or the note itself for a note). A deleted one leaves the list without a
+  word, a renamed one takes its new title, and a note's section that moved opens where it is now.
+  A section whose heading was reworded or taken out becomes the top of its note; only a deleted
+  note leaves. When the bridge cannot be reached the item stays, and opening it does whatever
+  that page does.
+- A click waits up to 1.5 s for that look-up (`pickRecent`), and opens nothing if by then he has
+  left Search or done something else in it.
 
 ## Landing on the match
 
@@ -69,9 +92,7 @@ Appearance), a still outline that clears after the same second. On the web this 
 |---|---|
 | `chat` | the message (`target.message`); the flash is on your bubble or the reply's text (with a margin), not the whole row. While it lands the chat does not follow its bottom (`web/src/chat/follow.ts`; the app's `ChatFrame` `followEnd`), so an image or code block growing the log cannot pull it back down; it goes back down if the message never shows. |
 | `task` | its row, with the scope, search and Completed fold opened as needed. Archived tasks are not on the board: no landing. |
-| `goal` | its card, on the tab of its period (`target.period`; a step's is its goal's), stepped to the window it was filed under (`start`/`end`) unless that is the current one. A step lands on its own row on the web and on its goal's card (`parent`) in the app. |
 | `list` | the list, then the item the query matched (`target.item`); a title match lands on the list's header. The app opens the list's own screen. |
-| `journal` | the entry's card. |
 | `note` | the heading its section starts at (`target.line`; text before the first heading lands on the note's start). The app shows a note as a sheet of that section, so nothing to scroll. |
 | `project` | the Instructions or Memory row of the project's card (`target.section`), opened and flashed. The app has no such card; it flashes the instructions on the project page. |
 | `totem` | the totem's Settings tab at its instructions, or its Memory tab (`target.section`). |

@@ -89,7 +89,7 @@ export async function runApprovalCodeCli({
   if (auth.hasOwner()) {
     const password = await ask('Owner password: ')
     await auth.confirmPassword({ headers: {}, socket: { remoteAddress: 'cli' } }, password)
-  } else if (auth.approvalPolicy()?.authMode !== 'proxy') {
+  } else if ((await auth.approvalPolicy())?.authMode !== 'proxy') {
     throw new Error('There is no owner account yet. Create it with the setup link the bridge prints, then set the code.')
   }
   const code = createApprovalCode({

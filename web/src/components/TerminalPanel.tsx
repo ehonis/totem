@@ -307,7 +307,7 @@ export default function TerminalPanel({ open, onClose }: TerminalPanelProps) {
   }, [])
 
   // The handle sizes it (--term-w); its real width, which the grid may hold under
-  // that, is published as --term-width for the launcher and the running-chats panel.
+  // that, is published as --term-width for the quick panels and the running-chats panel.
   // Each pane refits itself on resize (its ResizeObserver); the handle bumps no
   // fitToken, which would also move focus into the shell and send the next arrow
   // key there instead of to the handle.

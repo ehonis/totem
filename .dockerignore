@@ -2,6 +2,7 @@
 node_modules
 web/node_modules
 web/dist
+**/*.tsbuildinfo
 # Runtime state, secrets and the owner's private notes never go into an image.
 data/
 secrets/

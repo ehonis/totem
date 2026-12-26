@@ -31,6 +31,8 @@ describe('away days', () => {
     expect(awayStatus(LISBON, '2026-11-04')).toBe('last day')
     expect(awayStatus(LISBON, '2026-11-01')).toMatch(/^tomorrow · /)
     expect(awayStatus(LISBON, '2026-10-30')).toMatch(/^in 3 days · /)
+    // Over New Year too: the days say enough, and the year twice pushed the name out.
+    expect(awayStatus(span('2027-01-03', '2027-01-12', 'Cabin'), '2026-12-24')).toMatch(/^in 10 days · (?!.*2027)/)
   })
 
   it('give the agenda every away day in its range, even with no events', () => {

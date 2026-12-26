@@ -74,10 +74,12 @@ function sourceLine(field: IntegrationField) {
 }
 
 /** One value: a field, Save, and Remove once it is saved here. */
-export function IntegrationFieldRow({ id, field, description, placeholder, saving, onSave }: {
+export function IntegrationFieldRow({ id, field, description, note, placeholder, saving, onSave }: {
   id?: string
   field: IntegrationField
   description?: React.ReactNode
+  /** What is wrong with the value it has. */
+  note?: string
   placeholder?: string
   saving: boolean
   onSave: (value: string | null) => Promise<boolean>
@@ -95,7 +97,7 @@ export function IntegrationFieldRow({ id, field, description, placeholder, savin
       id={id}
       title={field.label}
       description={<>{description}{description ? ' ' : ''}{sourceLine(field)}</>}
-      status={saved ? <span className="s-ok">Saved</span> : removed ? <span className="muted">Removed</span> : undefined}
+      status={saved ? <span className="s-ok">Saved</span> : removed ? <span className="muted">Removed</span> : note || undefined}
       control={fromEnv ? <code>{field.name}</code> : (
         <form className="s-form" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) commit(draft.trim()) }}>
           <input

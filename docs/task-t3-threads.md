@@ -57,7 +57,7 @@ Where:
   the empty field links it at once.
 - **iPhone app**: the task page's **T3 Code** section. **Paste a T3 Code thread ID** reads the
   clipboard and links it in one tap (an ID or a link); **Type** opens a field.
-- **Agents**: `totem_link_t3_thread` (`tasks__link_t3_thread` through the gateway), with the
+- **Agents**: `totem_tasks_link_t3_thread` (`tasks__link_t3_thread` through the gateway), with the
   task `id` and a `link`, or `threadId` with or without `environmentId` (a T3 Code agent finds
   its own with the T3 Code tools), and an optional `title`; `unlink: true` removes it (by
   `threadId` alone too). So "link this thread to my Totem task" works from inside T3 Code.

@@ -29,6 +29,8 @@ const SCOPES: { id: DevIssueScope; label: string; title: string }[] = [
   { id: 'all', label: 'All', title: 'Both' },
 ]
 const PAGE = 50
+// The page has other things on it: fifteen first, then fifty at a time.
+const FIRST = 15
 const SHOWN_LABELS = 3
 // A big list is not kept for paint: localStorage is small and shared.
 const CACHE_MAX_ISSUES = 500
@@ -60,7 +62,7 @@ export default function IssuesCard({ onAuthError, reload }: { onAuthError: () =>
   const [filters, setFilters] = useState<IssueFilters>(NO_FILTERS)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [shown, setShown] = useState(PAGE)
+  const [shown, setShown] = useState(FIRST)
   const search = useRef<HTMLInputElement>(null)
   const asked = useRef(0)
   const surface = useCardSurface()
@@ -90,7 +92,7 @@ export default function IssuesCard({ onAuthError, reload }: { onAuthError: () =>
     // asked; never the previous view's rows under the new view's name.
     setData(readDevCache<DevIssues>(cacheKey(state, scope)))
     writeDevCache(viewKey, { state, scope })
-    setShown(PAGE)
+    setShown(FIRST)
     load()
   }, [state, scope, load])
 
@@ -110,7 +112,7 @@ export default function IssuesCard({ onAuthError, reload }: { onAuthError: () =>
   const labels = useMemo(() => labelOptions(filters.repo ? filterIssues(issues, { ...NO_FILTERS, repo: filters.repo }) : issues), [issues, filters.repo])
   const marks = useMemo(() => repoMarks(repos.map((r) => r.value)), [repos])
   const filtered = hasFilters(filters)
-  const set = useCallback((patch: Partial<IssueFilters>) => { setFilters((f) => ({ ...f, ...patch })); setShown(PAGE) }, [])
+  const set = useCallback((patch: Partial<IssueFilters>) => { setFilters((f) => ({ ...f, ...patch })); setShown(FIRST) }, [])
   const pickLabel = useCallback((label: string) => set({ label }), [set])
   const notes = errorNotes(current?.errors || [])
 
@@ -251,7 +253,7 @@ export default function IssuesCard({ onAuthError, reload }: { onAuthError: () =>
           </ul>
           {visible.length > shown && (
             <button type="button" className="btn compact dev-issues-more" onClick={() => setShown((n) => n + PAGE)}>
-              Show {Math.min(PAGE, visible.length - shown)} more of {visible.length - shown}
+              Show {Math.min(PAGE, visible.length - shown)} more{visible.length - shown > PAGE && ` of ${visible.length - shown}`}
             </button>
           )}
         </>

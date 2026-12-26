@@ -46,7 +46,7 @@ test('a cookie request with a non-JSON body is a 415', () => {
     const headers = { origin: `https://${HOST}`, 'content-length': '5', ...(type ? { 'content-type': type } : {}) }
     assert.equal(guardRequest(rq('POST', headers), { via: 'session' })?.status, 415, String(type))
   }
-  // The voice journal's raw audio upload is the one deliberate exception.
+  // Dictation's raw audio upload is the one deliberate exception.
   assert.equal(guardRequest(rq('POST', { origin: `https://${HOST}`, 'content-length': '5', 'content-type': 'audio/mp4' }), { via: 'session' }), null)
   // No body at all (logout, delete) needs no type.
   assert.equal(guardRequest(rq('POST', { origin: `https://${HOST}` }), { via: 'session' }), null)

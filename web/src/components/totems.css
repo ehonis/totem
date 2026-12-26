@@ -31,6 +31,7 @@
 .tm-icon.lg { width: 48px; height: 48px; border-radius: 13px; }
 .tm-icon.sm { width: 24px; height: 24px; border-radius: 7px; border: 0; }
 .tm-icon.off { color: var(--tm-faint); }
+.tm-icon.bad { color: var(--red); background: color-mix(in srgb, var(--red) 14%, var(--bg)); border-color: color-mix(in srgb, var(--red) 34%, transparent); }
 .tm-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--tm-faint); }
 .tm-dot.good { background: var(--green); }
 .tm-dot.bad { background: var(--red); }
@@ -81,10 +82,7 @@
 }
 .tm-compose textarea::placeholder { color: var(--tm-faint); }
 .tm-compose-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
-.tm-compose-try {
-  display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
+.tm-compose-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .tm-compose-hint { color: var(--tm-faint); font-size: 12.5px; padding-left: 6px; }
 
 .tm-sec { display: flex; flex-direction: column; gap: 2px; }
@@ -294,9 +292,9 @@
 .tm-run-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .tm-run-top strong { font-size: 13.5px; font-weight: 500; }
 .tm-run-status { font-size: 12.5px; color: var(--tm-faint); }
-.tm-run.is-error .tm-run-status { color: var(--red); }
+.tm-run.bad .tm-run-status { color: var(--red); }
 .tm-run-text { font-size: 12.5px; line-height: 1.5; color: var(--tm-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tm-run.is-error .tm-run-text { color: color-mix(in srgb, var(--red) 80%, var(--text)); }
+.tm-run.bad .tm-run-text { color: color-mix(in srgb, var(--red) 80%, var(--text)); }
 .tm-run-side { flex: none; padding-top: 1px; font-size: 12px; color: var(--tm-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---- The builder ---- */

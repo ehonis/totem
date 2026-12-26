@@ -92,6 +92,12 @@ export function attachRun(threadId: string, since: number, onEvent: (e: StreamEv
   return stream(`/api/chat/runs/${encodeURIComponent(threadId)}/stream?since=${since}`, { headers: authHeaders() }, onEvent, onError)
 }
 
+export const answerSecret = (threadId: string, messageId: string, partId: string, values?: Record<string, string>) =>
+  api<{ ok: boolean }>('/api/chat/secrets', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ threadId, messageId, partId, action: values ? 'provide' : 'decline', values }),
+  })
+
 export const stopChat = (threadId: string) =>
   api('/api/chat/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threadId }) })
 

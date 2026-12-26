@@ -5,23 +5,28 @@
 // "/?tab=…" links), the same path as an absolute URL on the bridge's own origin,
 // or a page somewhere else (a GitHub run, a news story).
 import { originOf } from '../../lib/links.ts'
+import { dateParams, isRetiredApp, type DateParams } from '../../shell/routes.ts'
 
 /** web/src/router.ts TAB_IDS. */
-const WEB_TABS = ['overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'home', 'cliproxy', 'inbox', 'logs', 'brain', 'settings']
+const WEB_TABS = ['overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'home', 'feed', 'money', 'analytics', 'cliproxy', 'inbox', 'logs', 'brain', 'settings']
 /** web/src/router.ts PRODUCTIVITY_APPS. */
-const PRODUCTIVITY = ['todos', 'calendar', 'habits', 'goals', 'lists', 'recs', 'journal']
+const PRODUCTIVITY = ['todos', 'calendar', 'habits', 'lists']
 /** Tabs the app doesn't have: they open on the web dashboard. */
-const WEB_ONLY = ['messages', 'screen', 'dev', 'brain']
+const WEB_ONLY = ['messages', 'screen', 'dev']
 
 export type Destination =
   | { kind: 'external'; url: string }
   | { kind: 'web'; path: string }
   | { kind: 'landing' }
-  | { kind: 'tab'; tab: 'overview' | 'search' | 'totems' | 'fleet' | 'home' | 'cliproxy' }
+  | { kind: 'tab'; tab: 'overview' | 'search' | 'totems' | 'fleet' | 'home' | 'feed' | 'money' | 'cliproxy' }
+  /** A page of Analytics and the dates it is open on; `hash` tells CLIProxy's live page from its past. */
+  | { kind: 'analytics'; sub: string | null; hash: string | null; dates: DateParams }
   | { kind: 'chat'; thread: string | null; project: string | null }
   | { kind: 'totem'; id: string }
   | { kind: 'device'; id: string }
   | { kind: 'inbox'; focus: string | null }
+  /** The Brain page, with the note a link names (/brain#personal/watches.md) open over it. */
+  | { kind: 'brain'; note: string | null }
   | { kind: 'productivity'; app: string | null }
   /** A Settings section as the link names it; routes.ts resolves retired ones (paneRoutes.ts). */
   | { kind: 'settings'; pane: string | null; row: string | null }
@@ -74,7 +79,7 @@ export function notificationDestination(url: string, bridgeOrigins: (string | nu
   let app: string | null
   let sub: string | null
   if (first) {
-    if (!WEB_TABS.includes(first) && !PRODUCTIVITY.includes(first)) return { kind: 'web', path: rest }
+    if (!WEB_TABS.includes(first) && !PRODUCTIVITY.includes(first) && !isRetiredApp(first)) return { kind: 'web', path: rest }
     tab = first
     // The app's own old pager link put the tool in the query (/productivity?app=todos).
     app = second || (first === 'productivity' ? param('app') : null)
@@ -95,16 +100,20 @@ export function notificationDestination(url: string, bridgeOrigins: (string | nu
   if (tab === 'code') tab = 'dev'
   // The action log was its own tab; it is Settings › Activity now.
   if (tab === 'logs') { tab = 'settings'; sub = 'logs' }
+  // A page that has gone: a notification still on the phone opens the hub.
+  if (isRetiredApp(tab)) { app = null; tab = 'productivity' }
   if (PRODUCTIVITY.includes(tab)) { app = tab; tab = 'productivity' }
 
   if (WEB_ONLY.includes(tab)) return { kind: 'web', path: rest }
   switch (tab) {
+    case 'analytics': return { kind: 'analytics', sub, hash, dates: dateParams(param) }
     case 'chat': return { kind: 'chat', thread: param('thread'), project: param('project') }
     case 'totems': {
       const id = param('totem')
       return id ? { kind: 'totem', id } : { kind: 'tab', tab: 'totems' }
     }
     case 'inbox': return { kind: 'inbox', focus: hash }
+    case 'brain': return { kind: 'brain', note: hash && /\.md$/i.test(hash) ? hash : null }
     case 'productivity': return { kind: 'productivity', app: app && PRODUCTIVITY.includes(app) ? app : null }
     case 'settings': return { kind: 'settings', pane: sub, row: hash }
     // A machine's notification names it in the hash (fleet/store.mjs).
@@ -113,7 +122,7 @@ export function notificationDestination(url: string, bridgeOrigins: (string | nu
     case 'home':
       if (sub === 'alarms') return { kind: 'alarms', focus: hash && /^[a-z0-9_]{1,40}$/.test(hash) ? hash : null }
       return { kind: 'tab', tab }
-    case 'overview': case 'search': case 'cliproxy': return { kind: 'tab', tab }
+    case 'overview': case 'search': case 'feed': case 'money': case 'cliproxy': return { kind: 'tab', tab }
     default: return { kind: 'landing' }
   }
 }

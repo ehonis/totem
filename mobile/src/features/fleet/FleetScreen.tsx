@@ -14,7 +14,7 @@ import { T } from '../../ui/Text'
 import { Btn, Card, Input, Spinner, Toggle } from '../../ui/kit'
 import { success } from '../../ui/haptics'
 import IconChevronRight from '@tabler/icons-react-native/dist/esm/icons/IconChevronRight.mjs'
-import { Bar, HEALTH_COLOR, Stat, StatusDot, rateLabel } from './parts'
+import { Bar, HEALTH_COLOR, Num, Stat, StatusDot, rateLabel } from './parts'
 import { fleetDeviceContext } from '../../lib/chat/about/context'
 import { chatAboutMenu } from '../../ui/chatAbout'
 
@@ -42,9 +42,9 @@ function Uptime({ device }: { device: FleetDevice }) {
   const u = device.uptime
   return (
     <T size={12.5} muted numberOfLines={1}>
-      Uptime <T size={12.5} color={textAlpha(86)}>{pct(u.pct24h, u.pct24h != null && u.pct24h < 100 ? 1 : 0)}</T> 24h ·{' '}
-      <T size={12.5} color={textAlpha(86)}>{pct(u.pct7d, u.pct7d != null && u.pct7d < 100 ? 1 : 0)}</T> 7d ·{' '}
-      <T size={12.5} color={textAlpha(86)}>{pct(u.pct30d, u.pct30d != null && u.pct30d < 100 ? 1 : 0)}</T> 30d
+      Uptime <Num size={12.5} color={textAlpha(86)}>{pct(u.pct24h, u.pct24h != null && u.pct24h < 100 ? 1 : 0)}</Num> 24h ·{' '}
+      <Num size={12.5} color={textAlpha(86)}>{pct(u.pct7d, u.pct7d != null && u.pct7d < 100 ? 1 : 0)}</Num> 7d ·{' '}
+      <Num size={12.5} color={textAlpha(86)}>{pct(u.pct30d, u.pct30d != null && u.pct30d < 100 ? 1 : 0)}</Num> 30d
     </T>
   )
 }
@@ -71,19 +71,19 @@ function DeviceCard({ device }: { device: FleetDevice }) {
 
       <View style={st.row}>
         <View style={{ flex: 1, gap: 2 }}>
-          <T size={22} weight={600} lineHeight={27}>{watts(now?.watts ?? null)}</T>
-          <T size={11.5} muted>{now ? MEASURED_LABEL[now.measured] : 'No reading'}</T>
+          <Num size={22} weight={600} lineHeight={27}>{watts(now?.watts ?? null)}</Num>
+          <T size={12} muted>{now ? MEASURED_LABEL[now.measured] : 'No reading'}</T>
         </View>
         <View style={{ flex: 1.3, gap: 7 }}>
           <View style={st.mini}>
             <T size={12} muted style={{ width: 32 }}>CPU</T>
             <Bar pct={now?.cpu} style={{ flex: 1 }} />
-            <T size={12} mono align="right" style={{ width: 38 }}>{pct(now?.cpu)}</T>
+            <Num size={12} align="right" style={{ width: 38 }}>{pct(now?.cpu)}</Num>
           </View>
           <View style={st.mini}>
             <T size={12} muted style={{ width: 32 }}>Mem</T>
             <Bar pct={memPct} style={{ flex: 1 }} />
-            <T size={12} mono align="right" style={{ width: 38 }}>{pct(memPct)}</T>
+            <Num size={12} align="right" style={{ width: 38 }}>{pct(memPct)}</Num>
           </View>
         </View>
       </View>

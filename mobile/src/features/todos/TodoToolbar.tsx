@@ -102,7 +102,6 @@ export default function TodoToolbar({ query, scopes, bulkMode, selectedCount, li
         { id: 'retention', title: 'Retention', subtitle: 'When finished tasks are archived and the bin emptied', image: 'clock.arrow.circlepath' },
       ],
     },
-    // The drawer's Productivity heading opens Tasks, so the hub is reached from here.
     { id: 'hub', title: 'All tools', subtitle: 'What is waiting in each tool', image: 'square.grid.2x2' },
   ]
 

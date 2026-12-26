@@ -313,14 +313,16 @@ export function createDevGithub({ run }) {
   /**
    * Every PR the gh login authored and merged since `since` (YYYY-MM-DD), in any
    * repo. Search answers at most 1,000 results per query, so the range is asked
-   * for in two-week slices, each paged 100 at a time.
+   * for in two-week slices, each paged 100 at a time. `until` (YYYY-MM-DD, that
+   * day included) ends it sooner than now. Days here are GitHub's, in UTC.
    */
-  async function mergedPulls(since, { today = new Date() } = {}) {
+  async function mergedPulls(since, { today = new Date(), until = null }: { today?: Date; until?: string | null } = {}) {
     const day = (d) => d.toISOString().slice(0, 10)
+    const last = until ? new Date(`${until}T00:00:00Z`) : today
     const ranges = []
-    for (let start = new Date(`${since}T00:00:00Z`); start <= today; start = new Date(start.getTime() + SLICE_DAYS * DAY_MS)) {
+    for (let start = new Date(`${since}T00:00:00Z`); start <= last; start = new Date(start.getTime() + SLICE_DAYS * DAY_MS)) {
       const end = new Date(start.getTime() + (SLICE_DAYS - 1) * DAY_MS)
-      ranges.push(end >= today ? `>=${day(start)}` : `${day(start)}..${day(end)}`)
+      ranges.push(end < last ? `${day(start)}..${day(end)}` : until ? `${day(start)}..${until}` : `>=${day(start)}`)
     }
     const slices = await mapLimit(ranges, 2, async (range) => {
       const q = encodeURIComponent(`is:pr is:merged author:@me merged:${range}`)
@@ -336,9 +338,19 @@ export function createDevGithub({ run }) {
     for (const item of slices.flat()) {
       const repo = String(item.repository_url || '').split('/repos/')[1]
       const mergedAt = item.pull_request?.merged_at || item.closed_at
-      if (repo && mergedAt) byUrl.set(item.html_url, { repo, number: item.number, title: item.title, url: item.html_url, mergedAt, summary: prSummary(item.body) })
+      if (repo && mergedAt) byUrl.set(item.html_url, { repo, number: item.number, title: item.title, url: item.html_url, mergedAt, ...(item.created_at ? { createdAt: item.created_at } : {}), summary: prSummary(item.body) })
     }
     return [...byUrl.values()].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))
+  }
+
+  /**
+   * A day no pull request of the gh login was merged before; null when none ever was. Search
+   * cannot sort by merge date, so it is when the oldest of them was opened: too early, never too late.
+   */
+  async function firstMerged(): Promise<string | null> {
+    const q = encodeURIComponent('is:pr is:merged author:@me')
+    const { items: [first] = [] } = await get(`search/issues?q=${q}&sort=created&order=asc&per_page=1`)
+    return first?.created_at || null
   }
 
   // One GraphQL call. GitHub may answer with data and `errors` both (one issue
@@ -417,5 +429,5 @@ export function createDevGithub({ run }) {
     return { repo, defaultBranch: branch, ci, ...runnerInfo }
   }
 
-  return { repoStatus, watchStatus, setAiReview, aiReview, repoVisible, dispatchReview, mergedPulls, repoIssues, assignedIssues, viewerLogin }
+  return { repoStatus, watchStatus, setAiReview, aiReview, repoVisible, dispatchReview, mergedPulls, firstMerged, repoIssues, assignedIssues, viewerLogin }
 }

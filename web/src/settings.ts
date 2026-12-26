@@ -6,6 +6,8 @@ import { applyBackground, DEFAULT_BACKGROUND } from './backgrounds'
 
 const KEY = 'app_settings'
 
+export const CHAT_BACKGROUNDS_LABEL = 'Animated chat backgrounds'
+
 export const DEFAULTS = {
   reduceMotion: false, // disable animations/transitions app-wide
   compact: false, // tighter spacing/density

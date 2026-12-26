@@ -134,11 +134,10 @@ app's check-in list (one tap per habit, +/- steppers for multi-count ones, per-d
 just telling Totem "I read and hit the gym today." Habits support daily, weekly, or monthly
 cadences — a gym habit is "3 per week," so the grid and streak math work on weeks, not days.
 
-### Overnight — journal ingest
-I own a small voice recorder that exposes a remote MCP server. Every night I talk through my
-day into it. A scheduled job finds recordings since a stored watermark, keeps **only** my solo
-journal entries (filtering out meetings and calls by speaker pattern and title), folds durable
-facts into the notes repo, and stages any action items as a confirm-only checklist.
+### Morning — meeting notes
+I own a small voice recorder that exposes a remote MCP server. A scheduled job reads the
+work meetings it has not seen yet, keeps their decisions in the notes repo, and stages my
+action items as a confirm-only checklist.
 
 It never creates tasks or events on its own. The next morning's briefing surfaces the
 proposals with stable IDs, and I reply "confirm 1, 3 / skip 2." That confirm-only design was
@@ -208,7 +207,7 @@ called directly.
 ### Effort
 The bridge is one large file. If you're comfortable with Node and HTTP, a useful Phase 1
 (bridge + Shortcut + task manager) is a weekend. Everything after that was incremental — I
-added the calendar, the dashboard, habits, and the journal ingest one at a time over a couple
+added the calendar, the dashboard, habits, and the meeting ingest one at a time over a couple
 of months.
 
 ---

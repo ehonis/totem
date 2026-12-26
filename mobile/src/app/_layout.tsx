@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
-import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter'
+import { useFonts, Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_600SemiBold_Italic, Inter_700Bold } from '@expo-google-fonts/inter'
 import { Unbounded_600SemiBold } from '@expo-google-fonts/unbounded'
 import { loadConnection, useConnection, clearSecretStored } from '../lib/connection'
 import { initChat } from '../lib/chat/store'
@@ -91,20 +91,15 @@ const ROUTES: { name: string; options: object }[] = [
   { name: 'habit/edit', options: sheet([1]) },
   { name: 'habit/day', options: sheet([0.75, 1]) },
   { name: 'habit/period', options: sheet([0.75, 1]) },
-  // The morning check-in: a page of rows, full height like WHOOP's journal.
+  // The morning check-in: a page of rows, full height.
   { name: 'habit/checkin', options: sheet([1]) },
   { name: 'overview/habit-day', options: sheet([0.75, 1]) },
   { name: 'overview/away', options: sheet([0.85, 1]) },
-  // Goals
-  { name: 'goal/new', options: sheet([1]) },
-  // Opens with the keyboard up on the title (or the note), so it starts full height.
-  { name: 'goal/edit', options: sheet([1]) },
-  { name: 'goal/numbers', options: sheet([1]) },
-  // Calendar, journal, search
+  // Calendar, search
   { name: 'calendar/event', options: sheet([0.85, 1]) },
-  { name: 'journal/[id]', options: sheet([1]) },
-  { name: 'journal/settings', options: sheet([0.9, 1]) },
   { name: 'search-result', options: sheet([0.75, 1]) },
+  // A note opened from the Brain page (features/brain).
+  { name: 'brain-note', options: sheet([0.75, 1]) },
   // Pushed screens with the system back button.
   { name: 'settings/[pane]', options: pushedOptions('Settings', 'Settings') },
   // A pane's own detail screens (routed here, drawn in features/settings/*).
@@ -123,7 +118,7 @@ const ROUTES: { name: string; options: object }[] = [
 ]
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Unbounded_600SemiBold })
+  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_600SemiBold_Italic, Inter_700Bold, Unbounded_600SemiBold })
   const [ready, setReady] = useState(false)
   const conn = useConnection()
   const connected = Boolean(conn.baseUrl && conn.secret)

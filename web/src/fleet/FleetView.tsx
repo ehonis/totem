@@ -6,7 +6,7 @@ import {
 import { bytes, rate, duration, uptimeSince, money, pct, watts, heat, MEASURED_LABEL } from './format'
 import { AuthError } from '../api'
 import { pushToast } from '../toast'
-import { Hi, ChevronLeftIcon, ClipboardDocumentIcon, WarnIcon } from '../icons'
+import { Hi, ChevronLeftIcon, ChevronRightIcon, ClipboardDocumentIcon, WarnIcon } from '../icons'
 import './fleet.css'
 import ChatAbout from '../chat/about/ChatAbout'
 import { fleetDeviceContext } from '../chat/about/context'
@@ -15,7 +15,7 @@ import { NAV_ICONS } from '../navIcons'
 // The Fleet tab: the owner's machines as a health page — up or down, how long,
 // what they are doing, what they draw and what that costs. The machine Totem runs
 // on reports itself; others run fleet/agent.ts. A machine's detail (/fleet#<id>)
-// is btop in a browser: cores, memory, disks, network and the process list, which
+// shows its cores, memory, disks, network and the process list, which
 // the machine only sends while the page is open. docs/fleet.md.
 
 const LIST_MS = 5000
@@ -61,11 +61,12 @@ function Spark({ points, field, max, className = '' }: { points: Point[]; field:
   )
 }
 
-function Bar({ value, label, right, thin }: { value: number; label?: React.ReactNode; right?: React.ReactNode; thin?: boolean }) {
+/** `stacked` puts the label and figure over the bar, for labels too long to sit beside one (a disk's mount). */
+function Bar({ value, label, right, thin, stacked }: { value: number; label?: React.ReactNode; right?: React.ReactNode; thin?: boolean; stacked?: boolean }) {
   const v = Math.max(0, Math.min(100, value || 0))
   return (
-    <div className={`fl-bar-row${thin ? ' thin' : ''}`}>
-      {label != null && <span className="fl-bar-label">{label}</span>}
+    <div className={`fl-bar-row${thin ? ' thin' : ''}${stacked ? ' stacked' : ''}`}>
+      {label != null && <span className="fl-bar-label" title={typeof label === 'string' ? label : undefined}>{label}</span>}
       <span className="fl-bar"><span className={`fl-bar-fill ${heat(v)}`} style={{ width: `${v}%` }} /></span>
       {right != null && <span className="fl-bar-right">{right}</span>}
     </div>
@@ -126,14 +127,14 @@ export default function FleetView({ onAuthError, deviceId, onOpen, onOpenScreen 
           {(showSettings || !status.enabled) && <FleetSettings status={status} onStatus={setStatus} onError={fail} />}
           {status.enabled && (
             <>
-              <section className="fl-totals">
-                <div><b>{watts(status.totals.watts)}</b><span>drawing now</span></div>
-                <div><b>{money(status.totals.todayCost)}</b><span>today</span></div>
-                <div><b>{money(status.totals.monthCost)}</b><span>this month</span></div>
-                <div><b>{money(status.totals.projectedMonthCost)}</b><span>a month, projected</span></div>
-                <div><b>{money(status.totals.projectedYearCost)}</b><span>a year, projected</span></div>
-                <div className="fl-totals-rate muted">{rateLabel(status)} · estimates</div>
+              <section className="fl-totals" aria-label="All machines">
+                <Figure label="Drawing now" value={watts(status.totals.watts)} />
+                <Figure label="Today" value={money(status.totals.todayCost)} />
+                <Figure label="This month" value={money(status.totals.monthCost)} />
+                <Figure label="Projected month" value={money(status.totals.projectedMonthCost)} />
+                <Figure label="Projected year" value={money(status.totals.projectedYearCost)} />
               </section>
+              <p className="fl-totals-rate muted">Costs are estimates at {rateLabel(status)}.</p>
               {shown.length === 0 && <div className="muted dev-none">No readings yet. This machine reports within a few seconds.</div>}
               <div className="fl-grid">
                 {shown.map((d) => <DeviceCard key={d.id} d={d} onOpen={() => onOpen(d.id)} onOpenScreen={d.local ? onOpenScreen : undefined} />)}
@@ -175,42 +176,54 @@ function DeviceCard({ d, onOpen, onOpenScreen }: { d: FleetDevice; onOpen: () =>
   )
 }
 
+/** A figure and what it is, stacked: the label above, as the rest of the page has it. */
+function Figure({ label, value, note }: { label: string; value: React.ReactNode; note?: React.ReactNode }) {
+  return <div className="fl-figure"><span>{label}</span><b>{value}</b>{note != null && <small>{note}</small>}</div>
+}
+
+/** A percentage now and its recent run, in the ramp's colour once it is high. */
+function Meter({ label, value, points, field }: { label: string; value: number; points: Point[]; field: 'cpu' | 'mem' }) {
+  return (
+    <div className="fl-meter">
+      <div><span>{label}</span><b className={heat(value)}>{pct(value)}</b></div>
+      <Spark points={points} field={field} max={100} className={heat(value)} />
+    </div>
+  )
+}
+
 function DeviceCardBody({ d, onOpen, screen }: { d: FleetDevice; onOpen: () => void; screen: boolean }) {
   const n = d.now
   const memPct = n?.mem.total ? (n.mem.used / n.mem.total) * 100 : 0
   return (
-    <button type="button" className={`card fl-card fl-${d.health.level}${screen ? ' fl-has-screen' : ''}`} onClick={onOpen}>
+    <button type="button" className={`fl-card fl-${d.health.level}${screen ? ' fl-has-screen' : ''}`} onClick={onOpen}>
       <div className="fl-card-head">
         <Dot level={d.health.level} />
-        <span className="fl-name">{d.name}</span>
-        <span className="muted fl-os">{d.os}</span>
+        <div className="fl-card-name">
+          <span className="fl-name">{d.name}</span>
+          <span className="fl-os">{d.os} · {d.online ? `up ${uptimeSince(d.bootedAt)}` : `last seen ${d.lastSeen ? `${duration((Date.now() - d.lastSeen) / 1000)} ago` : '–'}`}</span>
+        </div>
         <ChatAbout of={() => fleetDeviceContext(d)} host=".fl-card" />
-      </div>
-      <div className="fl-card-up">
-        {d.online ? <>Up <b>{uptimeSince(d.bootedAt)}</b></> : <>Last seen <b>{d.lastSeen ? duration((Date.now() - d.lastSeen) / 1000) : '–'}</b> ago</>}
-        <span className="muted"> · {pct(d.uptime.pct24h, 1)} 24h · {pct(d.uptime.pct7d, 1)} 7d · {pct(d.uptime.pct30d, 1)} 30d</span>
-      </div>
-      {n && (
-        <div className="fl-card-meters">
-          <Bar label="CPU" value={n.cpu} right={pct(n.cpu)} />
-          <Bar label="Mem" value={memPct} right={pct(memPct)} />
-          <Spark points={d.series} field="cpu" max={100} />
-        </div>
-      )}
-      <div className="fl-card-power">
-        <div>
-          <b className="fl-watts">{watts(n?.watts)}</b>
-          {n && <span className={`fl-badge fl-badge-${n.measured}`}>{MEASURED_LABEL[n.measured]}</span>}
-        </div>
-        <div className="fl-costs">
-          <span><b>{money(d.energy.todayCost)}</b> today</span>
-          <span><b>{money(d.energy.monthCost)}</b> month</span>
-          <span><b>{money(d.energy.projectedMonthCost)}</b>/mo projected</span>
-        </div>
       </div>
       {d.health.issues.length > 0 && (
         <ul className="fl-issues">{d.health.issues.map((i) => <li key={i.text} className={`fl-issue-${i.level}`}>{i.text}</li>)}</ul>
       )}
+      {n && (
+        <div className="fl-card-meters">
+          <Meter label="CPU" value={n.cpu} points={d.series} field="cpu" />
+          <Meter label="Memory" value={memPct} points={d.series} field="mem" />
+        </div>
+      )}
+      <div className="fl-card-up">
+        <Figure label="Up, 24 hours" value={pct(d.uptime.pct24h, 1)} />
+        <Figure label="7 days" value={pct(d.uptime.pct7d, 1)} />
+        <Figure label="30 days" value={pct(d.uptime.pct30d, 1)} />
+      </div>
+      <div className="fl-card-power">
+        <Figure label="Now" value={watts(n?.watts)} note={n && n.measured !== 'measured' ? MEASURED_LABEL[n.measured] : undefined} />
+        <Figure label="Today" value={money(d.energy.todayCost)} />
+        <Figure label="This month" value={money(d.energy.monthCost)} />
+        <Figure label="Projected month" value={money(d.energy.projectedMonthCost)} />
+      </div>
     </button>
   )
 }
@@ -250,8 +263,8 @@ function FleetSettings({ status, onStatus, onError }: { status: FleetStatus; onS
       </div>
       {!status.enabled && (
         <p className="muted">
-          When on, Totem reads this machine every few seconds and keeps an hourly record of uptime and energy in
-          <code> data/fleet-history.json</code>. Other machines report with a small agent.
+          When on, Totem reads this machine every few seconds and keeps an hourly record of its uptime and energy.
+          Other machines report with a small agent.
         </p>
       )}
       <h3>Electricity price</h3>
@@ -346,7 +359,7 @@ function DeviceView({ id, status, onBack, onAuthError, onChanged, onOpenScreen }
 function Panel({ title, right, children, className = '' }: { title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={`fl-panel ${className}`}>
-      <header><span className="fl-panel-title">{title}</span>{right != null && <span className="fl-panel-right">{right}</span>}</header>
+      <header><h2>{title}</h2>{right != null && <span className="fl-panel-right">{right}</span>}</header>
       {children}
     </section>
   )
@@ -356,12 +369,12 @@ function CpuPanel({ d }: { d: FleetDeviceDetail }) {
   const c = d.detail?.cpu
   const t = d.detail?.temps
   return (
-    <Panel title="cpu" right={<>{c ? pct(c.total) : '–'}{t?.cpu != null && <> · {Math.round(t.cpu)}°C</>}</>}>
+    <Panel title="CPU" right={<>{c ? pct(c.total) : '–'}{t?.cpu != null && <> · {Math.round(t.cpu)}°C</>}</>}>
       <Spark points={d.series} field="cpu" max={100} className="tall" />
       <div className="fl-cores">
         {c?.cores.map((v, i) => <Bar key={i} thin label={`C${i}`} value={v} right={`${Math.round(v)}%`} />)}
       </div>
-      {c && <div className="fl-kv"><span>load</span><b>{c.load.map((l) => l.toFixed(2)).join('  ')}</b></div>}
+      {c && <div className="fl-kv"><span>Load, 1 / 5 / 15 min</span><b>{c.load.map((l) => l.toFixed(2)).join('  ')}</b></div>}
     </Panel>
   )
 }
@@ -371,19 +384,19 @@ function MemPanel({ d }: { d: FleetDeviceDetail }) {
   const gpu = d.detail?.gpu
   const fans = d.detail?.fans || []
   return (
-    <Panel title="mem" right={m ? `${bytes(m.used)} / ${bytes(m.total)}` : '–'}>
+    <Panel title={gpu ? 'Memory and GPU' : 'Memory'} right={m ? `${bytes(m.used)} / ${bytes(m.total)}` : '–'}>
       <Spark points={d.series} field="mem" max={100} />
-      {m && <Bar label="used" value={(m.used / m.total) * 100} right={bytes(m.used)} />}
-      {m && m.swapTotal > 0 && <Bar label="swap" value={(m.swapUsed / m.swapTotal) * 100} right={`${bytes(m.swapUsed)} / ${bytes(m.swapTotal)}`} />}
+      {m && <Bar label="Used" value={(m.used / m.total) * 100} right={bytes(m.used)} />}
+      {m && m.swapTotal > 0 && <Bar label="Swap" value={(m.swapUsed / m.swapTotal) * 100} right={`${bytes(m.swapUsed)} / ${bytes(m.swapTotal)}`} />}
       {gpu && (
         <>
-          <Bar label="gpu" value={gpu.usage} right={`${Math.round(gpu.usage)}% · ${watts(gpu.watts)}`} />
-          {gpu.memTotal ? <Bar label="vram" value={((gpu.memUsed || 0) / gpu.memTotal) * 100} right={`${bytes(gpu.memUsed)} / ${bytes(gpu.memTotal)}`} /> : null}
+          <Bar label="GPU" value={gpu.usage} right={`${Math.round(gpu.usage)}% · ${watts(gpu.watts)}`} />
+          {gpu.memTotal ? <Bar label="VRAM" value={((gpu.memUsed || 0) / gpu.memTotal) * 100} right={`${bytes(gpu.memUsed)} / ${bytes(gpu.memTotal)}`} /> : null}
         </>
       )}
       {fans.map((f) => <div className="fl-kv" key={f.name}><span>{f.name}</span><b>{f.rpm} rpm</b></div>)}
-      {d.detail?.temps.gpu != null && <div className="fl-kv"><span>gpu temp</span><b>{Math.round(d.detail.temps.gpu)}°C</b></div>}
-      {d.detail?.temps.disk != null && <div className="fl-kv"><span>disk temp</span><b>{Math.round(d.detail.temps.disk)}°C</b></div>}
+      {d.detail?.temps.gpu != null && <div className="fl-kv"><span>GPU temperature</span><b>{Math.round(d.detail.temps.gpu)}°C</b></div>}
+      {d.detail?.temps.disk != null && <div className="fl-kv"><span>Disk temperature</span><b>{Math.round(d.detail.temps.disk)}°C</b></div>}
     </Panel>
   )
 }
@@ -391,27 +404,27 @@ function MemPanel({ d }: { d: FleetDeviceDetail }) {
 function DiskNetPanel({ d }: { d: FleetDeviceDetail }) {
   const n = d.detail?.net
   return (
-    <Panel title="disks · net" right={n ? `↓ ${rate(n.rxBps)}  ↑ ${rate(n.txBps)}` : '–'}>
+    <Panel title="Disks and network" right={n ? `↓ ${rate(n.rxBps)}  ↑ ${rate(n.txBps)}` : '–'}>
       {d.detail?.disks.map((k) => (
-        <Bar key={k.mount} label={k.mount} value={(k.used / k.size) * 100} right={`${bytes(k.used)} / ${bytes(k.size)}`} />
+        <Bar key={k.mount} stacked label={k.mount} value={(k.used / k.size) * 100} right={`${bytes(k.used)} / ${bytes(k.size)}`} />
       ))}
       <div className="fl-net">
-        <div><span className="muted">down</span><Spark points={d.series} field="rx" className="rx" /></div>
-        <div><span className="muted">up</span><Spark points={d.series} field="tx" className="tx" /></div>
+        <div><span className="muted">Down</span><Spark points={d.series} field="rx" className="rx" /></div>
+        <div><span className="muted">Up</span><Spark points={d.series} field="tx" className="tx" /></div>
       </div>
-      {n && <div className="fl-kv"><span>since boot</span><b>↓ {bytes(n.rxTotal)}  ↑ {bytes(n.txTotal)}</b></div>}
+      {n && <div className="fl-kv"><span>Since boot</span><b>↓ {bytes(n.rxTotal)}  ↑ {bytes(n.txTotal)}</b></div>}
     </Panel>
   )
 }
 
 function UptimePanel({ d }: { d: FleetDeviceDetail }) {
   return (
-    <Panel title="uptime" right={d.online ? 'online' : 'offline'}>
+    <Panel title="Uptime" right={d.online ? 'Online' : 'Offline'}>
       <div className="fl-big">{d.online ? uptimeSince(d.bootedAt) : '–'}</div>
-      <div className="muted fl-small">{d.bootedAt ? `since ${new Date(d.bootedAt).toLocaleString()}` : ''}</div>
-      <div className="fl-kv"><span>last 24 hours</span><b>{pct(d.uptime.pct24h, 2)}</b></div>
-      <div className="fl-kv"><span>last 7 days</span><b>{pct(d.uptime.pct7d, 2)}</b></div>
-      <div className="fl-kv"><span>last 30 days</span><b>{pct(d.uptime.pct30d, 2)}</b></div>
+      <div className="muted fl-small">{d.bootedAt ? `Since ${new Date(d.bootedAt).toLocaleString()}` : ''}</div>
+      <div className="fl-kv"><span>Last 24 hours</span><b>{pct(d.uptime.pct24h, 2)}</b></div>
+      <div className="fl-kv"><span>Last 7 days</span><b>{pct(d.uptime.pct7d, 2)}</b></div>
+      <div className="fl-kv"><span>Last 30 days</span><b>{pct(d.uptime.pct30d, 2)}</b></div>
       <div className="muted fl-small">
         {d.uptime.watchedSince ? `Watched since ${new Date(d.uptime.watchedSince).toLocaleString()}` : ''}
         {d.uptime.since && d.uptime.watchedSince && d.uptime.since < d.uptime.watchedSince ? '; earlier uptime comes from its boot time' : ''}
@@ -431,19 +444,19 @@ function PowerPanel({ d, status, onChanged }: { d: FleetDeviceDetail; status: Fl
     <div className="fl-kv"><span>{label}</span><b>{watts(x.w)} <span className="muted">{x.measured ? 'measured' : 'estimated'}</span></b></div>
   )
   return (
-    <Panel title="power" right={d.now ? MEASURED_LABEL[d.now.measured] : '–'}>
+    <Panel title="Power" right={d.now ? MEASURED_LABEL[d.now.measured] : '–'}>
       <div className="fl-big">{watts(d.now?.watts)}<span className="muted fl-small"> at the wall</span></div>
       <Spark points={d.series} field="w" />
-      {p.parts?.system ? part('whole system', p.parts.system) : <>{part('cpu', p.parts?.cpu)}{part('gpu', p.parts?.gpu)}</>}
+      {p.parts?.system ? part('Whole system', p.parts.system) : <>{part('CPU', p.parts?.cpu)}{part('GPU', p.parts?.gpu)}</>}
       {p.model && (
         <>
-          <div className="fl-kv"><span>+ rest of the machine</span><b>{watts(p.model.baseWatts)} <span className="muted">assumed</span></b></div>
-          <div className="fl-kv"><span>÷ power supply</span><b>{Math.round(p.model.efficiency * 100)}% <span className="muted">efficient</span></b></div>
+          <div className="fl-kv"><span>Plus the rest of the machine</span><b>{watts(p.model.baseWatts)} <span className="muted">assumed</span></b></div>
+          <div className="fl-kv"><span>Divided by the power supply</span><b>{Math.round(p.model.efficiency * 100)}% <span className="muted">efficient</span></b></div>
         </>
       )}
       {p.note && <p className="muted fl-small fl-note">{p.note}</p>}
       <details className="fl-tune">
-        <summary className="muted">Adjust the estimate</summary>
+        <summary className="muted"><Hi icon={ChevronRightIcon} size={13} /> Adjust the estimate</summary>
         <div className="fl-form">
           <label>Rest of the machine, W
             <input className="input" inputMode="decimal" value={base} placeholder={p.model ? String(p.model.baseWatts) : ''} onChange={(e) => setBase(e.target.value)} onBlur={() => save({ baseWatts: base.trim() ? Number(base) : null })} />
@@ -463,12 +476,12 @@ function EnergyPanel({ d }: { d: FleetDeviceDetail }) {
   const e = d.energy
   const max = Math.max(0.001, ...d.daily.map((x) => x.kwh))
   return (
-    <Panel title="energy" right={e.avgWatts != null ? `avg ${watts(e.avgWatts)}` : '–'}>
+    <Panel title="Energy" right={e.avgWatts != null ? `Average ${watts(e.avgWatts)}` : '–'}>
       <div className="fl-energy">
-        <div><b>{money(e.todayCost)}</b><span>{e.todayKwh.toFixed(2)} kWh today</span></div>
-        <div><b>{money(e.monthCost)}</b><span>{e.monthKwh.toFixed(1)} kWh this month</span></div>
-        <div><b>{money(e.projectedMonthCost)}</b><span>{e.projectedMonthKwh ?? '–'} kWh a month</span></div>
-        <div><b>{money(e.projectedYearCost)}</b><span>a year</span></div>
+        <Figure label="Today" value={money(e.todayCost)} note={`${e.todayKwh.toFixed(2)} kWh`} />
+        <Figure label="This month" value={money(e.monthCost)} note={`${e.monthKwh.toFixed(1)} kWh`} />
+        <Figure label="Projected month" value={money(e.projectedMonthCost)} note={`${e.projectedMonthKwh ?? '–'} kWh`} />
+        <Figure label="Projected year" value={money(e.projectedYearCost)} />
       </div>
       <div className="fl-days" aria-label="Energy per day, last 30 days">
         {d.daily.map((x) => (
@@ -501,31 +514,31 @@ function ProcessPanel({ procs, online }: { procs: FleetProcess[] | null; online:
     <th className={`${cls}${sort === key ? ' on' : ''}`}><button onClick={() => setSort(key)}>{label}</button></th>
   )
   return (
-    <Panel title="proc" className="fl-proc" right={
-      <input className="input fl-filter" placeholder="filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
+    <Panel title="Processes" className="fl-proc" right={
+      <input className="input fl-filter" placeholder="Filter" aria-label="Filter processes" value={filter} onChange={(e) => setFilter(e.target.value)} />
     }>
       {!online ? <div className="muted fl-small">Offline.</div> : !procs ? <div className="muted fl-small">Asking for processes…</div> : (
         <div className="fl-proc-scroll">
           <table>
-            <thead><tr>{head('pid', 'pid', 'num')}{head('name', 'program')}<th className="hide-narrow">user</th>{head('cpu', 'cpu%', 'num')}{head('mem', 'mem', 'num')}</tr></thead>
+            <thead><tr>{head('pid', 'PID', 'num')}{head('name', 'Program')}<th className="hide-narrow">User</th>{head('cpu', 'CPU %', 'num')}{head('mem', 'Memory', 'num')}</tr></thead>
             <tbody>
               {rows.map((p) => (
                 <React.Fragment key={p.pid}>
                   <tr onClick={() => setOpen(open === p.pid ? null : p.pid)} className={open === p.pid ? 'open' : ''}>
                     <td className="num muted">{p.pid}</td>
-                    <td className="fl-pname" title={p.cmd}>{p.name}<span className="muted hide-narrow"> {p.cmd.startsWith(p.name) ? p.cmd.slice(p.name.length) : ''}</span></td>
+                    <td className="fl-pname" title={p.cmd}>{p.name}<span className="fl-pargs hide-narrow"> {p.cmd.startsWith(p.name) ? p.cmd.slice(p.name.length) : ''}</span></td>
                     <td className="muted hide-narrow">{p.user}</td>
                     <td className="num"><span className={`fl-pcpu ${heat(Math.min(100, p.cpu))}`}>{p.cpu.toFixed(1)}</span></td>
                     <td className="num">{bytes(p.mem)}</td>
                   </tr>
                   {open === p.pid && (
-                    <tr className="fl-pcmd"><td colSpan={5}><code>{p.cmd}</code><div className="muted">pid {p.pid} · parent {p.ppid} · {p.user}{p.threads ? ` · ${p.threads} threads` : ''} · {p.memPct}% of memory</div></td></tr>
+                    <tr className="fl-pcmd"><td colSpan={5}><code>{p.cmd}</code><div className="muted">PID {p.pid} · parent {p.ppid} · {p.user}{p.threads ? ` · ${p.threads} threads` : ''} · {p.memPct}% of memory</div></td></tr>
                   )}
                 </React.Fragment>
               ))}
             </tbody>
           </table>
-          <div className="muted fl-small">Top {procs.length} by CPU. CPU% is of one core, as top shows it.</div>
+          <div className="muted fl-small">Top {procs.length} by CPU. CPU is a share of one core, as top shows it.</div>
         </div>
       )}
     </Panel>

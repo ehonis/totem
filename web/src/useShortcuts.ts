@@ -16,6 +16,7 @@ import {
   bindingIndex,
   hotkeyFromEvent,
   hotkeyIndex,
+  commandClaimed,
   matchSequence,
   normalizeKey,
   readConfig,
@@ -217,6 +218,10 @@ export function useShortcuts(onNavigate: (target: NavTarget) => void): ChordStat
       const { hotkeys: idx, fire: run, reset: stop } = hotkeysRef.current
       const action = idx.get(hotkeyFromEvent(e))
       if (!action) return
+      // The page's own hotkey (⌘/Ctrl+F): a dialog over the page has a search of its own, and
+      // the terminal's keys are the shell's (Ctrl+F pages down in vim).
+      if (action.onlyClaimed && (!commandClaimed(action.command!) || document.querySelector('[aria-modal="true"], .modal-backdrop, .vc-lightbox')
+        || (e.target instanceof Element && e.target.closest('[data-shortcuts-off]')))) return
       e.preventDefault()
       e.stopPropagation()
       stop()

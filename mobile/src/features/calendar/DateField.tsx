@@ -9,16 +9,19 @@ export interface DateFieldProps {
   value: Date
   mode: 'date' | 'datetime'
   onChange: (d: Date) => void
+  /** What a screen reader calls it; nothing is drawn. */
+  label?: string
 }
 
 const show = (d: Date, mode: DateFieldProps['mode']) => (mode === 'date' ? toDateInput(d) : toDateTimeInput(d).replace('T', ' '))
 
-export default function DateField({ value, mode, onChange }: DateFieldProps) {
+export default function DateField({ value, mode, onChange, label }: DateFieldProps) {
   const [text, setText] = useState(() => show(value, mode))
   useEffect(() => { setText(show(value, mode)) }, [value, mode])
   return (
     <TextInput
       value={text}
+      accessibilityLabel={label}
       onChangeText={setText}
       onBlur={() => {
         const d = fromInput(text.trim().replace(' ', 'T'))

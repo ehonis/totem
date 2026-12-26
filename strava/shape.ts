@@ -10,7 +10,7 @@
 // Nothing in here touches the network or the filesystem, which is what makes
 // it testable as arithmetic (strava/shape.test.ts). Bushido's client fetches and
 // shapes what the API answers; what is left here is what Totem computes itself
-// over the activity cache: goal metrics (goals/sources.ts) and weight input.
+// over the activity cache: weekly rollups and Weekly Wrapped.
 
 const METERS_PER_MILE = 1609.344
 const METERS_PER_FOOT = 0.3048
@@ -222,7 +222,7 @@ export function summarizeActivity(a) {
 // Aggregation — mileage over the activity cache.
 // ---------------------------------------------------------------------------
 
-/** Monday-start week, labelled by its Monday — the same week goals and habits use. */
+/** Monday-start week, labelled by its Monday — the same week habits use. */
 export function weekOf(dateStr) {
   const d = new Date(`${dateStr}T12:00:00Z`)
   if (Number.isNaN(d.getTime())) return null

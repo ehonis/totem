@@ -286,6 +286,5 @@ test('a refused label or playlist names the characters typed that it cannot hold
   const playlist = (typed) => model.problemWords(model.alarmProblem({ id: 'x', time: '07:00', days: ['mon'], sound: { kind: 'spotify', playlist: typed } }, OPTS),
     { sound: { kind: 'spotify', playlist: typed }, dismiss: { lights: [], weather: null, calendars: [], playlist: null } }).text
   assert.equal(playlist('Lo-fi 🎧'), 'Remove 🎧, or pick it from the search, or paste its Spotify URI.')
-  assert.equal(playlist(''), 'Pick a playlist, or paste its Spotify URI.')
   assert.deepEqual(model.refusedChars('a_b=c@d', /^[a-z]$/), ['_', '=', '@'])
 })

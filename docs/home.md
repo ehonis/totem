@@ -88,7 +88,7 @@ Every committed write (a service call; an automation written, deleted, triggered
 disabled) is audited once, in the service, as `home.call_service` or
 `home.automation.<upsert|delete|trigger|enable|disable>`, with the adapter's actor and
 channel: `/mcp` the calling client, HTTP the owner with how the caller signed in in
-`detail.auth` (the bearer reaches these routes too, as on `/api/recs`). A refusal by the
+`detail.auth` (the bearer reaches these routes too). A refusal by the
 allowlist is one line too, `status: 'denied'` with the reason.
 
 `restart()` (a settings save) and settings saves each run one at a time.
@@ -223,12 +223,17 @@ Productivity kit (`productivity/kit.css`) with `home.css` over it.
   service** (`SERVICES` in `home/allowlist.ts`): `fan` is not, so fans are not shown,
   and a new domain is added to the allowlist first. A light that
   dims, takes a colour temperature or a colour opens sliders and swatches. Scenes are one
-  tap. Speakers in the room, or in no area, show in Now playing: play/pause, volume, mute,
+  tap. A voice device's own switches (its mute and wake sound, `voiceSwitches`) are not
+  lights: they are left out of Lights, its counts and the choice of the first room, and stay
+  in Home Assistant. Speakers in the room, or in no area, show in Now playing: play/pause, volume, mute,
   where the sound comes from (Spotify, brown noise, …; a streamed "Brown Noise" track reads
   Spotify) and a button that starts the brown-noise loop (`BROWN_NOISE_MEDIA`, the file the
   alarm engine rings with) on that speaker: `brownNoiseCalls` replaces a player's queue
   (`canEnqueue`, so nothing queued after it plays) and sets repeat one where it can
-  (`canRepeat`), as totem-home's script does; a player with neither plays it once. Then the
+  (`canRepeat`), as totem-home's script does; a player with neither plays it once. Speakers
+  Home Assistant reports `unavailable` fold into one "n offline" row that names them when
+  opened; one that is only turned off keeps its controls. Two speakers with the same name read
+  "Shelf · Bedroom" and "Shelf · Kitchen" (`speakerNames`; two in one room are numbered). Then the
   next alarm (`snapshot.nextAlarm`, linking to `/home/alarms`, the alarm editor's place),
   device health and every automation with enable/disable and Run. The next alarm reads on
   HA's clock (`nextAlarmWords` in `state.ts`, from the summary's `timeZone`), as the Alarms page
@@ -240,7 +245,7 @@ Productivity kit (`productivity/kit.css`) with `home.css` over it.
   change that also fails does not leave the first one's guess showing. While HA is
   unreachable a banner says so, the last state stays on screen and the controls wait;
   while the live stream is down (a clean end included) the header says Reconnecting, and
-  status is read again when it is back.
+  status is read again when it is back. While all is well the header says nothing.
 - **Automations editor** (`/home/automations#<id>`, `#new` for a new one): a form for time,
   sun, state and device triggers; time and state conditions; lights, scene, media,
   announce and wait actions, and a raw JSON view for the rest. `automationModel.ts` writes a
@@ -256,16 +261,28 @@ Productivity kit (`productivity/kit.css`) with `home.css` over it.
 - **Alarms** (`/home/alarms`, `web/src/home/alarms/`): what rings now first (Snooze, with the
   snoozes left, and Dismiss; a snoozed alarm says when it rings again, and once the snooze is
   over shows nothing until HA's next ringing event; Totem's backup ring has no snooze, only
-  Stop), then the list,
-  soonest first, each with its next ring in words in HA's zone ("Tomorrow at 6:30 AM · in
-  8 h 15 min"), an on/off switch and Skip next, whose Undo stays on the row until the day
-  passes. A quick add (time, days, Add alarm: three taps) heads an empty page and follows a
+  Stop), then the list (`groupAlarms` in `alarms/model.ts`): the next alarm on a card of its own
+  with its ring in words in HA's zone ("Tomorrow at 6:30 AM · in 8 h 15 min"), the other
+  alarms that are on, soonest first, the ones that are off, and Past, folded. A row's days read
+  as people say them ("Weekdays", "Mon, Wed, Fri", "Tomorrow", "Tue 1 Dec"), with an
+  on/off switch and Skip next, whose Undo stays on the row until the day passes.
+  **Past is display only** (`isPast`): a one-time alarm that is off moves there 24 hours after its
+  time, and nothing about it is deleted or changed in Totem or Home Assistant. One that is
+  ringing, snoozed or on the backup never does, nor one that is still on (its time passed and
+  nothing confirmed a ring: "Already passed"), nor one the bridge says was `missed` (below),
+  which stays under Off as "Missed" until it is set again or deleted. A bridge too old to
+  send `missed` puts nothing under Past. A one-time alarm whose day is over has "Set again" in
+  place of its switch: an ordinary edit (`setAgain`) to the next day that time comes, on.
+  A one-time alarm that skips away days, on a day the owner is away, says "Away that day, so it
+  won't ring" and is never the next alarm (`awayDaysOf`, the days HA was sent).
+  A quick add (time, days, Add alarm: three taps) heads an empty page and follows a
   list. `#edit-<id>` is an alarm's editor and `#new` a new one's: label, repeat (days or
   Once with a date) and, under More, sound (tone, a Spotify playlist URI or name for Music
   Assistant, brown noise), the volume ramp and its max, escalation and its lights, sunrise
   and its lights, snooze length and count, the dismiss actions (lights, weather, calendars,
   a playlist), skip on away days and the phone alert (off by default). `#<id>` (the
-  `home.alarm` push) shows that alarm ringing. Alarm settings hold Test backup ring (an
+  `home.alarm` push) shows that alarm ringing, or scrolls to its row, opening Past when it is
+  there. Alarm settings hold Test backup ring (an
   approval route: a session or the code). The shared logic is `alarms/model.ts` and
   `alarms/types.ts`, byte for byte in `mobile/src/lib/home/alarms/`: the spec checked with
   `spec.ts`'s rules and messages (Save is offered only for what the bridge takes;
@@ -312,8 +329,8 @@ new build.
   A failed change goes back to what HA last confirmed, which includes what an enable or
   disable call answered (`confirmAutomation`), as on the web (`homeStore.test.ts`).
 - **The page**, in the web's phone order: the room's head (rooms as chips, the pick kept
-  under the web's `totem.home.room`; Live, Reconnecting or Offline), next alarm (opens
-  Alarms), now playing, lights, scenes, devices, automations. Every
+  under the web's `totem.home.room`; Reconnecting or Offline, and nothing while live), next
+  alarm (opens Alarms), now playing with the web's "n offline" row, lights, scenes, devices, automations. Every
   target is at least 44 pt; switches give a haptic. A light that dims, warms or colours
   opens its sheet (`LightSheet.tsx`, `/home/light?id=`), with sliders that are SwiftUI's
   own (`Level.ios.tsx`, `@expo/ui`, already in the build) and send once the finger lifts.
@@ -330,8 +347,9 @@ new build.
   (`/home/alarms`, `focus` = the alarm a push names) and one alarm's editor as a full-height
   sheet (`/home/alarm?id=`, `new`). The time is SwiftUI's wheel (`TimeWheel.ios.tsx`; a typed
   `HH:MM` off iOS), a one-off's day the calendar's `DateField`, lights, weather and calendars
-  chips picked in `PickSheet`, levels the Home sliders. A long press on an alarm holds Edit,
-  Skip next or Undo skip, and Delete. The model is the web's (`lib/home/alarms/`, byte for
+  chips picked in `PickSheet`, levels the Home sliders. The list has the web's groups (next,
+  On, Off, and Past folded). A long press on an alarm holds Edit, Skip next or Undo skip, Set
+  again once its day is over, and Delete. The model is the web's (`lib/home/alarms/`, byte for
   byte), so the phone refuses what the bridge refuses in its words. Test backup ring sends
   this phone's approval code (`approvalRoutes.ts`). An alarm automation's row opens its alarm.
   `/home/alarms#<id>` (the `home.alarm` push) opens the alarms page on that alarm, ringing
@@ -343,10 +361,10 @@ new build.
 
 `totem_home_*` on `/mcp`, `home__*` in the gateway (the `home` built-in slice):
 `get_state`, `list_entities`, `call_service`, `list_automations` (`withConfig` adds each
-editable automation's config), `upsert_automation` (no id creates a `totem_` one),
-`set_automation_enabled`, `brown_noise` (`start`/`stop`: totem-home's two scripts). No admin
+editable automation's config), `save_automation` (no id creates a `totem_` one),
+`set_automation_enabled`, `play_noise` (`start`/`stop`: totem-home's two scripts). No admin
 tools (design invariant 6). Listed only while HA is set up
-(`mcpToolOffered` in `bridge.ts`); a call while it is off is "Unknown tool". Writes are
+(`MCP_LIVE_FAMILIES` in `bridge.ts`); a call while it is off is "Unknown tool". Writes are
 audited as `home.call_service`, `home.automation.upsert` and `home.automation.enable`.
 
 ### Brown noise is the local loop (`home/brown-noise.ts`)
@@ -373,7 +391,7 @@ editor's playlist search (`musicSearch`) leaves such playlists out (both by
 `BROWN_NOISE_NAME` alone). The voice lane turns `play` music with any such query into the
 loop before it gets there, and its tool tells the model every sleep noise is `brown_noise`. Music Assistant keeps a
 player's repeat mode across a new queue and the loop leaves it on one, so the voice lane's
-music and an alarm's Spotify and dismiss playlists turn repeat off after they start. The agents' `brown_noise` answers `started` with the script it
+music and an alarm's Spotify and dismiss playlists turn repeat off after they start. The agents' `play_noise` answers `started` with the script it
 turned on: HA does not wait for a script, so that is not proof of sound, and `stop` stops the
 satellite's speaker whatever it plays.
 
@@ -433,10 +451,42 @@ the token nor the model key appears in a response, a log line or the Voice chat.
 
 ### The fast lane
 
+“What alarms do I have?” and “Do I have any alarms on right now?” read the alarm
+engine directly, even without a model. Times follow Home Assistant's clock and include
+skips and away days. Totem reports ringing and snoozed alarms, reads up to six upcoming
+times, and warns if it cannot confirm sync. Combined alarm and light commands get one
+confirmation from the tool results. An extra question or story still gets a turn
+after a device command.
+
+Anyone within earshot can ask for personal and work information. There is no speaker
+identification. For lookups beyond the dedicated tools, the model searches for a few
+matching read tools on demand. Totem checks the requested tool again before calling
+it, including the actual destination of a routed call and the gateway's disabled tools.
+It excludes credential tools and sends bounded text results to the configured voice
+model. After a result it can answer or hand the original request to a chat. A slow
+or failed lookup also hands the original words to a chat before the seven-second deadline.
+
 “My threads” and “check on my threads” go straight to T3 Code. Totem checks the local and
 linked machines in parallel through the task picker’s thread finder, counts running and waiting
 threads and names up to two, waiting first. It says when it could only read part of the list.
 This works during a model outage and skips the pull request and run lookups.
+
+Totem also handles whole sleep commands directly, including “played for brown noise,”
+“put on the white noise,” “play rain sounds” and “stop the ocean waves.” It keeps the
+words HA sent in the Voice chat. Questions about a sound, negations, song requests and
+commands with another instruction stay outside this shortcut. A pending chat follow-up
+or alarm question takes precedence.
+
+The voice lane checks the speaker before confirming playback, including when a model
+uses `home_control`. It reads fresh state from HA for up to four seconds under the voice
+deadline. A start needs a playing speaker with no reported mute or zero volume. For
+sleep sounds, Totem checks the player targeted by totem-home's scripts
+(`media_player.totem_voice`) and matches the exact local file or the loop's title and
+artist. For music it checks the configured Music Assistant player and the requested
+track, artist or album. For a playlist it checks that a track started or changed.
+A stop needs an idle, off or standby player. If Totem cannot verify the result it says
+so. It checks again without repeating the command. Requests for the same loop through
+both tools in one turn run once.
 
 Other requests start with a direct streaming call to the model (`home/voice/model.ts`), never an agent CLI: a CLI's
 start-up alone is longer than a spoken answer may take. The call asks for thinking off
@@ -463,10 +513,13 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `weather` | The weather entity's current conditions, and for today, tomorrow or the week its daily forecast through `service.forecast` |
 | `calendar` | Today's or tomorrow's events, from the calendar the dashboard reads |
 | `tasks`, `add_task` | The task service: open tasks due today and overdue, or all; a new task (audited with channel `voice`) |
+| `list_alarms` | Scheduled times, active rings and snoozes from the alarm engine |
+| `find_reads`, `read_connector` | Discover and call a read-only tool from Totem or a connected app |
+| `set_alarm` | “Wake me up in three minutes” or “Set alarms for 6 and 6:15 tomorrow” creates tone alarms in Home → Alarms. The bridge saves the list together and reads back the times after Home Assistant syncs. A failed sync gets a spoken warning. A clock time alone means its next occurrence in Home Assistant's time zone. One-offs ring even on away days. Repeating alarms follow the usual away-day rule. |
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
-| `play` | Brown noise (`script.turn_on` of `script.totem_brown_noise_on`, which totem-home installs; a spoken "not set up" without it; music asked for by a noise name, or as only a sleep noise such as "white noise" or "background noise", is brown noise too; `rain` and `ocean` play their own loops, `script.totem_rain_on` and `script.totem_ocean_on`), music by name through `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` (artist, playlist, track or album; `enqueue: replace`), or stop (`script.totem_brown_noise_off` and `media_stop` on that player). Through the home service, so the allowlist and the audit apply |
+| `play` | Brown noise and other sleep noises use `script.totem_brown_noise_on`. Rain and ocean sounds use `script.totem_rain_on` and `script.totem_ocean_on`. Music uses `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` with `enqueue: replace`. Stop runs `script.totem_brown_noise_off` and stops a separate music player when configured. All calls pass through the home service's allowlist and audit. |
 | `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads across the `t3code` connection’s machines (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
 | `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, I'll scope that and read it back to you." It launches and sends nothing itself |
@@ -490,15 +543,16 @@ runs, "Okay." when one finished, and only otherwise "Sorry, that's taking me too
 asking again." A model that fails is a spoken apology, its error scrubbed.
 
 **Reply style**: a device command gets "Okay." or nothing, a fact one sentence, an open
-question two or three sentences at most. Markdown, links and lists are stripped before it
-is spoken, and a long answer is cut at a sentence. An answer ending in a question keeps the
+question a conversational answer. A standalone bedtime story gets up to 75 words and
+skips device context and tools. A story combined with a command keeps the tools available.
+Markdown, links and lists are stripped before it is spoken, and a long answer is cut at a sentence. An answer ending in a question keeps the
 mic open (`continueConversation`).
 
 **Answer with its own tools first.** The prompt lists them (devices, `play`, weather,
 calendar, tasks, reminders, timers, memory, `dev_status`) and makes `hand_off` the last
 resort, but also the answer whenever the model is not sure it would answer correctly: it
-never guesses instead. `hand_off`'s description names what this lane cannot do: the web,
-research, writing or sending anything, email, code, several steps, a long answer. Totem says
+never guesses instead. `hand_off`'s description names what this lane cannot do: deep
+research, sending email, code and complex work. Totem says
 "On it." (no word of the phone: the answer comes back on the speaker, next section) and
 starts a normal chat through `startChatTurn` (its internal `handoff` option, which no request
 body can set). Only when no satellite can speak the answer (HA down, none set up, the
@@ -523,9 +577,10 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
   tools (`change_start`/`change_finish`).
 - **Outward tools are refused** (`home/voice/outward.ts`, `voiceRefusal`). The gateway's
   `callTool`, told by `TOTEM_RUN_VOICE=1` in the run's environment (Claude and Codex alike),
-  allows a voice chat's runs Totem's own tool sets, less a short list that would start work
-  elsewhere (`threads__create` with `start`, `totems__ask`/`totems__invite`, the Strava
-  writes), and another server's tool only when it reads: `readOnlyTool` (`chat/waits.ts`)
+  allows a voice chat's runs those of Totem's own tools whose registry entry says
+  `voice.chat` (`mcp/registry/`; a tool that says nothing is refused, as are the ones that
+  would start work elsewhere: `chats__create` with `start`, `totems__ask`/`totems__invite`,
+  the Strava writes), and another server's tool only when it reads: `readOnlyTool` (`chat/waits.ts`)
   admits it (`readOnlyHint: true`, or a read verb with no write verb in its name) and its name
   carries no write verb whatever its hint says (`nameSaysWrite`). Totem's own `propose_*`
   tools stage; another server's do not pass. A route is judged as the server that takes the
@@ -554,7 +609,7 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
   OpenCode never do: a hand-off with only them is refused before any chat is made, and the
   speaker says "I can't hand that off right now."
 - **No skill command** is expanded on the hand-off turn, and no skill is looked up from its
-  words: "goals" said aloud is a request, not `/goals`.
+  words: "morning" said aloud is a request, not `/morning`.
 - Within one request an identical tool call (same tool, same arguments) runs once and shares
   its result, so a model that repeats itself cannot act twice. A call that failed is not
   "under way": with only failures, the cap's answer is the timeout line.
@@ -568,6 +623,11 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
 
 A hand-off's answer is said on the satellite that heard him, and then **no phone push**.
 
+- After 12 seconds a turn can give one short update on an idle speaker. A question or the
+  final answer cancels it or waits for an update already playing. A failed run gives a
+  spoken error and keeps the phone notification.
+- A story handed to a chat is requested in under 150 words and played in one
+  announcement without summarization. A failed announcement falls back to the phone.
 - **When the turn ends** (status done), after the run has ended (the chat is not held
   running while it is said), its reply (the answer, not the narration before it)
   is made speakable: code, links, URLs and symbols out, a table row read as a sentence,
@@ -841,9 +901,9 @@ Once a day, on the job tick, messages older than 30 days are dropped; nothing el
 chat is touched.
 
 **No agent tool returns it.** The transcripts stay in the Voice chat for 30 days:
-`totem_threads_list` leaves it out, `totem_threads_read`, `totem_totems_ask` and
+`totem_chats_list` leaves it out, `totem_chats_read`, `totem_totems_ask` and
 `totem_totems_invite` answer "no chat with id voice", and the search index skips it (so
-`search__everything` never returns it; the owner still opens the chat itself). That is a
+`search__find` never returns it; the owner still opens the chat itself). That is a
 limit on the tools, not a boundary: an agent holds the bridge secret and runs as the
 bridge's user, so it could read the chat's file or `GET /api/threads/voice` (AGENTS.md →
 "Agents can read what the bridge's user can read").
@@ -972,15 +1032,31 @@ spring-forward hour is never empty. A trigger set up while its template is alrea
 restarting, an automation rewritten at 06:42 for 06:30) does not fire: a late ring is the
 backup's to make. `spec.test.ts` steps both nights and midnight minute by minute.
 
+Voice alarms keep the satellite that heard the request and its own media player across syncs.
+If that satellite has no player, the ring script announces on the satellite. A request without
+a satellite uses the configured alarm devices. The bridge keeps these targets in the mirror,
+outside the editable spec. A wake in 1 to 1440 minutes uses a time trigger with seconds
+and a condition on the exact instant. The backup checks that same instant, including
+during a repeated hour, and uses the single configured backup satellite. Editing the
+date or time puts the alarm back on the ordinary wall-clock trigger.
+Repeating a duration on the same speaker with the same label within 15 seconds keeps the
+first wake time. While several ring scripts are active, an unnamed dismiss leaves snoozed
+alarms waiting. A dismiss that names the snoozed alarm still cancels it.
+At the 30-alarm limit a new spoken request can reuse slots from unedited voice one-offs
+that disarmed automatically more than 24 hours ago. It retires only as many as needed,
+oldest first, and records each removal in the action log.
+
 **The ring script** `script.totem_alarm_ring` (Totem installs it and puts it back whole if it
 differs, `RING_SCRIPT_VERSION`): fires `totem_alarm_ringing`; starts the sound; ramps the volume
 every 10 s; after `escalate.afterMinutes` plays the harsher escalation tone
 (`media-source://media_source/local/totem/alarm-tone-escalate.flac`, which the infra stack ships
 beside the tone; the ordinary tone if it does not start) at full volume and turns the
 escalation lights to 100%; waits for `totem_alarm_command` (`{ action: 'snooze' | 'dismiss',
-alarm_id? }`, no id meaning whichever rings); a snooze (up to `snooze.max`, then ignored) stops the
+alarm_id?, quiet?, all? }`, no id meaning whichever rings; `quiet` ends the run without the
+dismiss actions and gives the audio back, `all` lets a snoozed run take an unnamed dismiss beside
+other runs; ring script v4, and an older script ignores both); a snooze (up to `snooze.max`, then ignored) stops the
 sound, fires `totem_alarm_snoozed` and rings again after `snooze.minutes`; a dismiss (or 60 minutes
-of ringing) fires `totem_alarm_dismissed` and, on a dismiss, runs the dismiss actions: lights,
+of ringing) fires `totem_alarm_dismissed` (`by`: `owner`, `cancelled` for a quiet dismiss, or `timeout`) and, on a dismiss that is not quiet, runs the dismiss actions: lights,
 "Good morning" with the weather and today's calendar spoken through the satellite (Piper), and a
 playlist. **An alarm never depends on Music Assistant**: a Spotify alarm plays through Music
 Assistant only when its player is available and gets 8 s to start; otherwise, or for `tone` and
@@ -1001,6 +1077,29 @@ push saying which ring it skipped (and, when the alarm already had a skip for an
 this replaces it and that day rings again; a repeat says it was already skipped), and is audited as `home.alarm.skip_next` by `home-assistant`.
 It re-compiles HA's automation, so it needs Totem up to take effect.
 
+**Interrupted playback.** Before each ring, HA reads the players' current state into that
+script run. When the sound stops for a snooze, dismissal or timeout, it puts the volume back
+and resumes audio that was playing. A dismiss playlist takes priority. A dismiss during a
+snooze leaves the earlier restore alone. If you stop or change the music while snoozing, the
+next ring takes a fresh snapshot. The script sends the alarm events and listens for dismiss
+while playback recovers. It allows up to two seconds for the player to report the stop
+before resuming audio. A Spotify alarm on a separate player leaves music that kept playing
+on the default speaker alone.
+
+When a tone interrupts Music Assistant on the physical speaker, HA gives MA up to eight
+seconds to resume its existing queue. The queue can identify the speaker by entity id. For
+opaque queue ids the script pairs the configured MA player with the default alarm speaker
+only when playback was interrupted. With no configured MA player or for a local alarm on
+a second Voice speaker, a device named
+`media_player.<device>_media_player` can resume the matching `media_player.<device>` when
+it reports Music Assistant's `mass_player_type`. This lookup applies only to playback recovery.
+If the queue fails to resume or a playlist alarm replaced it, HA plays the
+saved item again, including the local brown noise, rain and ocean loops with their repeat
+mode. A replaced queue loses its other entries. Direct playback needs a reusable media id.
+The script seeks back to the interrupted position when the player reports it and supports
+seeking. These steps use only HA's cached states and services. Two alarms ringing at the
+same time on one speaker can still interrupt each other's playback.
+
 **The narrow write path**: the generic Home paths refuse `automation.totem_alarm_*`,
 `script.totem_alarm_*` (by entity, by its own name, and in an automation; `script` calls must
 name their entities) and `input_text.totem_*` (above). The engine writes them itself, only config
@@ -1019,7 +1118,8 @@ socket, so the reconnect subscribes everything again (`reconnected`).
 **The mirror** is `data/home-alarms.json` (atomic writes, 0600): the specs, `installed`, the last
 away days written, the last bedtime check, and per alarm when it was armed, the last ring HA
 reported and the backup's attempts and ring. A file that does not parse is left alone and writes
-refuse until it is fixed.
+refuse until it is fixed. Every ring, snooze and dismiss is also copied to the analytics history
+([Analytics](analytics.md)), which only listens to the engine's events.
 
 **Away days**: the next 14 away day keys (`away/`) go to `input_text.totem_away_days`,
 comma-separated, on the job tick, only when they differ from what HA holds. An alarm with
@@ -1054,7 +1154,9 @@ absence only once `/api/config` has said `RUNNING` on two ticks in a row. This k
 Totem's side alone, when the owner may have dismissed it in HA meanwhile, from ringing twice. 60 s after an armed alarm's time with neither, Totem rings the
 satellite directly over the ESPHome native API: full volume, its built-in tone as an
 announcement, again every 30 s for up to 15 minutes or until snoozed or dismissed, from Totem or
-from HA (`totem_alarm_command` or `totem_alarm_dismissed` naming the alarm or none). If HA is
+from HA (`totem_alarm_command` or `totem_alarm_dismissed` naming the alarm or none).
+The backup stops just the announcement and restores the speaker volume if the satellite
+reported it before the ring. If HA is
 unreachable at that check, Totem waits for it until 3 minutes after the ring time, reads its
 record once it is back, and rings only if HA still has not. A ring time before the alarm was
 armed (created at 06:42 for 06:30, an edit that changed when it rings or whether it skips away
@@ -1092,18 +1194,40 @@ capability to break through a Focus).
 
 | Route | What |
 |---|---|
-| `GET /api/home/alarms` | `{ alarms, nextAlarm, sync, away, timeZone, backup }`; each alarm with `summary`, `nextAt`, `backupRinging`, and `ring` (`{ state, at, snoozes }`, its last `alarm` event within 60 minutes, kept in memory; else null) |
+| `GET /api/home/alarms` | `{ alarms, nextAlarm, sync, away, timeZone, backup, orphans }` (`orphans`: rings of deleted alarms still going, `{ id, state, at }`); each alarm with `summary`, `nextAt`, `backupRinging`, and `ring` (`{ state, at, snoozes }`, its last `alarm` event within 60 minutes, kept in memory; else null) and `missed` (`missedOnce` in `http.ts`, read from the mirror, so it survives a restart: a one-off that is off, whose day the backup spent its last try on, and which neither the backup nor HA has rung since it was armed) |
 | `POST /api/home/alarms` | Create (409 when the id exists) |
-| `GET/PUT/DELETE /api/home/alarms/:id` | One alarm; PUT edits, keeping fields it does not name |
-| `POST /api/home/alarms/:id/(snooze\|dismiss)` | Sent to the ring script as `totem_alarm_command`; stops a backup ring |
+| `GET/PUT/DELETE /api/home/alarms/:id` | One alarm; PUT edits, keeping fields it does not name. DELETE, and a PUT that turns it off, dismiss a ring of it first (below) |
+| `POST /api/home/alarms/:id/(snooze\|dismiss)` | Sent to the ring script as `totem_alarm_command`; stops a backup ring. A dismiss also takes a deleted alarm's id while HA still rings it |
+| `POST /api/home/alarms/dismiss` | Stop every ring: the backup, each alarm heard ringing or snoozed by name, then one unnamed dismiss |
 | `POST /api/home/alarms/:id/skip-next` | `{ skip }`: skip only the coming ring, cleared once its day passes |
 | `POST /api/home/alarms/test-backup` | Ring the backup on the satellite for 15 s (`APPROVAL_ROUTES`, low) |
 
 The SSE stream carries `alarm` events (`{ alarm: { id, state, at, snoozes } }`; `ringing`,
 `snoozed`, `dismissed`, `backup`, `missed`) and `alarms` after an edit. The snapshot's `nextAlarm`
 is `{ id, label, at, timeZone }` (`timeZone`: the zone it rings in, HA's). Agents get `totem_home_list_alarms`, `totem_home_set_alarm` (a spec, never
-config) and `totem_home_delete_alarm` (`home__*` in the gateway). Writes are audited once as
-`home.alarm.set|delete|skip_next|snooze|dismiss|backup`; a refused spec is one `denied` line.
+config), `totem_home_delete_alarm` and `totem_home_dismiss_alarm` (an id, or none for every
+ring; `home__*` in the gateway). Writes are audited once as
+`home.alarm.set|delete|skip_next|snooze|dismiss|dismiss_all|backup`; a refused spec is one `denied` line.
+
+**Deleting a ringing alarm.** A run of the ring script keeps its own state, so removing an
+alarm's automation never reaches a run already going: it wakes from its snooze and rings an
+alarm Totem no longer has (a one-off's automation leaves HA the moment it rings anyway). So a
+delete, or an edit that turns an alarm off, first ends its ring quietly (no lights, briefing or
+playlist: deleting is not getting up). When Totem heard it ringing or snoozed within the hour
+(its events, or the ring record on disk across a restart), it dismisses it by name until HA fires
+`totem_alarm_dismissed` for it (resent every 3 s for up to 30 s, because a run hears commands
+only while it waits for one, not while its sound starts or restarts). If HA does not take the
+dismiss, or never confirms it while the ring script still runs (or its state cannot be read),
+the change is refused (502), never left ringing with nothing to stop it; a backup ring of it
+stops once HA took the dismiss. A turn-off records the ring as dismissed, so the mid-ring check
+never rings it. While HA is out of reach, before or during the wait, the change goes ahead and
+the dismiss is owed: sent again on reconnect and on each job tick until HA confirms it or the
+ring script is seen idle, for at most an hour. With no ring on record a delete sends one dismiss whenever the ring script reports a run (its entity `on`; only `off` counts as idle, never `unavailable`), and is refused if HA does not
+take it. A ring HA reports for an alarm Totem does not have is kept in memory for the hour and
+listed as `orphans` on `GET /api/home/alarms` and `totem_home_list_alarms`; `dismiss` takes its
+id, or any well-formed id while the ring script runs. Dismissing every ring also names each stored
+alarm once while the script runs, sends its unnamed dismiss with `all` (a v3 script's snoozed run
+ignores an unnamed dismiss beside another), is quiet throughout, and answers `ok: false` with the `unconfirmed` ids when a ring it heard did not confirm.
 
 | Setting | What |
 |---|---|

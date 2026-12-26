@@ -3,8 +3,7 @@
 // The mirror is Bushido's: it holds the grant and keeps the raw SummaryActivity
 // list (keyed by id) current, because Strava's read budget makes "how many miles
 // this year" too expensive to answer live. Totem gets a copy through
-// `strava.readCache()` (strava/remote.ts) and does goal arithmetic over it
-// (goals/sources.ts). Raw rows rather than shaped ones, so a fix to `shape.ts`
+// `strava.readCache()` (strava/remote.ts) and sums over it. Raw rows rather than shaped ones, so a fix to `shape.ts`
 // applies to history without a resync.
 
 const CACHE_VERSION = 1

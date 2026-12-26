@@ -17,6 +17,7 @@
 import { readFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { distinctIn, GATEWAY_ID, namesNow, sameTool, splitName, type Distinct, type ToolNames } from '../mcp/registry/names.ts'
 
 /** Claude Code's tool prefix for a server name: "claude.ai Microsoft 365" → "claude_ai_Microsoft_365". */
 export function serverPrefix(name) {
@@ -76,6 +77,40 @@ export function probeClaudeTools({ cli, env, cwd, spawnFn = spawn, timeoutMs = 9
 const str = (v, max = 200) => (typeof v === 'string' && v.length <= max ? v : '')
 const names = (list, max = 300) => [...new Set((Array.isArray(list) ? list : []).map((v) => str(v, max)).filter(Boolean))].sort()
 
+// The gateway's tools are listed under other names than they once were (mcp/registry/names.ts),
+// and what the owner switched off then stays off. The file is never rewritten for it: a switch
+// is read under every name its tool has had, and an account's list as the names of today.
+const inGateway = `mcp__${GATEWAY_ID}__`
+const fullNames = (full: string, distinct: Distinct) =>
+  full.startsWith(inGateway) ? sameTool(full.slice(inGateway.length), distinct).map((n) => inGateway + n) : [full]
+
+/** Two tools by the lists the accounts gave: one that names both has both. */
+const distinctInLists = (state): Distinct => {
+  const lists = Object.values<any>(state.accounts).flatMap((a) => a.servers.filter((s) => s.prefix === GATEWAY_ID).map((s) => new Set(s.tools)))
+  return (a, b) => lists.some((l) => l.has(a) && l.has(b))
+}
+
+const switchedOff = (state, distinct: Distinct) => new Set<string>(state.disabled.tools.flatMap((t) => fullNames(t, distinct)))
+
+/** Whether the owner switched this gateway tool off, whichever of its names he did it under. */
+export function gatewayToolOff(state, name: string, gateway?: ToolNames | null) {
+  const distinct = distinctIn(gateway)
+  const off = switchedOff(state, distinct)
+  return state.disabled.servers.includes(GATEWAY_ID) || fullNames(inGateway + name, distinct).some((n) => off.has(n))
+}
+
+/**
+ * The apps where a switched-off tool has a neighbour that differs from it only by the repeat
+ * (`desk_close`, `close`), by the accounts' lists or a live one. Only today's list says which
+ * of the two a name is, so a run asks for those before it denies one and not the other.
+ */
+export function appsToTellApart(state, live?: ToolNames | null) {
+  const [listed, seen] = [distinctInLists(state), distinctIn(live)]
+  const gateway = state.disabled.tools.filter((t) => t.startsWith(inGateway)).map((t) => t.slice(inGateway.length))
+  const paired = gateway.filter((t) => sameTool(t, () => false).length > sameTool(t, (a, b) => listed(a, b) || seen(a, b)).length)
+  return new Set<string>(paired.map((t) => splitName(t).app))
+}
+
 /** Defensive read of the stored file. */
 export function normalizeToolState(raw) {
   const accounts: Record<string, any> = {}
@@ -118,19 +153,24 @@ export function applyToggle(state, { server, tool, all, enabled }: { server?: st
   const servers = new Set(state.disabled.servers)
   const tools = new Set<string>(state.disabled.tools)
   const on = enabled !== false
+  const distinct = distinctInLists(state)
+  // Off is saved under every name the tool has, so it holds however the tool is listed next.
+  const switchOff = (full: string) => { for (const n of fullNames(full, distinct)) tools.add(n) }
   if (all) {
     if (on) { servers.clear(); tools.clear() }
     else for (const s of knownServers(state)) servers.add(s.prefix)
   } else if (server && tool) {
     const full = `mcp__${serverPrefix(server)}__${tool}`
     if (on) {
-      tools.delete(full)
+      // On takes out every name off may have saved: one left behind would still refuse it.
+      const its = new Set(fullNames(full, distinct))
+      for (const t of [...tools]) if (fullNames(t, distinct).some((n) => its.has(n))) tools.delete(t)
       // Turning one tool on inside a switched-off server: the rest stay off.
       if (servers.delete(serverPrefix(server))) {
         const s = knownServers(state).find((x) => x.prefix === serverPrefix(server))
-        for (const t of s?.tools || []) if (t !== tool) tools.add(`mcp__${s.prefix}__${t}`)
+        for (const t of s?.tools || []) if (!its.has(`mcp__${s.prefix}__${t}`)) switchOff(`mcp__${s.prefix}__${t}`)
       }
-    } else tools.add(full)
+    } else switchOff(full)
   } else if (server) {
     const prefix = serverPrefix(server)
     if (on) servers.delete(prefix)
@@ -147,7 +187,7 @@ export function knownServers(state) {
   for (const [id, a] of Object.entries<any>(state.accounts)) {
     for (const s of a.servers) {
       const cur = byPrefix.get(s.prefix) || { name: s.name, prefix: s.prefix, source: s.source, status: s.status, tools: new Set(), accounts: [] }
-      for (const t of s.tools) cur.tools.add(t)
+      for (const t of s.prefix === GATEWAY_ID ? namesNow(s.tools).values() : s.tools) cur.tools.add(t)
       cur.accounts.push(id)
       if (s.status === 'connected') cur.status = 'connected'
       byPrefix.set(s.prefix, cur)
@@ -161,7 +201,7 @@ export function knownServers(state) {
 /** What the dashboard shows: servers with each tool's on/off state. */
 export function toolView(state) {
   const offServers = new Set(state.disabled.servers)
-  const offTools = new Set(state.disabled.tools)
+  const offTools = switchedOff(state, distinctInLists(state))
   const servers = knownServers(state).map((s) => {
     const serverOn = !offServers.has(s.prefix)
     const tools = s.tools.map((t) => ({ name: t, enabled: serverOn && !offTools.has(`mcp__${s.prefix}__${t}`) }))
@@ -173,12 +213,14 @@ export function toolView(state) {
 
 /**
  * Permission rules for one Claude run. `allow` is empty until the owner has
- * pulled at least once, so a fresh install behaves exactly as before.
+ * pulled at least once, so a fresh install behaves exactly as before. `gateway`: today's
+ * lists (live-names.ts), which tell two tools apart; without one a switch also denies the name
+ * next to it, because the run may list the tool under either.
  */
-export function claudeToolRules(state) {
+export function claudeToolRules(state, gateway?: ToolNames | null) {
   const offServers = new Set(state.disabled.servers)
   const allow = knownServers(state).filter((s) => !offServers.has(s.prefix)).map((s) => `mcp__${s.prefix}`)
-  const deny = [...state.disabled.servers.map((p) => `mcp__${p}`), ...state.disabled.tools]
+  const deny = [...state.disabled.servers.map((p) => `mcp__${p}`), ...switchedOff(state, distinctIn(gateway))]
   return { allow, deny }
 }
 

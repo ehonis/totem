@@ -7,7 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { zonedToUtc } from '../jobs/schedule.ts'
-import { parsePeople, birthdayFacts, daysUntilAnniversary, goalFacts, metricFacts, taskFacts, COLLECTORS } from './signals.ts'
+import { parsePeople, birthdayFacts, daysUntilAnniversary, metricFacts, taskFacts, COLLECTORS } from './signals.ts'
 import { CATEGORY_NAMES } from './categories.ts'
 import { TITLE_MAX } from './text.ts'
 
@@ -239,100 +239,6 @@ test('a birthday fact expires with the day it is about', () => {
   const [birthday] = birthdayFacts({ people: parsePeople(PEOPLE_MD), now, tz: TZ })
   assert.ok(birthday.expiresAt > now)
   assert.ok(birthday.expiresAt < at('2026-09-12 00:00'))
-})
-
-// ---------------------------------------------------------------------------
-// Goals
-// ---------------------------------------------------------------------------
-
-const goal = (over = {}) => ({
-  id: 'g1',
-  title: 'Ride 150 miles',
-  complete: false,
-  periodState: 'active',
-  daysLeft: 3,
-  postponedCount: 0,
-  period: { type: 'week', key: '2026-09-13', label: 'Sep 13 – 19, 2026', start: '2026-09-13', end: '2026-09-19' },
-  progress: { fraction: 0.4, percent: 40, subGoalsDone: 0, subGoalsTotal: 0, complete: false },
-  ...over,
-})
-
-const GOAL_NOW = Date.parse('2026-09-17T22:00:00Z')
-const GOAL_TZ = 'America/New_York'
-
-test('goals raise nothing until there is something to say', () => {
-  assert.deepEqual(goalFacts({ goals: null, now: GOAL_NOW, tz: GOAL_TZ }), [], 'unread is silent')
-  assert.deepEqual(goalFacts({ goals: [], now: GOAL_NOW, tz: GOAL_TZ }), [])
-  assert.deepEqual(goalFacts({ goals: [goal({ complete: true })], now: GOAL_NOW, tz: GOAL_TZ }), [])
-  // Mid-week and mid-progress is just a normal Tuesday.
-  assert.deepEqual(goalFacts({ goals: [goal({ daysLeft: 5, progress: { fraction: 0.4, percent: 40 } })], now: GOAL_NOW, tz: GOAL_TZ }), [])
-})
-
-test('an unreadable connector is unknown progress, never a nudge', () => {
-  // A metric nobody could read must not become "you are at 0% with a day left".
-  const facts = goalFacts({
-    goals: [goal({ daysLeft: 1, progress: { fraction: null, percent: null } })],
-    now: GOAL_NOW, tz: GOAL_TZ,
-  })
-  assert.deepEqual(facts, [])
-})
-
-test('nearly there with time left is the nudge that finishes something', () => {
-  const [fact] = goalFacts({ goals: [goal({ daysLeft: 2, progress: { fraction: 0.86, percent: 86 } })], now: GOAL_NOW, tz: GOAL_TZ })
-  assert.equal(fact.kind, 'goal.near-complete')
-  assert.equal(fact.category, 'goal.nearcomplete')
-  assert.equal(fact.slot, 'evening')
-  assert.match(fact.title, /86%/)
-  assert.ok(fact.expiresAt, 'worthless tomorrow, so it expires tonight')
-  assert.ok(fact.resolvedTitle)
-  assert.equal(fact.url, '/productivity/goals')
-})
-
-test('the last day of a goal that is not close still gets said', () => {
-  const [fact] = goalFacts({ goals: [goal({ daysLeft: 1, progress: { fraction: 0.2, percent: 20 } })], now: GOAL_NOW, tz: GOAL_TZ })
-  assert.equal(fact.kind, 'goal.last-day')
-  assert.equal(fact.category, 'goal.slipping')
-  assert.ok(fact.expiresAt)
-})
-
-test('an expired goal says plainly that nothing will move it', () => {
-  const [fact] = goalFacts({ goals: [goal({ periodState: 'expired', daysLeft: 0 })], now: GOAL_NOW, tz: GOAL_TZ })
-  assert.equal(fact.kind, 'goal.expired')
-  assert.equal(fact.category, 'goal.slipping')
-  assert.match(fact.body, /Nothing moves it for you/)
-  assert.ok(!fact.expiresAt, 'it stays true until he acts on it')
-})
-
-test('a goal moved three times becomes a question, and outranks everything else about it', () => {
-  const facts = goalFacts({
-    goals: [goal({ postponedCount: 4, periodState: 'expired', daysLeft: 0 })],
-    now: GOAL_NOW, tz: GOAL_TZ,
-  })
-  assert.equal(facts.length, 1, 'one goal never produces two nudges')
-  assert.equal(facts[0].kind, 'goal.repeatedly-postponed')
-  assert.match(facts[0].body, /Is it still a goal\?/)
-  // Salience climbs with each move, because the question gets more overdue.
-  const harder = goalFacts({ goals: [goal({ postponedCount: 6 })], now: GOAL_NOW, tz: GOAL_TZ })
-  assert.ok(harder[0].salience > facts[0].salience)
-  assert.ok(harder[0].salience <= 90)
-})
-
-test('every goal fact carries what the planner needs', () => {
-  const facts = goalFacts({
-    goals: [
-      goal({ id: 'a', postponedCount: 3 }),
-      goal({ id: 'b', periodState: 'expired', daysLeft: 0 }),
-      goal({ id: 'c', daysLeft: 1, progress: { fraction: 0.9, percent: 90 } }),
-    ],
-    now: GOAL_NOW, tz: GOAL_TZ,
-  })
-  assert.equal(facts.length, 3)
-  for (const fact of facts) {
-    assert.ok(fact.kind && fact.category && fact.slot && fact.subject && fact.title && fact.body)
-    assert.equal(typeof fact.salience, 'number')
-    assert.ok(fact.revalidate?.collector === 'goals' && fact.revalidate.factKey)
-    assert.ok(CATEGORY_NAMES.includes(fact.category), `${fact.category} must be a real category`)
-  }
 })
 
 test('every fact a collector can produce fits on a lock screen', () => {

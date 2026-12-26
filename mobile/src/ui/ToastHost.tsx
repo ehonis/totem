@@ -6,7 +6,7 @@
 // keep the web's deck: newest in front, one peeking above it; tap to spread
 // upward, which holds them.
 // The deck sits on whatever owns the bottom (toastFloor.ts): an open chat's composer,
-// the floating buttons beside it, and the keyboard when it is up.
+// else the tab bar and any control a page floats on it, and the keyboard when it is up.
 // Reads the same toast store (lib/toast.ts) so ported code that calls
 // pushError() just works.
 import React, { useCallback, useEffect, useState } from 'react'
@@ -30,7 +30,6 @@ const PEEK = 10
 const SHRINK = 0.06
 const GAP = 8
 const EASE = { duration: 420, easing: Easing.bezier(0.22, 1, 0.36, 1) }
-const FAB_SPACE = 16 + 54 + 10 // Screen.tsx: the buttons' right margin and size, plus a gap
 
 /** Time left on screen, flush with the top edge; holds while the deck is spread. */
 function Countdown({ duration, held, restart }: { duration: number; held: boolean; restart: number }) {
@@ -101,9 +100,9 @@ export default function ToastHost() {
   const insets = useSafeAreaInsets()
   const floor = useToastFloor()
   const keyboard = useReanimatedKeyboardAnimation()
-  // Over the chat's dock when one is open, else just off the home indicator; the
-  // keyboard lifts either, past whatever bottom gap already covers it.
-  const rest = floor.dock ? floor.dock + GAP : Math.max(insets.bottom, 14) + 8
+  // Over the chat's dock when one is open, else over the page's tab bar (and what it floats on it), else just off
+  // the home indicator; the keyboard lifts any of them, past whatever bottom gap already covers it.
+  const rest = floor.dock ? floor.dock + GAP : floor.bar ? floor.bar + floor.raise + GAP : Math.max(insets.bottom, 14) + 8
   const covered = floor.dock ? floor.lift : rest - 8
   const place = useAnimatedStyle(() => ({ bottom: rest + Math.max(0, Math.abs(keyboard.height.value) - covered) }), [rest, covered])
   const [open, setOpen] = useState(false)
@@ -112,8 +111,6 @@ export default function ToastHost() {
   const shown = toasts.slice(-SHOWN).reverse() // front first
   useEffect(() => { if (shown.length < 2 && open) { setOpen(false); holdToasts(false) } }, [shown.length, open])
   if (!shown.length) return null
-  // Beside the floating buttons, not over them; a chat's dock sits above them anyway.
-  const right = floor.fab && !floor.dock ? FAB_SPACE : 12
 
   const hOf = (t: Toast) => heights[t.id] || 48
   const frontHeight = hOf(shown[0])
@@ -123,7 +120,7 @@ export default function ToastHost() {
   const toggle = () => { if (shown.length < 2) return; tap(); setOpen(!open); holdToasts(!open) }
 
   return (
-    <Animated.View pointerEvents="box-none" style={[st.wrap, { right, height }, place]}>
+    <Animated.View pointerEvents="box-none" style={[st.wrap, { height }, place]}>
       <Pressable onPress={toggle} style={StyleSheet.absoluteFill} accessibilityLabel={open ? 'Stack notifications' : 'Show all notifications'}>
         {shown.map((t, i) => (
           <Item key={t.id} t={t} index={i} open={open} offset={offsets[i]} frontHeight={frontHeight} onHeight={onHeight} />
@@ -134,7 +131,7 @@ export default function ToastHost() {
 }
 
 const st = StyleSheet.create({
-  wrap: { position: 'absolute', left: 12, zIndex: 1000 },
+  wrap: { position: 'absolute', left: 12, right: 12, zIndex: 1000 },
   toast: {
     position: 'absolute', left: 0, right: 0, bottom: 0, transformOrigin: 'bottom',
     borderRadius: 12, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 8 },

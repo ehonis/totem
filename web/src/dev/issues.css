@@ -11,7 +11,7 @@
 }
 .dev-issues-search:focus-within .dev-issues-kbd { visibility: hidden; }
 .dev-issues-tools .model-select { width: auto; max-width: 220px; }
-.dev-issues-warn { display: flex; font-size: 12.5px; margin: 6px 0; overflow-wrap: anywhere; }
+.dev-issues-warn { font-size: 12.5px; margin: 6px 0; overflow-wrap: anywhere; }
 .dev-issues-count { font-size: 12px; margin: 4px 0 2px; }
 
 .dev-issues-list { list-style: none; margin: 4px -16px 0; padding: 0; }
@@ -73,7 +73,7 @@ a.dev-issue-title:hover { text-decoration: underline; text-decoration-color: var
 .dev-issues-note { font-size: 12px; margin-top: 10px; text-align: center; }
 
 @media (max-width: 720px) {
-  .dev-issues .dev-card-head, .dev-issues .dev-card-actions { flex-wrap: wrap; }
+  .dev-issues .dev-card-actions { flex-wrap: wrap; }
   .dev-issues .dev-card-actions { flex: 1 1 100%; gap: 8px; }
   .dev-issues-tools .model-select { flex: 1 1 40%; max-width: none; }
   .dev-issue { flex-wrap: wrap; row-gap: 4px; align-items: flex-start; }

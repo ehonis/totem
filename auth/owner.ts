@@ -142,16 +142,34 @@ export function createOwnerAuth({ file, mode = 'password', bridgeSecret = '', no
   let setupToken = null     // only while no owner exists; never persisted
   let failures = []         // timestamps of recent failed sign-ins, all clients
   const clientFailures = new Map() // clientKey -> timestamps
+  let unreadable = ''       // why auth.json is there but could not be read, or ''
+
+  // Only a missing file means "no owner yet". One that is there and cannot be read (or
+  // is damaged) still holds the owner, so nothing is set up or saved over it: every
+  // caller gets this error, and the next one reads the file again.
+  function cannotRead(reason: string) {
+    if (reason !== unreadable) log(`auth: ${file} could not be read and was left as it is: ${reason}. Fix its permissions or restore it from a backup.`)
+    unreadable = reason
+    return new AuthError('AUTH_UNREADABLE', 'Totem cannot read its sign-in file, so nobody can sign in or be set up. Nothing was changed; the server log says why.', 503)
+  }
+
+  /** What is on disk now, or null when there is no file. */
+  async function readRecord() {
+    let next = null
+    try {
+      next = JSON.parse(await readFile(file, 'utf8'))
+      if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error('it does not hold a JSON object')
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw cannotRead(e.message)
+    }
+    unreadable = ''
+    return next
+  }
 
   async function load() {
     if (loaded) return record
-    try {
-      record = JSON.parse(await readFile(file, 'utf8'))
-    } catch (e) {
-      if (e.code !== 'ENOENT') log(`auth: could not read ${file}: ${e.message}`)
-      record = null
-    }
-    loaded = true
+    const next = await readRecord()
+    if (!loaded) { record = next; loaded = true } // else a change was read or saved meanwhile
     return record
   }
 
@@ -173,8 +191,9 @@ export function createOwnerAuth({ file, mode = 'password', bridgeSecret = '', no
   let mutations = Promise.resolve()
   function mutate(change) {
     const run = mutations.then(async () => {
-      loaded = false
-      const current = await load()
+      const current = await readRecord() // its own read, never one another call began earlier
+      record = current
+      loaded = true
       const next = await change(current)
       if (next && next !== current) await save(next)
       return next
@@ -188,10 +207,11 @@ export function createOwnerAuth({ file, mode = 'password', bridgeSecret = '', no
   /**
    * Load state and, if there is no owner yet, mint the one-time setup token.
    * Returns the token so the caller can print the link; null once set up, or in
-   * proxy mode (where there is nothing to set up).
+   * proxy mode (where there is nothing to set up) or when the file is there but
+   * cannot be read, which load() logs.
    */
   async function init() {
-    await load()
+    try { await load() } catch { return null }
     if (authMode === 'password' && !hasOwner()) {
       setupToken = setupToken || randomBytes(24).toString('base64url')
       return setupToken
@@ -429,7 +449,11 @@ export function createOwnerAuth({ file, mode = 'password', bridgeSecret = '', no
     return authMode === 'proxy' || sessionOk(req)
   }
 
-  const approvalPolicy = () => record?.approvalCode || null
+  /** Throws while auth.json cannot be read: "no policy" would read as an install with no code. */
+  const approvalPolicy = async () => {
+    if (!record) await load()
+    return record?.approvalCode || null
+  }
 
   /** Merge into the approval-code policy, through the same write queue as everything else. */
   async function updateApprovalPolicy(patch) {
@@ -441,7 +465,7 @@ export function createOwnerAuth({ file, mode = 'password', bridgeSecret = '', no
     const result = authenticate(req)
     return {
       mode: authMode,
-      setupRequired: authMode === 'password' && !hasOwner(),
+      setupRequired: authMode === 'password' && !hasOwner() && !unreadable,
       authenticated: result.ok,
       via: result.via,
     }

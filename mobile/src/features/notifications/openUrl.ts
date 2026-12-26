@@ -5,11 +5,12 @@ import * as WebBrowser from 'expo-web-browser'
 import { getAppConfig } from '../../lib/api'
 import { openProject } from '../../lib/chat/store'
 import { getBaseUrl } from '../../lib/connection'
-import { getSettings } from '../../lib/settings'
+import { DEFAULTS, getSettings } from '../../lib/settings'
 import { navigateTo, openChat } from '../../shell/nav'
 import { colors } from '../../theme'
 import { openDashboard } from '../settings/ui'
 import { notificationDestination, type Destination } from './destination'
+import { noteParams } from '../brain/notes'
 
 /** PUBLIC_URL, when the bridge has one: links it builds may use it instead of the address the app connects to. */
 async function publicUrl(): Promise<string | null> {
@@ -27,8 +28,13 @@ function go(dest: Destination) {
       }
       return
     case 'web': return openDashboard(dest.path)
-    case 'landing': return navigateTo(getSettings().landingTab || 'overview')
+    case 'landing': {
+      // As at launch ((app)/_layout.tsx): Productivity lands on Habits, not the hub.
+      const landing = getSettings().landingTab || DEFAULTS.landingTab
+      return navigateTo(landing === 'productivity' ? 'habits' : landing)
+    }
     case 'tab': return navigateTo(dest.tab)
+    case 'analytics': return navigateTo({ tab: 'analytics', sub: dest.sub, hash: dest.hash, dates: dest.dates })
     case 'chat':
       if (dest.thread) return openChat(dest.thread)
       if (dest.project) openProject(dest.project)
@@ -45,6 +51,10 @@ function go(dest: Destination) {
       return
     case 'inbox':
       router.navigate({ pathname: '/inbox', params: dest.focus ? { focus: dest.focus } : {} })
+      return
+    case 'brain':
+      navigateTo('brain')
+      if (dest.note) router.push({ pathname: '/brain-note', params: noteParams(dest.note) })
       return
     case 'productivity': return navigateTo({ tab: 'productivity', app: dest.app })
     case 'settings': return navigateTo({ tab: 'settings', sub: dest.pane, hash: dest.row })

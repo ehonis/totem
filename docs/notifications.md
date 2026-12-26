@@ -1,7 +1,7 @@
 # Notifications — getting Totem onto your lock screen
 
 Everything Totem interrupts you for: a reminder you set, a task due, the daily
-digest, a goal nearly finished, a job that broke. One queue, one ledger, one
+digest, a story in the news, a job that broke. One queue, one ledger, one
 place that says why something did or did not arrive.
 
 Design and rationale: [the push notifications spec](superpowers/specs/2026-09-11-totem-push-notifications-design.md).
@@ -40,13 +40,30 @@ Screen web app gets.
 2. Set `APNS_KEY_FILE` (or `APNS_KEY`), `APNS_KEY_ID`, `APNS_TEAM_ID` and
    `APNS_TOPIC` (the app's bundle id) in `.env`, and restart the bridge.
 3. Open the app and allow notifications. It registers its device token with
-   `POST /api/push/native`; it shows up in Settings → Notifications as an APNs device.
+   `POST /api/push/native`; it shows up in Settings → Notifications under its
+   model ("iPhone 17 Pro").
 
 `notify/apns.ts` signs an ES256 provider token with `node:crypto` and sends over
 `node:http2`, no dependencies. A device stores its environment: TestFlight and App
 Store builds use the production host, debug builds the sandbox, and a token sent to
 the wrong one comes back `BadDeviceToken`. `410 Unregistered` (the app was deleted)
 expires the device, the same as a removed Home Screen app.
+
+### What a device is called, and when it has dropped
+
+`notify/device-name.ts` names a device from what it sent when it registered: the app's model and
+version, or the browser's user agent ("Mac", "Windows PC", with "Chrome" or "Home Screen" beside
+it). A device from before the app sent its model keeps the name it registered with. Two that would
+read the same are told apart by browser, then the day and time they were added
+(`web/src/components/settings/pushDevices.ts`, byte for byte in the app). Nothing new is sent to
+Apple, Google or Mozilla for this.
+
+**Dropped** means the push service itself said the registration is gone: a 404 or 410, which for
+APNs is `Unregistered`. Never merely quiet, and never one refused for another reason. Settings folds
+the dropped ones into one row. Its Remove all asks first, says how many, and calls
+`POST /api/push/devices/remove-dropped` with the ids it showed; the store removes only those of them
+that are still dropped, so a phone that re-registered meanwhile stays. A friend's devices on a shared
+habit are kept elsewhere (`data/habit-shares.json`) and never show here.
 
 ### Taking a chat's notification back
 
@@ -99,7 +116,7 @@ subscription that gets one), so Home Screen web app notifications are not taken 
 
 `notify/dedupe.ts`. `notifier.deliver` asks it first, so every path passes it:
 the queue drain (digests, feed scan, quota nudges, Timex), a direct push (chat,
-Shortcut, jobs, alerts, Fleet, journal) and APNs and Web Push alike. The jobs
+Shortcut, jobs, alerts, Fleet) and APNs and Web Push alike. The jobs
 store's off-box webhook is skipped for anything it held back, and
 `jobStore.notify` returns what the notifier did (`delivery`), which is how
 `dev/alerts.ts` knows whether an alert was really delivered.
@@ -250,17 +267,6 @@ answer notification deep-links to.
 category. Both categories override quiet hours and are pinned: he is standing
 there holding the phone, so a receipt that waits until 07:00 is not a receipt.
 
-## The voice journal's push
-
-`journal.ingested` goes out the moment a journal entry's digest finishes — a few minutes after he
-saved it, so he is usually still holding the phone. The body is built from what the digest
-reported ("2 memory updates · 1 proposal in the inbox · 1 habit logged") and the link is the first proposal (`/inbox#P12`)
-when there is something to decide, the Journal otherwise. It is deferred in quiet hours but not
-pinned: a morning ritual he already knows happened is the one thing here he might reasonably
-learn to silence. `journal.failed` (transcription or digest broke; the entry keeps what it can and
-offers Retry) *is* pinned. Both go through `jobStore.notify`, so they land in the same ledger as a
-failed job. See `docs/journal.md`.
-
 ## The feed — news, releases, people
 
 `notify/feed.ts`. Everything else here reads the owner's own data, where a fact is
@@ -296,6 +302,28 @@ Feed items go **straight to the queue**, not into the day's plan: a model releas
 at 2pm is stale by the evening digest. Quiet hours still apply through the
 category, so nothing here arrives at 3am. The last two are the exception — see
 below.
+
+### With the Feed on, news becomes cards
+
+When the Feed is on (`docs/feed.md`), the news here stops queueing and arrives as cards in the
+next edition instead: the world and good-news roundups, Theo, the AI-model news and the big
+Hacker News stories (`NEWS_TO_FEED_CATEGORIES` in `notify/feed.ts`). `routeFeedFacts` splits a
+scan's facts after it is read, so the watermarks still advance and turning the Feed off later
+never pushes a backlog. What the owner acts on stays a push: release proposals (anything with
+`release`), CI, quota and every other category. With the Feed off, every push goes out exactly
+as before.
+
+It is one switch, Settings → Feed › Sources › News pushes become cards (`newsToFeed` in
+feed.db's settings, `feed/sources/config.ts`). The default is recorded once, the first time this
+code boots (`ensureNewsDecision`): on, so turning the Feed on moves the news; but an install
+whose Feed was **already on** at that boot keeps its pushes until the owner flips the switch,
+since it never chose the move. The owner's choice replaces that record.
+
+The Feed's only push is optional and off by default: **Edition ready** (`feed.edition`, passive,
+held while away, deferred through quiet hours), one when the 4:00 AM edition is built, sent
+through `notifier.deliver` like everything else, keyed per day (`feed:edition:<day>`). The
+queue's drain sends whatever is due and does not judge quiet hours, so the push is dated to
+their end when it is queued (`notify/feed-edition.ts`): built at 4:00, it arrives at 7:00.
 
 ### The two roundups — world news and good news
 
@@ -416,12 +444,12 @@ to get tired of hearing.
 
 ### About X
 
-There is no source for X/Twitter, and that is not an oversight. X has no free
-API and no reliable public feed; the usual workarounds (Nitter instances, RSS
-bridges) get blocked and then fail silently, which is the one failure mode this
-feature cannot afford. Theo's YouTube feed is the honest proxy. If literal X
-posts are wanted, that needs a paid X API key, and it should be added as a
-source with the key in `.env` rather than scraped.
+There is no X source for pushes, and that is not an oversight. X has no free API and no
+reliable public feed; the usual workarounds (Nitter instances, RSS bridges) get blocked and
+then fail silently, which is the one failure mode this feature cannot afford. Theo's YouTube
+feed is the honest proxy here. The Feed has an X source of its own, read slowly with the
+owner's sign-in through the read-only X reader (`docs/feed.md` → More sources); it makes
+cards, never pushes.
 
 ## Gotchas
 
@@ -434,8 +462,9 @@ source with the key in `.env` rather than scraped.
   revokes subscriptions that receive pushes silently, which is why `sw.js` calls
   `showNotification` on every path including a malformed payload.
 - **404/410 from the push service means the web app was removed from the Home
-  Screen.** The device is marked `expired` and stays visible in Settings rather
-  than being deleted, so "why did I stop getting these" has an answer.
+  Screen.** The device is marked `expired` and stays in Settings, folded under
+  "dropped devices", rather than being deleted, so "why did I stop getting these" has an
+  answer until the owner removes it.
 - **Cloudflare Access gates the origin, not the push.** Delivery goes from the
   bridge to Apple and never touches the tunnel. Access only matters when a
   notification is *tapped* and the app opens — an expired Access session shows a
@@ -460,10 +489,10 @@ source with the key in `.env` rather than scraped.
   none of them and returns whatever it thinks is close — in testing, an OCR post
   and a YC launch. Fetch wide on the points floor and filter on keywords in
   `readSource`, which is what `match` does.
-- **A queue entry must carry its `subject`.** The revalidator looks the goal
-  up by it at delivery. Without it the goals resolver looked up `undefined`,
-  found no goal, and reported the goal *finished* — a congratulation for something
-  sitting at 73%.
+- **A queue entry must carry its `subject`.** A resolver looks the
+  thing up by it at delivery. The goals resolver (goals are gone since #555) once
+  looked up `undefined`, found no goal, and reported it *finished* — a
+  congratulation for something sitting at 73%.
 - **A fact key with a number in it and no identity beside it goes silent, not
   stale-proof.** That is the old behaviour: any change dropped the notification.
   If you add a collector, give every fact both keys.
@@ -513,15 +542,15 @@ because a plan built at 07:15 fires all day and the ride may have happened at
 |---|---|---|
 | `fresh` | still true, numbers and all | what was planned, in Totem's voice |
 | `changed` | same fact, different numbers | the collector's **current** sentence |
-| `resolved` | it stopped being true because he did it | the other copy — a goal nudge becomes "Finished." |
+| `resolved` | it stopped being true because he did it | the other copy — "3 tasks due" becomes "Everything due today is done." |
 | `stale` | it stopped being true, and there is nothing nice to say | nothing |
 
-`changed` is the one that earns the file. A real notification read *"50 Miles
+`changed` is the one that earns the file. A real goal notification (since removed) read *"50 Miles
 Biked — at 73%, 3 days left"*, planned at 07:15 for 18:00, after a ride that had
 already taken it past 73%. So a fact now carries **two** revalidation keys:
 
-- **`identity`** — which notification this is (`near:<goalId>:<date>`). No numbers.
-- **`factKey`** — what was true when it was planned (`near:<goalId>:<date>:73`).
+- **`identity`** — which notification this is (`metric:<habitId>:<date>`). No numbers.
+- **`factKey`** — what was true when it was planned (the same with its reading on the end).
 
 Identity matches and the fact key doesn't → the fact moved, so it is re-rendered
 from the fresh collector output and sent with the number it has *now*. Identity
@@ -548,8 +577,9 @@ deadline on it is invented urgency. `habitFacts` is gone, the revalidator has no
 `habits` resolver (so nothing turns into "Streak intact" or "Done for the week"),
 and the drain finishes any such entry still queued as `stale` before sending
 (`isRetiredNudge` in `notify/notifier.ts`), whether it was filed under
-`habit.slipping` or `goal.nearcomplete`. Metric trends on a habit ("Under goal",
-`metricFacts`) still go out; they report a run of days, not a deadline.
+`habit.slipping` or `goal.nearcomplete`. The same check drops anything Goals, the
+voice journal or recommendations had queued before #555 removed them. Metric trends on a habit ("Under goal",
+`metricFacts`, category `goal.slipping`, whose id dates from Goals) still go out; they report a run of days, not a deadline.
 
 **Nudges wait out an away day.** Each category's `away` column says whether a queued
 one is sent (`'send'`) or held (`'hold'`) on a day inside one of the owner's away spans

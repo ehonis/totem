@@ -26,8 +26,11 @@ export const AGENT_SPAWN = process.platform === 'win32' ? {} : { detached: true 
 // of them, so a run always settles even if something holding them survived.
 const RELEASE_MS = 5000
 
+// The longest `ps` may take to list the processes.
+const PS_MS = 2000
+
 // [pid, ppid] for every process.
-function parentPairs(proc) {
+function parentPairs(proc, timeout) {
   let entries = null
   try { entries = readdirSync(proc) } catch { /* no /proc */ }
   if (entries) {
@@ -43,14 +46,14 @@ function parentPairs(proc) {
   }
   if (process.platform === 'win32') return []
   try {
-    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 2000 })
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout })
       .split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter(([a, b]) => a > 0 && b >= 0)
   } catch { return [] }
 }
 
-export function descendants(pid, { proc = '/proc' } = {}) {
+export function descendants(pid, { proc = '/proc', timeout = PS_MS } = {}) {
   const children = new Map()
-  for (const [p, ppid] of parentPairs(proc)) {
+  for (const [p, ppid] of parentPairs(proc, timeout)) {
     if (!children.has(ppid)) children.set(ppid, [])
     children.get(ppid).push(p)
   }
@@ -83,9 +86,36 @@ export function trackAgent(child) {
   }
 }
 
+// Everything below `pid`, stopped where it stands. A process still starting others when the
+// tree was read left the late ones running after the kill; one that is stopped starts none,
+// so once a read finds nobody new the list is complete. SIGKILL works on a stopped process.
+// A chain where each process starts the next can stay ahead of the reads, and this blocks
+// the bridge, so it gives up after FREEZE_MS and what was found by then is killed. Only the
+// first read may take longer: without it nothing below the child is known at all.
+const FREEZE_MS = 500
+function freeze(pid) {
+  const stopped = new Set()
+  const until = Date.now() + FREEZE_MS
+  try { process.kill(-pid, 'SIGSTOP') } catch { /* no group of its own */ }
+  let fresh = [pid]
+  for (let timeout = PS_MS; fresh.length && timeout > 0; timeout = until - Date.now()) {
+    for (const p of fresh) {
+      stopped.add(p)
+      try { process.kill(p, 'SIGSTOP') } catch { /* already gone */ }
+    }
+    fresh = descendants(pid, { timeout }).filter((p) => !stopped.has(p))
+  }
+  for (const p of fresh) stopped.add(p) // found by the last read there was time for
+  stopped.delete(pid)
+  return [...stopped]
+}
+
 export function killTree(child, signal = 'SIGKILL') {
   const pid = child?.pid
-  const below = pid ? descendants(pid) : []
+  // Once the child has exited its children are no longer its own, and its pid may be another
+  // process's by now. Stopped only before a SIGKILL: a stopped process ignores a SIGTERM.
+  const running = child?.exitCode == null && child?.signalCode == null
+  const below = !pid || !running ? [] : signal === 'SIGKILL' && process.platform !== 'win32' ? freeze(pid) : descendants(pid)
   // The CLI's process group (AGENT_SPAWN). For a child spawned without one there
   // is no such group and this throws, harmlessly.
   if (pid && process.platform !== 'win32') {

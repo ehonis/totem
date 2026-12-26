@@ -92,6 +92,8 @@ export interface ComposerProps {
   onVoice?: () => void
   busy: boolean
   placeholder?: string
+  /** Instead of the steer or queue hint: what a message does right now (declines a waiting approval). */
+  busyPlaceholder?: string
   /** Temporary chats don't offer skills, as on the web. */
   allowCommands?: boolean
   maxUploadBytes?: number
@@ -225,7 +227,7 @@ function rankCommands(catalog: ChatCommand[], prefix: string, term: string, alon
 }
 
 const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, ref) {
-  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, above, onVoice, busy, placeholder: idlePlaceholder = 'Ask Totem anything', allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, leftSlot, rightSlot, compacting, onFocus, answering, destinations, ghost } = props
+  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, above, onVoice, busy, busyPlaceholder, placeholder: idlePlaceholder = 'Ask Totem anything', allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, leftSlot, rightSlot, compacting, onFocus, answering, destinations, ghost } = props
   const input = useRef<TextInput>(null)
   const { height } = useWindowDimensions()
   const [drafts, setDrafts] = useState<Draft[]>([])
@@ -486,7 +488,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   }
   const action = actionFor(false)
   const placeholder = answering ? answering.placeholder
-    : followUps ? (action === 'steer' ? 'Steer this reply: add context or change course' : 'Queue a message for when this reply finishes')
+    : followUps ? busyPlaceholder || (action === 'steer' ? 'Steer this reply: add context or change course' : 'Queue a message for when this reply finishes')
     : idlePlaceholder
   const handing = useRef(false)
 

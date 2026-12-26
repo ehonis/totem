@@ -1,11 +1,16 @@
 // The few navigations every screen needs: go to a dashboard tab or Productivity
 // tool, open a chat, start a new one, open the drawer. Where each lands is
 // decided in routes.ts.
-import { router } from 'expo-router'
+import { useEffect, useRef } from 'react'
+import { AppState } from 'react-native'
+import { router, usePathname } from 'expo-router'
 import { DrawerActions } from 'expo-router/react-navigation'
 import { setActive, requestVoice } from '../lib/chat/store'
 import { requestNewChat } from '../features/chat/appDrafts'
 import { newChatInScope } from '../features/chat/chatsScope'
+import { api } from '../lib/api'
+import { pageId, pageTracker } from '../lib/analytics/pages'
+import { resumedFromUpdate } from './otaUpdates'
 import { resolveNav, type NavTarget } from './routes'
 
 // What nav.ts exported before routes.ts existed, so code written against it keeps working.
@@ -43,4 +48,36 @@ export function startVoice() {
 /** Open the drawer from any screen inside it (the action bubbles up to the drawer). */
 export function openDrawer(navigation: { dispatch: (a: any) => void }) {
   navigation.dispatch(DrawerActions.openDrawer())
+}
+
+/**
+ * Tells the bridge which page he opened, by its id alone (lib/analytics/pages.ts). Mounted
+ * once in the signed-in app; draws nothing, so moving about redraws nothing. A page passed
+ * through on the way to another (the landing tab at launch) does not count, nor does one
+ * opened while iOS runs the app unseen, nor the page an update put him back on. A bridge
+ * out of reach, or too old to know the route, only means it is not kept.
+ */
+export function PageOpens() {
+  const path = usePathname()
+  const track = useRef<ReturnType<typeof pageTracker> | null>(null)
+  useEffect(() => {
+    const page = pageId(path)
+    if (!page) return
+    const note = () => {
+      if (AppState.currentState !== 'active') return
+      if (!track.current) {
+        const resumed = resumedFromUpdate()
+        track.current = pageTracker(sendPageOpen, resumed && (resumed.chatId ? 'chat' : pageId(resumed.path)))
+      }
+      track.current(page)
+    }
+    const settled = setTimeout(note, 1000)
+    const awake = AppState.addEventListener('change', note)
+    return () => { clearTimeout(settled); awake.remove() }
+  }, [path])
+  return null
+}
+
+const sendPageOpen = (page: string) => {
+  api('/api/analytics/page-opens', { method: 'POST', body: JSON.stringify({ page, client: 'app' }) }).catch(() => {})
 }

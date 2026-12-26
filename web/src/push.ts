@@ -164,11 +164,29 @@ export async function sendTestPush(body?: { title?: string; body?: string }) {
 
 export const getDevices = async () => {
   const response = await fetch('/api/push/subscriptions', { headers: authHeaders() })
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `The server answered with an error (${response.status}).`)
   return response.json()
 }
 
+/** Clears devices the push service has dropped; the bridge keeps any that are live again. */
+export const removeDroppedDevices = (ids: string[]): Promise<{ removed: number }> => post('/api/push/devices/remove-dropped', { ids })
+
+/** This browser in the device list: the bridge's hash of its endpoint. Null when not registered. */
+export async function ownFingerprint(): Promise<string | null> {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration()
+    const endpoint = (await reg?.pushManager.getSubscription())?.endpoint
+    if (!endpoint) return null
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
+    return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16)
+  } catch {
+    return null
+  }
+}
+
 function defaultLabel(): string {
-  if (isIos()) return /iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone'
+  // An iPad's Safari says Mac in its user agent, so iPhone is only what says iPhone.
+  if (isIos()) return /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad'
   if (/Android/.test(navigator.userAgent)) return 'Android'
   if (/Mac/.test(navigator.platform)) return 'Mac'
   return 'This device'

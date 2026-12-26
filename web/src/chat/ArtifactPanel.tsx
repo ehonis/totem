@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from '../components/Markdown'
 import hljs from '../components/highlight'
 import OfficePreview from './OfficePreview'
@@ -10,7 +10,7 @@ import { usePanelEscape } from './escape'
 import { TI, useDismiss, formatBytes } from './ui'
 export { downloadUrl } from '../downloads'
 import { downloadUrl } from '../downloads'
-import { IconChevronDown, IconX, IconArrowDown, IconFileText, IconFileTypePdf, IconWorld, IconClipboardText, IconCopy, IconCheck, IconLayoutSidebar, IconFileSpreadsheet, IconFileWord, IconPresentation, IconFileZip, IconFile, IconFolder, IconPhoto, IconHeadphones, IconPlayerPlay } from './icons'
+import { IconChevronDown, IconX, IconArrowDown, IconFileText, IconFileTypePdf, IconWorld, IconClipboardText, IconCopy, IconCheck, IconLayoutSidebar, IconFileSpreadsheet, IconFileWord, IconPresentation, IconFileZip, IconFile, IconFolder, IconPhoto, IconHeadphones, IconPlayerPlay, IconMinus, IconPlus } from './icons'
 
 const LABEL: Record<string, string> = { markdown: 'Document', html: 'Web page', table: 'Table', pdf: 'PDF', image: 'Image', sheet: 'Spreadsheet', doc: 'Word document', slides: 'Presentation', archive: 'Archive', audio: 'Audio', video: 'Video' }
 const ICON: Record<string, any> = { html: IconWorld, pdf: IconFileTypePdf, table: IconClipboardText, sheet: IconFileSpreadsheet, doc: IconFileWord, slides: IconPresentation, archive: IconFileZip, image: IconPhoto, binary: IconFile, audio: IconHeadphones, video: IconPlayerPlay }
@@ -69,6 +69,66 @@ function Table({ text, separator, partial }: { text: string; separator: string; 
   )
 }
 
+function MediaPreview({ file, kind, onError }: {
+  file: Artifact
+  kind: 'image' | 'video'
+  onError: (message: string) => void
+}) {
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
+  const [zoom, setZoom] = useState(100)
+  const stage = useRef<HTMLDivElement>(null)
+  const center = useRef({ x: 0.5, y: 0.5 })
+  const ready = dimensions?.width > 0 && dimensions?.height > 0
+  const size = ready
+    ? {
+        width: `min(${zoom}cqw, ${zoom * dimensions.width / dimensions.height}cqh)`,
+        maxWidth: kind === 'image' ? dimensions.width * zoom / 100 : undefined,
+      }
+    : { maxWidth: '100%', maxHeight: '100%' }
+
+  function changeZoom(next: number) {
+    if (!ready || next < 100 || next > 400) return
+    const el = stage.current
+    center.current = {
+      x: (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth,
+      y: (el.scrollTop + el.clientHeight / 2) / el.scrollHeight,
+    }
+    setZoom(next)
+  }
+
+  useLayoutEffect(() => {
+    const el = stage.current
+    el.scrollLeft = center.current.x * el.scrollWidth - el.clientWidth / 2
+    el.scrollTop = center.current.y * el.scrollHeight - el.clientHeight / 2
+  }, [zoom])
+
+  return (
+    <div className="vc-art-reader">
+      <div className="vc-art-modes vc-art-zoom" role="group" aria-label="Preview zoom">
+        <button type="button" className="vc-icon-btn" aria-label="Zoom out" title="Zoom out" aria-disabled={!ready || zoom === 100} onClick={() => changeZoom(zoom - 25)}>
+          <TI icon={IconMinus} size={16} />
+        </button>
+        <output aria-label="Zoom relative to fit">{zoom / 100}×</output>
+        <button type="button" className="vc-icon-btn" aria-label="Zoom in" title="Zoom in" aria-disabled={!ready || zoom === 400} onClick={() => changeZoom(zoom + 25)}>
+          <TI icon={IconPlus} size={16} />
+        </button>
+        <button type="button" aria-pressed={zoom === 100} title="Fit to panel" onClick={() => setZoom(100)}>Fit</button>
+      </div>
+      <div className="vc-art-stage" ref={stage} role="region" aria-label="Media preview" tabIndex={zoom > 100 ? 0 : -1}>
+        {kind === 'image' ? (
+          <img src={file.url} alt={file.name} style={size}
+            onLoad={({ currentTarget: img }) => setDimensions({ width: img.naturalWidth, height: img.naturalHeight })}
+            onError={() => onError('Couldn’t display this image.')} />
+        ) : (
+          <video src={file.url} aria-label={file.name} style={size} controls playsInline preload="metadata"
+            onLoadedMetadata={({ currentTarget: video }) => setDimensions({ width: video.videoWidth, height: video.videoHeight })}
+            onError={() => onError('Couldn’t play this file. Check the connection and the media format.')} />
+        )}
+      </div>
+    </div>
+  )
+}
+
 function Body({ a, preview, error, onError, received }: {
   a: Artifact
   preview: Preview | null
@@ -84,12 +144,11 @@ function Body({ a, preview, error, onError, received }: {
   if (a.frame) return <ServedPage url={a.url} title={a.name} />
   if (preview?.kind === 'pdf') return <iframe className="vc-art-frame" src={preview.url} title={a.name} />
   if (kind === 'pdf' && !received) return <iframe className="vc-art-frame" src={a.url} title={a.name} />
-  if (kind === 'image') return <div className="vc-art-image"><img src={a.url} alt={a.name} onError={() => onError('Couldn’t display this image.')} /></div>
-  if (kind === 'audio' || kind === 'video') {
-    const Player = kind
+  if (kind === 'image' || kind === 'video') return <MediaPreview file={a} kind={kind} onError={onError} />
+  if (kind === 'audio') {
     return (
       <div className="vc-art-media">
-        <Player src={a.url} aria-label={a.name} controls playsInline preload="metadata" onError={() => onError('Couldn’t play this file. Check the connection and the media format.')} />
+        <audio src={a.url} aria-label={a.name} controls preload="metadata" onError={() => onError('Couldn’t play this file. Check the connection and the media format.')} />
       </div>
     )
   }

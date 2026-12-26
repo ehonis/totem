@@ -213,6 +213,7 @@ function useDriveBrowser(threadId: string, enabled: boolean, stream: BrowserStre
 
   const textarea = (
     <textarea
+      data-shortcuts-off
       ref={keys}
       className="vc-browser-keys"
       aria-label="Type into the page"

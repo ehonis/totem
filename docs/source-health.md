@@ -3,15 +3,15 @@
 One place that answers "is this data source actually working?". Every connector writes a row
 to one run log for each operation on the thing it reads; health is folded from that log and
 shown in Settings → Connections › Data sources (and Settings → Connections in the iPhone app).
-A goal metric whose source is failing says so on its card, and the owner is told once per outage.
+The owner is told once per outage.
 
 ## In Settings
 
 The list leads with what is wrong and folds the rest (`sortSources` in `web/src/sources/health.ts`,
 ported to the app's `lib/sources/health.ts`):
 
-- **Problems** (failing, then erroring) get a full row: the state, how long, the error, and a tag
-  for each goal the source feeds. Opening one shows its newest runs.
+- **Problems** (failing, then erroring) get a full row: the state, how long and the error. Opening
+  one shows its newest runs.
 - **Working** sources fold into one "N working" row naming them; it opens onto compact rows.
 - **Not set up or not read yet** fold the same way.
 
@@ -111,9 +111,8 @@ Messages are cut to 500 characters. The notification never carries the error at 
 | `mcp-gateway` | the same | the status check itself |
 
 Not tracked: Bushido's answers from its own copy of the activity history (`readCache`,
-`cachedList`, `cachedMileage`). They say Bushido is up, not that the Strava grant works, and the
-cache reads behind a page of goals would otherwise reset the streak of a sync that has failed
-all day. Goal metrics read that cache, so goal reads are not runs; the sync that fills it is.
+`cachedList`, `cachedMileage`). They say Bushido is up, not that the Strava grant works, and
+reading that copy would otherwise reset the streak of a sync that has failed all day.
 Calendar's single-event read, update and create (the dashboard's event editor) are not tracked
 either: the event list is read far more often and says the same thing.
 
@@ -161,7 +160,6 @@ A fold over a source's runs, in the order they finished:
   `failingSince` is the start of the first.
 - `unconfigured` ("Not set up"): the source answered that it is not set up (an MCP server waiting
   for its sign-in, Strava disconnected in Bushido). Ends any streak.
-- `unknown` ("Not read"): a goal names the source and nothing has read it yet.
 
 Failing needs a count and a duration, so a burst (three Connections refreshes a few seconds
 apart, a rate limit across one fan-out) is never an outage.
@@ -178,7 +176,7 @@ newest `error` and the newest working run's `rows`.
 
 When a source is failing and the owner has not been told about this outage, the bridge queues
 one notification (`sources/notice.ts`): category `job.failed` ("Something broke"), title
-"<source> is failing", a body with how many failures over how long and the goals it feeds, and a
+"<source> is failing", a body with how many failures over how long, and a
 link to `/settings/connections`. **The body never carries the error**; a push lands on a lock
 screen, and the error is in Settings.
 
@@ -196,17 +194,6 @@ screen, and the error is in Settings.
   digest plans from). A notice held by quiet hours for a source that has since recovered is
   dropped.
 - A restart mid-outage does not announce it again: `notifiedAt` is stored with the health.
-
-## Goals
-
-`GOAL_SOURCE_IDS` in `goals/sources.ts` maps a metric's source kind to the source id it reads
-(`strava_distance` and `strava_gear_odometer` → `strava`). `sourcedGoals()` on the goal service
-lists open goals in a window that covers today whose metrics (or their steps' metrics) read a
-connector, without resolving any metric. The API names those goals on each source (`goals`), lists a
-goal's source that has never run as `unknown`, and hands the mapping to the client, which marks a
-metric whose source is `failing` (`web/src/sources/MetricSourceWarning.tsx`, the app's
-`features/goals/MetricSourceWarning.tsx`). A goal list that cannot be read leaves the sources
-ungrouped rather than failing the page.
 
 ## API
 

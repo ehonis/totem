@@ -42,6 +42,23 @@ test('every shipped job is off unless an env flag or deliberate setup turns it o
   }
 })
 
+test('the Feed Curator is seeded off and only an env flag turns it on', () => {
+  const block = seedJobBlock()
+  const m = block.match(/\n  'feed-curator': \{[\s\S]*?\n    enabled: ([^\n]+),/)
+  assert.ok(m, 'feed-curator seed job missing')
+  assert.equal(m[1].trim(), 'isTruthyFlag(FEED_CURATOR_ENABLED)')
+  assert.match(read('bridge.ts'), /FEED_CURATOR_ENABLED = 'false'/)
+})
+
+test('Weekly Wrapped is seeded off, Sunday evening, and only an env flag turns it on', () => {
+  const block = seedJobBlock()
+  const m = block.match(/\n  'feed-wrapped': \{[\s\S]*?\n    enabled: ([^\n]+),\n    schedule: ([^\n]+),/)
+  assert.ok(m, 'feed-wrapped seed job missing')
+  assert.equal(m[1].trim(), 'isTruthyFlag(FEED_WRAPPED_ENABLED)')
+  assert.match(m[2], /type: 'weekly'.*days: \[0\]/)
+  assert.match(read('bridge.ts'), /FEED_WRAPPED_ENABLED = 'false'/)
+})
+
 test('.env.example switches no scheduled job on', () => {
   const env = read('.env.example')
   const on = env.split('\n').filter((l) => /^[A-Z_]+_(ENABLED|SYNC_ENABLED)=\s*(true|1|yes)\b/i.test(l))

@@ -54,7 +54,7 @@ test('pendingItem lands after the last position and is recognisable', () => {
 })
 
 test('listProgress', () => {
-  assert.deepEqual(listProgress({ itemCount: 0, checkedCount: 0 }), { label: 'Empty', ratio: 0, done: false })
+  assert.deepEqual(listProgress({ itemCount: 0, checkedCount: 0 }), { label: 'No items', ratio: 0, done: false })
   assert.deepEqual(listProgress({ itemCount: 4, checkedCount: 1 }), { label: '1 of 4', ratio: 0.25, done: false })
   assert.equal(listProgress({ itemCount: 3, checkedCount: 3 }).done, true)
   assert.equal(listProgress({ itemCount: 2, checkedCount: 5 }).label, '2 of 2', 'clamped')

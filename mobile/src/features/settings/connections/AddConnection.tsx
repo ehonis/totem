@@ -1,22 +1,25 @@
 // Settings → Connections › Add a connection, as a sheet: the catalog apps not
 // added yet (web CatalogFold/ConnectForm), and a custom server (web
-// CustomConnectionForm). `?custom=1` opens on the custom form.
+// CustomConnectionForm). `?custom=1` opens on the custom form, filled from `q` (a search
+// that found nothing); `?app=<id>` opens on that app.
 import React, { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AuthError, addMcpConnection, getMcpCatalog, getMcpSettings } from '../../../lib/api'
+import { appFields, customFrom, matches } from '../../../lib/connections/search'
 import { isRemote } from '../../../lib/connections/state'
-import { Hi, ChevronDownIcon } from '../../../lib/icons'
+import { Hi, ChevronDownIcon, MagnifyingGlassIcon } from '../../../lib/icons'
 import { pushSuccess } from '../../../lib/toast'
 import { colors } from '../../../theme'
 import { T } from '../../../ui/Text'
-import { Btn } from '../../../ui/kit'
+import { Btn, Input } from '../../../ui/kit'
 import { success } from '../../../ui/haptics'
-import { Field, Loading, Note, Picker, Pill, Row, Section } from '../ui'
+import { Field, Loading, Note, Picker, Row, Section } from '../ui'
 import { ConnectionIcon, errorText, splitCatalog } from './shared'
 
-const AUTH_BADGE: Record<string, string> = { oauth: 'OAuth', apikey: 'API key', open: 'No auth', advanced: 'Setup' }
+/** Said only of an app that needs something from the owner first. */
+const NEEDS: Record<string, string> = { apikey: 'Needs an API key', advanced: 'Needs setup' }
 
 /** "KEY=value" lines as the {key, value} list the bridge takes for env and headers. */
 function parsePairs(text = '') {
@@ -49,7 +52,7 @@ function CatalogRow({ app, open, busy, onOpen, onAdd }: { app: any; open: boolea
       icon={<ConnectionIcon id={app.id} name={app.name} size={26} />}
       description={<T size={12.5} muted numberOfLines={open ? undefined : 2} lineHeight={17}>{app.description}</T>}
       onPress={onOpen}
-      accessory={<><Pill label={AUTH_BADGE[app.auth] || 'Add'} /><Caret open={open} /></>}
+      accessory={<>{NEEDS[app.auth] ? <T size={12} muted>{NEEDS[app.auth]}</T> : null}<Caret open={open} /></>}
     >
       {open ? (
         <View style={{ gap: 10 }}>
@@ -72,8 +75,8 @@ function CatalogRow({ app, open, busy, onOpen, onAdd }: { app: any; open: boolea
 
 const EMPTY = { id: '', name: '', transport: 'http', url: '', command: '', args: '', pairs: '' }
 
-function CustomForm({ busy, onAdd }: { busy: boolean; onAdd: (custom: any) => void }) {
-  const [form, setForm] = useState(EMPTY)
+function CustomForm({ busy, seed, onAdd }: { busy: boolean; seed?: { id: string; name: string; url: string }; onAdd: (custom: any) => void }) {
+  const [form, setForm] = useState({ ...EMPTY, ...seed })
   const set = (k: keyof typeof EMPTY) => (v: string) => setForm((f) => ({ ...f, [k]: v }))
   const http = form.transport === 'http'
   const submit = () => onAdd({
@@ -89,11 +92,11 @@ function CustomForm({ busy, onAdd }: { busy: boolean; onAdd: (custom: any) => vo
   return (
     <Section
       id="custom"
-      title="Custom MCP server"
-      description="Any URL or local command. It joins the gateway like a catalog app."
+      title="Custom server"
+      description="Any URL or local command. Every agent can use it once it is connected."
       footer={<Btn kind="primary" title="Connect" disabled={!form.id.trim()} loading={busy} style={{ alignSelf: 'flex-start', marginTop: 4 }} onPress={submit} />}
     >
-      <Row title="ID" stacked description="Letters, numbers, dash, underscore. Used as the MCP server name.">
+      <Row title="ID" stacked description="Letters, numbers, dashes and underscores.">
         <Field value={form.id} onChangeText={set('id')} placeholder="my-server" accessibilityLabel="ID" />
       </Row>
       <Row title="Display name" stacked>
@@ -125,12 +128,14 @@ function CustomForm({ busy, onAdd }: { busy: boolean; onAdd: (custom: any) => vo
 }
 
 export default function AddConnection() {
-  const { custom } = useLocalSearchParams<{ custom?: string }>()
+  const { custom, q: seedQuery, app: first } = useLocalSearchParams<{ custom?: string; q?: string; app?: string }>()
   const insets = useSafeAreaInsets()
   const [available, setAvailable] = useState<any[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(first || null)
+  const [seed, setSeed] = useState(() => (seedQuery ? customFrom(seedQuery) : undefined))
+  const [customFirst, setCustomFirst] = useState(custom === '1')
   const [q, setQ] = useState('')
 
   useEffect(() => {
@@ -139,12 +144,12 @@ export default function AddConnection() {
       .catch((e) => { if (!(e instanceof AuthError)) setError(errorText(e)) })
   }, [])
 
-  async function add(key: string, body: any, name: string) {
+  async function add(key: string, body: any, name: string, signIn = false) {
     setBusy(key); setError('')
     try {
       await addMcpConnection(body)
       success()
-      pushSuccess(`Added ${name}. Sign in from its row if it asks.`)
+      pushSuccess(signIn ? `Added ${name}. Open it to sign in.` : `Added ${name}`)
       router.back()
     } catch (e) {
       if (!(e instanceof AuthError)) setError(errorText(e))
@@ -153,16 +158,17 @@ export default function AddConnection() {
   }
 
   const groups = useMemo(() => {
-    const needle = q.trim().toLowerCase()
     const out: Record<string, any[]> = {}
     for (const app of available || []) {
-      if (needle && !`${app.name} ${app.category} ${app.description}`.toLowerCase().includes(needle)) continue
+      if (!matches(q, appFields(app, app.name, true))) continue
       ;(out[app.category || 'Other'] ||= []).push(app)
     }
-    return Object.entries(out).sort(([a], [b]) => a.localeCompare(b))
-  }, [available, q])
+    // The app a search picked comes first, so the sheet opens on it.
+    const has = (apps: any[]) => (apps.some((a) => a.id === first) ? 0 : 1)
+    return Object.entries(out).sort(([a, x], [b, y]) => has(x) - has(y) || a.localeCompare(b))
+  }, [available, q, first])
 
-  const customForm = <CustomForm busy={busy === 'custom'} onAdd={(c) => void add('custom', { custom: c }, c.name || c.id)} />
+  const customForm = <CustomForm key={seed ? `${seed.id}${seed.url}` : 'blank'} seed={seed} busy={busy === 'custom'} onAdd={(c) => void add('custom', { custom: c }, c.name || c.id)} />
 
   return (
     <ScrollView
@@ -174,10 +180,15 @@ export default function AddConnection() {
     >
       <T size={20} weight={600} style={{ marginBottom: 14, paddingHorizontal: 4 }} accessibilityRole="header">Add a connection</T>
       {error ? <Note text={error} error style={{ marginBottom: 10 }} /> : null}
-      {custom === '1' ? customForm : null}
+      {customFirst ? customForm : null}
       {available === null ? <Loading error={error || undefined} /> : (
         <>
-          <Field value={q} onChangeText={setQ} placeholder={`Filter ${available.length} apps`} returnKeyType="search" accessibilityLabel="Filter the catalog" style={{ marginBottom: 18 }} />
+          {available.length ? (
+            <Input
+              icon={MagnifyingGlassIcon} value={q} onChangeText={setQ} placeholder="Search the catalog" accessibilityLabel="Search the catalog"
+              autoCapitalize="none" autoCorrect={false} returnKeyType="search" clearButtonMode="while-editing" style={{ marginBottom: 18 }}
+            />
+          ) : null}
           {groups.map(([cat, apps]) => (
             <Section key={cat} title={cat}>
               {apps.map((app) => (
@@ -187,15 +198,20 @@ export default function AddConnection() {
                   open={open === app.id}
                   busy={busy === app.id}
                   onOpen={() => setOpen(open === app.id ? null : app.id)}
-                  onAdd={(values) => void add(app.id, { id: app.id, values }, app.name)}
+                  onAdd={(values) => void add(app.id, { id: app.id, values }, app.name, app.auth === 'oauth')}
                 />
               ))}
             </Section>
           ))}
-          {!groups.length ? <T muted style={{ textAlign: 'center', paddingVertical: 18 }}>{available.length ? 'Nothing in the catalog matches. Add it as a custom server.' : 'Everything in the catalog is added.'}</T> : null}
+          {!groups.length ? (
+            <View style={{ alignItems: 'center', gap: 12, paddingTop: 10, paddingBottom: 26 }}>
+              <T muted={!available.length} style={{ textAlign: 'center' }}>{available.length ? `Nothing matches “${q.trim()}”.` : 'Everything in the catalog is added.'}</T>
+              {available.length ? <Btn title="Add it as a custom server" onPress={() => { setSeed(customFrom(q)); setCustomFirst(true); setQ('') }} /> : null}
+            </View>
+          ) : null}
         </>
       )}
-      {custom === '1' ? null : customForm}
+      {customFirst ? null : customForm}
     </ScrollView>
   )
 }

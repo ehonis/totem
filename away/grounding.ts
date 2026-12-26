@@ -7,7 +7,7 @@
  * days later and the table used to skip a day.
  */
 
-import { addDays, todayKey } from '../goals/periods.ts';
+import { addDays, todayKey } from '../dates/day-keys.ts';
 import { awayOn, clipLabel, describeSpan, relevantSpans, spanDays } from './days.ts';
 
 // A day key formatted as a calendar date. Noon UTC read back in UTC: no zone can move it.

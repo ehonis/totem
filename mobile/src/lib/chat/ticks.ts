@@ -6,16 +6,16 @@ import { typeTick } from '../../ui/haptics'
 
 const GAP_MS = 70
 
-export function useTextTicks(shown: string) {
+export function useTextTicks(shown: string, live: boolean) {
   const len = useRef(shown.length)
   const last = useRef(0)
   useEffect(() => {
     const grew = shown.length > len.current
     len.current = shown.length
-    if (!grew || AppState.currentState !== 'active') return
+    if (!live || !grew || AppState.currentState !== 'active') return
     const now = Date.now()
     if (now - last.current < GAP_MS) return
     last.current = now
     typeTick()
-  }, [shown])
+  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
 }

@@ -44,6 +44,8 @@ export interface ShortcutAction {
    * which wait out the grace period so a longer chord can supersede them.
    */
   chainable?: boolean
+  /** Its hotkey is taken only while a view has claimed the command, so the browser's own chord works everywhere else. */
+  onlyClaimed?: boolean
 }
 
 /** Commands a view can claim with `useCommand`. */
@@ -53,8 +55,8 @@ export const COMMANDS = {
   chatNew: 'chat.new',
   chatNewHome: 'chat.newHome',
   chatSearch: 'chat.search',
+  chatFind: 'chat.find',
   chatSettle: 'chat.settle',
-  journalRecord: 'journal.record',
   terminalToggle: 'terminal.toggle',
   cheatsheet: 'shortcuts.cheatsheet',
   ...QUICK_PANEL_COMMANDS,
@@ -68,8 +70,6 @@ export const ACTIONS: ShortcutAction[] = [
   { id: 'nav.todos', label: 'Tasks', group: 'Go to', nav: { tab: 'productivity', app: 'todos' }, chainable: true },
   { id: 'nav.calendar', label: 'Calendar', group: 'Go to', nav: { tab: 'productivity', app: 'calendar' }, chainable: true },
   { id: 'nav.habits', label: 'Habits', group: 'Go to', nav: { tab: 'productivity', app: 'habits' }, chainable: true },
-  { id: 'nav.goals', label: 'Goals', group: 'Go to', nav: { tab: 'productivity', app: 'goals' }, chainable: true },
-  { id: 'nav.journal', label: 'Journal', group: 'Go to', nav: { tab: 'productivity', app: 'journal' }, chainable: true },
   { id: 'nav.dev', label: 'Dev', group: 'Go to', nav: { tab: 'dev' }, chainable: true },
   { id: 'nav.inbox', label: 'Inbox', group: 'Go to', nav: { tab: 'inbox' }, chainable: true },
   { id: 'nav.logs', label: 'Settings · Activity', group: 'Go to', nav: { tab: 'settings', sub: 'logs' }, chainable: true },
@@ -87,8 +87,8 @@ export const ACTIONS: ShortcutAction[] = [
   { id: 'cmd.chatNew', label: 'New chat', group: 'Create', command: COMMANDS.chatNew },
   { id: 'cmd.chatNewHome', label: 'New chat in Home', group: 'Create', nav: { tab: 'chat' }, command: COMMANDS.chatNewHome },
   { id: 'cmd.chatSearch', label: 'Search chats', group: 'Utilities', command: COMMANDS.chatSearch },
+  { id: 'cmd.chatFind', label: 'Find in this chat', group: 'Utilities', command: COMMANDS.chatFind, onlyClaimed: true },
   { id: 'cmd.chatSettle', label: 'Settle or un-settle this chat', group: 'Utilities', command: COMMANDS.chatSettle },
-  { id: 'cmd.journalRecord', label: 'Record a journal entry', group: 'Create', command: COMMANDS.journalRecord },
   ...QUICK_PANEL_SHORTCUTS.map(({ actionId, label, command, chainable }) => ({
     id: actionId,
     label,
@@ -122,8 +122,6 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
   'nav.todos': 't',
   'nav.calendar': 'a',
   'nav.habits': 'h',
-  'nav.goals': 'g',
-  'nav.journal': 'j',
   'nav.dev': 'd',
   'nav.inbox': 'i',
   'nav.logs': 'l',
@@ -136,7 +134,6 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
   'nav.shortcuts': ',s',
   'cmd.todoNew': 'tt',
   'cmd.habitNew': 'hh',
-  'cmd.journalRecord': 'jj',
   'cmd.chatNew': 'cc',
   'cmd.chatSettle': 'cs',
   ...Object.fromEntries(QUICK_PANEL_SHORTCUTS.map(({ actionId, binding }) => [actionId, binding])),
@@ -146,11 +143,12 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
 
 /**
  * Default hotkeys, keyed by action. T3 Code's new-thread chord starts a blank
- * chat at Home from any page, and its ⌘K searches every chat.
+ * chat at Home from any page, its ⌘K searches every chat, and ⌘F finds in the open one.
  */
 export const DEFAULT_HOTKEYS: Record<string, string> = {
   'cmd.chatNewHome': 'mod+shift+o',
   'cmd.chatSearch': 'mod+k',
+  'cmd.chatFind': 'mod+f',
 }
 
 export interface ShortcutConfig {
@@ -401,6 +399,9 @@ onPageLoadSettled((startedAt) => {
   if (!entry || startedAt > entry.at + PAGE_LOAD_GRACE_MS) return
   entry.until = Math.max(entry.until, Math.min(Date.now() + PARK_MS, entry.at + PARK_CEILING_MS))
 })
+
+/** Whether a view on screen owns this command right now. */
+export const commandClaimed = (command: string) => !!handlers.get(command)?.size
 
 /** Fire a command at whichever view owns it, or park it briefly if none does. */
 export function runCommand(command: string) {

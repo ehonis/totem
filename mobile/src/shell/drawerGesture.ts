@@ -3,6 +3,9 @@
 // drawer. The drawer hands its pan over through `configureGestureHandler`.
 import type { PanGesture } from 'react-native-gesture-handler'
 
+/** The drawer opens on a swipe that starts this close to the left edge: a page's own sideways drag begins further in. */
+export const DRAWER_EDGE = 40
+
 let pan: PanGesture | undefined
 
 export function keepDrawerPan(gesture: PanGesture) {

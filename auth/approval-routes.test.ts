@@ -74,6 +74,10 @@ async function serve({ existingInstall = false } = {}) {
 
 // One request per route that, on the real bridge, ends in an owner-approved side effect.
 const CASES: [string, any][] = [
+  ['/api/finance/settings', {}],
+  ['/api/finance/link', {}],
+  ['/api/finance/finish', {}],
+  ['/api/finance/score', {}],
   ['/api/inbox/resolve', { id: 'P1', action: 'accept' }],
   ['/api/inbox/resolve', { id: 'P1', action: 'draft' }],
   ['/api/inbox/resolve', { id: 'P2', action: 'accept' }],
@@ -87,10 +91,10 @@ const CASES: [string, any][] = [
   ['/api/apple/chats/12/react', { message: 1, kind: 'love' }],
   ['/api/totems/proposal', { action: 'accept' }],
   ['/api/inbox/release', { id: 'P9' }],
+  ['/api/chat/secrets', { threadId: 't', partId: 'p' }],
   ['/api/chat/approvals', { threadId: 't', partId: 'p', decision: 'approve' }],
   ['/api/chat/browser/input', { threadId: 't', kind: 'mouse', type: 'down', x: 10, y: 10 }],
   ['/api/recs/r1/decision', { decision: 'accepted' }],
-  ['/api/recs/r1/outcome', { outcome: 'worked' }],
   ['/api/inbox/resolve', { id: 'P6', action: 'accept' }],
   ['/api/away', { start: '2026-12-20', end: '2026-12-27', label: 'Trip' }],
   ['PATCH /api/away/a1', { label: 'Trip home' }],
@@ -115,6 +119,10 @@ const CASES: [string, any][] = [
   ['/api/home/admin/backup', {}],
   ['/api/hosts/pairings', {}],
   ['DELETE /api/hosts/no-such-computer', {}],
+  ['/api/feed/cards/c1/memory', {}],
+  ['/api/feed/cards/c1/task', {}],
+  ['/api/feed/wrapped/suggestions/s1/apply', {}],
+  ['/api/feed/wrapped/suggestions/s1/decline', {}],
 ]
 
 test('every approval route is covered by these cases', () => {
@@ -180,6 +188,10 @@ test('armed: the cookie alone approves low-risk decisions only', async () => {
       results[[path, body.id, body.action].filter(Boolean).join(' ')] = r.status === 200 ? 'ok' : (await r.json() as any).error.code
     }
     assert.deepEqual(results, {
+      '/api/finance/settings': 'ok',
+      '/api/finance/link': 'ok',
+      '/api/finance/finish': 'ok',
+      '/api/finance/score': 'ok',
       '/api/inbox/resolve P1 accept': 'APPROVAL_CODE_REQUIRED',
       '/api/inbox/resolve P1 draft': 'APPROVAL_CODE_REQUIRED',
       '/api/inbox/resolve P2 accept': 'APPROVAL_CODE_REQUIRED',
@@ -193,6 +205,7 @@ test('armed: the cookie alone approves low-risk decisions only', async () => {
       '/api/apple/chats/12/react': 'APPROVAL_CODE_REQUIRED',
       '/api/totems/proposal accept': 'ok',
       '/api/inbox/release P9': 'ok',
+      '/api/chat/secrets': 'ok',
       '/api/chat/approvals': 'ok',
       '/api/chat/browser/input': 'ok',
       '/api/cliproxy/accounts/delete': 'ok',
@@ -200,7 +213,6 @@ test('armed: the cookie alone approves low-risk decisions only', async () => {
       '/api/cliproxy/grants/claim': 'APPROVAL_CODE_REQUIRED',
       '/api/cliproxy/login': 'ok',
       '/api/recs/r1/decision': 'ok',
-      '/api/recs/r1/outcome': 'ok',
       // An agent's away proposal is high risk: an away day holds back nudges.
       '/api/inbox/resolve P6 accept': 'APPROVAL_CODE_REQUIRED',
       '/api/away': 'ok',
@@ -222,6 +234,10 @@ test('armed: the cookie alone approves low-risk decisions only', async () => {
       '/api/home/admin/entities/light.desk_lamp': 'ok',
       '/api/home/admin/voice/01pipeline': 'ok',
       '/api/home/admin/backup': 'ok',
+      '/api/feed/cards/c1/memory': 'ok',
+      '/api/feed/cards/c1/task': 'ok',
+      '/api/feed/wrapped/suggestions/s1/apply': 'ok',
+      '/api/feed/wrapped/suggestions/s1/decline': 'ok',
     })
   } finally {
     await s.close()
@@ -259,17 +275,18 @@ test('every spelling of a gated path is the gated route; other paths are not', (
   assert.equal(approvalRouteFor('GET', '/api/apple/send'), null)
   assert.equal(approvalRouteFor('POST', '/api/apple/sendx'), null)
   assert.equal(approvalRouteFor('POST', '/api/recs//r1/decision/')?.path, '/api/recs/:id/decision')
-  assert.equal(approvalRouteFor('POST', '/api/recs/r1/outcome')?.path, '/api/recs/:id/decision')
+  // The rest of the recs routes are gone (http/retired.ts answers 410), so none is gated.
+  assert.equal(approvalRouteFor('POST', '/api/recs/r1/outcome'), null)
   assert.equal(approvalRouteFor('POST', '/api/recs'), null)
   assert.equal(normalizeApiPath('/'), '/')
 })
 
 test('inbox risk: what leaves his own data or runs code is high; unknown kinds are high', () => {
-  for (const kind of ['email', 'imessage', 'prompt', 'command', 'github', 'agent', 'sheet', 'something-new']) {
+  for (const kind of ['email', 'imessage', 'prompt', 'command', 'github', 'agent', 'sheet', 'goal', 'something-new']) {
     assert.equal(inboxApprovalRisk({ kind, meta: {} }, 'accept'), 'high', kind)
   }
   // A LinkedIn card's accept sends nothing: it records that the owner did it himself.
-  for (const kind of ['todo', 'calendar', 'goal', 'linkedin']) assert.equal(inboxApprovalRisk({ kind, meta: {} }, 'accept'), 'low', kind)
+  for (const kind of ['todo', 'calendar', 'linkedin']) assert.equal(inboxApprovalRisk({ kind, meta: {} }, 'accept'), 'low', kind)
   assert.equal(inboxApprovalRisk({ kind: 'todo', meta: { sync: 'github' } }, 'accept'), 'high')
   assert.equal(inboxApprovalRisk({ kind: 'todo', meta: { sync: 'local' } }, 'accept'), 'low')
   assert.equal(inboxApprovalRisk({ kind: 'email', meta: {} }, 'draft'), 'high')
@@ -293,14 +310,14 @@ test('bridge: inbox resolve gates each proposal, and every route in the table ex
   assert.match(bridge.slice(start, start + 900), /authorize: \(item\) => \(req\.approvedBy === 'code' \|\| inboxApprovalRisk\(item, action\) === 'low'\s*\? req\.approvedBy\s*: approveRequest\(req, 'high'\)\)/)
   const resolve = bridge.slice(bridge.indexOf('async function doResolveInboxItem('), bridge.indexOf('function redactArg('))
   assert.ok(resolve.indexOf('await authorize(item)') < resolve.indexOf('actionInboxItem(item'), 'the gate runs before the side effect')
-  const recs = readFileSync(join(import.meta.dirname, '..', 'recs', 'http.ts'), 'utf8')
+  const retired = readFileSync(join(import.meta.dirname, '..', 'http', 'retired.ts'), 'utf8')
   const away = readFileSync(join(import.meta.dirname, '..', 'away', 'http.ts'), 'utf8')
   for (const route of APPROVAL_ROUTES) {
     if (route.path.startsWith('/api/away')) {
       assert.match(away, route.pattern ? new RegExp(`req\\.method === '${route.method}'`) : /path === '\/api\/away'/, `${route.method} ${route.path}`)
       continue
     }
-    if (route.pattern) { assert.match(recs, /\(decision\|outcome\)\$\/\.exec\(path\)/, route.path); continue }
+    if (route.pattern) { assert.match(retired, /\/decision\$\/\.exec\(path\)/, route.path); continue }
     if (route.path.startsWith('/api/home/admin/')) {
       // home/admin-http.ts answers it, and refuses any write this table does not gate.
       const admin = readFileSync(join(import.meta.dirname, '..', 'home', 'admin-http.ts'), 'utf8')

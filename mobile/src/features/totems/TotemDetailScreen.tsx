@@ -8,17 +8,18 @@ import { api, deleteJob, runJobNow, updateJob, getSkills, updateSkill, resetSkil
 import { IconLoader2, IconMessage, IconRefresh, IconTrash } from '../../lib/chat/icons'
 import { pushError, pushToast } from '../../lib/toast'
 import { FAB_CLEARANCE } from '../../shell/Screen'
-import { colors, fonts, textAlpha } from '../../theme'
+import { alpha, colors, fonts, textAlpha } from '../../theme'
 import { T } from '../../ui/Text'
-import { Btn, Segmented, Spinner, Toggle } from '../../ui/kit'
+import { Btn, Press, Segmented, Spinner, Toggle } from '../../ui/kit'
 import { confirm } from '../../ui/menu'
 import { success } from '../../ui/haptics'
 import { Select } from '../settings/ui'
 import {
   NOTIFY_CHOICES, RunHistory, TotemIcon, relativeTime,
-  dropJob, kindOf, loadJobs, openTotemChat, replaceJob, setEnabled, statusLine, useJobs, type Rec, type Watch,
+  dropJob, kindOf, loadJobs, needsLook, openTotemChat, replaceJob, setEnabled, statusLine, useJobs, type Rec, type Watch,
   asWatch,
 } from './shared'
+import { lastRunTrouble, runToast } from '../../lib/totems/outcome'
 import { ModelSection, WhenItRuns, watchReady } from './when'
 import { LandFlash, useLandOn } from '../../ui/landing'
 
@@ -279,13 +280,12 @@ export default function TotemDetailScreen() {
       const r: any = await runJobNow(job.id)
       const fresh = (r.jobs || []).find((j: any) => j.id === job.id)
       if (fresh) replaceJob(fresh)
-      const status = r.run?.status
-      pushToast(
-        status === 'error' ? `${job.name} failed: ${r.run?.error || 'no error text'}` : status === 'skipped' ? `${job.name} checked: nothing new` : `${job.name} ran. Its report is in its chat.`,
-        status === 'error' ? 'error' : 'info',
-      )
+      const said = runToast(job.name, r.run)
+      pushToast(said.text, said.kind)
     } catch (e: any) { pushError(e.message) } finally { setRunning(false) }
   }
+
+  const trouble = lastRunTrouble(job?.lastRun)
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -299,10 +299,11 @@ export default function TotemDetailScreen() {
           automaticallyAdjustKeyboardInsets
         >
           <View style={st.head}>
-            <TotemIcon name={job.iconName} large />
+            <TotemIcon name={job.iconName} large bad={needsLook(job)} />
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <T size={24} weight={600} lineHeight={30}>{job.name}</T>
-              <T size={13} muted lineHeight={18}>{kindOf(job)} · {job.scheduleLabel} · {statusLine(job)}</T>
+              <T size={13} muted lineHeight={18}>{kindOf(job)} · {job.scheduleLabel}</T>
+              <T size={13} lineHeight={18} color={needsLook(job) ? colors.red : colors.muted}>{statusLine(job)}</T>
             </View>
             <Toggle value={!!job.enabled} onChange={(v) => { void setEnabled(job, v) }} />
           </View>
@@ -310,6 +311,15 @@ export default function TotemDetailScreen() {
             <Btn kind="primary" icon={IconMessage} title="Chat with it" onPress={() => { void openTotemChat(job) }} />
             <Btn title={running ? 'Running…' : 'Run now'} disabled={running || job.lastRun?.status === 'running'} onPress={run} />
           </View>
+          {trouble && !running ? (
+            <Press style={st.trouble} onPress={() => setTab('runs')} accessibilityRole="button">
+              <T size={13} lineHeight={19} numberOfLines={5} color={textAlpha(86)}>
+                <T size={13} weight={600} color={colors.red}>{trouble}{job.lastRun?.ts ? ` ${relativeTime(job.lastRun.ts)}` : ''}. </T>
+                {job.lastRun?.status === 'error' ? job.lastRun.error || 'No error text was recorded.' : job.lastRun?.preview}
+              </T>
+              {tab !== 'runs' ? <T size={13} weight={600} lineHeight={19} style={{ marginTop: 6 }}>See its runs</T> : null}
+            </Press>
+          ) : null}
           <Segmented
             style={{ marginTop: 14, marginBottom: 14 }}
             value={tab}
@@ -327,6 +337,7 @@ export default function TotemDetailScreen() {
 
 const st = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  trouble: { marginTop: 12, paddingVertical: 11, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: alpha(colors.red, 0.34), backgroundColor: alpha(colors.red, 0.08) },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   preview: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg, fontFamily: fonts.mono },
   input: {

@@ -7,7 +7,7 @@ import type { ChatMessage, ChatThread, Question, QuestionsPart } from './types'
 /** The tool's name; its card is replaced by the questions themselves. */
 export const ASK_TOOL = 'ask_questions'
 
-export const isAskTool = (tool?: string) => tool === ASK_TOOL || !!tool?.endsWith(`__${ASK_TOOL}`)
+export const isAskTool = (tool?: string) => tool === ASK_TOOL || !!tool?.endsWith(`__${ASK_TOOL}`) || /(?:^|__)request_secret$/.test(tool || '')
 
 /** The oldest questions still waiting in a chat, and the reply they belong to. */
 export function pendingQuestions(t: Pick<ChatThread, 'messages'> | null | undefined): { message: ChatMessage; part: QuestionsPart } | null {

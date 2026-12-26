@@ -39,15 +39,14 @@ function recordedWindow(provider: PoolProvider, sample: ProxyHistorySample, limi
 }
 
 /**
- * Whether a Claude plan has no 5-hour limit: its latest usage-API sample lists the
- * weekly window and no 5-hour one. Only `active` samples decide it, because a
- * request's headers say nothing when a window is missing.
+ * True when the latest Claude or Codex usage check reports only a weekly
+ * limit. Request headers can omit a window even when it still applies.
  */
 export function lacksFiveHourWindow(provider: PoolProvider, samples: ProxyHistorySample[]): boolean {
-  if (provider !== 'claude') return false
+  if (provider !== 'claude' && provider !== 'codex') return false
   let latest: ProxyHistorySample | null = null
   for (const sample of samples) if (sample.source === 'active' && (!latest || sample.t > latest.t)) latest = sample
-  return !!latest && !!latest.windows.seven_day && !latest.windows.five_hour
+  return !!latest && !!recordedWindow(provider, latest, 'weekly') && !recordedWindow(provider, latest, 'five-hour')
 }
 
 /**

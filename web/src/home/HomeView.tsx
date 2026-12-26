@@ -172,8 +172,9 @@ function Room({ snapshot, change, disabled, reconnecting, version, onAlarms, onE
               {[lights ? (lit ? `${lit} of ${lights} light${lights === 1 ? '' : 's'} on` : 'Lights off') : null, ...climate].filter(Boolean).join(' · ') || 'Nothing here yet'}
             </span>
           </div>
-          <span className={`hm-conn${disabled ? ' bad' : reconnecting ? ' wait' : ''}`} title={version ? `Home Assistant ${version}` : undefined} role="status">
-            <span className="pk-dot" aria-hidden />{disabled ? 'Offline' : reconnecting ? 'Reconnecting' : 'Live'}
+          {/* Said only when something is wrong; working is what the page looks like. */}
+          <span className="hm-conn-slot" role="status">
+            {(disabled || reconnecting) && <span className={`hm-conn ${disabled ? 'bad' : 'wait'}`}><span className="pk-dot" aria-hidden />{disabled ? 'Offline' : 'Reconnecting'}</span>}
           </span>
           <button type="button" className="pk-icon-btn pk-compact pk-ghost" onClick={onAdmin} aria-label="Admin: pairing, integrations, areas, voice, backups" title="Admin"><Hi icon={WrenchScrewdriverIcon} size={18} /></button>
         </div>
@@ -189,7 +190,7 @@ function Room({ snapshot, change, disabled, reconnecting, version, onAlarms, onE
           980px the grid places them in two columns (home.css), without changing that order. */}
       <div className="hm-grid">
         <NextAlarm alarm={snapshot.nextAlarm} onOpen={() => onAlarms()} />
-        <NowPlaying media={view.media} change={change} disabled={disabled} />
+        <NowPlaying speakers={view.speakers} offline={view.offline} change={change} disabled={disabled} />
         <div className="hm-room-cards">
           {empty ? (
             <div className="pk-card pk-empty hm-room-empty">

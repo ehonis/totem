@@ -5,23 +5,12 @@
 // Granularity is chosen so a hit points somewhere useful: a note is split at its
 // headings (with the line it starts on), a chat into its messages, a task carries
 // its notes, a list carries its items.
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { relative } from 'node:path'
 import { plainRefs } from '../chat/refs.ts'
+import { walkNotes } from './notes.ts'
 
-export const KINDS = ['note', 'journal', 'chat', 'task', 'goal', 'list', 'project', 'totem']
-
-async function walkMarkdown(dir, out = []) {
-  let entries
-  try { entries = await readdir(dir, { withFileTypes: true }) } catch { return out }
-  for (const ent of entries) {
-    if (ent.name.startsWith('.') || ent.name === 'node_modules') continue
-    const full = join(dir, ent.name)
-    if (ent.isDirectory()) await walkMarkdown(full, out)
-    else if (/\.md$/i.test(ent.name)) out.push(full)
-  }
-  return out
-}
+export const KINDS = ['note', 'chat', 'task', 'list', 'project', 'totem']
 
 /**
  * Markdown cut at its headings. A section is the heading line and everything to
@@ -61,7 +50,7 @@ export function noteSource({ root, include = () => true }: { root: string; inclu
     kind: 'note',
     async load() {
       const docs = []
-      for (const full of await walkMarkdown(root)) {
+      for (const full of await walkNotes(root)) {
         const rel = relative(root, full).split('\\').join('/')
         if (!include(rel)) continue
         const [text, info] = await Promise.all([readFile(full, 'utf8'), stat(full)])
@@ -78,24 +67,6 @@ export function noteSource({ root, include = () => true }: { root: string; inclu
         }
       }
       return docs
-    },
-  }
-}
-
-/** Voice journal entries: the transcript, under the entry's title. */
-export function journalSource({ store }) {
-  return {
-    kind: 'journal',
-    async load() {
-      return (await store.list())
-        .filter((e) => e?.id && (e.transcript || e.title))
-        .map((e) => ({
-          id: e.id,
-          title: e.title || `Journal ${e.date || ''}`.trim(),
-          body: typeof e.transcript === 'string' ? e.transcript : e.transcript?.text || '',
-          date: e.date || isoDay(e.recordedAt) || isoDay(e.createdAt),
-          target: { tab: 'productivity', app: 'journal', id: e.id },
-        }))
     },
   }
 }
@@ -155,34 +126,6 @@ export function taskSource({ db }) {
           target: { tab: 'productivity', app: 'todos', id: t.id },
         }
       })
-    },
-  }
-}
-
-/** Goals and their steps. */
-export function goalSource({ db }) {
-  return {
-    kind: 'goal',
-    async load() {
-      // A step keeps no period of its own; it is in its goal's.
-      return db.prepare(`SELECT g.id, g.parent_id, g.title, g.notes, g.completed_at, g.abandoned_at,
-          COALESCE(g.period_type, p.period_type) AS period_type,
-          COALESCE(g.period_start, p.period_start) AS period_start,
-          COALESCE(g.period_end, p.period_end) AS period_end
-        FROM goals g LEFT JOIN goals p ON p.id = g.parent_id WHERE g.deleted_at IS NULL`).all().map((g) => ({
-        id: g.id,
-        title: g.title || 'Goal',
-        body: [[g.period_type, g.period_start, g.completed_at ? 'achieved' : g.abandoned_at ? 'abandoned' : ''].filter(Boolean).join(' · '), g.notes].filter(Boolean).join('\n\n'),
-        date: isoDay(g.period_start),
-        // The period lets Goals step to the window the goal is in; a step lands on its goal's card.
-        target: {
-          tab: 'productivity', app: 'goals', id: g.id,
-          ...(g.parent_id ? { parent: g.parent_id } : {}),
-          ...(g.period_type ? { period: g.period_type } : {}),
-          ...(isoDay(g.period_start) ? { start: isoDay(g.period_start) } : {}),
-          ...(isoDay(g.period_end) ? { end: isoDay(g.period_end) } : {}),
-        },
-      }))
     },
   }
 }

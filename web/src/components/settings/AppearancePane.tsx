@@ -1,5 +1,5 @@
 import React from 'react'
-import { DEFAULTS, setSetting, useSettings } from '../../settings'
+import { CHAT_BACKGROUNDS_LABEL, DEFAULTS, setSetting, useSettings } from '../../settings'
 import { BACKGROUNDS, findBackground } from '../../backgrounds'
 import { SettingsPage, SettingsRow, SettingsSection, Switch } from './ui'
 
@@ -37,10 +37,10 @@ export default function AppearancePane() {
         />
         <SettingsRow
           id="chat-glow"
-          title="Colour glow in chats"
-          description="Each chat’s slowly moving colour. It keeps the graphics card busy while a chat is open; off gives a plain background."
+          title={CHAT_BACKGROUNDS_LABEL}
+          description="Show a moving landscape behind each chat on this device."
           onReset={s.chatGlow !== DEFAULTS.chatGlow ? () => setSetting('chatGlow', DEFAULTS.chatGlow) : undefined}
-          control={<Switch label="Colour glow in chats" checked={s.chatGlow} onChange={(v) => setSetting('chatGlow', v)} />}
+          control={<Switch label={CHAT_BACKGROUNDS_LABEL} checked={s.chatGlow} onChange={(v) => setSetting('chatGlow', v)} />}
         />
       </SettingsSection>
 

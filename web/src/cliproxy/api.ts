@@ -80,7 +80,7 @@ export const consumeCredit = (name: string) => post<{ result: string; retryable?
 /** Fired by Settings → Providers › CLIProxy after a save. */
 export const INTEGRATIONS_SAVED = 'totem:integrations-saved'
 
-/** Whether the rail shows the tab: one cheap call once signed in, and after each Integrations save. */
+/** Whether Analytics shows CLIProxy: one cheap call once signed in, and after each Integrations save. */
 export function useCliproxyStatus(unlocked: boolean, onAuthError: () => void) {
   const [configured, setConfigured] = useState(false)
   const refresh = useCallback(() => getProxyStatus()

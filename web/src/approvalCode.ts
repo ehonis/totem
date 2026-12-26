@@ -13,8 +13,8 @@ export const APPROVAL_CODE_HEADER = 'x-totem-approval-code'
 // The routes in auth/approval-routes.ts. Only these carry the code. Chat sends,
 // steers and queue changes carry it too: the bridge asks for it when the chat runs
 // on another computer (docs/agent-hosts.md), and ignores it otherwise.
-const APPROVAL_PATHS = new Set(['/api/inbox/resolve', '/api/approvals/approve', '/api/apple/send', '/api/apple/send-file', '/api/totems/proposal', '/api/inbox/release', '/api/chat/approvals', '/api/chat/browser/input', '/api/home/alarms/test-backup', '/api/hosts/pairings', '/api/chat', '/api/chat/steer', '/api/chat/queue', '/api/chat/questions'])
-const APPROVAL_PATTERN = /^\/api\/(apple\/chats\/\d+\/react|recs\/[^/]+\/(decision|outcome)|away(\/[^/]+)?|cliproxy\/(accounts\/[a-z]+|login(\/[a-z]+)?|grants\/claim|credits\/consume)|home\/admin\/.+|hosts\/[a-z0-9-]+)$/
+const APPROVAL_PATHS = new Set(['/api/inbox/resolve', '/api/approvals/approve', '/api/apple/send', '/api/apple/send-file', '/api/totems/proposal', '/api/inbox/release', '/api/chat/approvals', '/api/chat/secrets', '/api/chat/browser/input', '/api/home/alarms/test-backup', '/api/hosts/pairings', '/api/chat', '/api/chat/steer', '/api/chat/queue', '/api/chat/questions'])
+const APPROVAL_PATTERN = /^\/api\/(apple\/chats\/\d+\/react|away(\/[^/]+)?|finance\/(settings|link|finish|score)|cliproxy\/(accounts\/[a-z]+|login(\/[a-z]+)?|grants\/claim|credits\/consume)|home\/admin\/.+|hosts\/[a-z0-9-]+|feed\/cards\/[^/]+\/(memory|task)|feed\/wrapped\/suggestions\/[^/]+\/(apply|decline))$/
 
 const HOME_FLOW_READ = /^\/api\/home\/admin\/flows\/[^/]+$/
 
@@ -76,19 +76,19 @@ export const APPROVAL_REFUSALS = new Set([
 export function approvalBanner(status: ApprovalCodeStatus | null, hasCode: boolean): { tone: 'warn' | 'info'; text: string } | null {
   if (!status) return null
   if (status.state === 'unset') {
-    return { tone: 'warn', text: 'Set an approval code to send emails and messages, run commands and open prompts from here. Until then, those wait.' }
+    return { tone: 'warn', text: 'Set an approval code to send emails and messages, run commands, open prompts and approve skill edits from here. Until then, those wait.' }
   }
   if (status.state === 'missing') {
-    return { tone: 'warn', text: 'This Totem’s approval code file is missing, so sends, commands and prompts are refused. Set a new code.' }
+    return { tone: 'warn', text: 'This Totem’s approval code file is missing, so sends, commands, prompts and skill edits are refused. Set a new code.' }
   }
   if (status.state === 'tampered') {
-    return { tone: 'warn', text: 'This Totem’s approval code changed outside Totem, so sends, commands and prompts are refused. Set a new code.' }
+    return { tone: 'warn', text: 'This Totem’s approval code changed outside Totem, so sends, commands, prompts and skill edits are refused. Set a new code.' }
   }
   if (status.state === 'legacy') {
     return { tone: 'warn', text: 'Approvals here rely on your sign-in alone, which an agent reading the server’s files could forge. Set an approval code.' }
   }
   if (!hasCode) {
-    return { tone: 'warn', text: 'This device has no approval code. Enter it to send, run or open proposals from here.' }
+    return { tone: 'warn', text: 'This device has no approval code. Enter it to send, run commands, open prompts or approve skill edits from here.' }
   }
   return null
 }

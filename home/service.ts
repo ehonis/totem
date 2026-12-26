@@ -17,6 +17,7 @@
 import { HomeError } from './client.ts'
 import { ALARM_ID_PREFIX, AUTOMATION_ID, checkAutomationConfig, checkServiceCall } from './allowlist.ts'
 import { BROWN_NOISE_NAME } from './alarms/spec.ts'
+import { playingLoop } from './brown-noise.ts'
 
 // Domains whose rules read HA's registry and states (entityRule).
 const REGISTRY_CHECKED = new Set(['automation', 'input_text', 'button'])
@@ -530,6 +531,15 @@ export function createHomeService({
     return s && shown(s) ? entityView(s) : null
   }
 
+  // A voice confirmation must not use a stale playing state from the socket cache.
+  // Read only a visible player. Keep the same attribute filtering as getState.
+  async function readPlayer(id: string) {
+    if (!/^media_player\.[a-z0-9_]{1,200}$/.test(id) || !await getState(id)) return null
+    const state = await client.rest('GET', '/api/states/' + id, { timeoutMs: 750 })
+    if (state?.entity_id !== id || !shown(state)) return null
+    return { ...entityView(state), loop: playingLoop(state.attributes || {}) }
+  }
+
   /**
    * One weather entity's forecast: the single read-only service call Totem makes
    * outside the allowlist, `weather.get_forecasts` with its response, fixed here.
@@ -778,8 +788,17 @@ export function createHomeService({
   }
 
   /** The satellite and speaker an alarm rings on (entity ids or null), for the alarm engine. */
-  async function alarmTargets() {
+  async function alarmTargets(satelliteId = null) {
     await ready()
+    if (satelliteId) {
+      const sat = states.get(satelliteId)
+      if (!satelliteId.startsWith('assist_satellite.') || !sat || !shown(sat)) return null
+      const device = registry.get(satelliteId)?.device_id
+      const speaker = device && ofDomain('media_player').find((s) => registry.get(s.entity_id)?.device_id === device)
+      const available = (entity) => entity && !['unavailable', 'unknown'].includes(entity.state)
+      if (!available(speaker) && !available(sat)) return null
+      return { satellite: satelliteId, speaker: speaker?.entity_id || '' }
+    }
     return { satellite: satelliteState()?.entity_id || null, speaker: speakerState()?.entity_id || null }
   }
 
@@ -792,7 +811,7 @@ export function createHomeService({
     start, stop, restart, ready, onEvent, status, alarmTargets,
     // Another Home module's event on the same stream (the alarm engine's `alarm` events).
     publish: (event) => emit(event),
-    snapshot: getSnapshot, getState, forecast, musicSearch, askQuestion, satelliteParts, listEntities, callService, checkCall,
+    snapshot: getSnapshot, getState, readPlayer, forecast, musicSearch, askQuestion, satelliteParts, listEntities, callService, checkCall,
     listAutomations, getAutomation, upsertAutomation, deleteAutomation, runAutomation,
   }
 }

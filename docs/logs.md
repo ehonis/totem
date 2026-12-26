@@ -28,7 +28,7 @@ The model can ask. Only the owner can answer.
 | Command screening + runner | `bridge.ts`, "Terminal command proposals" |
 | Captured output | `data/outputs/<id>.json` |
 | Tests | `logs/approvals.test.ts`, `logs/runs.test.ts` — `npm test` |
-| UI | `web/src/components/LogsView.tsx`, the **Logs** tab |
+| UI | `web/src/components/LogsView.tsx`, Settings → **Activity** |
 
 ---
 
@@ -244,7 +244,7 @@ because they answer different questions:
 | Question | how much is Totem used, by channel | what happened, and did it work |
 | Written for | agent turns | every mutation |
 | Keeps | channel, duration, 80-char preview | actor, target, status, why, detail, error |
-| Feeds | the Usage graphs | the Logs tab |
+| Feeds | the Usage graphs | Settings → Activity |
 
 They line up through `channel`, which uses the same vocabulary in both, so a
 spike in a Usage graph can be expanded into the individual actions behind it.
@@ -286,13 +286,31 @@ story, including the attempts that were refused:
 Blocked attempts are logged as `denied`, not dropped. A model repeatedly trying
 to act without approval is exactly the thing worth being able to see.
 
+### What stays out, and what folds
+
+- **Housekeeping that changed nothing writes no line.** The archive sweep and the bin purge run
+  every few minutes; `mutate` in `todos/service.ts` takes `changed`, and a run that archived or
+  purged nothing commits without a line. One that did something is logged once, as before. The
+  rows older versions wrote stay in the file: nothing rewrites the log.
+- **Repeats fold on the page, not in the file.** Settings → Activity on the web and the app
+  gathers a run of entries with the same action, actor and words into one row with its count and
+  time span, which opens to every entry (`web/src/components/settings/activityLog.ts`, byte for
+  byte in the app). Only what is known to be quiet folds: the names in `QUIET_ACTIONS` (the
+  archive sweep, the T3 Code snooze sync, a reorder, the Strava sync), and a call to a connected
+  server whose tool only reads (`onlyReads`: its name starts with a read verb and holds no write
+  word). A failure, a refusal and every other action has a row of its own, so a new action stands
+  alone until it is added to that list; add only one the owner would never look for.
+- **Pages go by id.** `before=<id>` starts after that entry, so a log that grows while it is read
+  repeats nothing, and `total` still counts every match. The page keeps reading until it has
+  enough rows to fill the screen, since a page of 200 entries can fold into one row; a refresh reads one
+  page and joins it to what is already shown.
+
 ### Two implementation notes
 
-- **Mutations are logged in the MCP dispatcher**, not in eleven handlers
-  (`MCP_MUTATION_ACTIONS`). Adding a twelfth write tool cannot forget the audit
-  trail. The tools that write their own richer entry — the stagers,
-  `totem_resolve_inbox`, the command runner — are absent from that map on
-  purpose, because a second line would be noise.
+- **Mutations are logged in the MCP dispatcher**, not in each handler: a tool whose
+  registry entry names an `audit` verb (`mcp/registry/`) gets one line per call. The tools
+  that write their own richer entry — tasks, the stagers, `totem_resolve_inbox`, the
+  command runner — name none on purpose, because a second line would be noise.
 - **Credentials are redacted before the line hits disk** (`redactText`). The log
   is meant to be read, including by a cloud model through `totem_read_logs`, so
   a token that lands here is a token that leaves the box.
@@ -310,7 +328,7 @@ file trims to the newest 8000 entries past ~8MB.
 | `GET /api/runs` | Live + recently finished runs, running first |
 | `GET /api/runs/:id?since=` | One run plus only the chunks after `since` |
 | `POST /api/runs/:id/stop` | SIGTERM then SIGKILL. `409` when there is nothing to stop |
-| `GET /api/logs` | Newest first. `action` (prefix), `actor`, `status`, `since`, `correlationId`, `limit` |
+| `GET /api/logs` | Newest first. `action` (prefix; several with commas), `actor`, `status`, `since`, `correlationId`, `limit`, `before` (an entry's id, for the next page). `owner` is the actor id that means the owner |
 | `GET /api/logs/summary` | Counts by status/action/actor over `?hours=` (default 24) |
 | `GET /api/outputs` | Recent command outputs, newest first |
 | `GET /api/outputs/:id` | One output in full: stdout, stderr, exit code, cwd |
@@ -343,8 +361,7 @@ opens, and logged with the `system` actor.
 | `totem_read_logs` | The audit trail, filterable |
 | `totem_get_output` | Works **during** a run (partial transcript, agent tool calls and prose) and after (full stdout/stderr/exit code). `since:<lastSeq>` for incremental polling. No id lists what is running now |
 
-`tellOwner` is the sentence a client should pass on to the owner. Responses also carry it as
-`tellEthan`, a deprecated alias with the same value, for clients written before the rename.
+`tellOwner` is the sentence a client should pass on to the owner.
 
 ## Gotchas
 

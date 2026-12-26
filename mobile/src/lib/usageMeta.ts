@@ -6,6 +6,8 @@ import {
   ChatBubbleLeftRightIcon,
   DevicePhoneMobileIcon,
   SunIcon,
+  BellAlertIcon,
+  MicrophoneIcon,
   DocumentTextIcon,
   ServerStackIcon,
 } from './icons'
@@ -34,12 +36,14 @@ export function relTime(ms: number | null | undefined): string | null {
 }
 
 // Where Totem actually got used - the real surface behind each channel id.
-export const CHANNEL_ORDER = ['web', 'http', 'mcp', 'morning', 'journal']
+export const CHANNEL_ORDER = ['web', 'http', 'mcp', 'morning', 'digest', 'plaud-meetings', 'journal']
 export const CHANNEL_META: Record<string, any> = {
   web: { label: 'Web app', icon: ChatBubbleLeftRightIcon, color: '#2563eb' },
   http: { label: 'iOS Shortcut', icon: DevicePhoneMobileIcon, color: '#16a34a' },
   mcp: { label: 'External client (MCP)', icon: ServerStackIcon, color: '#14b8a6' },
   morning: { label: 'Morning briefing', icon: SunIcon, color: '#f59e0b' },
+  digest: { label: 'Scheduled digest', icon: BellAlertIcon, color: '#38bdf8' },
+  'plaud-meetings': { label: 'Meeting ingest', icon: MicrophoneIcon, color: '#f43f5e' },
   journal: { label: 'Journal ingest', icon: DocumentTextIcon, color: '#a855f7' },
 }
 
@@ -49,6 +53,7 @@ export const PROVIDER_ORDER = ['cursor', 'codex', 'claude', 'antigravity', 'open
 export const PROVIDER_META: Record<string, any> = {
   cursor: { label: 'Grok Build', color: '#5b8cff' },
   codex: { label: 'Codex', color: '#f3f4f6' },
-  claude: { label: 'Claude Code', color: '#d97757' },
+  claude: { label: 'Claude', color: '#d97757' },
+  antigravity: { label: 'Antigravity', color: '#22d3ee' },
   opencode: { label: 'OpenCode', color: '#f0506e' },
 }

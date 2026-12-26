@@ -5,7 +5,7 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { MenuView } from '@react-native-menu/menu'
 import {
-  BookOpenIcon, MicrophoneIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, FlagIcon,
+  BookOpenIcon, ChatBubbleLeftRightIcon, CheckCircleIcon,
   ClipboardIcon, FolderIcon, PlusIcon, Hi, type IconType,
 } from '../../lib/icons'
 import { AuthError, searchResultAsContext, type SearchHit } from '../../lib/api'
@@ -32,13 +32,13 @@ export function TotemsGlyph({ size = 20, color = colors.text }: { size?: number;
 export const KINDS: { id: string; label: string; icon: IconType }[] = [
   { id: 'note', label: 'Memory', icon: BookOpenIcon },
   { id: 'chat', label: 'Chats', icon: ChatBubbleLeftRightIcon },
-  { id: 'journal', label: 'Journal', icon: MicrophoneIcon },
   { id: 'task', label: 'Tasks', icon: CheckCircleIcon },
-  { id: 'goal', label: 'Goals', icon: FlagIcon },
   { id: 'list', label: 'Lists', icon: ClipboardIcon },
   { id: 'project', label: 'Projects', icon: FolderIcon },
   { id: 'totem', label: 'Totems', icon: TotemsGlyph },
 ]
+/** The bridge still finds kinds the app has nowhere to open; it is asked only for these. */
+export const KIND_IDS = KINDS.map((k) => k.id)
 export const kindOf = (id: string) => KINDS.find((k) => k.id === id)
 
 /** Text with search highlights as an amber wash (the web's <mark>). Nest inside a <T>. */
@@ -54,13 +54,13 @@ export function Marked({ text }: { text?: string }) {
   return <>{out}</>
 }
 
-/** "MEMORY" with its glyph: the kind label above a result's title. */
+/** "Memory" with its glyph: the kind label above a result's title. */
 export function KindLabel({ kind }: { kind: string }) {
   const k = kindOf(kind)
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       {k ? <Hi icon={k.icon} size={14} color={colors.muted} /> : null}
-      <T size={12} muted style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>{k?.label || kind}</T>
+      <T size={13} muted>{k?.label || kind}</T>
     </View>
   )
 }
@@ -85,7 +85,7 @@ export function openHit(hit: SearchHit) {
   if (land && land.kind !== 'note') requestLanding(land.kind, land.id, land.extra)
   if (t.tab === 'chat' && t.thread) { openChat(t.thread); return }
   if (t.tab === 'chat' && t.project) { openProject(t.project); router.navigate('/chat'); return }
-  // The app has no Brain tab: a note opens as its own sheet instead.
+  // A note opens as a sheet over the results, showing just the section that matched.
   if (t.tab === 'brain') { openResultSheet(hit); return }
   if (t.tab === 'totems' && t.totem) { router.push({ pathname: '/totem/[id]', params: { id: t.totem } }); return }
   // A list opens as its own screen in the app, which lands on the matched item.

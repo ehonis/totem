@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { dismissToast, pushToast } from '../toast'
 import { AuthError } from '../api'
-import { NAV_ICONS } from '../navIcons'
 import type { NavTarget } from '../router'
 import { useAiUsageLive } from '../useAiUsageLive'
 import {
@@ -24,6 +24,7 @@ import {
   isScopedMeter,
   poolSentence,
   providerGroups,
+  RECENT_USE,
   stateLabel,
   whenLabel,
   type ProviderGroup,
@@ -67,20 +68,38 @@ function ago(ts?: number | string | null) {
   return `${Math.floor(mins / 1440)}d ago`
 }
 
-function useMessage() {
-  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const say = useCallback((text: string, bad = false) => {
-    setMessage({ text, bad })
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setMessage(null), bad ? 9000 : 5000)
+function say(text: string, bad = false) {
+  pushToast(text, bad ? 'error' : 'success', { duration: bad ? 9000 : 5000 })
+}
+
+type Act = (label: string, fn: () => Promise<unknown>, done?: string) => Promise<boolean>
+type Confirmation = { action: string; detail: string; danger?: boolean; run: () => void }
+type Ask = (confirmation: Confirmation) => void
+
+function ConfirmAction({ prompt, close }: { prompt: Confirmation; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
   }, [])
-  return { message, say }
+  return (
+    <dialog ref={ref} className="event-modal cp-confirm" aria-labelledby="cp-action" aria-describedby="cp-detail" onCancel={close}
+      onClick={(event) => { if (event.target === ref.current) close() }}>
+      <div className="modal-head"><h2 id="cp-action">{prompt.action}?</h2></div>
+      <p id="cp-detail">{prompt.detail}</p>
+      <div className="modal-actions">
+        <button type="button" className="btn" onClick={close}>Cancel</button>
+        <button type="button" className={prompt.danger ? 'btn danger' : 'btn primary'}
+          onClick={() => { close(); prompt.run() }}>{prompt.action}</button>
+      </div>
+    </dialog>
+  )
 }
 
 type MenuItem = { label: string; icon?: any; glyph?: React.ReactNode; onClick: () => void; danger?: boolean; disabled?: boolean }
 
-function Menu({ items, buttonClass = 'icon-btn', label = 'More actions', trigger, className = '' }: { items: (MenuItem | null)[]; buttonClass?: string; label?: string; trigger?: React.ReactNode; className?: string }) {
+function Menu({ items, disabled, buttonClass = 'icon-btn', label = 'More actions', trigger, className = '' }: { items: (MenuItem | null)[]; disabled?: boolean; buttonClass?: string; label?: string; trigger?: React.ReactNode; className?: string }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -96,7 +115,7 @@ function Menu({ items, buttonClass = 'icon-btn', label = 'More actions', trigger
   }, [open, close])
   return (
     <div className={`cp-menu ${className}`} ref={ref}>
-      <button ref={button} type="button" className={buttonClass} aria-label={trigger ? undefined : label} title={trigger ? undefined : label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={button} disabled={disabled} type="button" className={buttonClass} aria-label={trigger ? undefined : label} title={trigger ? undefined : label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {trigger ?? <Hi icon={EllipsisHorizontalIcon} size={18} />}
       </button>
       {open && (
@@ -137,48 +156,47 @@ function MeterRow({ m }: { m: any }) {
   )
 }
 
-function GrantBox({ account, onDone, say, outerBusy }: { account: ProxyAccount; onDone: () => void; say: (t: string, bad?: boolean) => void; outerBusy: boolean }) {
+function GrantBox({ account, ask, act, busy }: { account: ProxyAccount; ask: Ask; act: Act; busy: boolean }) {
   const [info, setInfo] = useState<GrantInfo | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
     getGrants(account.name).then((g) => { if (live) setInfo(g) }).catch(() => { if (live) setInfo(null) })
     return () => { live = false }
-  }, [account.name, account.state])
+  }, [account.name, account.state, attempt])
   if (!info || !info.eligible || (!info.left && !info.pending)) return null
   const usable = Boolean(info.grantId) || Boolean(info.pending)
-  const claim = async () => {
-    if (!window.confirm(`Use a reset grant on ${account.email || account.name}? It clears its limit now and cannot be undone (${info.left} left).`)) return
-    setBusy(true)
-    try {
+  const who = account.email || account.name
+  const claim = () => ask({
+    action: info.pending ? 'Retry reset' : 'Use reset grant',
+    detail: info.pending
+      ? `Retry the unanswered reset for ${who}? Within ten minutes of the first attempt, the proxy reuses the same request so a second grant isn’t spent.`
+      : `Reset the limit on ${who}? Grants left: ${info.left}. This cannot be undone.`,
+    run: () => act(`Resetting the limit on ${who}`, async () => {
       const r = await claimGrant(account.name, info.pending?.grantId || info.grantId)
-      if (r.result === 'reset') say(`Limit reset on ${account.email || account.name}.`)
-      else if (r.result === 'unknown') say('No answer from Anthropic. It may have gone through: check the usage, then try again (it will not be spent twice).', true)
-      else say(`Not reset: ${r.result.replace(/_/g, ' ')}.`, true)
-      onDone()
-    } catch (e: any) {
-      say(e.message, true)
-    } finally {
-      setBusy(false)
-    }
-  }
+      setInfo(null)
+      setAttempt((n) => n + 1)
+      if (r.result === 'reset') say(`Limit reset on ${who}.`)
+      else if (r.result === 'unknown') say(`No answer from Anthropic for ${who}. Check usage first. Retries within ten minutes reuse the same request.`, true)
+      else say(`Couldn’t reset ${who}. ${r.result.replace(/_/g, ' ')}.`, true)
+    }),
+  })
   return (
     <div className="cp-callout">
       <span>Reset grant: {info.left} left{info.pending ? ' · last try had no answer' : ''}{!usable && info.blocker ? ` · ${info.blocker.replace(/_/g, ' ')}` : ''}</span>
-      <button type="button" className="btn compact" disabled={busy || !usable || outerBusy} onClick={claim}>{info.pending ? 'Try again' : 'Use one'}</button>
+      <button type="button" className="btn compact" disabled={busy || !usable} onClick={claim}>{info.pending ? 'Try again' : 'Use one'}</button>
     </div>
   )
 }
 
-function AccountCard({ account, act, busy, onEdit, onModels, onSignIn, say, reload }: {
+function AccountCard({ account, act, busy, onEdit, onModels, onSignIn, ask }: {
   account: ProxyAccount
   busy: boolean
-  act: (label: string, fn: () => Promise<unknown>, done?: string) => Promise<void>
+  act: Act
   onEdit: () => void
   onModels: () => void
   onSignIn: () => void
-  say: (t: string, bad?: boolean) => void
-  reload: () => void
+  ask: Ask
 }) {
   const who = account.email || account.name
   const state = stateLabel(account) || (account.state === 'low' ? 'Low' : 'Ready')
@@ -195,17 +213,22 @@ function AccountCard({ account, act, busy, onEdit, onModels, onSignIn, say, relo
           <strong title={account.name}>{account.displayName || who}</strong>
           <small>{[fileName, account.plan].filter(Boolean).join(' · ')}</small>
         </div>
-        <span className={`cp-state s-${account.state || 'ok'}`}>{account.servingRecently && account.state !== 'disabled' ? <><i className="cp-live" /> In use</> : state}</span>
-        <Switch checked={!account.disabled} label={account.disabled ? `Turn on ${who}` : `Turn off ${who}`}
-          onChange={(on) => act(on ? 'Turning on' : 'Turning off', () => setAccountDisabled(account.name, !on), on ? `${who} is on.` : `${who} is off. The proxy will not route to it.`)} />
-        <Menu items={[
-          { label: 'Refresh login token', icon: KeyIcon, disabled: account.disabled || account.runtimeOnly, onClick: () => { if (window.confirm(`Ask the proxy to refresh ${who}'s login token now?`)) void act('Refreshing', () => refreshAccountLogin(account.name), `Refreshed ${who}.`) } },
+        <span className={`cp-state s-${account.state || 'ok'}`}>{state === RECENT_USE && <i className="cp-live" aria-hidden />}{state}</span>
+        <Switch disabled={busy} checked={!account.disabled} label={account.disabled ? `Turn on ${who}` : `Turn off ${who}`}
+          onChange={(on) => act(`${on ? 'Turning on' : 'Turning off'} ${who}`, () => setAccountDisabled(account.name, !on), on ? `${who} is on.` : `${who} is off. The proxy will not route to it.`)} />
+        <Menu disabled={busy} items={[
+          { label: 'Refresh login token', icon: KeyIcon, disabled: account.disabled || account.runtimeOnly, onClick: () => ask({
+            action: 'Refresh login token', detail: `Ask the proxy to refresh the login token for ${who} now?`,
+            run: () => act(`Refreshing ${who}`, () => refreshAccountLogin(account.name), `Refreshed ${who}.`),
+          }) },
           { label: 'Edit…', icon: PencilIcon, onClick: onEdit },
           { label: 'Models…', icon: CubeIcon, onClick: onModels },
           { label: 'Sign in again…', icon: ArrowTopRightOnSquareIcon, onClick: onSignIn },
-          { label: 'Delete…', icon: TrashIcon, danger: true, disabled: account.runtimeOnly, onClick: () => {
-            if (window.confirm(`Delete ${who} from the proxy? Its login file is removed and the proxy stops using it. Signing in again brings it back.`)) void act('Deleting', () => deleteAccount(account.name), `Deleted ${who}.`)
-          } },
+          { label: 'Delete…', icon: TrashIcon, danger: true, disabled: account.runtimeOnly, onClick: () => ask({
+            action: 'Delete login', danger: true,
+            detail: `The proxy will remove the login file for ${who} and stop using it. You can sign in again to restore it.`,
+            run: () => act(`Deleting ${who}`, () => deleteAccount(account.name), `Deleted ${who}.`),
+          }) },
         ]} />
       </header>
 
@@ -215,7 +238,9 @@ function AccountCard({ account, act, busy, onEdit, onModels, onSignIn, say, relo
           <button type="button" className="btn compact primary" onClick={onSignIn}>Sign in again</button>
         </div>
       )}
-      {account.state === 'error' && !account.authProblem && account.error && <div className="cp-note bad">{account.error}</div>}
+      {!account.disabled && !account.authProblem && (account.activeError || (account.state === 'error' && account.error)) && (
+        <div className="cp-note bad">{account.activeError || account.error}</div>
+      )}
 
       {meters.length > 0 && account.state !== 'disabled' && (
         <div className="cp-meters">{meters.map((m: any) => <MeterRow key={m.key || m.label} m={m} />)}</div>
@@ -227,24 +252,27 @@ function AccountCard({ account, act, busy, onEdit, onModels, onSignIn, say, relo
             {cooldown > Date.now() ? `Cooling down, back ${whenLabel(cooldown)}` : 'Cooling down'}
             {modelCooldowns.length > 0 && <> · {modelCooldowns.slice(0, 4).map((c) => <code key={c.model || ''}>{c.model}</code>)}</>}
           </span>
-          <button type="button" className="btn compact" onClick={() => {
-            if (window.confirm(`Clear the proxy's cooldown on ${who}? It will be tried again at once, even if the provider is still refusing it.`)) void act('Resetting', () => resetAccountCooldown(account.name), `Cooldown cleared on ${who}.`)
-          }}>Reset cooldown</button>
+          <button type="button" className="btn compact" disabled={busy} onClick={() => ask({
+            action: 'Reset cooldown',
+            detail: `The proxy can retry ${who} immediately. This does not reset the provider’s usage limits.`,
+            run: () => act(`Resetting cooldown for ${who}`, () => resetAccountCooldown(account.name), `Proxy cooldown cleared for ${who}. Provider limits still apply.`),
+          })}>Reset cooldown</button>
         </div>
       )}
 
-      {account.backend === 'claude' && account.state === 'limited' && !account.disabled && <GrantBox account={account} onDone={reload} say={say} outerBusy={busy} />}
+      {account.backend === 'claude' && account.state === 'limited' && !account.disabled && <GrantBox account={account} ask={ask} act={act} busy={busy} />}
       {account.backend === 'codex' && (account.resetCredits ?? 0) > 0 && account.state === 'limited' && !account.disabled && (
         <div className="cp-callout">
           <span>Reset credits: {account.resetCredits} left</span>
-          <button type="button" className="btn compact" disabled={busy} onClick={() => {
-            if (!window.confirm(`Use one of ${who}'s ${account.resetCredits} reset credits? It clears its limit now and cannot be undone.`)) return
-            void act('Using a credit', async () => {
+          <button type="button" className="btn compact" disabled={busy} onClick={() => ask({
+            action: 'Use reset credit',
+            detail: `Use one of the ${account.resetCredits} reset credits on ${who}? This clears the limit and cannot be undone.`,
+            run: () => act(`Using a credit on ${who}`, async () => {
               const r = await consumeCredit(account.name)
-              if (r.result === 'unknown') say('No answer from ChatGPT. It may have gone through: check the usage, then try again (it will not be spent twice).', true)
+              if (r.result === 'unknown') say(`No answer from ChatGPT for ${who}. Check usage first. Retries within ten minutes reuse the same request.`, true)
               else say(`Limit reset on ${who}.`)
-            })
-          }}>Use one</button>
+            }),
+          })}>Use one</button>
         </div>
       )}
 
@@ -263,7 +291,7 @@ function AccountCard({ account, act, busy, onEdit, onModels, onSignIn, say, relo
   )
 }
 
-function EditDialog({ account, onClose, act }: { account: ProxyAccount; onClose: () => void; act: (label: string, fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
+function EditDialog({ account, onClose, act, busy }: { account: ProxyAccount; onClose: () => void; act: Act; busy: boolean }) {
   const [note, setNote] = useState(account.note || '')
   const [priority, setPriority] = useState(account.priority == null ? '' : String(account.priority))
   const [weight, setWeight] = useState(account.weight == null ? '' : String(account.weight))
@@ -285,8 +313,9 @@ function EditDialog({ account, onClose, act }: { account: ProxyAccount; onClose:
     }
     if (account.backend === 'codex' && websockets !== Boolean(account.websockets)) fields.websockets = websockets
     if (!Object.keys(fields).length) return onClose()
-    await act('Saving', () => patchAccount(account.name, fields), 'Saved.')
-    onClose()
+    const who = account.email || account.name
+    setError('')
+    if (await act(`Saving ${who}`, () => patchAccount(account.name, fields), `Saved changes to ${who}.`)) onClose()
   }
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -296,14 +325,14 @@ function EditDialog({ account, onClose, act }: { account: ProxyAccount; onClose:
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Hi icon={XMarkIcon} size={20} /></button>
         </div>
         <form className="todo-form" onSubmit={save}>
-          <label className="field"><span>Name in Totem (the proxy's note)</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={account.email || ''} /></label>
-          <label className="field"><span>Priority (higher is tried first)</span><input inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} placeholder="0" /></label>
-          <label className="field"><span>Weight (share of traffic when weighted)</span><input inputMode="numeric" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="none" /></label>
+          <label className="field"><span>Name in Totem (the proxy's note)</span><input disabled={busy} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={account.email || ''} /></label>
+          <label className="field"><span>Priority (higher is tried first)</span><input disabled={busy} inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} placeholder="0" /></label>
+          <label className="field"><span>Weight (share of traffic when weighted)</span><input disabled={busy} inputMode="numeric" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="none" /></label>
           {account.backend === 'codex' && (
-            <label className="cp-check"><input type="checkbox" checked={websockets} onChange={(e) => setWebsockets(e.target.checked)} /> Use websockets for this login</label>
+            <label className="cp-check"><input disabled={busy} type="checkbox" checked={websockets} onChange={(e) => setWebsockets(e.target.checked)} /> Use websockets for this login</label>
           )}
           {error && <p className="cp-note bad">{error}</p>}
-          <div className="modal-actions"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" className="btn primary">Save</button></div>
+          <div className="modal-actions"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
         </form>
       </div>
     </div>
@@ -482,19 +511,25 @@ function LoginDialog({ initialProvider, forAccount, resume, onClose, onDone }: {
 export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError: () => void; onNavigate: (t: NavTarget) => void }) {
   const [overview, setOverview] = useState<ProxyOverview | null>(null)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [prompt, ask] = useState<Confirmation | null>(null)
+  const submitting = useRef(false)
   const [editing, setEditing] = useState<ProxyAccount | null>(null)
   const [modelsOf, setModelsOf] = useState<ProxyAccount | null>(null)
   const [login, setLogin] = useState<{ provider: ProxyProvider | null; forAccount: string | null; resume: any } | null>(null)
-  const { message, say } = useMessage()
+  const loadId = useRef(0)
   // Watching here is what puts the poller on its fast cadence.
   const live = useAiUsageLive({ onAuthError })
 
   const load = useCallback(async (retry = false) => {
+    const id = ++loadId.current
     try {
-      setOverview(await getProxy(retry))
+      const next = await getProxy(retry)
+      if (id !== loadId.current) return
+      setOverview(next)
       setError('')
     } catch (e: any) {
+      if (id !== loadId.current) return
       if (e instanceof AuthError) return onAuthError()
       setError(e.message)
     }
@@ -506,19 +541,26 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
     return () => clearInterval(id)
   }, [load])
 
-  const act = useCallback(async (label: string, fn: () => Promise<unknown>, done?: string) => {
-    setBusy(label)
+  const act: Act = async (label, fn, done) => {
+    if (submitting.current) return false
+    submitting.current = true
+    setBusy(true)
+    const progress = pushToast(`${label}…`, 'info', { duration: 0 })
     try {
       await fn()
       if (done) say(done)
+      return true
     } catch (e: any) {
-      if (e instanceof AuthError) { onAuthError(); return }
-      say(e.message, true)
+      if (e instanceof AuthError) onAuthError()
+      else say(e.message || 'The proxy request failed.', true)
+      return false
     } finally {
-      setBusy(null)
+      if (progress != null) dismissToast(progress)
+      submitting.current = false
+      setBusy(false)
       void load()
     }
-  }, [load, onAuthError, say])
+  }
 
   // The live stream's quota wins over the list's copy of it.
   const accounts = useMemo(() => {
@@ -534,10 +576,26 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
   const groups = useMemo(() => providerGroups({ accounts: accounts.map((a) => ({ ...a, hidden: false })), pools: live.data?.pools || overview?.pools, providers: live.data?.providers }, { all: true }), [accounts, live.data, overview])
   const pendingLogin = overview?.logins?.[0] || null
 
+  async function refreshUsage() {
+    const snapshot = await live.forceRefresh()
+    if (!snapshot) return
+    if (snapshot.ok === false || snapshot.proxy?.reachable === false) {
+      say(snapshot.proxy?.error || snapshot.error || 'Couldn’t refresh proxy usage.', true)
+      return
+    }
+    const enabled = (snapshot.accounts || []).filter((a) => a.source === 'cliproxy' && !a.disabled)
+    const failed = enabled.filter((a) => a.activeError || a.authProblem || a.state === 'error' || a.stale)
+    if (failed.length) {
+      const names = failed.map((a) => a.displayName || a.email || a.label).join(', ')
+      say(`Couldn’t refresh usage for ${names}. Last known numbers may still appear.`, true)
+    } else {
+      say(enabled.length ? 'Showing the latest available usage.' : 'No enabled proxy logins to refresh.')
+    }
+  }
+
   const head = (
     <header className="cp-head">
       <div>
-        <h1><Hi icon={NAV_ICONS.cliproxy} size={20} /> CLIProxy</h1>
         <p className="muted">
           {overview?.configured
             ? `${accounts.length} login${accounts.length === 1 ? '' : 's'}${overview.url ? ` · ${(() => { try { return new URL(overview.url).host } catch { return overview.url } })()}` : ''}`
@@ -546,18 +604,19 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
       </div>
       {overview?.configured && (
         <div className="cp-head-actions">
-          <button type="button" className="btn cp-refresh" disabled={live.busy} onClick={() => live.forceRefresh()} aria-label="Refresh usage" title="Read every login's usage from the provider now">
+          <button type="button" className="btn cp-refresh" disabled={live.busy} onClick={refreshUsage} aria-label="Refresh usage" title="Read every login's usage from the provider now">
             <Hi icon={ArrowPathIcon} size={15} className={live.busy ? 'spin' : ''} /><span className="cp-refresh-label">Refresh usage</span>
           </button>
           <Menu buttonClass="btn cp-more" className="cp-more-menu" label="More proxy actions" items={[{
-            label: 'Refresh login tokens', icon: ArrowPathIcon, disabled: Boolean(busy), onClick: () => {
-              if (!window.confirm('Ask the proxy to refresh every login token now? It does this on its own when they near expiry.')) return
-              void act('Refreshing logins', async () => {
+            label: 'Refresh login tokens', icon: ArrowPathIcon, disabled: busy, onClick: () => ask({
+              action: 'Refresh login tokens',
+              detail: 'Ask the proxy to refresh every login token now? It also refreshes them automatically near expiry.',
+              run: () => act('Refreshing logins', async () => {
                 const r = await refreshAllLogins()
                 const bad = r.results.filter((x) => !x.ok)
                 say(bad.length ? `${bad.length} of ${r.results.length} failed: ${bad.map((b) => b.name).join(', ')}` : `Refreshed ${r.results.length} logins.`, bad.length > 0)
-              })
-            },
+              }),
+            }),
           }]} />
           <Menu buttonClass="btn primary" trigger={<><Hi icon={PlusIcon} size={15} /> Add login</>} items={(['claude', 'codex', 'antigravity'] as const).map((provider) => ({
             label: PROXY_PROVIDER_LABEL[provider],
@@ -570,12 +629,12 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
   )
 
   if (!overview) {
-    return <div className="view cp-view">{head}{error ? <div className="inline-warn"><WarnIcon /> {error}</div> : <p className="muted">Loading…</p>}</div>
+    return <div className="cp-view">{head}{error ? <div className="inline-warn"><WarnIcon /> {error}</div> : <p className="muted">Loading…</p>}</div>
   }
 
   if (!overview.configured) {
     return (
-      <div className="view cp-view">
+      <div className="cp-view">
         {head}
         <div className="cp-setup">
           <p>Point Totem at your CLIProxyAPI and the usage limits show every Claude and Codex login it pools, and this page manages them: sign in new ones, switch them off, reset cooldowns, use reset grants.</p>
@@ -587,7 +646,7 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
   }
 
   return (
-    <div className="view cp-view">
+    <div className="cp-view">
       {head}
       {overview.reachable === false && (
         <div className="cp-banner bad">
@@ -603,8 +662,7 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
           <button type="button" className="btn compact" onClick={() => setLogin({ provider: null, forAccount: null, resume: pendingLogin })}>Continue</button>
         </div>
       )}
-      {message && <div className={`cp-banner ${message.bad ? 'bad' : 'good'}`} role="status">{message.text}</div>}
-      {busy && <div className="cp-banner" role="status">{busy}…</div>}
+      {error && <div className="cp-banner bad" role="alert">{error}</div>}
 
       {!groups.length && overview.reachable !== false && (
         <div className="cp-setup"><p>The proxy has no Claude or Codex logins yet.</p><button type="button" className="btn primary" onClick={() => setLogin({ provider: null, forAccount: null, resume: null })}>Add a login</button></div>
@@ -623,7 +681,7 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
             {g.accounts.map((a) => {
               const account = a as ProxyAccount
               return (
-                <AccountCard key={account.id} account={account} act={act} busy={Boolean(busy)} say={say} reload={load}
+                <AccountCard key={account.id} account={account} act={act} busy={busy} ask={ask}
                   onEdit={() => setEditing(account)} onModels={() => setModelsOf(account)}
                   onSignIn={() => setLogin({ provider: account.backend as ProxyProvider, forAccount: account.email || account.name, resume: null })} />
               )
@@ -632,7 +690,8 @@ export default function CliproxyView({ onAuthError, onNavigate }: { onAuthError:
         </section>
       ))}
 
-      {editing && <EditDialog account={editing} onClose={() => setEditing(null)} act={act} />}
+      {prompt && <ConfirmAction prompt={prompt} close={() => ask(null)} />}
+      {editing && <EditDialog account={editing} busy={busy} onClose={() => setEditing(null)} act={act} />}
       {modelsOf && <ModelsDialog account={modelsOf} onClose={() => setModelsOf(null)} />}
       {login && (
         <LoginDialog initialProvider={login.provider} forAccount={login.forAccount} resume={login.resume}

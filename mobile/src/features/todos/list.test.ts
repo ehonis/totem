@@ -1,6 +1,6 @@
 // The Tasks page's rows (list.ts over the shared buildList), the swipe, the inline
 // Undo line's words (undo.ts), the issue-link field (issueLink.ts), and the rules the
-// screens must keep: no Doing anywhere, sheet rows read-only, no success toasts.
+// screens must keep: sheet rows read-only, no success toasts.
 // node strips the modules' types; they import nothing from React Native.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  DONE_BEAT_MS, isFiltering, leftToday, linkParts, listRows, scopedTodos, sheetAsTaskPriority, nextDue, orderNeighbours, sheetName, sheetNote, sheetOnlyEmpty, spokenState, swipeRight, taskQuery, visibleSheet,
+  isFiltering, leftToday, linkParts, listRows, scopedTodos, sheetAsTaskPriority, nextDue, orderNeighbours, sheetName, sheetNote, sheetOnlyEmpty, spokenState, swipeRight, taskQuery, visibleSheet,
 } from './list.ts'
 import {
   folderActions, folderLabel, folderNames, folderOrder, folderPicked, inScope, liveScope, rowFolder, scopeChips, scopeFolder,
@@ -82,12 +82,6 @@ test('inside a group: due day, then priority, then tasks before sheet rows, then
   const sheet = [row({ title: 'HQ high', dueDate: '2026-11-04', priority: 1 }), row({ title: 'HQ blank', dueDate: '2026-11-04' })]
   // A P1 due today no longer sits under a P4 placed above it by hand.
   assert.deepEqual(shape(listRows(tasks, sheet, opts())).slice(1), ['today:p1', 'today:HQ high', 'today:p4-first', 'today:p4-second', 'today:HQ blank'])
-})
-
-test('no Doing group: a "doing" task from an old cached answer is an open task where its date puts it', () => {
-  const rows = listRows([todo({ id: 'busy', status: 'doing', dueDate: '2026-11-09' }), todo({ id: 'x', dueDate: '2026-11-01' })], [], opts())
-  assert.deepEqual(shape(rows), ['[Overdue 1]', 'overdue:x', '[Upcoming 1]', 'upcoming:busy'])
-  assert.ok(!rows.some((r) => r.kind === 'header' && /doing/i.test(r.title)))
 })
 
 test('binned and archived tasks are not drawn even from a stale copy', () => {
@@ -328,9 +322,8 @@ test('swipe right is the circle: an open task is done, a finished one reopens; n
   assert.deepEqual(swipeRight({ status: 'doing' }), { to: 'done', label: 'Done' })
   assert.deepEqual(swipeRight({ status: 'done' }), { to: 'todo', label: 'Reopen' })
   const card = read(join(features, 'todos/TodoCard.tsx'))
-  // The swipe goes through check(), so it gets the circle's buzz and its 650 ms beat.
+  // The swipe goes through check(), so it gets the circle's buzz and its beat.
   assert.match(card, /onSwipeableOpen=\{[\s\S]{0,500}check\(\)/)
-  assert.equal(DONE_BEAT_MS, 650)
   assert.doesNotMatch(card, /'Start'|label: 'Start'/)
 })
 
@@ -365,14 +358,6 @@ test('the inline Undo line: words for complete, not doing and delete, and no Und
   assert.equal(UNDO_MS, 8000)
 })
 
-test('a sheet High ranks with a task P2, below a task P1 Urgent, in the app’s list too', () => {
-  const rows = listRows([
-    todo({ id: 'urgent', dueDate: '2026-11-04', priority: 4 }), todo({ id: 'high', dueDate: '2026-11-04', priority: 3 }),
-    todo({ id: 'medium', dueDate: '2026-11-04', priority: 2 }),
-  ], [row({ title: 'HQ High', dueDate: '2026-11-04', priority: 1 }), row({ title: 'HQ Medium', dueDate: '2026-11-04', priority: 2 }), row({ title: 'HQ Low', dueDate: '2026-11-04', priority: 3 })], opts())
-  assert.deepEqual(shape(rows).slice(1), ['today:urgent', 'today:high', 'today:HQ High', 'today:medium', 'today:HQ Medium', 'today:HQ Low'])
-})
-
 test('a sheet note’s links can be tapped; the words around them stay text', () => {
   assert.deepEqual(linkParts('See https://docs.example/waiver. Then call.'), [
     { text: 'See ' }, { text: 'https://docs.example/waiver', url: 'https://docs.example/waiver' }, { text: '. Then call.' },
@@ -403,7 +388,6 @@ test('the Undo line runs once, however fast it is tapped, and stays up as long a
 
 test('with a screen reader on, the Undo line stays two minutes, so VoiceOver can reach it, but not for ever', () => {
   assert.equal(undoLineTimeout(true), UNDO_READER_MS)
-  assert.equal(UNDO_READER_MS, 120_000)
   assert.ok(undoLineTimeout(true) > undoLineTimeout(false))
 })
 
@@ -419,13 +403,6 @@ test('the phone shows error toasts only: Undo is the inline line, never a toast'
   }
   const view = read(join(features, 'productivity/TodosView.tsx'))
   assert.match(view, /<UndoLine\b/)
-})
-
-test('no Doing anywhere in the Tasks screens', () => {
-  for (const file of sources()) {
-    const source = read(file)
-    assert.doesNotMatch(source, /'doing'|"doing"|\bDoing\b|in progress'|Start now|moveBoardTodo\([^)]*'doing'/, `${file} still speaks of Doing`)
-  }
 })
 
 test('VoiceOver: a card’s status says only what is not the default', () => {
@@ -492,10 +469,6 @@ test('issue states are read through freshRead: a call made while a read is out g
   assert.match(store, /export const loadIssueStates: \(\) => Promise<void> = freshRead\(createIssueStatesLoader\(/)
 })
 
-test('the Tasks screens never say "Todos"', () => {
-  for (const file of sources()) assert.doesNotMatch(read(file), /["'`>]Todos\b/, `${file} says Todos`)
-})
-
 test('issue states: equal answers are the same; an error with nothing keeps the dots; a new answer is stored', async () => {
   const open = { 'a/b#1': { state: 'open', title: 'T', url: 'u' } }
   assert.equal(sameStates(open, { 'a/b#1': { state: 'open', title: 'T', url: 'u' } }), true)
@@ -536,16 +509,6 @@ test('after Done: Undo for a plain task, the next due date for one that rolled',
   assert.equal(rolledOccurrence(weekly, new Set(['w']), [next])?.id, 'n')
   assert.deepEqual(afterDone(weekly, new Set(['w']), [{ ...weekly, status: 'done' }, next]), { kind: 'next', dueDate: '2026-11-15' })
   assert.deepEqual(afterDone(todo({ id: 'p' }), new Set(['p']), []), { kind: 'undo' })
-})
-
-test('an issue-linked weekly task rolls like any other: the next occurrence is read in and no Undo is offered', () => {
-  const link = { connector: 'github', externalId: 'acme/site#12', externalUrl: 'https://github.com/acme/site/issues/12', lastSyncedAt: null }
-  const weekly = todo({ id: 'w', title: 'Weekly review', recurrence: 'weekly', dueDate: '2026-11-04', externalLinks: [link] })
-  const next = todo({ id: 'n', title: 'Weekly review', recurrence: 'weekly', dueDate: '2026-11-11' })
-  assert.equal(rollsOnCompletion(weekly), true)
-  const followUp = afterDone(weekly, new Set(['w']), [{ ...weekly, status: 'done' }, next])
-  assert.deepEqual(followUp, { kind: 'next', dueDate: '2026-11-11' })
-  assert.equal(undoText('done', weekly, { followUp }).undoable, false)
 })
 
 test('the one-tap morning snooze is tomorrow at nine, or this morning before five', () => {

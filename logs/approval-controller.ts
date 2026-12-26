@@ -5,13 +5,9 @@
 import type { ApprovalStore } from './approvals.ts'
 import type { ActionLog } from './store.ts'
 
-/**
- * The sentence an MCP client should relay to the owner. `tellOwner` is the field;
- * `tellEthan` carries the same value as a deprecated alias for clients written
- * against the older name, and will be removed in a future major version.
- */
+/** The sentence an MCP client should relay to the owner. */
 export function tellOwner(message) {
-  return { tellOwner: message, tellEthan: message }
+  return { tellOwner: message }
 }
 
 export function createApprovalController({

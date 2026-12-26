@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Hi, ChevronDownIcon, MapIcon, ArrowPathIcon, ExclamationTriangleIcon, CheckCircleIcon } from '../icons'
+import { Hi, ChevronDownIcon, ArrowPathIcon, ExclamationTriangleIcon, CheckCircleIcon } from '../icons'
+import ConnectionIcon from '../connections/ConnectionIcon'
 import { getStravaStatus, syncStrava, getStravaStats, getStravaGear, AuthError } from '../api'
 import { pushError, pushSuccess } from '../toast'
 import { GRANT_PROBLEMS } from './WhoopConnection'
@@ -14,7 +15,7 @@ import { GRANT_PROBLEMS } from './WhoopConnection'
 //
 // The card also shows the one thing worth glancing at without opening an agent:
 // Strava's own totals (four weeks / year / all-time, rides and runs) and each
-// bike's odometer — the number the coming mileage goal will read.
+// bike's odometer.
 //
 // The grant is Bushido's (since 2026-10-14): Totem reads the owner's Strava from
 // there (strava/remote.ts), so connecting and disconnecting happen in Bushido and
@@ -150,15 +151,13 @@ export function StravaConnectionRow({ onProblem, reloadKey = 0 }: { onProblem?: 
   return (
     <section className={`app-row ${expanded ? 'open' : ''} ${state === 'unconfigured' || state === 'disconnected' ? 'disabled' : ''}`}>
       <button className="app-row-head" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
-        <span className="connection-icon fallback" style={{ width: 30, height: 30, background: '#fc4c02' }}>
-          <Hi icon={MapIcon} size={17} />
-        </span>
+        <ConnectionIcon id="strava" name="Strava" />
         <span className="app-row-title">
           <strong>Strava</strong>
           <span>Rides, runs, mileage and gear · through Bushido{status.athlete?.name ? ` · ${status.athlete.name}` : ''}</span>
         </span>
         <span className="app-row-status">
-          <span className={`app-row-chip ${state === 'unconfigured' ? '' : tone === 'ok' ? 'on' : tone}`}>{LABEL[state]}</span>
+          {state !== 'ready' && <span className={`app-row-chip ${state === 'unconfigured' ? '' : tone}`}>{LABEL[state]}</span>}
         </span>
         <Hi icon={ChevronDownIcon} size={16} className={`app-row-caret ${expanded ? 'up' : ''}`} />
       </button>
@@ -166,7 +165,7 @@ export function StravaConnectionRow({ onProblem, reloadKey = 0 }: { onProblem?: 
       {expanded && (
         <div className="app-row-body">
           <p className="app-row-desc">
-            Every ride, run and walk, plus each bike's odometer, for agents (<code>strava__*</code>) and goals. Bushido
+            Every ride, run and walk, plus each bike's odometer, for agents (<code>strava__*</code>). Bushido
             holds the grant: connect, reconnect or disconnect it there (<code>docs/strava.md</code>).
           </p>
 

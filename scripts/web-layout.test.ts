@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { resolve as resolvePath } from 'node:path'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { findChromium } from '../browser/manager.ts'
 
@@ -13,14 +13,17 @@ import { findChromium } from '../browser/manager.ts'
 declare const document: any, window: any, getComputedStyle: any, innerHeight: number, innerWidth: number, matchMedia: any, requestAnimationFrame: any
 
 const executablePath = findChromium()
+// Each test starts its own Chromium, so three can run at once.
+describe('web layout', { concurrency: 3 }, () => {
+
 test('desktop pages fill the shell without reserving an empty right panel', { skip: !executablePath }, async () => {
   const browser = await chromium.launch({ executablePath })
   try {
     const page = await browser.newPage()
-    const css = await Promise.all(['styles.css', 'shell.css', 'chat/chat.css', 'cliproxy/cliproxy.css'].map((p) => readFile(new URL(`../web/src/${p}`, import.meta.url), 'utf8')))
+    const css = await Promise.all(['styles.css', 'shell.css', 'chat/chat.css', 'cliproxy/cliproxy.css', 'analytics/analytics.css'].map((p) => readFile(new URL(`../web/src/${p}`, import.meta.url), 'utf8')))
     await page.setContent(`<style>${css.join('\n')}</style><div class="app shell panel-open">
       <nav class="sh-rail">Totem</nav><aside class="sh-panel">Chats</aside>
-      <main class="main"><section class="view cp-view"><header class="cp-head"><h1>CLIProxy</h1></header><div style="height:1800px">Fictional quota history</div></section></main>
+      <main class="main"><section class="view analytics"><header class="view-head"><h1>Analytics</h1></header><div class="cp-view"><header class="cp-head">CLIProxy</header><div style="height:1800px">Fictional quota history</div></div></section></main>
       <aside class="term-panel">Terminal</aside>
     </div>`)
     await page.evaluate(() => document.querySelector('.app').style.setProperty('--term-w', '360px'))
@@ -116,12 +119,9 @@ test('the Windows window controls never cover the terminal\'s buttons', { skip: 
 test('every Productivity tab scrolls its own page', { skip: !executablePath }, async () => {
   const roots = {
     habits: ['view hb-scroll', 'pk-page habits-view hb-view'],
-    goals: ['view goals', 'pk-page goals-page'],
     lists: ['view lv-view', 'pk-page lv-page'],
-    recs: ['view rv-view', 'pk-page rv-page'],
-    journal: ['view jn-view', 'pk-page jn'],
   }
-  const sources = { habits: 'HabitsView', goals: 'GoalsView', lists: 'ListsView', recs: 'RecsView', journal: 'JournalView' }
+  const sources = { habits: 'HabitsView', lists: 'ListsView' }
   for (const [id, [outer, inner]] of Object.entries(roots)) {
     const src = await readFile(new URL(`../web/src/components/${sources[id]}.tsx`, import.meta.url), 'utf8')
     assert.ok(src.includes(`className="${outer}"`) && src.includes(`className="${inner}"`), `${sources[id]} no longer renders ${outer} > ${inner}; update this test`)
@@ -129,7 +129,7 @@ test('every Productivity tab scrolls its own page', { skip: !executablePath }, a
   const browser = await chromium.launch({ executablePath })
   try {
     const page = await browser.newPage()
-    const css = await Promise.all(['styles.css', 'shell.css', 'productivity/kit.css', 'habits/habits.css', 'goals/goals.css', 'lists/lists.css', 'recs/recs.css', 'journal/journal.css'].map((p) => readFile(new URL(`../web/src/${p}`, import.meta.url), 'utf8')))
+    const css = await Promise.all(['styles.css', 'shell.css', 'productivity/kit.css', 'habits/habits.css', 'lists/lists.css'].map((p) => readFile(new URL(`../web/src/${p}`, import.meta.url), 'utf8')))
     for (const width of [1366, 390]) {
       await page.setViewportSize({ width, height: 800 })
       for (const [id, [outer, inner]] of Object.entries(roots)) {
@@ -187,7 +187,7 @@ async function serveHarness({ entry = 'chat/ChatHeader.harness.tsx', styles = ['
   const built = await esbuild.build({
     entryPoints: [fileURLToPath(new URL(`src/${entry}`, WEB))],
     bundle: true, write: false, format: 'esm', jsx: 'automatic', target: 'es2022', logLevel: 'silent',
-    loader: { '.css': 'empty', '.png': 'dataurl', '.svg': 'dataurl' },
+    loader: { '.css': 'empty', '.module.css': 'empty', '.png': 'dataurl', '.svg': 'dataurl' },
     define: { 'process.env.NODE_ENV': '"production"', __TOTEM_VERSION__: JSON.stringify({ version: 'test', date: '2026-01-01', commit: '' }), 'import.meta.env': '{}' },
     // Vite's `?raw` imports (the Totems glyph's SVG), as text.
     plugins: [{
@@ -254,7 +254,8 @@ test('the real chat header folds to fit from 1400px down to a 180px column', { s
   const served = await serveHarness()
   const browser = await chromium.launch({ executablePath })
   try {
-    for (const title of TITLES) for (const providers of [3, 1]) {
+    const combos = TITLES.flatMap((title) => [3, 1].map((providers) => ({ title, providers })))
+    const check = async ({ title, providers }) => {
       const page = await browser.newPage({ viewport: { width: 1600, height: 900 } })
       const snapshot = JSON.stringify(usageSnapshot(providers))
       await page.route('**/api/ai-usage**', (r) => r.fulfill({ status: 200, contentType: r.request().url().includes('/stream') ? 'text/event-stream' : 'application/json', body: r.request().url().includes('/stream') ? `data: ${snapshot}\n\n` : snapshot }))
@@ -338,14 +339,17 @@ test('the real chat header folds to fit from 1400px down to a 180px column', { s
           await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
           const pills = page.locator('[data-variant="plain"] .vc-usage')
           if (!(await pills.isVisible())) continue
-          await pills.click()
+          // Not a mouse click: hovering opens the panel too, after 90 ms, and on a busy
+          // machine it was over the pills before the press.
+          const at = `${providers} provider(s), usage panel, ${w}px column ${inset}px from the left`
+          assert.ok(await pills.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), `${at}: a press on the pills reaches them`)
+          await pills.dispatchEvent('click')
           await page.waitForSelector('[data-variant="plain"] .vc-usage-panel')
           const r = await page.evaluate(() => {
             const p = document.querySelector('[data-variant="plain"] .vc-usage-panel').getBoundingClientRect()
             const c = document.querySelector('[data-variant="plain"] .vc-split > .vc').getBoundingClientRect()
             return { left: p.left, right: p.right, bottom: p.bottom, column: c.left, vw: innerWidth, vh: innerHeight }
           })
-          const at = `${providers} provider(s), usage panel, ${w}px column ${inset}px from the left`
           assert.ok(r.left >= r.column - 0.5, `${at}: it runs off the column's left (${Math.round(r.left)} < ${Math.round(r.column)})`)
           assert.ok(r.right <= r.vw + 0.5 && r.bottom <= r.vh + 0.5, `${at}: it leaves the window`)
           await page.keyboard.press('Escape')
@@ -370,6 +374,7 @@ test('the real chat header folds to fit from 1400px down to a 180px column', { s
       }
       await page.close()
     }
+    await Promise.all([1, 2, 3, 4].map(async () => { while (combos.length) await check(combos.shift()) }))
   } finally { await browser.close(); served.close() }
 })
 
@@ -584,9 +589,9 @@ test('the Mac app keeps the usage pills at the title strip\'s right end', { skip
       // A press on a pill is the pills'; beside and between them it reaches the shell, which drags the window (desktop.ts).
       assert.equal(m.onPill, 'pills', `${at}: a press on a pill reaches it`)
       for (const k of ['beside', 'gap', 'middle']) assert.equal(m[k], 'shell', `${at}: the strip ${k} the pills drags the window (got ${m[k]})`)
-      await page.locator('.sh-strip-usage .vc-usage').click()
+      await page.locator('.sh-strip-usage .vc-usage').dispatchEvent('click') // no mouse, as above
       await page.waitForSelector('.sh-strip-usage .vc-usage-panel')
-      await page.evaluate(() => new Promise((r) => setTimeout(r, 500)))
+      await page.locator('.sh-strip-usage .vc-usage-panel').evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)))
       const p = await page.evaluate(() => {
         const r = document.querySelector('.sh-strip-usage .vc-usage-panel').getBoundingClientRect()
         const e = document.elementFromPoint(r.left + r.width / 2, Math.min(r.bottom - 4, 60))
@@ -611,6 +616,112 @@ test('the Mac app keeps the usage pills at the title strip\'s right end', { skip
       }
       await page.close()
     }
+  } finally { await browser.close(); served.close() }
+})
+
+// The rail (components/Shell.tsx, railFit.ts) shows as many pages as the window has room
+// for and puts the rest under More. It used to scroll with no sign of it, so at 820px in
+// the Windows app the last pages were simply not there. This draws the real rail with
+// every page a full set-up has, at the window sizes the app is used at, in each kind of
+// window: every page must be on the rail, whole, or in More, and the usage pills fold
+// before a page leaves.
+const RAIL_PAGES = ['Overview', 'Chat', 'Productivity', 'Feed', 'Search', 'Dev', 'Fleet', 'Home', 'Analytics', 'Money', 'Messages']
+const RAIL_CHROMES = [['a browser', ''], ['Mac', 'desktop=macos'], ['Mac full screen', 'desktop=macos&full=1'], ['Windows', 'desktop=windows']]
+const RAIL_WINDOWS = [[1440, 900], [1180, 820], [1100, 700], [900, 560], [900, 420]]
+
+function measureRail() {
+  const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right } }
+  const nav = document.querySelector('.sh-rail')
+  const list = [...nav.querySelectorAll('.sh-rail-tabs > button')]
+  const more = list.pop()
+  const pills = [...nav.querySelectorAll('.sh-rail-foot .vc-usage-chip')].filter((e) => e.getClientRects().length)
+  const foot = nav.querySelector('.sh-rail-foot').getBoundingClientRect()
+  return {
+    pages: list.map((b) => b.getAttribute('aria-label')), boxes: [...list, more].map(box), more: more.getAttribute('aria-label'),
+    // A button is reachable when a press at its middle lands on it.
+    hit: [...list, more].every((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }),
+    fold: nav.dataset.fold, pills: pills.length, foot: foot.top, footEnd: foot.bottom, vh: innerHeight, slot: more.offsetHeight + 6,
+  }
+}
+
+test('every page is on the rail or under its More, in every window', { skip: !executablePath || !esbuild }, async () => {
+  const served = await serveHarness({ entry: 'components/Rail.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'todos/menu.css'] })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    for (const providers of [0, 1, 3]) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      const snapshot = JSON.stringify(usageSnapshot(providers))
+      await page.route('**/api/ai-usage**', (r) => r.fulfill({ status: 200, contentType: r.request().url().includes('/stream') ? 'text/event-stream' : 'application/json', body: r.request().url().includes('/stream') ? `data: ${snapshot}\n\n` : snapshot }))
+      for (const [name, query] of RAIL_CHROMES) for (const chats of [0, 1]) {
+        await page.goto(`${served.url}?${query}&chats=${chats}`)
+        await page.waitForSelector('.sh-rail-tabs > button')
+        if (providers) await page.waitForSelector('.vc-usage-chip', { state: 'attached' })
+        for (const [width, height] of RAIL_WINDOWS) {
+          await page.setViewportSize({ width, height })
+          // The page hears of the new size a moment later, and a resize closes the menu.
+          await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height])
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+          const m = await page.evaluate(measureRail)
+          const at = `${name}, ${width}x${height}, chats ${chats ? 'shown' : 'hidden'}, ${providers} provider(s)`
+          for (const b of m.boxes) assert.ok(b.top >= 0 && b.bottom <= m.foot + 0.5, `${at}: a button is cut off (${JSON.stringify(b)}, the foot starts at ${m.foot})`)
+          assert.ok(m.footEnd <= m.vh + 0.5, `${at}: the foot runs off the window (${m.footEnd} of ${m.vh})`)
+          assert.ok(m.hit, `${at}: every button takes its own click`)
+          assert.deepEqual(m.pages, RAIL_PAGES.slice(0, m.pages.length), `${at}: the rail keeps the pages' order`)
+          // The pills give way first: a page leaves only once they are folded, and only when there is no room for it.
+          if (m.pages.length < RAIL_PAGES.length) {
+            assert.equal(m.fold, 'pills', `${at}: pages left while the pills were whole`)
+            assert.ok(m.foot - m.boxes.at(-1).bottom < m.slot + 12, `${at}: ${RAIL_PAGES.length - m.pages.length} page(s) left with room to spare`)
+          }
+          if (m.pills > 1) assert.notEqual(m.fold, 'pills', `${at}: folded pills show one provider`)
+          // No mouse: left where the last window's More was, it can rest on the pills, whose panel then covers More.
+          await page.locator('.sh-rail-tabs > button').last().dispatchEvent('click')
+          const menu = await (await page.waitForFunction(() => {
+            const el = document.querySelector('.tk-menu')
+            const r = el?.getBoundingClientRect()
+            return el && { items: [...document.querySelectorAll('.tk-menu [role="menuitemradio"] .tk-menu-label')].map((e) => e.textContent), top: r.top, bottom: r.bottom, left: r.left, right: r.right, vw: innerWidth, vh: innerHeight }
+          })).jsonValue()
+          assert.deepEqual([...m.pages, ...menu.items], [...RAIL_PAGES, 'Brain'], `${at}: every page is on the rail or in More`)
+          assert.ok(menu.top >= 0 && menu.bottom <= menu.vh && menu.left > 0 && menu.right <= menu.vw, `${at}: the menu stays inside the window (${JSON.stringify(menu)})`)
+          await page.keyboard.press('Escape')
+          await page.waitForSelector('.tk-menu', { state: 'detached' })
+        }
+        // The whole rail stands at 900px where nothing but the pills is in the way.
+        await page.setViewportSize({ width: 1440, height: 1000 })
+        await page.waitForFunction((n) => document.querySelectorAll('.sh-rail-tabs > button').length === n + 1, RAIL_PAGES.length)
+      }
+      await page.close()
+    }
+  } finally { await browser.close(); served.close() }
+})
+
+// A page that stands in More is opened with the keyboard alone, and the rail says where he is.
+test('a page under More opens from the keyboard and marks More', { skip: !executablePath || !esbuild }, async () => {
+  const served = await serveHarness({ entry: 'components/Rail.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'todos/menu.css'] })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 700 } })
+    await page.goto(`${served.url}?desktop=windows&chats=1`)
+    await page.waitForSelector('.sh-rail-tabs > button')
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent)
+    const order = []
+    for (let i = 0; i < 20; i++) { await page.keyboard.press('Tab'); order.push(await focused()); if (order.at(-1) === 'Settings') break }
+    const drawn = await page.evaluate(measureRail)
+    assert.deepEqual(order.filter((l) => l !== 'Totems'), [...drawn.pages, 'More', 'Inbox', 'Settings'], 'Tab follows the rail from top to bottom, More after its pages')
+    await page.locator('.sh-rail-tabs > button').last().focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.activeElement?.closest('.tk-menu'))
+    assert.equal(await focused(), RAIL_PAGES[drawn.pages.length], 'the menu opens on the first page that has no room')
+    await page.keyboard.press('ArrowDown')
+    const next = await focused()
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.tk-menu', { state: 'detached' })
+    const marks = await page.evaluate(() => [...document.querySelectorAll('.sh-rail [aria-current="page"]')].map((e) => ({ label: e.getAttribute('aria-label'), on: e.classList.contains('on') })))
+    assert.deepEqual(marks, [{ label: `More, ${next} open`, on: true }])
+    await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label, `More, ${next} open`) // focus goes back to More
+    // With room for it, the page takes its place on the rail and the mark goes with it.
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.waitForFunction((label) => document.querySelector('.sh-rail [aria-current="page"]')?.getAttribute('aria-label') === label, next)
+    await page.close()
   } finally { await browser.close(); served.close() }
 })
 
@@ -735,7 +846,8 @@ test('a task row\'s right-click menu opens at the pointer, fits the window, and 
     await page.getByRole('menuitem', { name: /^Priority/ }).hover()
     await page.getByRole('menu', { name: /^Priority for/ }).waitFor({ timeout: 3000 })
     assert.equal(await due.count(), 0, 'moving to another item swaps the flyout')
-    const saved = page.waitForRequest((r) => r.method() === 'PATCH')
+    // The answer, not the request: the route handler has recorded the body by then.
+    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH')
     await page.getByRole('menuitemradio', { name: /^P1/ }).click()
     await saved
     assert.deepEqual(patches.at(-1), { priority: 4 }, 'Priority › P1 saves the task')
@@ -1118,7 +1230,13 @@ test('a chat opens at its latest message, even with an old remembered position, 
       assert.equal(opened.jump, false, `${width}px: the jump arrow shows on opening`)
       await page.close()
 
-      page = await openFixture(browser, served, { width, query: 'land=a2' })
+      // A landing asked for over 6 s before the chat shows is dropped on purpose
+      // (LANDING_TIMEOUT_MS), so a page that loaded that slowly is opened again.
+      for (let tries = 0; ; tries++) {
+        page = await openFixture(browser, served, { width, query: 'land=a2' })
+        if (tries >= 3 || await page.evaluate(() => performance.now()) < 6000) break
+        await page.close()
+      }
       const landed = await page.evaluate(() => {
         const s = document.querySelector('.vc-scroll')
         const view = s.getBoundingClientRect()
@@ -1129,6 +1247,54 @@ test('a chat opens at its latest message, even with an old remembered position, 
       assert.ok(landed.fromBottom > 200, `${width}px: the Search hit's chat went to its end instead`)
       await page.close()
     }
+  } finally { await browser.close(); served.close() }
+})
+
+// The running chats float at the page's bottom right (chat/RunningChats.tsx), where Send is
+// in a chat and in Messages. The quick-panel button used to stand under them; when it went,
+// they once dropped into its place and took the clicks meant for Send (#541).
+for (const [name, query, composer] of [['Messages', 'page=messages&chat=7', '.msgs-compose'], ['an open chat', '', '.vc-composer']]) test(`the running chats never cover a button of the composer in ${name}`, { skip: !executablePath || !esbuild }, async () => {
+  const at = Date.parse('2026-11-20T10:00:00Z')
+  const unread = Array.from({ length: 27 }, (_, i) => ({ id: `unread${i}`, title: `Fictional chat ${i + 1}`, kind: 'regular', createdAt: at, updatedAt: at + i, messageCount: 1, needsReply: true, summary: true, messages: [{ id: `r${i}`, role: 'assistant', content: 'Done.', status: 'done', createdAt: at }] }))
+  const person = { handle: '+15550100', name: 'Sam Rivers' }
+  const talk = { id: 7, guid: 'g7', title: 'Sam Rivers', isGroup: false, service: 'iMessage', identifier: person.handle, participants: [person], unread: 0, lastId: 1, last: { at: '2026-11-20T10:00:00Z', fromMe: false, text: 'See you then' } }
+  const chats = chatFixture()
+  const served = await serveHarness({
+    entry: 'chat/RunningChats.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'work/work.css', 'messages/messages.css'],
+    api: (url) => {
+      if (url.startsWith('/api/threads?view=summary')) return { threads: [...chats(url).threads, ...unread] }
+      if (url.startsWith('/api/apple/chats?')) return { chats: [talk] }
+      if (url.startsWith('/api/apple/chats/7?')) return { chat: talk, chatId: 7, messages: [{ id: 1, guid: 'm1', at: '2026-11-20T10:00:00Z', fromMe: false, sender: person.handle, senderName: person.name, text: 'See you then', service: 'iMessage', attachments: [], reactions: [] }], hasMore: false }
+      return chats(url)
+    },
+  })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    await Promise.all([0, 1].map(async (panel) => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
+      await page.goto(`${served.url}?${query}&panel=${panel}`)
+      await page.waitForSelector(`${composer} button`)
+      await page.waitForSelector('.vc-runs-pill')
+      assert.equal(await page.locator('.vc-runs-pill').innerText(), '27 unread')
+      for (const list of ['the pill', 'the open list']) {
+        if (list === 'the open list') await page.locator('.vc-runs-pill').click()
+        await page.waitForSelector(list === 'the pill' ? '.vc-runs-pill' : '.vc-runs')
+        for (const width of [1280, 1440, 1241, 1240, 1000, 721]) {
+          await page.setViewportSize({ width, height: 820 })
+          await page.waitForFunction((w) => innerWidth === w, width)
+          // Let the layout settle, and any slide or fade finish.
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))))
+          const { seen, covered } = await page.evaluate((composer) => {
+            const r = document.querySelector('.vc-runs, .vc-runs-pill').getBoundingClientRect()
+            const buttons = [...document.querySelectorAll(`${composer} button`)].map((e) => ({ name: e.getAttribute('aria-label') || e.textContent, box: e.getBoundingClientRect() })).filter((b) => b.box.width)
+            return { seen: buttons.length, covered: buttons.filter(({ box: b }) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top).map((b) => b.name) }
+          }, composer)
+          assert.ok(seen > 0, `${name}, ${width}px: the composer has its buttons`)
+          assert.deepEqual(covered, [], `${name}, ${width}px, chats ${panel ? 'shown' : 'hidden'}: ${list} covers a button`)
+        }
+      }
+      await page.close()
+    }))
   } finally { await browser.close(); served.close() }
 })
 
@@ -1215,4 +1381,279 @@ test('chat text never runs under the pinned task card', { skip: !executablePath 
     }
     assert.ok(checked >= 12, `only ${checked} layouts were wide enough to check`)
   } finally { await browser.close() }
+})
+
+// The sign-in dialog (connections/ConnectionSignIn.tsx). A rule for every span in it once
+// turned the logo's box from a grid into a block, which left the glyph in its corner.
+test('the sign-in dialog centres the app’s logo while it waits and once it is connected', { skip: !executablePath || !esbuild }, async () => {
+  let state = 'waiting'
+  const served = await serveHarness({
+    entry: 'connections/ConnectionSignIn.harness.tsx',
+    styles: ['styles.css', 'shell.css'],
+    api: (url) => url.includes('/oauth/start') ? { ok: true, authUrl: 'https://app.example/authorize', redirectHost: 'localhost', redirectPort: '8787' }
+      : url.includes('/oauth/status') ? { state } : null,
+  })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    // A brand mark, and the letter an app without one gets.
+    for (const app of ['id=vercel&name=Vercel', 'id=acme&name=Acme']) for (const width of [1440, 390]) {
+      state = 'waiting'
+      const page = await browser.newPage({ viewport: { width, height: 900 } })
+      await page.goto(`${served.url}?${app}`)
+      for (const [step, title] of [['waiting', 'Sign in to '], ['done', ' is connected']]) {
+        state = step
+        await page.waitForFunction((t) => document.querySelector('#signin-title')?.textContent.includes(t), title)
+        const m = await page.evaluate(() => {
+          const middle = (b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })
+          const box = document.querySelector('.signin').getBoundingClientRect()
+          const tile = document.querySelector('.signin-logo .connection-icon')
+          let glyph = tile.querySelector('svg, img')?.getBoundingClientRect()
+          if (!glyph) { const r = document.createRange(); r.selectNodeContents(tile); glyph = r.getBoundingClientRect() }
+          const t = tile.getBoundingClientRect()
+          return { box: middle(box), tile: middle(t), glyph: middle(glyph), size: [t.width, t.height], drawn: glyph.width, mark: !!document.querySelector('.signin-mark'), over: document.documentElement.scrollWidth - innerWidth }
+        })
+        const where = `${app}, ${step}, ${width}px: ${JSON.stringify(m)}`
+        assert.deepEqual(m.size, [56, 56], where)
+        assert.ok(m.drawn > 6, `the logo is drawn: ${where}`)
+        assert.ok(Math.abs(m.glyph.x - m.tile.x) <= 1 && Math.abs(m.glyph.y - m.tile.y) <= 1, `the glyph is in the middle of its tile: ${where}`)
+        assert.ok(Math.abs(m.tile.x - m.box.x) <= 1, `the tile is in the middle of the dialog: ${where}`)
+        assert.equal(m.mark, step === 'done', where)
+        assert.ok(m.over <= 0, `nothing runs off the side: ${where}`)
+      }
+      // A pasted wall of text in the search takes two lines of the "nothing matches" note.
+      const lines = await page.evaluate(() => {
+        document.body.insertAdjacentHTML('beforeend', `<div class="conn-none"><p class="conn-none-query">${'long '.repeat(400)}</p></div>`)
+        const p = document.querySelector('.conn-none-query')
+        const range = document.createRange(); range.setStart(p.firstChild, 0); range.setEnd(p.firstChild, 1)
+        return p.getBoundingClientRect().height / range.getBoundingClientRect().height
+      })
+      assert.ok(lines > 1.5 && lines < 3.2, `${lines} lines at ${width}px`)
+      await page.close()
+    }
+  } finally { await browser.close(); served.close() }
+})
+
+// Analytics beside an open chats panel, in the windows of a small desktop.
+// Each section in each state: no text runs into other text, past the page, or out of its box.
+test('no text overlaps or is cut off in any Analytics section', { skip: !executablePath || !esbuild }, async () => {
+  const served = await serveHarness({ entry: 'analytics/Analytics.harness.tsx', styles: ['styles.css', 'shell.css', 'analytics/analytics.css'] })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const problems: string[] = []
+    const at = async (width: number) => {
+      const page = await browser.newPage({ viewport: { width, height: 820 }, timezoneId: 'America/New_York' })
+      // How far under the top of Overview's "What changed" the lines below it start: as far whatever it
+      // holds, and nearer, by one amount, when nothing could be compared.
+      const starts = { full: new Set<number>(), bare: new Set<number>() }
+      const start = () => page.evaluate(() => Math.round(document.querySelector('.an-summaries').getBoundingClientRect().top - document.querySelector('.an-moves').getBoundingClientRect().top))
+      // Where the headings of a page of several reports are: in one place whatever each report holds, for
+      // many days and for one, so that none moves while another loads or the dates are stepped through.
+      const headings = new Map<string, Set<string>>()
+      const REPORTS = ['work', 'agents', 'machines']
+      page.on('pageerror', (e) => problems.push(`${width}px, page error: ${e.message}`))
+      await page.clock.setFixedTime(new Date('2026-06-10T16:00:00Z'))
+      for (const query of ['', '?range=90d', '?range=day', '?range=custom&from=2025-12-20&to=2026-01-08']) {
+        await page.goto(`${served.url}analytics/overview${query}`)
+        await page.waitForFunction(() => window.show)
+        for (const section of ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines']) {
+          for (const mode of query && !(query === '?range=day' && REPORTS.includes(section)) ? ['full'] : ['full', 'partly', 'nothing', 'never', 'outside', 'failed', 'loading', ...(['overview', 'work', 'dev'].includes(section) ? ['refused', 'half'] : [])]) {
+            await page.evaluate(([s, m]) => window.show(s, m), [section, mode])
+            await page.waitForFunction((m) => document.querySelector('.analytics') && (m === 'loading' || !document.querySelector('.an-waiting')), mode)
+            const found = await page.evaluate(measureText)
+            assert.ok(found.width < 900, `the chats panel takes its room (${found.width}px left)`)
+            assert.ok(found.count > 12, `${section}, ${mode}: something is drawn`)
+            for (const f of found.bad) problems.push(`${width}px, ${section}, ${mode} ${query}: ${f}`)
+            if (section === 'overview') starts[['partly', 'nothing', 'never', 'outside'].includes(mode) ? 'bare' : 'full'].add(await start())
+            if (REPORTS.includes(section)) {
+              const key = `${section}, ${query === '?range=day' ? 'one day' : 'many'}`
+              const tops = await page.evaluate(() => { const y = [...document.querySelectorAll('.an-report > h2')].map((h) => h.getBoundingClientRect().top); return y.map((top) => Math.round(top - y[0])).join(' ') })
+              headings.set(key, (headings.get(key) ?? new Set()).add(tops))
+            }
+          }
+        }
+      }
+      assert.equal(headings.size, REPORTS.length * 2)
+      for (const [key, tops] of headings) assert.equal(tops.size, 1, `${key}, ${width}px window: a report needs more than its room (analytics.css, --room), and moves the ones under it: ${[...tops].join(' | ')}`)
+      // From one stretch with nothing to compare to the next, while it is still being asked for.
+      await page.evaluate(() => window.show('overview', 'never'))
+      await page.waitForFunction(() => document.querySelector('.an-moves-room') && !document.querySelector('.an-waiting'))
+      await page.evaluate(() => { window.fetch = () => new Promise(() => {}); document.querySelector('.an-steps button').click() })
+      await page.waitForSelector('.an-moves .an-waiting')
+      starts.bare.add(await start())
+      const [full, bare] = [[...starts.full], [...starts.bare]]
+      assert.deepEqual([full.length, bare.length], [1, 1], `the lines under what changed move at ${width}px: ${full} with something to compare, ${bare} without`)
+      assert.ok(bare[0] < full[0] - 200, `no list, and still ${bare[0]}px of the ${full[0]} it would take`)
+      await page.close()
+    }
+    // Two columns side by side; one under the other; the figures of a report on two lines, and three to a line no more.
+    await Promise.all([1180, 1024, 960, 820].map(at))
+    assert.deepEqual(problems, [])
+  } finally { await browser.close(); served.close() }
+})
+
+/** Text in the Analytics page that leaves it, is cut without an ellipsis, or sits on other text. */
+function measureText() {
+  const view = document.querySelector('.analytics')
+  const box = view.getBoundingClientRect()
+  const bad = []
+  // The table of models scrolls sideways in a narrow page: what is past its edge is not drawn there.
+  const edge = (e) => e.closest('.an-models')?.getBoundingClientRect().right ?? Infinity
+  const texts = [...view.querySelectorAll('*')].filter((e) => {
+    const b = e.getBoundingClientRect()
+    return b.width > 0 && b.height > 0 && b.left < edge(e) && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.sr-only') && e.tagName !== 'OPTION' && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+  }).map((e) => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    const r = range.getBoundingClientRect()
+    const own = e.getBoundingClientRect()
+    // An ellipsis ends the text at its box.
+    const clipped = getComputedStyle(e).textOverflow === 'ellipsis'
+    return { e, name: `“${e.textContent.trim().slice(0, 32)}”`, clipped, left: r.left, right: Math.min(r.right, clipped ? own.right : Infinity, edge(e)), top: r.top, bottom: r.bottom }
+  })
+  for (const t of texts) {
+    if (t.left < box.left - 1 || t.right > box.right + 1) bad.push(`${t.name} leaves the page`)
+    if (!t.clipped && t.e.scrollWidth > t.e.clientWidth + 1 && getComputedStyle(t.e).overflowX !== 'visible') bad.push(`${t.name} is cut off`)
+  }
+  texts.forEach((a, i) => {
+    for (const b of texts.slice(i + 1)) {
+      if (a.e.contains(b.e) || b.e.contains(a.e)) continue
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) bad.push(`${a.name} is on ${b.name}`)
+    }
+  })
+  return { width: box.width, count: texts.length, bad: [...new Set(bad)].slice(0, 6) }
+}
+
+// The Overview (components/Overview.harness.tsx) at every width a page gets beside the chats
+// panel and the terminal. A trip's date once took the row from its name, and the app row
+// once left its last item alone on a line (#542).
+test('the Overview keeps a trip’s name whole, its app row full and its limits line uncut', { skip: !executablePath || !esbuild }, async () => {
+  const key = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const spans = [['a', 0, 2, 'Lisbon'], ['b', 12, 21, 'Mountain cabin weekend']].map(([id, from, to, label]) => ({ id, start: key(from as number), end: key(to as number), label, kind: 'trip' }))
+  const login = (backend: string, state: string, headroomPct: number) => ({ id: backend, backend, label: backend, state, headroomPct, meters: [{ key: '5h', label: '5-hour limit', remainingPct: headroomPct }] })
+  let trips: any[] = spans
+  const api = (url: string) => url.startsWith('/api/away') ? { today: key(0), spans: trips }
+    : url === '/api/ai-usage' ? { ok: true, accounts: [login('claude', 'low', 12), login('codex', 'limited', 0), login('antigravity', 'limited', 0), login('cursor', 'limited', 0)] }
+    : url.startsWith('/api/calendar') ? { events: [] } : url.startsWith('/api/todos') ? { todos: [] } : null
+  const served = await serveHarness({ entry: 'components/Overview.harness.tsx', styles: ['styles.css', 'shell.css', 'components/overview/overview.css'], api })
+  let browser
+  try {
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } })
+    const measure = () => page.evaluate(() => {
+      const all = (s) => [...document.querySelectorAll(s)]
+      const rows = {}
+      for (const b of all('.ovx-app')) { const y = Math.round(b.getBoundingClientRect().top); rows[y] = (rows[y] || 0) + 1 }
+      const cut = (e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1
+      return {
+        apps: Object.values(rows),
+        cut: all('.ovx-away-label, .ovx-away-when, .ovx-attn-text, .ovx-app-label').filter(cut).map((e) => e.textContent),
+        out: all('.ovx-away-band > *, .ovx-away-text > *').filter((e) => { const b = e.closest('.ovx-away-band').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.right > b.right + 0.5 || r.bottom > b.bottom + 0.5 }).map((e) => e.textContent),
+        lines: all('.ovx-away-text').map((e) => new Set([...e.children].map((c) => Math.round(c.getBoundingClientRect().bottom / 8))).size),
+        over: document.querySelector('.ovx').scrollWidth - document.querySelector('.ovx').clientWidth,
+      }
+    })
+    await page.goto(served.url)
+    await page.waitForSelector('.ovx-away-band')
+    await page.waitForSelector('.ovx-attn-row')
+    const across = new Set()
+    for (const width of [1440, 1100, 900, 760, 721, 700, 660, 620, 580, 520, 430, 390, 360, 320, 270]) {
+      await page.setViewportSize({ width, height: 900 })
+      const m = await measure()
+      const where = `${width}px: ${JSON.stringify(m)}`
+      assert.equal(m.apps.reduce((a: number, b: number) => a + b, 0), 6, where)
+      assert.equal(new Set(m.apps).size, 1, `every line of apps is as full as the others: ${where}`)
+      assert.deepEqual(m.cut, [], `nothing is cut short: ${where}`)
+      assert.deepEqual(m.out, [], `nothing leaves its band: ${where}`)
+      assert.ok(m.over <= 0, `nothing runs off the side: ${where}`)
+      across.add(m.apps[0])
+      if (width === 1440) assert.deepEqual(m.lines, [1, 1], `name and date share a line where both fit: ${where}`)
+      if (width === 320) assert.equal(m.lines[1], 2, `the date goes under the name where they do not: ${where}`)
+    }
+    assert.deepEqual([...across].sort(), [2, 3, 6])
+    // A name longer than any band wraps, then ends in "…"; it never widens the page.
+    trips = [{ ...spans[0], label: 'Averylongplacenamewithoutaspace'.repeat(6) }]
+    await page.reload()
+    await page.waitForSelector('.ovx-away-band')
+    for (const width of [1100, 390, 270]) {
+      await page.setViewportSize({ width, height: 900 })
+      const m = await measure()
+      assert.deepEqual([m.out, Math.max(0, m.over)], [[], 0], `${width}px: ${JSON.stringify(m)}`)
+    }
+  } finally { await browser?.close(); served.close() }
+})
+
+// The chips of Lists (a list's linked tasks) and Totems (example descriptions) used to
+// be cut: a task's title at 220px, the examples by a fade at the row's end. This draws
+// both real pages (web/src/components/Pages.harness.tsx) with fictional rows.
+test('linked-task and example chips wrap instead of being cut', { skip: !executablePath || !esbuild }, async () => {
+  const LONG = 'Fictional task to ask the neighbours to water the plants'
+  const linkedTodos = [LONG, 'Service the car', 'Book the campsite before the spring rush', 'Pack'].map((title, i) => ({ id: `t${i}`, title, status: 'todo', dueDate: null, completedAt: null }))
+  const list = { id: 'l', title: 'Fictional trip', position: 0, createdAt: ago(9), updatedAt: ago(1), itemCount: 0, checkedCount: 0, items: [], linkedTodos }
+  const api = (url) => ({ '/api/lists': { lists: [list] }, '/api/todos/board': { counts: { archived: 0, deleted: 0 }, todos: [] }, '/api/jobs': { jobs: [], restorable: [], timezone: 'UTC' } })[url.split('?')[0]] ?? null
+  const served = await serveHarness({ entry: 'components/Pages.harness.tsx', styles: ['styles.css', 'shell.css', 'productivity/kit.css', 'lists/lists.css', 'components/totems.css'], api })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    for (const [page, chip, row, narrow] of [['lists', '.lv-chip', '.lv-chips', 740], ['totems', '.tm-chip', '.tm-compose-try', 420]] as const) {
+      const tab = await browser.newPage()
+      await tab.goto(`${served.url}?page=${page}`)
+      await tab.waitForSelector(chip)
+      for (const width of [1100, 860, narrow]) {
+        await tab.setViewportSize({ width, height: 900 })
+        const got = await tab.evaluate(([chip, row]) => {
+          const box = document.querySelector(row), b = box.getBoundingClientRect()
+          const chips = [...document.querySelectorAll(chip)]
+          return {
+            cut: chips.filter((c) => [c, ...c.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'hidden')).map((c) => c.textContent),
+            out: chips.filter((c) => { const r = c.getBoundingClientRect(); return r.right > b.right + 1 || r.bottom > b.bottom + 1 }).map((c) => c.textContent),
+            lines: new Set(chips.map((c) => Math.round(c.getBoundingClientRect().top))).size,
+            faded: getComputedStyle(box).maskImage !== 'none',
+          }
+        }, [chip, row])
+        assert.deepEqual([got.cut, got.out, got.faded], [[], [], false], `${page}, ${width}px: ${JSON.stringify(got)}`)
+        if (width === narrow) assert.ok(got.lines > 1, `${page}, ${width}px: the chips wrap (${got.lines} line)`)
+      }
+      await tab.close()
+    }
+  } finally { await browser.close(); served.close() }
+})
+
+// Fleet's figures were monospace and its cards sat in one narrow column of numbers. This
+// draws the real page (web/src/components/Pages.harness.tsx) with three fictional machines.
+test('Fleet draws figures in the page’s type and as many columns as there is room for', { skip: !executablePath || !esbuild }, async () => {
+  const now = Date.now()
+  const machine = (id) => ({ id, name: `Machine ${id}`, hostname: id, platform: 'linux', os: 'Debian', cpuModel: null, cores: 4, local: false, online: true, lastSeen: now, bootedAt: now - 9e8,
+    uptime: { pct24h: 100, pct7d: 99.8, pct30d: 99.6, since: now - 9e8 }, health: { level: 'ok', issues: [] },
+    now: { cpu: 71, load: [1, 1, 1], mem: { total: 100, used: 78, swapTotal: 0, swapUsed: 0 }, temps: {}, watts: 186, measured: 'measured', net: { rxBps: 0, txBps: 0 } },
+    power: { note: null, parts: null, model: null, overrides: { baseWatts: null, efficiency: null } },
+    energy: { avgWatts: 170, todayKwh: 2, todayCost: 1234.5, monthKwh: 100, monthCost: 12345, projectedMonthKwh: 136, projectedMonthCost: 23456, projectedYearCost: 279000 }, series: [], hidden: false })
+  const fleet = { enabled: true, zip: null, rate: { centsPerKwh: 17.42, source: 'us', state: null, asOf: null }, devices: ['a', 'b', 'c'].map(machine), totals: { watts: 558, todayCost: 3703.5, monthCost: 37035, projectedMonthCost: 70368, projectedYearCost: 837000 } }
+  const served = await serveHarness({ entry: 'components/Pages.harness.tsx', styles: ['styles.css', 'shell.css', 'fleet/fleet.css'], api: (url) => (url.startsWith('/api/fleet') ? fleet : null) })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage()
+    await page.goto(`${served.url}?page=fleet`)
+    await page.waitForSelector('.fl-card')
+    for (const [width, columns] of [[1200, 3], [860, 2], [480, 1]]) {
+      await page.setViewportSize({ width, height: 900 })
+      const got = await page.evaluate(() => {
+        const all = (s) => [...document.querySelectorAll(s)]
+        const figures = all('.fl-figure b, .fl-meter b')
+        const edge = (e) => e.closest('.fl-card, .fl-totals').getBoundingClientRect().right
+        return {
+          figures: figures.length,
+          mono: figures.filter((e) => /mono/i.test(getComputedStyle(e).fontFamily)).length,
+          loose: figures.filter((e) => !getComputedStyle(e).fontVariantNumeric.includes('tabular-nums')).length,
+          shouted: all('.fleet-view *').filter((e) => getComputedStyle(e).textTransform === 'uppercase').length,
+          out: figures.filter((e) => e.getBoundingClientRect().right > edge(e)).map((e) => e.textContent),
+          columns: new Set(all('.fl-card').map((e) => Math.round(e.getBoundingClientRect().left))).size,
+        }
+      })
+      const where = `${width}px: ${JSON.stringify(got)}`
+      assert.ok(got.figures > 20, where)
+      assert.deepEqual([got.mono, got.loose, got.shouted, got.out], [0, 0, 0, []], where)
+      assert.equal(got.columns, columns, where)
+    }
+  } finally { await browser.close(); served.close() }
+})
+
 })

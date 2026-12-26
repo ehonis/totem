@@ -55,12 +55,22 @@ export function proposalShape(item, value) {
   } else if (kind === 'command') {
     destination = [meta.cwd || '']
     payload = [value ?? '']
+  } else if (kind === 'finance' && value) {
+    destination = [value.fromAccount, value.toAccount, value.link]
+    payload = [value.title, value.amount]
+    shown = [value.reasoning]
   } else if (kind === 'linkedin' && value) {
     // Nothing is sent: the owner copies the draft and acts himself. The draft is
     // still what he pastes, so it is screened with everything shown on the card.
     destination = [value.targetUrl]
     payload = [value.action, value.draftText]
     shown = [value.authorName, value.postExcerpt, value.reason]
+  } else if (kind === 'skill' && value) {
+    // A proposed taste section for one of the owner's skills (feed/taste/): the
+    // skill and the file it starts from are where it goes, the section is what.
+    destination = [value.skill, value.baseHash]
+    payload = [value.section]
+    shown = [value.why, value.previous]
   } else if (value && typeof value === 'object' && 'repo' in value) {
     destination = [value.repo]
     payload = [value.title, stagedIssueBody(value.body)]

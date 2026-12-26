@@ -32,8 +32,6 @@ async function fixture(options: Record<string, any> = {}) {
     makeId: () => `http-${++sequence}`,
     actionLog: { record() {} },
   });
-  // Nothing syncs a task out any more, so nothing should ever land here.
-  const connectorCalls = [];
   const commands = createTodoCommands({
     service,
     maintenance: { async purgeDeleted() { return { purged: 0, backup: '/tmp/backup.db' }; } },
@@ -76,7 +74,7 @@ async function fixture(options: Record<string, any> = {}) {
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
-  return { service, request, connectorCalls, sheetReads, sheetMarkLog, directory };
+  return { service, request, sheetReads, sheetMarkLog, directory };
 }
 
 test('legacy list/create/update/close/delete/projects/completed shapes stay compatible', async () => {
@@ -150,7 +148,7 @@ test('legacy close completes a linked task here: nothing owns completion any mor
 });
 
 test('HTTP creation is local; a syncTarget naming anything else is refused', async () => {
-  const { request, service, connectorCalls } = await fixture();
+  const { request, service } = await fixture();
   await request('POST', '/api/todos', { content: 'Private venture', area: 'Ventures', ventureTag: 'Initech' });
   for (const [syncTarget, code] of [['github', 'GITHUB_SHARING_REMOVED'], ['sheet', 'SHEET_SHARING_REMOVED'], ['bogus', 'INVALID_SYNC_TARGET']]) {
     const response = await request('POST', '/api/todos', { content: 'Shared venture', syncTarget });
@@ -158,11 +156,10 @@ test('HTTP creation is local; a syncTarget naming anything else is refused', asy
     assert.equal(response.body.error.code, code, syncTarget);
   }
   assert.equal(service.list().length, 1);
-  assert.deepEqual(connectorCalls, []);
 });
 
 test('syncTarget github is a 400 GITHUB_SHARING_REMOVED on every create and share route', async () => {
-  const { request, service, connectorCalls } = await fixture();
+  const { request, service } = await fixture();
   for (const path of ['/api/todos', '/api/todos/board']) {
     const response = await request('POST', path, { content: 'Issue', syncTarget: 'github', repo: 'acme/acme' });
     assert.equal(response.status, 400, path);
@@ -173,7 +170,6 @@ test('syncTarget github is a 400 GITHUB_SHARING_REMOVED on every create and shar
   assert.equal(shared.status, 400);
   assert.equal(shared.body.error.code, 'GITHUB_SHARING_REMOVED');
   assert.equal(service.list().length, 1);
-  assert.deepEqual(connectorCalls, []);
 });
 
 test('GET /api/todos/sheet answers the read-only feed, passes refresh=1 through, and is not read as a task id', async () => {
@@ -222,8 +218,8 @@ test('POST /api/todos/sheet/mark hides a row for the owner only, and takes the m
   assert.equal((await bare.request('POST', '/api/todos/sheet/mark', { id: 'sheet:0:5:0a1b2c3d', state: 'done' })).status, 503);
 });
 
-test('HTTP refuses syncTarget sheet with 400 SHEET_SHARING_REMOVED, and the sheet admin routes are gone', async () => {
-  const { request, service, connectorCalls } = await fixture();
+test('HTTP refuses syncTarget sheet with 400 SHEET_SHARING_REMOVED', async () => {
+  const { request, service } = await fixture();
   const removed = { status: 400, code: 'SHEET_SHARING_REMOVED' };
   const shape = response => ({ status: response.status, code: response.body?.error?.code });
   assert.deepEqual(shape(await request('POST', '/api/todos', {
@@ -232,31 +228,6 @@ test('HTTP refuses syncTarget sheet with 400 SHEET_SHARING_REMOVED, and the shee
   const task = service.create({ title: 'Share me', area: 'Ventures', ventureTag: 'Initech' });
   assert.deepEqual(shape(await request('POST', `/api/todos/${task.id}/share`, { target: 'sheet' })), removed);
   assert.equal(service.list().length, 1);
-  assert.deepEqual(connectorCalls, []);
-  for (const [method, path] of [
-    ['GET', '/api/todos/connectors/sheet'],
-    ['POST', '/api/todos/connectors/sheet/refresh'],
-    ['POST', '/api/todos/connectors/sheet/bootstrap'],
-  ]) {
-    const response = await request(method, path, method === 'POST' ? {} : undefined);
-    assert.notEqual(response.status, 200, path);
-  }
-  assert.deepEqual(connectorCalls, []);
-});
-
-test('the GitHub connector routes are gone', async () => {
-  const { request, service } = await fixture();
-  const task = service.create({ title: 'Publish', area: 'Personal' });
-  for (const [method, path] of [
-    ['GET', '/api/todos/connectors/github'],
-    ['GET', '/api/todos/connectors/github/search?q=acme%2342'],
-    ['POST', '/api/todos/connectors/github/link'],
-    ['PATCH', '/api/todos/connectors/github/settings'],
-    ['POST', '/api/todos/connectors/github/refresh'],
-    ['POST', `/api/todos/${task.id}/publish-description`],
-  ]) {
-    assert.equal((await request(method, path, method === 'GET' ? undefined : {})).status, 418, `${method} ${path} is not claimed`);
-  }
 });
 
 test('PUT issue-link sets, replaces and clears a plain link, and refuses anything but an issue URL', async () => {

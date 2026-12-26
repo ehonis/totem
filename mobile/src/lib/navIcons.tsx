@@ -18,8 +18,13 @@ import CodeXml from 'lucide-react-native/icons/code-xml'
 import Server from 'lucide-react-native/icons/server'
 import MessageCircle from 'lucide-react-native/icons/message-circle'
 import Monitor from 'lucide-react-native/icons/monitor'
+import ChartNoAxesColumn from 'lucide-react-native/icons/chart-no-axes-column'
 import KeyRound from 'lucide-react-native/icons/key-round'
 import House from 'lucide-react-native/icons/house'
+import Newspaper from 'lucide-react-native/icons/newspaper'
+import Wallet from 'lucide-react-native/icons/wallet'
+import Brain from 'lucide-react-native/icons/brain'
+import Ellipsis from 'lucide-react-native/icons/ellipsis'
 import Settings from 'lucide-react-native/icons/settings'
 
 /** Lucide's 2px stroke reads heavy at 20px; 1.75 matches the Tabler glyphs beside it, as on the web. */
@@ -42,6 +47,11 @@ export const NAV_ICONS = {
   messages: nav(MessageCircle, 'Messages'),
   screen: nav(Monitor, 'Screen'),
   home: nav(House, 'Home'),
+  feed: nav(Newspaper, 'Feed'),
+  money: nav(Wallet, 'Money'),
+  analytics: nav(ChartNoAxesColumn, 'Analytics'),
   cliproxy: nav(KeyRound, 'CLIProxy'),
+  brain: nav(Brain, 'Brain'),
+  more: nav(Ellipsis, 'More'),
   settings: nav(Settings, 'Settings'),
 }

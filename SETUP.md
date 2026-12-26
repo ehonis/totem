@@ -123,12 +123,10 @@ curl -s http://localhost:8787/api/mcp/sync \
 The local task service is built into Totem's MCP gateway and is not a configured third-party
 connection. Google Calendar (`@cocal/google-calendar-mcp`) and Plaud
 (`https://mcp.plaud.ai/mcp`) are typical configured servers. Local stdio servers should
-work immediately after sync if their env values are present. Remote/OAuth servers may need a
-provider-specific login after sync. Use the action buttons in Settings → Connections first; they can
-approve Grok Build servers and start URL-based OAuth flows from the dashboard. If a provider CLI does not
-emit a browser URL, the UI will show the command result and remaining limitation. If OAuth redirects
-to a dead localhost/127.0.0.1/Tailscale callback on another device, paste that full URL into the
-Connections tab's callback helper; the bridge will replay it locally on the Linux box.
+work immediately after sync if their env values are present. A remote server that needs an
+account shows **Sign in** on its row in Settings → Connections: approve it in the page that opens,
+and every provider can use it. If you do that on another device and the last page can't be reached,
+change `localhost:8787` in its address to the address you open Totem at (`docs/connections.md`).
 
 Verify provider MCP state:
 
@@ -229,11 +227,11 @@ curl -s http://localhost:8787/morning-text -H "Authorization: Bearer $SECRET" -X
 `/morning-text` returns the briefing as plain text to the caller. The web app can also trigger and
 read it on demand via the `/morning` slash command.
 
-## 8. Voice journal (on-device transcription)
+## 8. Dictation (on-device transcription)
 
-Productivity → Journal records a spoken entry in the browser and transcribes it on the box with
-whisper.cpp, so nothing leaves the machine and no speech API key can expire. One script installs
-everything without sudo (it fetches a portable cmake if the box has none):
+The microphone in chat transcribes on the box with whisper.cpp, so nothing leaves the machine
+and no speech API key can expire. One script installs everything without sudo (it fetches a
+portable cmake if the box has none):
 
 ```bash
 scripts/install-whisper.sh            # builds whisper-cli, downloads ggml-small.en.bin (466 MB)
@@ -243,8 +241,5 @@ systemctl --user restart assistant-bridge
 ```
 
 The bridge assumes the script's default paths under `~/.local/share/totem/whisper/`; override
-with `JOURNAL_WHISPER_BIN` / `JOURNAL_WHISPER_MODEL` if you put them elsewhere. The Journal view's
-header pill says whether the engine is ready. Recording needs an HTTPS origin (the same one Web
-Push already needs); a bare `http://<tailscale-ip>` can only type entries. The ten-minute
-"don't ingest" window and the names whisper should spell right are settings inside the view.
-Details, the entry lifecycle and the gotchas: `docs/journal.md`.
+with `JOURNAL_WHISPER_BIN` / `JOURNAL_WHISPER_MODEL` if you put them elsewhere (the names date from
+the voice journal, since removed).

@@ -15,7 +15,6 @@ const snapshot = (over = {}) => ({
     { id: 'business', name: 'Help the Business', cadence: 'weekly', target: 4 }],
   entries: {},
   tasks: null,
-  goals: null,
   ...over,
 })
 
@@ -79,15 +78,9 @@ test('an unreadable task list cannot resolve anything', async () => {
   )
 })
 
-test('a goal gone from the list or marked complete is resolved', async () => {
-  const done = await build(snapshot({ goals: [{ id: 'g1', complete: true }] }))
-  assert.equal((await done(entry({ subject: 'g1', revalidate: { collector: 'goals', factKey: 'near:g1:80' } }))).state, 'resolved')
-
-  const gone = await build(snapshot({ goals: [] }))
-  assert.equal((await gone(entry({ subject: 'g1', revalidate: { collector: 'goals', factKey: 'near:g1:80' } }))).state, 'resolved')
-
-  const open = await build(snapshot({ goals: [{ id: 'g1', complete: false }] }))
-  assert.equal((await open(entry({ subject: 'g1', revalidate: { collector: 'goals', factKey: 'near:g1:80' } }))).state, 'stale')
+test('a goal nudge still queued is never turned into a congratulation', async () => {
+  const revalidate = await build(snapshot())
+  assert.equal((await revalidate(entry({ subject: 'g1', revalidate: { collector: 'goals', factKey: 'near:g1:80' } }))).state, 'stale')
 })
 
 test('a birthday is never stale — it does not stop being true', async () => {
@@ -113,58 +106,48 @@ test('a failed snapshot sends nothing at all rather than sending unverified', as
 // ---------------------------------------------------------------------------
 
 test('a fact whose numbers moved is re-worded, not sent stale and not dropped', async () => {
-  // Planned at 07:15 at 73%; a ride at lunchtime took it to 91%. The identity is
+  // Planned at 07:15 at 73%; a late reading took it to 91%. The identity is
   // the same nudge, so the fresh sentence replaces the planned one.
   const revalidate = await build(snapshot({
     facts: [{
-      title: '"50 Miles Biked" is at 91%',
-      body: '2 days left on this week. One more push finishes it.',
-      url: '/productivity/goals',
-      revalidate: { collector: 'goals', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:91' },
+      title: 'Sleep has averaged 91%',
+      body: '3 of the last 7 days below 85%.',
+      url: '/productivity/habits',
+      revalidate: { collector: 'metrics', identity: 'off:sleep:2026-09-15', factKey: 'off:sleep:2026-09-15:91' },
     }],
   }))
   const verdict = await revalidate(entry({
-    subject: 'g1',
-    title: '"50 Miles Biked" is at 73%',
-    revalidate: { collector: 'goals', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:73' },
+    subject: 'sleep',
+    title: 'Sleep has averaged 73%',
+    revalidate: { collector: 'metrics', identity: 'off:sleep:2026-09-15', factKey: 'off:sleep:2026-09-15:73' },
   }))
   assert.equal(verdict.state, 'changed')
   assert.match(verdict.title, /91%/)
   assert.doesNotMatch(verdict.title, /73%/)
-  assert.equal(verdict.url, '/productivity/goals')
+  assert.equal(verdict.url, '/productivity/habits')
 })
 
 test('an unchanged fact stays fresh, keeping the wording it was planned with', async () => {
-  const rev = { collector: 'goals', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:73' }
+  const rev = { collector: 'metrics', identity: 'off:sleep:2026-09-15', factKey: 'off:sleep:2026-09-15:73' }
   const revalidate = await build(snapshot({ facts: [{ title: 'x', revalidate: rev }] }))
-  assert.equal((await revalidate(entry({ subject: 'g1', revalidate: rev }))).state, 'fresh')
+  assert.equal((await revalidate(entry({ subject: 'sleep', revalidate: rev }))).state, 'fresh')
 })
 
 test('a finished fact still resolves rather than being re-worded', async () => {
-  // Nothing in the fresh set matches the identity at all — the goal is done, which
+  // Nothing in the fresh set matches the identity at all: the board is clear, which
   // is the one case that has something nicer to say than silence.
-  const revalidate = await build(snapshot({ goals: [{ id: 'g1', complete: true }], facts: [] }))
+  const revalidate = await build(snapshot({ tasks: [], facts: [] }))
   const verdict = await revalidate(entry({
-    subject: 'g1',
-    revalidate: { collector: 'goals', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:73' },
+    subject: TODAY,
+    revalidate: { collector: 'tasks', identity: `due:${TODAY}`, factKey: `due:${TODAY}:2` },
   }))
   assert.equal(verdict.state, 'resolved')
 })
 
-test('an entry planned before identities existed still revalidates', async () => {
-  // Entries already sitting in the queue at deploy time carry a factKey and no
-  // identity. They must not all go stale on the first drain after a restart.
-  const rev = { collector: 'goals', factKey: `near:g1:${TODAY}:73` }
-  const revalidate = await build(snapshot({ facts: [{ revalidate: rev }] }))
-  assert.equal((await revalidate(entry({ subject: 'g1', revalidate: rev }))).state, 'fresh')
-})
-
 test('an entry that cannot be checked is never congratulated', async () => {
-  // Entries queued before the store persisted `subject` reach the resolver with
-  // nothing to look the goal up by. Reporting "finished" there would congratulate
-  // a goal sitting at 73%.
-  const revalidate = await build(snapshot({ goals: [{ id: 'g1', complete: false }] }))
-  const verdict = await revalidate(entry({ revalidate: { collector: 'goals', factKey: 'near:g1:2026-09-15' } }))
+  // A due-today nudge with something still open has not been finished.
+  const revalidate = await build(snapshot({ tasks: [{ id: 'a', dueDate: TODAY, status: 'todo' }] }))
+  const verdict = await revalidate(entry({ revalidate: { collector: 'tasks', factKey: `due:${TODAY}` } }))
   assert.equal(verdict.state, 'stale')
 })
 
@@ -172,15 +155,14 @@ test('an entry queued before identities existed re-renders rather than failing c
   // Its fact key is exactly what the identity is now — which is what makes this
   // survive the restart that introduces the change.
   const revalidate = await build(snapshot({
-    goals: [{ id: 'g1', complete: false }],
     facts: [{
-      title: '"50 Miles Biked" is at 91%',
-      revalidate: { collector: 'goals', identity: 'near:g1:2026-09-15', factKey: 'near:g1:2026-09-15:91' },
+      title: 'Sleep has averaged 91%',
+      revalidate: { collector: 'metrics', identity: 'off:sleep:2026-09-15', factKey: 'off:sleep:2026-09-15:91' },
     }],
   }))
   const verdict = await revalidate(entry({
-    subject: 'g1',
-    revalidate: { collector: 'goals', factKey: 'near:g1:2026-09-15' },
+    subject: 'sleep',
+    revalidate: { collector: 'metrics', factKey: 'off:sleep:2026-09-15' },
   }))
   assert.equal(verdict.state, 'changed')
   assert.match(verdict.title, /91%/)

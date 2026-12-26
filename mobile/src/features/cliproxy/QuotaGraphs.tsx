@@ -60,7 +60,7 @@ export function usePoolGraphs(accounts: ProxyAccount[], active: boolean, held = 
   const [settings, setSettings] = useState<PoolSettings>(() => ({
     ...FORECAST_DEFAULTS,
     mode: 'remaining',
-    window: 'five-hour',
+    window: 'weekly',
     quiet: readQuietHours(),
     offDays: readOffDays(),
     providers: 'separate',
@@ -123,7 +123,6 @@ function PoolCard({ card, graphs, width, onTouching, onOpen, covered }: {
         {covered ? null : <PoolChart
           model={card.model}
           mode={settings.mode}
-          hourly={settings.window === 'five-hour'}
           startMs={view.startMs}
           endMs={view.endMs}
           bounds={range}
@@ -250,7 +249,7 @@ function ViewSwitches({ graphs, providerCount }: { graphs: PoolGraphs; providerC
         onChange={(window) => patch({ window, offset: 0, zoom: null })}
         options={POOL_WINDOWS.map((value) => ({
           value,
-          label: t(value === 'weekly' ? 'quota_management.pool_window_weekly' : value === 'five-hour' ? 'quota_management.pool_window_five_hour' : 'quota_management.pool_window_combined'),
+          label: t(value === 'weekly' ? 'quota_management.pool_window_weekly' : 'quota_management.pool_window_combined'),
         }))}
       />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -287,7 +286,7 @@ export function QuotaGraphs({ graphs, onTouching }: {
   const { history, settings, cards, providerCards, range, view, zoomed } = graphs
   const [sideways, setSideways] = useState<PoolCardData['type'] | null>(null)
   const cardWidth = Math.min(width, 720) - PAGE_GUTTER * 2 - CARD_PAD * 2
-  const rangeText = poolRangeText({ window: settings.window, range, view, zoomed })
+  const rangeText = poolRangeText({ range, view, zoomed })
   if (cards.length === 0) return null
   return (
     <View style={{ gap: 8 }}>
@@ -318,8 +317,7 @@ export function QuotaGraphs({ graphs, onTouching }: {
       ))}
 
       <T size={13} muted style={{ paddingHorizontal: 4 }}>
-        Forecasts use the selected routing and recent burn rate. Weekly-exhausted accounts add no usable 5-hour capacity until their
-        weekly reset. Touch and hold a chart, then drag, to read it; pinch to zoom, double tap to zoom back out. Turn a chart sideways
+        History shows quota readings across accounts. Forecasts use the routing selected here and ignore live account priorities. Touch and hold a chart, then drag, to read it; pinch to zoom, double tap to zoom back out. Turn a chart sideways
         with its Sideways button.
       </T>
 

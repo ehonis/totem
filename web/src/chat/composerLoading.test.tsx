@@ -74,7 +74,7 @@ describe('the composer before its editor loads', () => {
     plain.setSelectionRange(9, 9)
     expect(value).toBe('restored draft, then more')
 
-    await act(async () => { chunk.release(); await chunk.arrived })
+    await act(async () => { chunk.release(); await import('./editor/PromptEditor') })
     const box = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('.vc-ed[contenteditable]')
       if (!el) throw new Error('the editor is still loading')

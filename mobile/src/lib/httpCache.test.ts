@@ -89,6 +89,41 @@ test('forget drops one stored answer, from memory and disk', async () => {
   assert.deepEqual(relaunched.peek('/api/todos'), { todos: [] })
 })
 
+test('a GET already out when its path is forgotten neither falls back to the old copy nor stores its answer', async () => {
+  const storage = memoryStorage()
+  const b = bridge({ count: 2 })
+  const cache = cacheFor(storage)
+  await cache.get('/api/habits?days=371', b.send, parse)
+  await settle()
+  // Offline after a write: the copy from before it is gone, so the read fails.
+  let fail
+  const failing = cache.get('/api/habits?days=371', (h) => new Promise((_, reject) => { fail = () => reject(new TypeError('Network request failed')) }), parse)
+  cache.forget('/api/habits?days=371')
+  fail()
+  await assert.rejects(failing, /Network request failed/)
+  assert.equal(cache.peek('/api/habits?days=371'), undefined)
+  // A read begun before the write but answered after it is shown, never kept.
+  let answer
+  const slow = cache.get('/api/habits?days=371', (h) => new Promise((r) => { answer = r }), parse)
+  cache.forget('/api/habits?days=371')
+  answer(new Response(JSON.stringify({ count: 2 }), { status: 200, headers: { ...JSON_TYPE, etag: 'W/"old"' } }))
+  assert.deepEqual(await slow, { count: 2 })
+  await settle()
+  assert.equal(cache.peek('/api/habits?days=371'), undefined)
+  assert.deepEqual(bodies(storage), [])
+  // A proxy's 502 for it fails rather than answering a copy that predates the forget.
+  b.body = { count: 3 }
+  await cache.get('/api/habits?days=371', b.send, parse)
+  let proxy
+  const behind = cache.get('/api/habits?days=371', (h) => new Promise((r) => { proxy = r }), parse)
+  cache.forget('/api/habits?days=371')
+  proxy(new Response('{}', { status: 502, headers: JSON_TYPE }))
+  await assert.rejects(behind, /HTTP 502/)
+  // Asked again after the forget, it is kept as usual.
+  assert.deepEqual(await cache.get('/api/habits?days=371', b.send, parse), { count: 3 })
+  assert.deepEqual(cache.peek('/api/habits?days=371'), { count: 3 })
+})
+
 test('revalidation: If-None-Match goes out, a 304 answers the stored body, a change replaces it', async () => {
   const b = bridge({ todos: ['milk'] })
   const cache = cacheFor()
@@ -171,7 +206,7 @@ test('the offline label stays on while a stored answer is on show, whatever fail
   const results = await Promise.allSettled([
     cache.get('/api/todos', cached.send, parse),
     cache.get('/api/lists', uncached.send, parse),
-    cache.get('/api/goals', failing.send, parse),
+    cache.get('/api/habits', failing.send, parse),
   ])
   assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'rejected', 'rejected'])
   assert.equal(cache.getStatus().offline, true)
@@ -199,7 +234,7 @@ test('one failure after another, each finished before the next, leaves Offline o
   await cache.get('/api/todos', cached.send, parse)
   assert.equal(cache.getStatus().offline, true)
 
-  for (const [path, status] of [['/api/lists', 502], ['/api/goals', 500], ['/api/calendar', 401]]) {
+  for (const [path, status] of [['/api/lists', 502], ['/api/habits', 500], ['/api/calendar', 401]]) {
     const b = bridge({})
     b.status = status
     await assert.rejects(cache.get(path, b.send, parse))
@@ -252,6 +287,49 @@ test('a 304 that lands after a newer answer does not roll the cache back', async
   assert.equal(JSON.parse(storage.items.get(`${ACCOUNT}|/api/todos`)).etag, 'W/"v2"')
   await cache.get('/api/todos', b.send, parse)
   assert.equal(b.seen.at(-1), 'W/"v2"')
+})
+
+test('an answer to an older request never replaces a newer one, and a 304 answers the copy it revalidated', async () => {
+  const storage = memoryStorage()
+  const cache = cacheFor(storage)
+  const path = '/api/habits?days=371'
+  const reply = (body, etag) => new Response(JSON.stringify(body), { status: 200, headers: { ...JSON_TYPE, etag } })
+  const held = () => { let answer; const send = (h) => { send.asked = h['if-none-match']; return new Promise((r) => { answer = r }) }; return { send, answer: (r) => answer(r) } }
+  // An old read is slow; a newer one answers first, from a bridge rolled back since.
+  const older = held()
+  const slow = cache.get(path, older.send, parse)
+  assert.deepEqual(await cache.get(path, async () => reply({ count: 3 }, 'W/"new"'), parse), { count: 3 })
+  const check = held()
+  const revalidating = cache.get(path, check.send, parse)
+  older.answer(reply({ count: 2, dayEdits: 1 }, 'W/"old"'))
+  assert.deepEqual(await slow, { count: 2, dayEdits: 1 }, 'its caller still gets its own answer')
+  assert.deepEqual(cache.peek(path), { count: 3 }, 'not kept over the newer one')
+  check.answer(new Response(null, { status: 304, headers: { etag: check.send.asked } }))
+  assert.deepEqual(await revalidating, { count: 3 })
+  await settle()
+  assert.equal(JSON.parse(storage.items.get(`${ACCOUNT}|${path}`)).etag, 'W/"new"')
+  // A read begun before a revalidation answers after it began, with another body;
+  // the 304 then says the copy it named is current.
+  const between = held()
+  const middle = cache.get(path, between.send, parse)
+  const confirm = held()
+  const confirming = cache.get(path, confirm.send, parse)
+  between.answer(reply({ count: 4 }, 'W/"between"'))
+  assert.deepEqual(await middle, { count: 4 })
+  confirm.answer(new Response(null, { status: 304, headers: { etag: confirm.send.asked } }))
+  assert.deepEqual(await confirming, { count: 3 }, 'the copy the bridge confirmed')
+  assert.deepEqual(cache.peek(path), { count: 3 })
+  await settle()
+  assert.equal(JSON.parse(storage.items.get(`${ACCOUNT}|${path}`)).etag, 'W/"new"')
+  // A revalidation begun before a newer read that answers first answers that newer copy.
+  const first = held()
+  const revalidate = cache.get(path, first.send, parse)
+  assert.deepEqual(await cache.get(path, async () => reply({ count: 5 }, 'W/"five"'), parse), { count: 5 })
+  first.answer(new Response(null, { status: 304, headers: { etag: first.send.asked } }))
+  assert.deepEqual(await revalidate, { count: 5 }, 'a 304 older than the copy held answers that copy')
+  assert.deepEqual(cache.peek(path), { count: 5 })
+  await settle()
+  assert.equal(JSON.parse(storage.items.get(`${ACCOUNT}|${path}`)).etag, 'W/"five"')
 })
 
 test('a sign-in or captive page answering 200 keeps the stored copy and shows offline', async () => {

@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { api, getJSON, getJobs, getHabits, getTodoBoard, ApiError, AuthError } from './api'
 
 // Identical GETs in flight at once share one request (#385): the Overview and the
-// totem directory both read /api/jobs at boot, the bell and the check-in /api/habits.
+// totem directory both read /api/jobs at boot. Habit reads never share one: the day
+// editors order reads by when each was asked.
 
 const deferred = () => {
   let resolve!: (r: Response) => void, reject!: (e: unknown) => void
@@ -45,6 +46,11 @@ describe('GETs in flight together', () => {
     expect(pending).toHaveLength(2)
     pending[1].d.resolve(json({ jobs: [{ id: 'new' }] }))
     expect(await second).toEqual({ jobs: [{ id: 'new' }] })
+  })
+
+  it('never share a habit read, so each keeps its own place in the day editors\' read order', async () => {
+    void getHabits(40); void getHabits(40)
+    expect(pending.map((p) => p.url)).toEqual(['/api/habits?days=40', '/api/habits?days=40'])
   })
 
   it('never share across different URLs or different credentials', async () => {

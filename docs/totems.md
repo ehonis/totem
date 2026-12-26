@@ -40,8 +40,9 @@ runs' previews, and the closing rule. The memory stays inline here (and in
 `totemAskPrompt`), unlike in chats, where it is only named: a run is a fresh session,
 never resumed, so it is sent once per run rather than once per turn, and it is the
 totem's state (last values seen, what it already notified), which every run needs to
-tell what changed and not notify twice. It is capped at 40,000 characters
-(`TOTEM_MEMORY_MAX`). The agent maintains its own memory with its file
+tell what changed and not notify twice. A run is sent at most 40,000 characters of it
+(`TOTEM_MEMORY_MAX`) and told when that cut it; the file itself, and what you save from
+the totem's page, is never cut. The agent maintains its own memory with its file
 tools (Claude gets `--allowedTools Read/Edit/Write` for exactly that file; Codex gets
 `sandbox_workspace_write.network_access=true` so a watcher can fetch pages). The reply
 ends with one line:
@@ -52,12 +53,33 @@ ends with one line:
   polls of a watcher end this way.
 - neither → `ok`, posted, notified only under `notify: always`.
 
+The chat gets the whole report. The run history keeps only a short, one-line preview of it.
+
 A failed run is posted to the chat too, and its push (and a `notify: always` push for a
 run that was posted) opens the chat. A skipped run, and a watch that cannot be read,
 open the totem's settings (`/totems?totem=<id>`) instead.
 
 The browser is per totem (`browser: true`), off by default. A run gets a fresh grant
 for the totem's thread and the session is closed when it ends.
+
+**What a run looks like.** The bridge calls a run `ok` when the agent finished, even when its
+report opens with "FAILED RUN: I couldn't open the page". So `finish` in `jobs/store.ts` also
+judges it, once: it keeps `problem: true` on the run (in `lastRun` and the run history) when the
+reply opens by saying the run failed (`saysItFailed` in `jobs/outcome.ts`) or when the runner
+returned `degraded`, which means it got only part of the way and is stored as `ok`. The web and the app show such a
+run as "Hit a problem" in red beside "Failed"; a run that found nothing stays grey as "Nothing
+new". They read only that field (`web/src/totems/outcome.ts`, byte copy in
+`mobile/src/lib/totems/`), never the text: `preview` has lost its line breaks, and a run stored
+before the field was added looks as it always did.
+
+The rule reads the reply's heading and first sentence, and only words that say the run itself
+could not do its work: not ones about another day, someone else ("Acme: could not send the
+invoice"), what it looked for, or one line of a list. It is narrow on purpose, since a good run in
+red is worse than a missed failure. Only the look changes: the stored status, the failure count
+and the notifications do not depend on it.
+
+Job reports count in plain words through `counted` in `jobs/words.ts` ("4 notifications
+planned, 1 left out."), never "notification(s)".
 
 ## Access
 
@@ -163,15 +185,16 @@ device, `totem.totems.builtInOpen`). Pausing a built-in moves it there, so the
 toast says where it went (`setTotemEnabled`). Each totem's row has the newest
 thing in its chat (a run's report, or the last thing said), how long ago, an
 unread dot, and a short status beside its name: its schedule or "Watching", and a
-dot only for trouble (last run failed, can't check), a pause or a run in progress
-(`totemBrief` in `web/src/totems/shared.tsx`). Clicking the row opens that chat,
+dot only for trouble (last run failed or hit a problem, can't check), a pause or a run
+in progress (`totemBrief` in `web/src/totems/shared.tsx`). A totem in trouble has a red
+icon tile and says which trouble before its schedule. Clicking the row opens that chat,
 so reading what its runs found is one click. On hover the row shows a gear for its
 page and a "…" menu: Open chat, Run now (the row says "Running now" until it ends),
 Pause/Turn on, and its page; on a touch screen only the "…" shows, always.
 
 A totem's page (`/totems?totem=<id>`, also the gear in its chat header) has a
 header (icon, name, kind, status; Open chat, Run now and an On switch), a red note
-when the last run failed, and Settings / Memory / Runs tabs. Settings is drawn with
+when the last run failed or hit a problem, and Settings / Memory / Runs tabs. Settings is drawn with
 the Settings dialog's sections and rows (`components/settings/ui.tsx`;
 `settings.css` scopes them to `.tm-view` too): Totem (name, description, icon from
 the chat icon set), Instructions, When it runs, Model, Behaviour (notify, browser,
@@ -191,8 +214,8 @@ more (it was removed in favour of the list).
 Chats | Totems switch; since then the panel lists only the owner's chats (group chats
 included, a totem's own chat not), and Totems is the rail's logo (a rail item after Chat until
 December 2026), whose badge counts totem chats with a report he hasn't read. The iPhone drawer is the same: its
-chats list leaves totems' chats out, and Totems is a drawer row under Overview with a dot
-for a report waiting.
+chats list leaves totems' chats out; the Totems page opens from the Overview's app row, and the
+bottom tab bar's Overview tab wears a dot for a report waiting.
 
 ## Group chats and totems in any chat
 

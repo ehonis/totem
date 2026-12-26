@@ -8,6 +8,7 @@ import {
   AuthError, createSkill, deleteSkill, getSkills, previewSkill, resetSkill, updateSkill,
 } from '../../../lib/api'
 import { Hi, ArrowPathIcon, ExclamationTriangleIcon, EyeIcon, InformationCircleIcon, TrashIcon } from '../../../lib/icons'
+import { resetWords } from '../../../lib/components/settings/skillRows'
 import { STUDIO_ICON_OPTIONS, iconFor } from '../../../lib/studio'
 import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors, alpha } from '../../../theme'
@@ -29,7 +30,7 @@ const VARIABLE_HELP: Record<string, string> = {
   weather: 'Today’s weather snapshot. Costs a network call, so only ask when you use it.',
   news: 'Recent AI and world headlines. Also a network call.',
   inboxFile: 'Path to the brain’s inbox.md, where confirm-only proposals are staged.',
-  since: 'The journal watermark as an exact instant — empty on a first run.',
+  since: 'Where the last run left off, as an exact instant. Empty on a first run.',
   sinceDate: 'The same watermark as YYYY-MM-DD, for Plaud’s whole-day filter.',
   stateFile: 'Path to the Plaud meetings state file.',
   processedSummary: 'The Plaud recordings already processed, as a skip list.',
@@ -199,7 +200,7 @@ function Editor({ skill, version, variables, onSaved }: { skill: any; version: n
   }
 
   async function reset() {
-    if (!(await confirm(`Restore “${skill.name}”?`, { message: 'Your changes are discarded and the version that ships with Totem comes back.', confirmLabel: 'Restore' }))) return
+    if (!(await confirm(`Restore “${skill.name}”?`, { message: resetWords(skill), confirmLabel: 'Restore' }))) return
     sent.current = null
     await act(() => resetSkill(skill.id), `Restored the default “${skill.name}”`)
   }
@@ -307,7 +308,7 @@ function Editor({ skill, version, variables, onSaved }: { skill: any; version: n
         {skill.kind === 'seeded' ? (
           <Row
             title="Reset to default"
-            description={skill.modified ? 'Discard your changes and restore the shipped version.' : 'This skill is as it shipped.'}
+            description={skill.modified ? resetWords(skill) : 'This is the version Totem ships.'}
             icon={<Hi icon={ArrowPathIcon} size={16} color={skill.modified ? colors.accent : colors.muted} />}
             tone={skill.modified ? 'accent' : undefined}
             onPress={skill.modified ? () => void reset() : undefined}

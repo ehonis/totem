@@ -64,7 +64,7 @@ export const addDays = (iso: string, n: number): string => {
 export const dayLabel = (iso: string): string =>
   toDate(iso).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
 
-// Weeks run Monday–Sunday (matching the grid, goals and Bushido).
+// Weeks run Monday–Sunday (matching the grid and Bushido).
 export const dayOfWeek = (iso: string): number => (toDate(iso).getDay() + 6) % 7
 export const weekStartOf = (iso: string): string => addDays(iso, -dayOfWeek(iso))
 const prevMonthOf = (ym: string): string => {

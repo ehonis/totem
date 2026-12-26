@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   createDraftStore, loadDrafts, serializeDrafts, emptyDrafts, draftKeyAt, listDrafts, heldUploadIds, draftPreview,
-  writeDraft, freshDraft, moveDraft, returnDraft, undoDiscard, removeDraft, discardDraft, mergeDrafts, foldLegacy, readSaved,
+  writeDraft, freshDraft, moveDraft, returnDraft, discardDraft, mergeDrafts, foldLegacy, readSaved,
   type DraftPlace, type DraftState,
 } from './drafts'
 import type { Attachment } from './types'
@@ -158,15 +158,6 @@ describe('discard, send and failure', () => {
     expect(draftKeyAt(discardDraft(other, 'new:b', () => 'm3').state, home)).toBe('new:a')
   })
 
-  it('Undo puts a discarded draft back, unless it has new content', () => {
-    const s = writeDraft(emptyDrafts(), 'new:a', { text: 'keep me' }, { place: home }, 1)
-    const { state, removed } = removeDraft(s, 'new:a')
-    expect(state.drafts['new:a']).toBeUndefined()
-    expect(undoDiscard(state, removed!).state.drafts['new:a'].text).toBe('keep me')
-    const typed = writeDraft(state, 'new:a', { text: 'something else' }, { place: home }, 2)
-    expect(undoDiscard(typed, removed!)).toEqual({ state: typed, ok: false })
-  })
-
   it('a failed send goes back into the same draft, ahead of anything written since', () => {
     const sent = writeDraft(emptyDrafts(), 'c1', { text: 'the question', attachments: [file('u1')] }, { place: home }, 1).drafts.c1
     expect(returnDraft(emptyDrafts(), sent, 5).drafts.c1).toMatchObject({ text: 'the question', attachments: [file('u1')] })
@@ -174,14 +165,6 @@ describe('discard, send and failure', () => {
     expect(returnDraft(since, sent, 5).drafts.c1).toMatchObject({ text: 'the question\nand more', attachments: [file('u1'), file('u2')] })
   })
 
-  it('the store: a send takes the draft out, and putting it back restores words and files', () => {
-    const { store } = setup()
-    store.write('new:home', { text: 'hello', attachments: [file('u1')] }, { place: home })
-    const held = store.remove('new:home')
-    expect(store.get().drafts['new:home']).toBeUndefined()
-    store.putBack(held!)
-    expect(store.get().drafts['new:home']).toMatchObject({ text: 'hello', attachments: [file('u1')] })
-  })
 })
 
 describe('other tabs', () => {

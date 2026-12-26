@@ -10,6 +10,7 @@ import { pendingInboxCards } from './inboxCards'
 
 export type Attention =
   | { kind: 'questions'; count: number }
+  | { kind: 'secret' }
   | { kind: 'approval' }
   | { kind: 'browser'; reason: string }
   | { kind: 'proposal'; titles: string[] }
@@ -19,6 +20,7 @@ export function attentionOf(t: Pick<ChatThread, 'messages'> | null | undefined, 
   if (!t) return null
   const asking = pendingQuestions(t)
   if (asking) return { kind: 'questions', count: asking.part.questions.length }
+  if (t.messages.some(m => m.status === 'streaming' && m.parts?.some(p => p.type === 'secret' && p.status === 'pending'))) return { kind: 'secret' }
   if (pendingApproval(t)) return { kind: 'approval' }
   if (handoff) return { kind: 'browser', reason: handoff.reason }
   const proposals = pendingInboxCards(t)
@@ -29,6 +31,7 @@ export function attentionOf(t: Pick<ChatThread, 'messages'> | null | undefined, 
 /** The badge on its row: a couple of words. */
 export function attentionBadge(a: Attention): string {
   switch (a.kind) {
+    case 'secret': return 'Private input'
     case 'questions': return 'Awaiting input'
     case 'approval': case 'proposal': return 'Awaiting approval'
     case 'browser': return 'Your turn'
@@ -39,6 +42,7 @@ export function attentionBadge(a: Attention): string {
 export function attentionTitle(a: Attention): string {
   switch (a.kind) {
     case 'questions': return a.count === 1 ? 'Totem asked you a question' : `Totem asked you ${a.count} questions`
+    case 'secret': return 'Waiting for private input'
     case 'approval': return 'A tool call is waiting for your approval'
     case 'browser': return `Your turn in the browser: ${a.reason}`
     case 'proposal': return a.titles.length === 1 ? `Waiting on your approval: ${a.titles[0]}` : `Waiting on your approval:\n${a.titles.join('\n')}`
@@ -49,6 +53,7 @@ export function attentionTitle(a: Attention): string {
 export function attentionStatus(a: Attention): string {
   switch (a.kind) {
     case 'questions': return a.count === 1 ? 'A question for you' : `${a.count} questions for you`
+    case 'secret': return 'Waiting for private input'
     case 'approval': return 'Waiting for your approval'
     case 'browser': return `Your turn in the browser: ${a.reason}`
     case 'proposal': return `Waiting on your approval: ${a.titles.length === 1 ? a.titles[0] : `${a.titles.length} proposals`}`

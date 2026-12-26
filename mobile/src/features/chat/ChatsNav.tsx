@@ -24,7 +24,7 @@
 // dot says when a chat the scope hides is waiting on him. Totems' own chats are not
 // here: Totems is a page of its own in the drawer's nav. Finding an older chat is the
 // Search page's job; the list has no search box.
-import React, { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import React, { memo, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { MenuView } from '@react-native-menu/menu'
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
@@ -95,7 +95,7 @@ function CardStatus({ t, needs, live, woke, unread, settle, now }: { t: ChatThre
   return <T size={13} numberOfLines={1} color={colors.muted} style={st.status}>{ago(activeAt(t, now), now)}</T>
 }
 
-export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, beforeDiscard, card = false, place, glass = false }: {
+function ThreadRow({ t, active, live, onOpen, shelf = 'active', now, beforeDiscard, card = false, place, glass = false }: {
   t: ChatThread
   active: boolean
   live: boolean
@@ -112,6 +112,7 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
   glass?: boolean
 }) {
   const retitling = useChat((s) => !!s.retitling[t.id])
+  useChat((s) => s.projects) // threadMenu's "Move to…" lists them
   const autoDays = useChat((s) => s.prefs.autoSettleDays ?? 3)
   const snoozeOptions = useChatSnoozePresets()
   const title = threadTitle(t)
@@ -269,6 +270,16 @@ export function ThreadItem({ t, active, live, onOpen, shelf = 'active', now, bef
     </ReanimatedSwipeable>
   )
 }
+
+/**
+ * Memoised over what it shows: every word of a streaming reply redraws the drawer, open or not, and
+ * only the chat the word landed in is a new object. `place` is made afresh each time, so it is
+ * compared by what it says.
+ */
+export const ThreadItem = memo(ThreadRow, (a, b) =>
+  a.t === b.t && a.active === b.active && a.live === b.live && a.onOpen === b.onOpen && a.shelf === b.shelf && a.now === b.now
+  && a.beforeDiscard === b.beforeDiscard && a.card === b.card && a.glass === b.glass
+  && a.place?.project === b.place?.project && a.place?.label === b.place?.label)
 
 /** Copies a swiped row's progress to its own value on the UI thread, for its fill. */
 function Track({ progress, into }: { progress: SharedValue<number>; into: SharedValue<number> }) {

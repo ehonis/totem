@@ -203,12 +203,12 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
   condense?: ((text: string) => Promise<string>) | null; quiet?: (at: number) => boolean; ctx?: Record<string, any>
   log?: (msg: string) => void; scrub?: (t: any) => string; now?: () => number
 }) {
-  async function target(satellite) {
+  async function target(satellite, idleOnly = false) {
     if (!homeReady()) return null
     const id = typeof satellite === 'string' && satellite.startsWith('assist_satellite.') ? satellite : null
     if (!id) return null
     const state = await home.getState(id).catch(() => null)
-    return state && state.state !== 'unavailable' ? id : null
+    return state && (idleOnly ? state.state === 'idle' : state.state !== 'unavailable') ? id : null
   }
 
   /** Whether a hand-off's answer can be spoken at all (the lane says "On it." or the phone line). */
@@ -221,8 +221,8 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
    * HA has said it (the call returns after playback, hence the long timeout). `exclusive`
    * holds the speaker while it speaks, and says nothing (false) while a question holds it.
    */
-  async function say(satellite, message, { listen = false, exclusive = false, when = null }: { listen?: boolean; exclusive?: boolean; when?: (() => boolean) | null } = {}) {
-    const id = await target(satellite)
+  async function say(satellite, message, { listen = false, exclusive = false, idleOnly = false, when = null }: { listen?: boolean; exclusive?: boolean; idleOnly?: boolean; when?: (() => boolean) | null } = {}) {
+    const id = await target(satellite, idleOnly)
     if (!id || !message) return false
     const release = exclusive ? claim(satellite, id) : () => {}
     if (!release) return false
@@ -241,21 +241,38 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     }
   }
 
+  function progress(satellite, { signal, busy, searching, delayMs = 12_000 }) {
+    let stopped = false
+    let pending = Promise.resolve(false)
+    const timer = setTimeout(() => {
+      const when = () => !stopped && !signal.aborted && !busy()
+      if (!when()) return
+      const message = searching() ? "I'm still looking into that." : "I'm still working on that."
+      pending = say(satellite, message, { exclusive: true, idleOnly: true, when }).catch(() => false)
+    }, delayMs)
+    timer.unref?.()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      return pending
+    }
+  }
+
   /**
    * A finished hand-off turn: speak its reply. `{ spoken, listening, satellite, reason }`;
    * `spoken: false` means push it to the phone instead. `followUp.arm(id)` runs before a
    * question is asked, since his answer can arrive before HA's call returns, and
    * `followUp.done(id, ok)` after it.
    */
-  async function answer({ satellite = null, text = '', ranMs = 0, followUp = null }: { satellite?: string | null; text?: string; ranMs?: number; followUp?: { arm: (id: string) => boolean | void; done: (id: string, ok: boolean) => void } | null } = {}) {
+  async function answer({ satellite = null, text = '', story = false, ranMs = 0, followUp = null }: { satellite?: string | null; text?: string; story?: boolean; ranMs?: number; followUp?: { arm: (id: string) => boolean | void; done: (id: string, ok: boolean) => void } | null } = {}) {
     if (ranMs > LONG_RUN_MS && quiet(now())) return { spoken: false, reason: 'quiet' }
     const id = await target(satellite).catch(() => null)
     if (!id) return { spoken: false, reason: 'no_satellite' }
-    const said = await spokenAnswer(text, { condense })
+    const said = story ? plainSpeech(text) : await spokenAnswer(text, { condense })
     if (!said) return { spoken: false, reason: 'empty' }
-    const listening = /\?\s*$/.test(said)
+    const listening = !story && /\?\s*$/.test(said)
     // Another question is being asked, or another chat's still waits, on this satellite: this one goes to the phone.
-    const release = listening ? claim(satellite, id) : () => {}
+    const release = listening || story ? claim(satellite, id) : () => {}
     if (!release) return { spoken: false, reason: 'busy' }
     let spoken = false
     try {
@@ -360,5 +377,5 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     }
   }
 
-  return { available, say, answer, askQuestions, hearAnswer, asking }
+  return { available, say, progress, answer, askQuestions, hearAnswer, asking }
 }

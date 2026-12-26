@@ -65,6 +65,7 @@ export class RealtimeVoice {
 
   constructor(private threadId: string, private kind: 'regular' | 'temporary', private h: RealtimeHandlers) {}
 
+  /** Returns early, holding nothing, when stop() is called while it is still connecting. */
   async start() {
     this.h.onPhase('connecting')
     // The <audio> element exists before the track arrives: iOS stutters the first
@@ -72,7 +73,9 @@ export class RealtimeVoice {
     this.audio = new Audio()
     this.audio.autoplay = true
     ;(this.audio as any).playsInline = true
-    this.mic = await openMic()
+    const mic = await openMic()
+    if (this.closed) { closeMic(mic); return }
+    this.mic = mic
     const [minted] = await Promise.all([
       post('/api/voice/session', { threadId: this.threadId }),
       (async () => {
@@ -81,9 +84,10 @@ export class RealtimeVoice {
           onLevel: (l) => this.h.onLevel(this.muted ? 0 : l),
           onDebug: this.h.onDebug,
         })
-        await this.turns.start(this.mic!)
+        await this.turns.start(mic)
       })(),
     ])
+    if (this.closed) return
     this.model = minted.model
     if (!minted.value) throw new Error('The bridge did not return a voice key')
 
@@ -99,7 +103,7 @@ export class RealtimeVoice {
       this.audio.srcObject = e.streams[0]
       this.audio.play().catch(() => {})
     }
-    pc.addTrack(this.mic.getAudioTracks()[0], this.mic)
+    pc.addTrack(mic.getAudioTracks()[0], mic)
     const dc = pc.createDataChannel('oai-events')
     this.dc = dc
     dc.onopen = () => {
@@ -129,18 +133,25 @@ export class RealtimeVoice {
     }
 
     const offer = await pc.createOffer()
+    if (this.closed) return
     await pc.setLocalDescription(offer)
+    if (this.closed) return
     const r = await fetch('https://api.openai.com/v1/realtime/calls', {
       method: 'POST',
       headers: { authorization: `Bearer ${minted.value}`, 'content-type': 'application/sdp' },
       body: offer.sdp,
     })
+    if (this.closed) return
     if (!r.ok) {
       const body = await r.text()
+      if (this.closed) return
       if (/insufficient_quota|credit/i.test(body)) { this.h.onFatal?.('The OpenAI API account is out of credit. Add some at platform.openai.com → Billing.'); return }
       throw new Error(`OpenAI refused the call (${r.status}): ${body.slice(0, 200)}`)
     }
-    await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() })
+    const sdp = await r.text()
+    if (this.closed) return
+    await pc.setRemoteDescription({ type: 'answer', sdp })
+    if (this.closed) return
     this.statsTimer = setInterval(() => this.sampleStats(), 4000)
   }
 
@@ -294,7 +305,7 @@ export class RealtimeVoice {
 
   async stop() {
     if (this.closed) return
-    await this.flush()
+    // The mic and the call end now, not once the last exchange is saved.
     this.closed = true
     if (this.statsTimer) clearInterval(this.statsTimer)
     this.turns?.stop()
@@ -303,6 +314,7 @@ export class RealtimeVoice {
     closeMic(this.mic)
     this.mic = null
     if (this.audio) { this.audio.pause(); this.audio.srcObject = null }
+    await this.flush()
     this.h.onPhase('closed')
   }
 }
