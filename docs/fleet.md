@@ -50,7 +50,33 @@ used (400 days). Uptime is reconstructed rather than only observed:
   readings either side. A new boot time means it went down; only the time since the new boot
   counts.
 - A machine silent for five minutes raises a `fleet.offline` notification, and another when it
-  reports again.
+  reports again. Going silent raises nothing for a hidden or temporary machine.
+
+## Temporary machines
+
+A machine that comes and goes, such as a work laptop, is marked **Temporary** on its page (the
+switch above Hide; off by default, `temporary` on its settings). Nothing has to be switched as it
+leaves and returns:
+
+- **Connected**, it has a normal card with a "Temporary" label, its warnings show and it counts in
+  the totals.
+- **Not connected** (no reading for a minute), it leaves the cards and the totals' live watts, and
+  its name moves to a quiet "Not connected" line under them that opens its page, without its last
+  readings. Its health is `absent`, with no issues, never `down`. Energy it used here today and
+  this month still counts.
+- It never raises `fleet.offline`, leaving or returning. Marking a machine that has already raised
+  one drops the "is back" that would follow. Unmarking one that is away brings the usual alert,
+  unless Totem has restarted since it last reported (true of any machine: alerts start from a
+  reading).
+- Its uptime percentages are left off, since they would only say how often it was here. A gap in
+  its readings is never credited, even on the same boot or if it is unmarked before it returns: it
+  was elsewhere or asleep, not drawing power here. A Totem restart while it is connected loses
+  those minutes for the same reason.
+- Analytics → Machines does not read its absence as a machine that fell silent, so the fleet's
+  energy is still compared with the period before.
+
+Hide is separate: it takes a machine off the page and out of the totals all the time, connected or
+not, and wins when both are set. The iPhone app shows both states; the switch is on the web page.
 
 ## Power
 
@@ -88,12 +114,14 @@ been watched).
 
 | | |
 |---|---|
-| `data/fleet.json` (0600) | on/off, the agent token, ZIP, ¢/kWh, per-machine name, hidden, `baseWatts`, `efficiency` |
+| `data/fleet.json` (0600) | on/off, the agent token, ZIP, ¢/kWh, per-machine name, `hidden`, `temporary`, `baseWatts`, `efficiency` |
 | `data/fleet-history.json` (0600) | hourly uptime and energy per machine |
 | `FLEET_CONFIG_FILE`, `FLEET_HISTORY_FILE` | move those files |
 | `FLEET_DEVICE_ID` | the id this machine reports under (default: hostname) |
 | `FLEET_MACMON` | path to macmon, if not in `/opt/homebrew/bin` or `/usr/local/bin` |
 
-API (behind sign-in): `GET /api/fleet`, `GET|PUT|DELETE /api/fleet/devices/:id`,
+API (behind sign-in): `GET /api/fleet`, `GET|PUT|DELETE /api/fleet/devices/:id` (PUT takes
+`name`, `hidden`, `temporary`, `baseWatts`, `efficiency`; each device in the answers carries `hidden`
+and `temporary`),
 `PUT /api/fleet/settings`, `GET /api/fleet/agent`, `POST /api/fleet/agent/token`. Agents:
 `POST /api/fleet/report` with the Fleet token (404 while Fleet is off).

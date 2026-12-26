@@ -2,7 +2,8 @@
 // keep the two in step.
 import { api } from '../api'
 
-export type Health = 'ok' | 'warn' | 'bad' | 'down'
+/** `absent`: a temporary machine that is not connected, which is nothing wrong. */
+export type Health = 'ok' | 'warn' | 'bad' | 'down' | 'absent'
 export interface Issue { level: Health; text: string }
 export interface Point { t: number; cpu: number; mem: number; w: number | null; rx: number; tx: number }
 export interface Memory { total: number; used: number; available?: number; swapTotal: number; swapUsed: number }
@@ -49,6 +50,8 @@ export interface FleetDevice {
   }
   series: Point[]
   hidden: boolean
+  /** Comes and goes: off the grid and without alerts while it is not connected. */
+  temporary?: boolean
 }
 
 export interface FleetProcess {
@@ -92,7 +95,7 @@ export const getFleet = () => api<FleetStatus>('/api/fleet')
 export const getFleetDevice = (id: string) => api<FleetDeviceDetail>(`/api/fleet/devices/${encodeURIComponent(id)}`)
 export const setFleetSettings = (patch: { enabled?: boolean; zip?: string; rateCents?: number | null }) =>
   put<FleetStatus>('/api/fleet/settings', patch)
-export const setFleetDevice = (id: string, patch: { name?: string; hidden?: boolean; baseWatts?: number | null; efficiency?: number | null }) =>
+export const setFleetDevice = (id: string, patch: { name?: string; hidden?: boolean; temporary?: boolean; baseWatts?: number | null; efficiency?: number | null }) =>
   put<FleetDevice>(`/api/fleet/devices/${encodeURIComponent(id)}`, patch)
 export const forgetFleetDevice = (id: string) => api<{ ok: true }>(`/api/fleet/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getFleetAgent = () => api<{ token: string; url: string | null }>('/api/fleet/agent')

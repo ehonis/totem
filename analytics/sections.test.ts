@@ -485,8 +485,9 @@ test('fleet power: a machine that fell silent is not read as less power used', a
   mkdirSync(root)
   const files = filesIn(root)
   const read = (from: number, to: number) => ({ hostname: 'm', hours: Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [String((at('2026-05-01') + (from - 1 + i) * 86_400_000) / 3_600_000), [1, 1000]])) })
-  const before = async (from: string, to: string, last: number) => {
+  const before = async (from: string, to: string, last: number, temporary = false) => {
     // Day numbers from 1 May: 41 is today.
+    writeFileSync(files.fleetConfig, JSON.stringify({ devices: { b: { temporary } } }))
     writeFileSync(files.fleetHistory, JSON.stringify({ a: read(1, 41), b: read(1, last) }))
     const own = start(files, {})
     try {
@@ -498,6 +499,7 @@ test('fleet power: a machine that fell silent is not read as less power used', a
   assert.deepEqual(await before('2026-06-04', '2026-06-10', 40), [14, false, 7, null], 'not heard from yet today')
   assert.deepEqual(await before('2026-06-04', '2026-06-10', 20), [7, false, 7], 'in neither period')
   assert.deepEqual(await before('2026-05-22', '2026-05-28', 36), [14, false, 7, 7], 'silent only later')
+  assert.deepEqual(await before('2026-06-04', '2026-06-10', 36, true), [14, false, 7, null], 'a temporary machine that left used nothing here')
 })
 
 test('fleet power: days nobody measured are not recorded, whatever uptime a machine was credited', async () => {

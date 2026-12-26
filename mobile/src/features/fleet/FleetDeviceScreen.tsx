@@ -11,7 +11,7 @@ import { FAB_CLEARANCE } from '../../shell/Screen'
 import { colors, textAlpha } from '../../theme'
 import { T } from '../../ui/Text'
 import { Btn, Press, Segmented, Spinner } from '../../ui/kit'
-import { Bar, Box, HEALTH_COLOR, HEALTH_LABEL, MeterRow, Num, Sparkline, Stat, StatusDot, heatColor } from './parts'
+import { Bar, Box, HEALTH_COLOR, HEALTH_LABEL, MeterRow, Num, Sparkline, Stat, StatusDot, TemporaryTag, heatColor } from './parts'
 import { fleetDeviceContext } from '../../lib/chat/about/context'
 import { chatAboutMenu } from '../../ui/chatAbout'
 
@@ -32,12 +32,15 @@ function Head({ d }: { d: FleetDeviceDetail }) {
       <View style={st.line}>
         <StatusDot level={d.health.level} size={10} />
         <T size={14} weight={500} color={HEALTH_COLOR[d.health.level]}>{HEALTH_LABEL[d.health.level]}</T>
-        <T size={14} muted>· {state}</T>
+        <T size={14} muted style={{ flexShrink: 1 }} numberOfLines={1}>· {state}</T>
+        <TemporaryTag device={d} />
       </View>
       {facts ? <T size={13} muted lineHeight={19}>{facts}</T> : null}
-      <T size={13} muted>
-        Uptime {pct(d.uptime.pct24h, 1)} 24h · {pct(d.uptime.pct7d, 1)} 7d · {pct(d.uptime.pct30d, 1)} 30d
-      </T>
+      {d.temporary ? null : (
+        <T size={13} muted>
+          Uptime {pct(d.uptime.pct24h, 1)} 24h · {pct(d.uptime.pct7d, 1)} 7d · {pct(d.uptime.pct30d, 1)} 30d
+        </T>
+      )}
       {d.health.issues.length ? (
         <View style={{ gap: 4, marginTop: 2 }}>
           {d.health.issues.map((issue, i) => (
@@ -235,12 +238,12 @@ function Daily({ d }: { d: FleetDeviceDetail }) {
               </Num>
               <Bar pct={(x.kwh / max) * 100} color={colors.amber} height={5} style={{ flex: 1 }} />
               <Num size={12} align="right" style={{ width: 62 }}>{kwh(x.kwh)}</Num>
-              <Num size={12} muted align="right" style={{ width: 38 }}>{Math.round(x.upPct)}%</Num>
+              {d.temporary ? null : <Num size={12} muted align="right" style={{ width: 38 }}>{Math.round(x.upPct)}%</Num>}
             </View>
           )
         })}
       </View>
-      <T size={12} muted>Energy used each day, and the share of the day the machine was up.</T>
+      <T size={12} muted>Energy used each day{d.temporary ? '' : ', and the share of the day the machine was up'}.</T>
     </Box>
   )
 }
@@ -273,7 +276,7 @@ function Processes({ d }: { d: FleetDeviceDetail }) {
     <Box title="Processes" right={list ? <T size={12} muted>{list.length}</T> : null}>
       <Segmented value={sort} onChange={setSort} options={[{ value: 'cpu', label: 'CPU' }, { value: 'mem', label: 'Memory' }]} />
       {!d.online ? (
-        <T size={13} muted>The machine is offline.</T>
+        <T size={13} muted>{d.temporary ? 'Not connected.' : 'The machine is offline.'}</T>
       ) : list === null ? (
         <T size={13} muted>Loading processes…</T>
       ) : (

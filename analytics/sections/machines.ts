@@ -160,7 +160,7 @@ export const fleetPower: Section = (range, { files, clock }) => {
     const hours = Object.entries<[number, number]>(dev.hours || {}).map(([h, [, wh]]) => ({ at: Number(h) * HOUR, wh }))
       .filter((h) => h.wh > 0).sort((a, b) => a.at - b.at)
       .map((h) => ({ ...h, ...clock(h.at) }))
-    return { id, name: config.devices?.[id]?.name || dev.hostname || id, hidden: !!config.devices?.[id]?.hidden, hours, days: new Set(hours.map((h) => h.day)), since: hours[0]?.day, until: hours.at(-1)?.day }
+    return { id, name: config.devices?.[id]?.name || dev.hostname || id, hidden: !!config.devices?.[id]?.hidden, temporary: !!config.devices?.[id]?.temporary, hours, days: new Set(hours.map((h) => h.day)), since: hours[0]?.day, until: hours.at(-1)?.day }
   }).filter((m) => m.since && !m.hidden)
   const read = new Set(machines.flatMap((m) => [...m.days]))
   const report = createReport(range, {
@@ -171,7 +171,8 @@ export const fleetPower: Section = (range, { files, clock }) => {
   })
   // A machine added part way through would read as more power used, and one that fell silent as
   // less. Silent is no reading yesterday either; one silent through both periods is in neither.
-  const silent = machines.filter((m) => m.until < addDays(range.today, -1) && m.until >= (range.previous?.from ?? range.from))
+  // A temporary machine is meant to come and go: while it is away it uses nothing here.
+  const silent = machines.filter((m) => !m.temporary && m.until < addDays(range.today, -1) && m.until >= (range.previous?.from ?? range.from))
   const both = { compareFrom: latest(...machines.map((m) => m.since)), compareUntil: earliest(...silent.map((m) => m.until)) }
   const energy = report.series('energy', 'Energy used', 'kWh', { digits: 3, ...both })
   const price = report.series('cost', 'Cost', 'usd', both)

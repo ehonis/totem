@@ -6,15 +6,15 @@ import React, { useCallback, useState } from 'react'
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { getFleet, setFleetSettings, type FleetDevice, type FleetStatus } from '../../lib/fleet/api'
-import { MEASURED_LABEL, duration, money, pct, uptimeSince, watts } from '../../lib/fleet/format'
+import { MEASURED_LABEL, duration, money, pct, splitDevices, uptimeSince, watts } from '../../lib/fleet/format'
 import { pushError, pushToast } from '../../lib/toast'
 import { Screen, FAB_CLEARANCE } from '../../shell/Screen'
 import { colors, textAlpha } from '../../theme'
 import { T } from '../../ui/Text'
-import { Btn, Card, Input, Spinner, Toggle } from '../../ui/kit'
+import { Btn, Card, Input, Press, Spinner, Toggle } from '../../ui/kit'
 import { success } from '../../ui/haptics'
 import IconChevronRight from '@tabler/icons-react-native/dist/esm/icons/IconChevronRight.mjs'
-import { Bar, HEALTH_COLOR, Num, Stat, StatusDot, rateLabel } from './parts'
+import { Bar, HEALTH_COLOR, Num, Stat, StatusDot, TemporaryTag, rateLabel } from './parts'
 import { fleetDeviceContext } from '../../lib/chat/about/context'
 import { chatAboutMenu } from '../../ui/chatAbout'
 
@@ -61,13 +61,16 @@ function DeviceCard({ device }: { device: FleetDevice }) {
       <View style={st.cardHead}>
         <StatusDot level={device.health.level} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={16} weight={600} numberOfLines={1}>{device.name}</T>
+          <View style={st.name}>
+            <T size={16} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>{device.name}</T>
+            <TemporaryTag device={device} />
+          </View>
           <T size={12.5} muted numberOfLines={1}>{sub}</T>
         </View>
         <IconChevronRight size={18} color={colors.muted} />
       </View>
 
-      <Uptime device={device} />
+      {device.temporary ? null : <Uptime device={device} />}
 
       <View style={st.row}>
         <View style={{ flex: 1, gap: 2 }}>
@@ -105,6 +108,21 @@ function DeviceCard({ device }: { device: FleetDevice }) {
         </View>
       ) : null}
     </Card>
+  )
+}
+
+/** Temporary machines that are away: a quiet line, each name opening its page. */
+function NotConnected({ devices }: { devices: FleetDevice[] }) {
+  if (!devices.length) return null
+  return (
+    <View style={st.absent}>
+      <T size={13} muted>Not connected:</T>
+      {devices.map((d) => (
+        <Press key={d.id} hitSlop={10} accessibilityRole="link" onPress={() => openFleetDevice(d.id)}>
+          <T size={13} color={colors.accent}>{d.name}</T>
+        </Press>
+      ))}
+    </View>
   )
 }
 
@@ -187,7 +205,7 @@ export default function FleetScreen() {
     return () => clearInterval(t)
   }, [load]))
 
-  const devices = (status?.devices || []).filter((d) => !d.hidden)
+  const { shown: devices, absent } = splitDevices(status?.devices || [])
 
   return (
     <Screen title="Fleet" glow="fleet">
@@ -215,9 +233,10 @@ export default function FleetScreen() {
             <Totals status={status} />
             {devices.length ? (
               devices.map((d) => <DeviceCard key={d.id} device={d} />)
-            ) : (
+            ) : absent.length ? null : (
               <T muted size={14} lineHeight={21}>No machines are reporting yet. Set one up from Fleet on the dashboard.</T>
             )}
+            <NotConnected devices={absent} />
             <FleetSettings key={`${status.zip}-${status.rate.source}-${status.rate.centsPerKwh}`} status={status} onChange={setStatus} />
           </>
         )}
@@ -231,6 +250,8 @@ const st = StyleSheet.create({
   totalsRow: { flexDirection: 'row', gap: 10 },
   card: { padding: 14, gap: 12 },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  name: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  absent: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 6, paddingHorizontal: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   mini: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   costs: { flexDirection: 'row', gap: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

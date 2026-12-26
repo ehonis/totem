@@ -99,6 +99,8 @@ describe('serializers', () => {
       'Energy cost $0.04 today, $1.20 this month, $1.50 projected.',
       'Issue: Disk / is 91% full',
     ])
+    const away = fleetDeviceContext({ ...d, online: false, lastSeen: 3600000 * 4, temporary: true, health: { level: 'absent', issues: [] }, now: null }, 3600000 * 6)
+    expect(away.lines.slice(0, 3)).toEqual(['macOS 26.', 'Not connected, last seen 2 h ago.', 'Temporary: it comes and goes, so being away is normal.'])
     const page = fleetDeviceContext({ ...d, detail: { disks: [{ mount: '/', size: 100e9, used: 91e9 }], gpu: null, processes: [{ name: 'node', cpu: 3, mem: 1 }, { name: 'claude', cpu: 40, mem: 2 }] } })
     expect(page.place).toBe('fleet.device')
     expect(page.lines.slice(-2)).toEqual(['Disk /: 91 GB of 100 GB (91%).', 'Top processes: claude 40% CPU, node 3% CPU.'])

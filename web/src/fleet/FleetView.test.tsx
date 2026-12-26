@@ -1,5 +1,5 @@
 import React from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { FleetDeviceDetail, FleetStatus } from './api'
 import FleetView from './FleetView'
@@ -64,4 +64,45 @@ it('says when Fleet cannot be read, and keeps no spinner beside it', async () =>
   show(null, () => new Response(JSON.stringify({ error: 'The bridge is restarting.' }), { status: 503, headers: { 'content-type': 'application/json' } }))
   expect(await screen.findByText(/bridge is restarting/)).toBeInTheDocument()
   expect(screen.queryByText('Reading machines…')).toBeNull()
+})
+
+const laptop: FleetDeviceDetail = { ...device, id: 'laptop', name: 'Work laptop', temporary: true, health: { level: 'ok', issues: [] } }
+const gone: FleetDeviceDetail = { ...laptop, online: false, now: null, lastSeen: NOW - 3 * 3600e3, health: { level: 'absent', issues: [] } }
+const fleetOf = (...devices: FleetDeviceDetail[]) => (url: string) => Response.json(url.includes('/devices/') ? devices[devices.length - 1] : { ...status, devices })
+
+it('gives a connected temporary machine a labelled card without uptime percentages', async () => {
+  show(null, fleetOf(device, laptop))
+  const card = await screen.findByRole('button', { name: /Work laptop/ })
+  expect(within(card).getByText('Temporary')).toBeInTheDocument()
+  expect(within(card).queryByText('Up, 24 hours')).toBeNull()
+  expect(figure(card, 'Now')).toBe('186 W')
+  expect(within(screen.getByRole('button', { name: /Workbench/ })).queryByText('Temporary')).toBeNull()
+  expect(screen.queryByText(/Not connected/)).toBeNull()
+})
+
+it('takes a temporary machine off the grid while it is away, and links its page; hidden wins', async () => {
+  show(null, fleetOf(device, gone, { ...gone, id: 'old', name: 'Old laptop', hidden: true }))
+  await screen.findByRole('button', { name: /Workbench/ })
+  expect(document.querySelectorAll('.fl-card')).toHaveLength(1)
+  expect([...document.querySelectorAll('.fl-hidden')].map((e) => e.textContent)).toEqual(['Not connected: Work laptop', 'Hidden: Old laptop'])
+  expect(document.body).not.toHaveTextContent(/Offline|last seen/)
+})
+
+it('marks a machine temporary from its page, which never calls it offline', async () => {
+  const puts: unknown[] = []
+  let now: FleetDeviceDetail = { ...gone, temporary: false, health: { level: 'down', issues: [{ level: 'down', text: 'Not reporting' }] } }
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') { puts.push(JSON.parse(String(init.body))); now = gone }
+    return Response.json(String(url).includes('/devices/') ? now : { ...status, devices: [now] })
+  })
+  render(<FleetView onAuthError={vi.fn()} deviceId="laptop" onOpen={vi.fn()} />)
+  const toggle = await screen.findByRole('switch', { name: 'Temporary' })
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  expect(screen.getByText('Last 7 days')).toBeInTheDocument()
+  fireEvent.click(toggle)
+  expect(await screen.findByText('Last seen 3h 0m ago')).toBeInTheDocument()
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(puts).toEqual([{ temporary: true }])
+  expect(screen.queryByText('Last 7 days')).toBeNull()
+  expect(document.body).not.toHaveTextContent(/Offline|Not reporting/)
 })
