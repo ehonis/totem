@@ -51,7 +51,7 @@ async function withStore(fn) {
   const notes = []
   const store = createFleetStore({ file: join(dir, 'fleet.json'), historyFile: join(dir, 'hist.json'), now: () => clock, notify: (n) => notes.push(n) })
   try {
-    await fn({ store, tick: (ms) => { clock += ms }, notes, dir })
+    await fn({ store, tick: (ms) => { clock += ms }, notes, dir, now: () => clock })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -124,6 +124,104 @@ test('a silent machine raises one notification, and another when it returns', as
     assert.equal(notes.length, 2)
     assert.match(notes[1].title, /is back/)
     assert.equal(notes[1].url, '/fleet#box')
+  })
+})
+
+test('a temporary machine leaves and returns without a word, and is neutral while away', async () => {
+  await withStore(async ({ store, tick, notes }) => {
+    await store.updateSettings({ enabled: true, rateCents: 100 })
+    await store.report(snap())
+    assert.equal((await store.updateDevice('box', { temporary: true })).temporary, true)
+    let s = await store.status()
+    assert.equal(s.devices[0].health.level, 'ok')
+    assert.equal(s.totals.watts, 85)
+    for (let i = 0; i < 20; i++) { tick(30_000); await store.report(snap({ disks: [{ mount: '/', size: 100, used: 96 }] })) }
+    assert.equal((await store.status()).devices[0].health.level, 'bad', 'its own warnings still show')
+    const used = (await store.status()).devices[0].energy.todayKwh
+    assert.ok(used > 0.01)
+    tick(10 * 60_000)
+    store.checkOffline()
+    s = await store.status()
+    assert.deepEqual([s.devices[0].online, s.devices[0].health], [false, { level: 'absent', issues: [] }])
+    assert.deepEqual([s.totals.watts, s.devices[0].now, s.devices[0].power.parts, (await store.device('box')).detail], [0, null, null, null])
+    assert.equal(s.devices[0].energy.todayKwh, used, 'what it used here today still counts')
+    assert.ok(s.totals.todayCost > 0)
+    tick(9 * 3_600_000)
+    store.checkOffline()
+    await store.report(snap())
+    assert.equal((await store.status()).devices[0].online, true)
+    assert.deepEqual(notes, [])
+    assert.equal((await store.device('box')).daily.reduce((a, d) => a + d.kwh, 0), used, 'the hours away are not charged, though it never rebooted')
+  })
+})
+
+test('marking a machine temporary while it is offline drops its pending return; unmarking alerts again', async () => {
+  await withStore(async ({ store, tick, notes }) => {
+    await store.updateSettings({ enabled: true })
+    await store.report(snap())
+    tick(6 * 60_000)
+    store.checkOffline()
+    assert.equal(notes.length, 1)
+    await store.updateDevice('box', { temporary: true })
+    await store.report(snap())
+    assert.equal(notes.length, 1, 'no stray "is back"')
+
+    tick(6 * 60_000)
+    store.checkOffline()
+    assert.equal(notes.length, 1)
+    const off = await store.updateDevice('box', { temporary: false })
+    assert.deepEqual([off.temporary, off.health.level], [false, 'down'])
+    store.checkOffline()
+    await store.report(snap())
+    assert.deepEqual(notes.slice(1).map((n) => n.title), ['box stopped reporting', 'box is back'])
+  })
+})
+
+test('unmarking a temporary machine while it is away does not charge it for that absence, even after a restart', async () => {
+  for (const restart of [false, true]) {
+    await withStore(async ({ store, dir, tick, now }) => {
+      await store.updateSettings({ enabled: true })
+      await store.report(snap())
+      await store.updateDevice('box', { temporary: true })
+      await store.flush()
+      tick(8 * 3_600_000)
+      await store.updateDevice('box', { temporary: false })
+      const s = restart ? createFleetStore({ file: join(dir, 'fleet.json'), historyFile: join(dir, 'hist.json'), now }) : store
+      const kwh = async () => (await s.device('box')).daily.reduce((a, d) => a + d.kwh, 0)
+      await s.report(snap())
+      assert.equal(await kwh(), 0)
+      tick(3_600_000)
+      await s.report(snap())
+      assert.ok(await kwh() > 0.08, 'an ordinary gap after that is credited again')
+    })
+  }
+})
+
+test('unmarking just after a restart, before a minute has passed, does not charge the absence either', async () => {
+  await withStore(async ({ store, dir, tick, now }) => {
+    await store.updateSettings({ enabled: true })
+    await store.report(snap())
+    await store.updateDevice('box', { temporary: true })
+    await store.flush()
+    tick(30_000)
+    const next = createFleetStore({ file: join(dir, 'fleet.json'), historyFile: join(dir, 'hist.json'), now })
+    await next.updateDevice('box', { temporary: false })
+    tick(8 * 3_600_000)
+    await next.report(snap())
+    assert.equal((await next.device('box')).daily.reduce((a, d) => a + d.kwh, 0), 0)
+  })
+})
+
+test('the temporary flag survives a restart, when the machine has not reported yet', async () => {
+  await withStore(async ({ store, dir }) => {
+    await store.updateSettings({ enabled: true })
+    await store.report(snap())
+    await store.updateDevice('box', { temporary: true, hidden: true })
+    await store.updateDevice('box', { hidden: false })
+    await store.flush()
+    const next = createFleetStore({ file: join(dir, 'fleet.json'), historyFile: join(dir, 'hist.json'), now: () => 11 * 3_600_000 })
+    const [d] = (await next.status()).devices
+    assert.deepEqual([d.temporary, d.hidden, d.online, d.health.level], [true, false, false, 'absent'])
   })
 })
 

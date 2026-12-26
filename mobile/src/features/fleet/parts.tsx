@@ -14,9 +14,10 @@ export const HEALTH_COLOR: Record<Health, string> = {
   bad: colors.red,
   // Down is a quieter red than bad: the machine is not reporting, not misbehaving.
   down: '#8c5560',
+  absent: colors.muted,
 }
 
-export const HEALTH_LABEL: Record<Health, string> = { ok: 'Healthy', warn: 'Warning', bad: 'Problem', down: 'Offline' }
+export const HEALTH_LABEL: Record<Health, string> = { ok: 'Healthy', warn: 'Warning', bad: 'Problem', down: 'Offline', absent: 'Not connected' }
 
 export const HEAT_COLOR = { calm: colors.green, warm: colors.amber, hot: colors.red } as const
 export const heatColor = (p: number) => HEAT_COLOR[heat(p)]
@@ -47,7 +48,7 @@ export function StatusDot({ level, size = 9 }: { level: Health; size?: number })
   return (
     <View
       accessibilityLabel={HEALTH_LABEL[level]}
-      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c, shadowColor: c, shadowOpacity: level === 'down' ? 0 : 0.7, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } }}
+      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c, shadowColor: c, shadowOpacity: level === 'down' || level === 'absent' ? 0 : 0.7, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } }}
     />
   )
 }
@@ -111,6 +112,12 @@ export function Stat({ label, value, sub, style }: { label: string; value: strin
   )
 }
 
+/** Said beside a machine's name, or its state on its page. */
+export function TemporaryTag({ device }: { device: { temporary?: boolean } }) {
+  if (!device.temporary) return null
+  return <View style={st.tag}><T size={11.5} muted>Temporary</T></View>
+}
+
 /** A titled card block on the detail screen (btop's boxes). */
 export function Box({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -127,5 +134,6 @@ export function Box({ title, right, children }: { title: string; right?: React.R
 const st = StyleSheet.create({
   meterRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 20 },
   box: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, padding: 14, gap: 10 },
+  tag: { borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 },
   boxHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 })

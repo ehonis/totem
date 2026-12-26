@@ -39,3 +39,13 @@ export const MEASURED_LABEL = {
   partial: 'Partly measured',
   estimated: 'Estimated',
 } as const
+
+/** Where each machine goes: on the grid, "Not connected" under it, or "Hidden". Hidden wins. */
+export function splitDevices<D extends { hidden: boolean; health: { level: string } }>(devices: D[]) {
+  const absent = (d: D) => d.health.level === 'absent'
+  return {
+    shown: devices.filter((d) => !d.hidden && !absent(d)),
+    absent: devices.filter((d) => !d.hidden && absent(d)),
+    hidden: devices.filter((d) => d.hidden),
+  }
+}

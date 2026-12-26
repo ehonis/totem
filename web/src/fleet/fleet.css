@@ -11,7 +11,7 @@
 .fl-dot-ok { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 14%, transparent); }
 .fl-dot-warn { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 14%, transparent); }
 .fl-dot-bad { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 14%, transparent); }
-.fl-dot-down { background: #6b7183; }
+.fl-dot-down, .fl-dot-absent { background: #6b7183; }
 
 /* ---- figures, totals and cards ---- */
 .fl-figure { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -35,6 +35,8 @@
 .fl-card-head .fl-dot { margin-top: 6px; }
 .fl-card-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .fl-name { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fl-tag { flex: none; color: var(--muted); }
 .fl-os { font-size: 12.5px; color: var(--muted); }
 .fl-card-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
 .fl-meter { min-width: 0; }
@@ -53,6 +55,7 @@
 .fl-issue-down { color: var(--muted); }
 .fl-issues-wide { margin-bottom: 14px; flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
 .fl-hidden { margin-top: 14px; font-size: 13px; }
+.fl-hidden + .fl-hidden { margin-top: 6px; }
 .fl-hidden .link-btn { margin-left: 0; }
 
 /* ---- bars and sparklines ---- */
@@ -142,6 +145,9 @@
 .fl-pcmd td { white-space: normal; padding: 6px 8px 10px; }
 .fl-pcmd code { display: block; overflow-wrap: anywhere; font-family: var(--fl-mono); font-size: 12px; margin-bottom: 4px; }
 .fl-admin .fl-form label { max-width: 320px; }
+.fl-admin-switch { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 12px 0; font-size: 13px; cursor: pointer; }
+.fl-admin-switch > span { display: flex; flex-direction: column; gap: 2px; }
+.fl-admin-switch b { font-weight: 500; }
 .fl-admin .fl-admin-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
 
 @media (max-width: 720px) {

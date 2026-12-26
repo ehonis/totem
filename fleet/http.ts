@@ -4,7 +4,7 @@
 //   GET    /api/fleet                    every machine: health, uptime, watts, cost
 //   GET    /api/fleet/devices/:id        one machine in full, processes included
 //   PUT    /api/fleet/settings           { enabled?, zip?, rateCents? }
-//   PUT    /api/fleet/devices/:id        { name?, hidden?, baseWatts?, efficiency? }
+//   PUT    /api/fleet/devices/:id        { name?, hidden?, temporary?, baseWatts?, efficiency? }
 //   DELETE /api/fleet/devices/:id        forget a machine and its history
 //   GET    /api/fleet/agent              the ingest token and install command
 //   POST   /api/fleet/agent/token        a new ingest token (the old one stops working)

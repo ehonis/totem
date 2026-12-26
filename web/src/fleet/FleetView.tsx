@@ -3,7 +3,7 @@ import {
   getFleet, getFleetDevice, setFleetSettings, setFleetDevice, forgetFleetDevice, getFleetAgent, rotateFleetToken,
   type FleetStatus, type FleetDevice, type FleetDeviceDetail, type FleetProcess, type Point, type Health,
 } from './api'
-import { bytes, rate, duration, uptimeSince, money, pct, watts, heat, MEASURED_LABEL } from './format'
+import { bytes, rate, duration, uptimeSince, money, pct, watts, heat, splitDevices, MEASURED_LABEL } from './format'
 import { AuthError } from '../api'
 import { pushToast } from '../toast'
 import { Hi, ChevronLeftIcon, ChevronRightIcon, ClipboardDocumentIcon, WarnIcon } from '../icons'
@@ -11,6 +11,7 @@ import './fleet.css'
 import ChatAbout from '../chat/about/ChatAbout'
 import { fleetDeviceContext } from '../chat/about/context'
 import { NAV_ICONS } from '../navIcons'
+import { Switch } from '../components/settings/ui'
 
 // The Fleet tab: the owner's machines as a health page — up or down, how long,
 // what they are doing, what they draw and what that costs. The machine Totem runs
@@ -23,7 +24,7 @@ const DETAIL_MS = 3000
 /** While the window is not focused (another app in front), every poll here slows to this. */
 const UNFOCUSED_MS = 15_000
 
-const HEALTH_LABEL: Record<Health, string> = { ok: 'Healthy', warn: 'Needs a look', bad: 'Trouble', down: 'Offline' }
+const HEALTH_LABEL: Record<Health, string> = { ok: 'Healthy', warn: 'Needs a look', bad: 'Trouble', down: 'Offline', absent: 'Not connected' }
 
 function usePoll(fn: () => Promise<void>, ms: number, key: unknown) {
   useEffect(() => {
@@ -104,8 +105,7 @@ export default function FleetView({ onAuthError, deviceId, onOpen, onOpenScreen 
 
   if (deviceId) return <DeviceView id={deviceId} status={status} onBack={() => onOpen(null)} onAuthError={onAuthError} onChanged={load} onOpenScreen={onOpenScreen} />
 
-  const shown = status?.devices.filter((d) => !d.hidden) || []
-  const hidden = status?.devices.filter((d) => d.hidden) || []
+  const { shown, absent, hidden } = splitDevices(status?.devices || [])
 
   return (
     <div className="view fleet-view">
@@ -135,17 +135,12 @@ export default function FleetView({ onAuthError, deviceId, onOpen, onOpenScreen 
                 <Figure label="Projected year" value={money(status.totals.projectedYearCost)} />
               </section>
               <p className="fl-totals-rate muted">Costs are estimates at {rateLabel(status)}.</p>
-              {shown.length === 0 && <div className="muted dev-none">No readings yet. This machine reports within a few seconds.</div>}
+              {shown.length === 0 && absent.length === 0 && <div className="muted dev-none">No readings yet. This machine reports within a few seconds.</div>}
               <div className="fl-grid">
                 {shown.map((d) => <DeviceCard key={d.id} d={d} onOpen={() => onOpen(d.id)} onOpenScreen={d.local ? onOpenScreen : undefined} />)}
               </div>
-              {hidden.length > 0 && (
-                <div className="muted fl-hidden">
-                  Hidden: {hidden.map((d, i) => (
-                    <React.Fragment key={d.id}>{i > 0 && ', '}<button className="link-btn" onClick={() => onOpen(d.id)}>{d.name}</button></React.Fragment>
-                  ))}
-                </div>
-              )}
+              <OffGrid label="Not connected" devices={absent} onOpen={onOpen} />
+              <OffGrid label="Hidden" devices={hidden} onOpen={onOpen} />
             </>
           )}
         </>
@@ -153,6 +148,22 @@ export default function FleetView({ onAuthError, deviceId, onOpen, onOpenScreen 
     </div>
   )
 }
+
+/** Machines without a card, by name: each opens its page. */
+function OffGrid({ label, devices, onOpen }: { label: string; devices: FleetDevice[]; onOpen: (id: string) => void }) {
+  if (!devices.length) return null
+  return (
+    <div className="muted fl-hidden">
+      {label}: {devices.map((d, i) => (
+        <React.Fragment key={d.id}>{i > 0 && ', '}<button className="link-btn" onClick={() => onOpen(d.id)}>{d.name}</button></React.Fragment>
+      ))}
+    </div>
+  )
+}
+
+const lastSeen = (d: FleetDevice) => `last seen ${d.lastSeen ? `${duration((Date.now() - d.lastSeen) / 1000)} ago` : '–'}`
+
+const TemporaryTag = ({ d }: { d: FleetDevice }) => (d.temporary ? <span className="pill fl-tag">Temporary</span> : null)
 
 // The Screen page (the desktop of the machine Totem runs on) is opened from that
 // machine's card and page, not the rail.
@@ -199,8 +210,8 @@ function DeviceCardBody({ d, onOpen, screen }: { d: FleetDevice; onOpen: () => v
       <div className="fl-card-head">
         <Dot level={d.health.level} />
         <div className="fl-card-name">
-          <span className="fl-name">{d.name}</span>
-          <span className="fl-os">{d.os} · {d.online ? `up ${uptimeSince(d.bootedAt)}` : `last seen ${d.lastSeen ? `${duration((Date.now() - d.lastSeen) / 1000)} ago` : '–'}`}</span>
+          <span className="fl-name-row"><span className="fl-name">{d.name}</span><TemporaryTag d={d} /></span>
+          <span className="fl-os">{d.os} · {d.online ? `up ${uptimeSince(d.bootedAt)}` : lastSeen(d)}</span>
         </div>
         <ChatAbout of={() => fleetDeviceContext(d)} host=".fl-card" />
       </div>
@@ -213,11 +224,13 @@ function DeviceCardBody({ d, onOpen, screen }: { d: FleetDevice; onOpen: () => v
           <Meter label="Memory" value={memPct} points={d.series} field="mem" />
         </div>
       )}
-      <div className="fl-card-up">
-        <Figure label="Up, 24 hours" value={pct(d.uptime.pct24h, 1)} />
-        <Figure label="7 days" value={pct(d.uptime.pct7d, 1)} />
-        <Figure label="30 days" value={pct(d.uptime.pct30d, 1)} />
-      </div>
+      {!d.temporary && (
+        <div className="fl-card-up">
+          <Figure label="Up, 24 hours" value={pct(d.uptime.pct24h, 1)} />
+          <Figure label="7 days" value={pct(d.uptime.pct7d, 1)} />
+          <Figure label="30 days" value={pct(d.uptime.pct30d, 1)} />
+        </div>
+      )}
       <div className="fl-card-power">
         <Figure label="Now" value={watts(n?.watts)} note={n && n.measured !== 'measured' ? MEASURED_LABEL[n.measured] : undefined} />
         <Figure label="Today" value={money(d.energy.todayCost)} />
@@ -323,13 +336,14 @@ function DeviceView({ id, status, onBack, onAuthError, onChanged, onOpenScreen }
     }
   }, [id, onAuthError])
   usePoll(load, DETAIL_MS, id)
+  const merge = (next: FleetDevice) => { setD((cur) => cur && { ...cur, ...next }); onChanged() }
 
   return (
     <div className="view fleet-view fl-detail">
       <div className="view-head">
         <div className="fl-detail-title">
           <button className="btn compact" onClick={onBack} aria-label="All machines"><Hi icon={ChevronLeftIcon} size={14} /> Fleet</button>
-          {d && <><Dot level={d.health.level} /><h1>{d.name}</h1></>}
+          {d && <><Dot level={d.health.level} /><h1>{d.name}</h1><TemporaryTag d={d} /></>}
         </div>
         {d && <span className="muted fl-sub">{d.os} · {d.cpuModel} · {d.cores} cores</span>}
         {d?.local && onOpenScreen && <ScreenButton onOpen={onOpenScreen} />}
@@ -343,13 +357,13 @@ function DeviceView({ id, status, onBack, onAuthError, onChanged, onOpenScreen }
           <div className="fl-panels">
             <CpuPanel d={d} />
             <MemPanel d={d} />
-            <PowerPanel d={d} status={status} onChanged={(next) => { setD((cur) => cur && { ...cur, ...next }); onChanged() }} />
+            <PowerPanel d={d} status={status} onChanged={merge} />
             <UptimePanel d={d} />
             <DiskNetPanel d={d} />
             <EnergyPanel d={d} />
           </div>
-          <ProcessPanel procs={d.detail?.processes ?? null} online={d.online} />
-          <DeviceAdmin d={d} onBack={onBack} onChanged={onChanged} />
+          <ProcessPanel procs={d.detail?.processes ?? null} offlineLabel={d.online ? null : HEALTH_LABEL[d.health.level]} />
+          <DeviceAdmin d={d} onBack={onBack} onSaved={merge} onChanged={onChanged} />
         </>
       )}
     </div>
@@ -418,16 +432,21 @@ function DiskNetPanel({ d }: { d: FleetDeviceDetail }) {
 }
 
 function UptimePanel({ d }: { d: FleetDeviceDetail }) {
+  const since = d.bootedAt ? `Since ${new Date(d.bootedAt).toLocaleString()}` : ''
   return (
-    <Panel title="Uptime" right={d.online ? 'Online' : 'Offline'}>
+    <Panel title="Uptime" right={d.online ? 'Online' : HEALTH_LABEL[d.health.level]}>
       <div className="fl-big">{d.online ? uptimeSince(d.bootedAt) : '–'}</div>
-      <div className="muted fl-small">{d.bootedAt ? `Since ${new Date(d.bootedAt).toLocaleString()}` : ''}</div>
-      <div className="fl-kv"><span>Last 24 hours</span><b>{pct(d.uptime.pct24h, 2)}</b></div>
-      <div className="fl-kv"><span>Last 7 days</span><b>{pct(d.uptime.pct7d, 2)}</b></div>
-      <div className="fl-kv"><span>Last 30 days</span><b>{pct(d.uptime.pct30d, 2)}</b></div>
+      <div className="muted fl-small">{d.health.level === 'absent' ? lastSeen(d).replace(/^l/, 'L') : since}</div>
+      {!d.temporary && (
+        <>
+          <div className="fl-kv"><span>Last 24 hours</span><b>{pct(d.uptime.pct24h, 2)}</b></div>
+          <div className="fl-kv"><span>Last 7 days</span><b>{pct(d.uptime.pct7d, 2)}</b></div>
+          <div className="fl-kv"><span>Last 30 days</span><b>{pct(d.uptime.pct30d, 2)}</b></div>
+        </>
+      )}
       <div className="muted fl-small">
         {d.uptime.watchedSince ? `Watched since ${new Date(d.uptime.watchedSince).toLocaleString()}` : ''}
-        {d.uptime.since && d.uptime.watchedSince && d.uptime.since < d.uptime.watchedSince ? '; earlier uptime comes from its boot time' : ''}
+        {!d.temporary && d.uptime.since && d.uptime.watchedSince && d.uptime.since < d.uptime.watchedSince ? '; earlier uptime comes from its boot time' : ''}
       </div>
     </Panel>
   )
@@ -485,7 +504,7 @@ function EnergyPanel({ d }: { d: FleetDeviceDetail }) {
       </div>
       <div className="fl-days" aria-label="Energy per day, last 30 days">
         {d.daily.map((x) => (
-          <span key={x.day} className="fl-day" title={`${x.day}: ${x.kwh.toFixed(2)} kWh, up ${x.upPct}%`}>
+          <span key={x.day} className="fl-day" title={`${x.day}: ${x.kwh.toFixed(2)} kWh${d.temporary ? '' : `, up ${x.upPct}%`}`}>
             <span style={{ height: `${(x.kwh / max) * 100}%` }} />
           </span>
         ))}
@@ -495,7 +514,7 @@ function EnergyPanel({ d }: { d: FleetDeviceDetail }) {
   )
 }
 
-function ProcessPanel({ procs, online }: { procs: FleetProcess[] | null; online: boolean }) {
+function ProcessPanel({ procs, offlineLabel }: { procs: FleetProcess[] | null; offlineLabel: string | null }) {
   const [sort, setSort] = useState<SortKey>('cpu')
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState<number | null>(null)
@@ -517,7 +536,7 @@ function ProcessPanel({ procs, online }: { procs: FleetProcess[] | null; online:
     <Panel title="Processes" className="fl-proc" right={
       <input className="input fl-filter" placeholder="Filter" aria-label="Filter processes" value={filter} onChange={(e) => setFilter(e.target.value)} />
     }>
-      {!online ? <div className="muted fl-small">Offline.</div> : !procs ? <div className="muted fl-small">Asking for processes…</div> : (
+      {offlineLabel ? <div className="muted fl-small">{offlineLabel}.</div> : !procs ? <div className="muted fl-small">Asking for processes…</div> : (
         <div className="fl-proc-scroll">
           <table>
             <thead><tr>{head('pid', 'PID', 'num')}{head('name', 'Program')}<th className="hide-narrow">User</th>{head('cpu', 'CPU %', 'num')}{head('mem', 'Memory', 'num')}</tr></thead>
@@ -545,10 +564,10 @@ function ProcessPanel({ procs, online }: { procs: FleetProcess[] | null; online:
   )
 }
 
-function DeviceAdmin({ d, onBack, onChanged }: { d: FleetDeviceDetail; onBack: () => void; onChanged: () => void }) {
+function DeviceAdmin({ d, onBack, onSaved, onChanged }: { d: FleetDeviceDetail; onBack: () => void; onSaved: (next: FleetDevice) => void; onChanged: () => void }) {
   const [name, setName] = useState(d.name)
   const save = async (patch: Parameters<typeof setFleetDevice>[1]) => {
-    try { await setFleetDevice(d.id, patch); onChanged() } catch (e: any) { pushToast(e.message) }
+    try { onSaved(await setFleetDevice(d.id, patch)) } catch (e: any) { pushToast(e.message) }
   }
   const forget = async () => {
     if (!window.confirm(`Forget ${d.name} and its history? If its agent is still running it will reappear.`)) return
@@ -561,6 +580,10 @@ function DeviceAdmin({ d, onBack, onChanged }: { d: FleetDeviceDetail; onBack: (
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== d.name && save({ name })} />
         </label>
       </div>
+      <label className="fl-admin-switch">
+        <span><b>Temporary</b><span className="muted">Comes and goes. Hidden while it’s not connected, with no alerts.</span></span>
+        <Switch checked={!!d.temporary} onChange={(temporary) => save({ temporary })} label="Temporary" />
+      </label>
       <div className="fl-admin-actions">
         <span className="muted fl-small">{d.hostname} · {d.local ? 'this machine, read by Totem' : 'reports with the agent'}</span>
         <span>

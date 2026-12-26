@@ -10,7 +10,9 @@
 // Uptime is reconstructed, not just observed: when readings resume after a gap
 // and the machine's boot time has not changed, it was up the whole time (only
 // Totem or the agent was away), so the gap is credited at the average of the
-// readings either side. A new boot time means it really went down.
+// readings either side. A new boot time means it really went down. A temporary
+// machine is the exception: it is expected to be elsewhere, so none of its gaps are
+// credited, nor the one it was in when it was unmarked (`skipGap` in its history).
 import { readFile, writeFile, rename, mkdir, chmod } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -158,8 +160,9 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
     const lastAt = prior?.receivedAt ?? dev.lastAt
     const lastBoot = prior?.snap.bootedAt ?? dev.bootedAt
     const lastWatts = prior?.watts ?? dev.lastWatts
-    if (lastAt && at > lastAt) {
-      const gap = at - lastAt
+    const gap = lastAt ? at - lastAt : 0
+    const uncredited = gap >= OFFLINE_MS && (overrides(id).temporary || dev.skipGap)
+    if (gap > 0 && !uncredited) {
       // A boot time that moved by more than clock jitter is a reboot.
       const sameBoot = lastBoot && Math.abs(snap.bootedAt - lastBoot) < 120_000
       if (gap <= OFFLINE_MS || (sameBoot && gap <= BACKFILL_MAX_MS)) {
@@ -169,7 +172,7 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
         credit(dev.hours, snap.bootedAt, at, watts)
       }
     }
-    Object.assign(dev, { lastAt: at, bootedAt: snap.bootedAt, lastWatts: watts })
+    Object.assign(dev, { lastAt: at, bootedAt: snap.bootedAt, lastWatts: watts, skipGap: undefined })
     dirty = true
 
     const series = prior?.series || []
@@ -205,6 +208,8 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
     const dev = history[id] || { hours: {} }
     const ov = overrides(id)
     const online = !!l && at - l.receivedAt < OFFLINE_MS
+    const temporary = !!ov.temporary
+    const away = temporary && !online
     const cents = rate().centsPerKwh
     const dollars = (wh) => r2((wh / 1000) * cents / 100)
     const windowPct = (ms) => {
@@ -236,7 +241,7 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
       lastSeen: l?.receivedAt || dev.lastAt || null,
       bootedAt: snap?.bootedAt || dev.bootedAt || null,
       uptime: { pct24h: windowPct(DAY), pct7d: windowPct(7 * DAY), pct30d: windowPct(30 * DAY), since: dev.firstSeen || null, watchedSince: dev.watchedSince || null },
-      health: snap ? healthOf(snap, { online, series: l.series }) : { level: 'down', issues: [{ level: 'down', text: 'Never reported' }] },
+      health: away ? { level: 'absent', issues: [] } : snap ? healthOf(snap, { online, series: l.series }) : { level: 'down', issues: [{ level: 'down', text: 'Never reported' }] },
       now: snap && online ? {
         cpu: snap.cpu.total,
         load: snap.cpu.load,
@@ -248,7 +253,7 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
       } : null,
       power: {
         note: snap?.power?.note || null,
-        parts: snap?.power?.parts || null,
+        parts: (!away && snap?.power?.parts) || null,
         model,
         overrides: { baseWatts: ov.baseWatts ?? null, efficiency: ov.efficiency ?? null },
       },
@@ -262,6 +267,7 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
       },
       series: (l?.series || []).slice(-120),
       hidden: !!ov.hidden,
+      temporary,
     }
   }
 
@@ -308,12 +314,13 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
       return { ...cadence(snap.id), enabled: true }
     },
 
-    /** Called on the job tick: notice machines that stopped reporting. */
+    /** Called on the job tick: notice machines that stopped reporting. Hidden and temporary ones never are. */
     checkOffline() {
       if (!config?.enabled) return
       const at = now()
       for (const [id, l] of live) {
-        if (at - l.receivedAt > ALERT_AFTER_MS && !alerted.has(id) && !overrides(id).hidden) {
+        const { hidden, temporary } = overrides(id)
+        if (at - l.receivedAt > ALERT_AFTER_MS && !alerted.has(id) && !hidden && !temporary) {
           alerted.add(id)
           notify({ title: `${displayName(id)} stopped reporting`, body: `No reading for ${Math.round((at - l.receivedAt) / 60_000)} minutes.`, key: `fleet-${id}`, url: deviceUrl(id) })
         }
@@ -348,9 +355,10 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
       lastViewed = now()
       watching.set(id, now())
       const l = live.get(id)
-      const snap = l?.snap
+      const s = summary(id)
+      const snap = s.health.level === 'absent' ? null : l?.snap
       return {
-        ...summary(id),
+        ...s,
         series: l?.series || [],
         daily: dailyEnergy(id),
         detail: snap ? {
@@ -383,13 +391,25 @@ export function createFleetStore({ file, historyFile, notify = () => {}, log = (
       const d = { ...config.devices[id] }
       if ('name' in patch) d.name = String(patch.name || '').trim().slice(0, 60) || undefined
       if ('hidden' in patch) d.hidden = !!patch.hidden || undefined
+      if ('temporary' in patch) d.temporary = !!patch.temporary || undefined
       for (const [k, lo, hi] of [['baseWatts', 0, 1000], ['efficiency', 0.3, 1]] as [string, number, number][]) {
         if (!(k in patch)) continue
         const v = patch[k] === null || patch[k] === '' ? undefined : Number(patch[k])
         if (v !== undefined && !(v >= lo && v <= hi)) throw Object.assign(new Error(`${k} must be between ${lo} and ${hi}`), { status: 400 })
         d[k] = v
       }
+      const dev = history[id]
+      const unmarked = config.devices[id]?.temporary && !d.temporary && dev
       config.devices[id] = JSON.parse(JSON.stringify(d))
+      if (unmarked) {
+        // Any gap it is in now, cleared by its next reading. On disk before the flag is cleared
+        // there: a restart in between would charge the absence.
+        dev.skipGap = true
+        dirty = true
+        await flush()
+      }
+      // Told it stopped before it was marked: its return is no longer news.
+      if (d.temporary) alerted.delete(id)
       await saveConfig()
       return summary(id)
     },

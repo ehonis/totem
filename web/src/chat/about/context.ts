@@ -250,6 +250,7 @@ interface DeviceLike {
   cpuModel?: string | null; cores?: number | null
   uptime: { pct24h: number | null; pct7d: number | null; pct30d: number | null }
   health: { level: string; issues: { text: string }[] }
+  temporary?: boolean
   now: null | { cpu: number; load: number[]; mem: { used: number; total: number }; temps: Record<string, number | undefined>; watts: number | null; measured: string }
   energy: { todayCost: number | null; monthCost: number | null; projectedMonthCost: number | null }
   detail?: null | {
@@ -272,11 +273,13 @@ export function fleetDeviceContext(d: DeviceLike, now = Date.now()): ChatContext
     route: `/fleet#${encodeURIComponent(d.id)}`,
     title: `Machine: ${d.name}`,
     lines: [
-      `${d.os || 'Unknown OS'}${d.cpuModel ? `, ${d.cpuModel}` : ''}${d.cores ? `, ${d.cores} cores` : ''}. Health ${d.health.level}.`,
+      `${d.os || 'Unknown OS'}${d.cpuModel ? `, ${d.cpuModel}` : ''}${d.cores ? `, ${d.cores} cores` : ''}.${d.health.level === 'absent' ? '' : ` Health ${d.health.level}.`}`,
       d.online
         ? `Online${d.bootedAt ? `, booted ${hoursAgo(d.bootedAt, now)}` : ''}.`
-        : `Offline, last seen ${d.lastSeen ? hoursAgo(d.lastSeen, now) : 'never'}.`,
-      `Uptime ${pct(d.uptime.pct24h)} 24h, ${pct(d.uptime.pct7d)} 7d, ${pct(d.uptime.pct30d)} 30d.`,
+        : `${d.temporary ? 'Not connected' : 'Offline'}, last seen ${d.lastSeen ? hoursAgo(d.lastSeen, now) : 'never'}.`,
+      d.temporary
+        ? 'Temporary: it comes and goes, so being away is normal.'
+        : `Uptime ${pct(d.uptime.pct24h)} 24h, ${pct(d.uptime.pct7d)} 7d, ${pct(d.uptime.pct30d)} 30d.`,
       ...(n ? [
         `CPU ${pct(n.cpu)}, load ${n.load.map((l) => num(l, 2)).join(' ')}; memory ${gb(n.mem.used)} of ${gb(n.mem.total)}.`,
         `Power ${n.watts == null ? '–' : `${num(n.watts)} W`} (${n.measured})${temps.length ? `; ${temps.join(', ')}` : ''}.`,
