@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Hi } from '../icons'
+import { manualReload, runningBuild, servedBuild } from '../newBuild'
+import { pushToast } from '../toast'
 import totemLogo from '../assets/totem-logo.png'
 import { ChatsNav, newChatInScope } from '../chat/ChatsNav'
 import { ThreadSearchButton } from '../chat/ThreadSearch'
@@ -9,11 +11,15 @@ import UsageChips from '../chat/UsageChips'
 import { useUsageInTitleStrip } from './TitleStrip'
 import DesktopUpdate from './DesktopUpdate'
 import ResizeHandle, { CHATS_WIDTH } from './ResizeHandle'
-import { IconBell, IconEdit, IconWaveSine, IconMenu, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconX } from '../chat/icons'
+import { useRailFit } from './railFit'
+import Menu, { type MenuEntry, type MenuItem } from '../todos/Menu'
+import { NAV_ICONS } from '../navIcons'
+import { IconBell, IconEdit, IconRefresh, IconWaveSine, IconMenu, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconX } from '../chat/icons'
 
 // The app shell, after ChatGPT's current layout.
 //
-// Desktop: a narrow rail of every Totem tab down the far left, and beside it a
+// Desktop: a narrow rail of Totem's pages down the far left (the ones used least, and
+// any a short window has no room for, under More at its end), and beside it a
 // panel holding the chats — "New chat", then Recents — that collapses to give a
 // view the full width. The panel is there on every tab, so a chat is one click
 // from anywhere, the way ChatGPT keeps history beside whatever you're doing.
@@ -113,6 +119,9 @@ export function usePanelOpen(focused = false): [boolean, (v: boolean) => void] {
   return [focused ? focusOpen : open, set]
 }
 
+/** A button's aria-label hides its badge from a screen reader, so the label says what the badge does. */
+const named = (label: string, badge?: { count: number; title?: string }) => (badge?.count ? `${label}, ${badge.title || badge.count}` : label)
+
 function Badge({ count, title }: { count?: number | null; title?: string }) {
   if (!count) return null
   return <span className="sh-badge" role="status" aria-label={title}>{count > 99 ? '99+' : count}</span>
@@ -125,7 +134,7 @@ function RailButton({ t, active, onSelect, badges }: {
   badges: Record<string, { count: number; title?: string }>
 }) {
   return (
-    <button type="button" className={`sh-rail-btn ${active === t.id ? 'on' : ''}`} onClick={() => onSelect(t.id)} aria-label={t.label} aria-current={active === t.id ? 'page' : undefined}>
+    <button type="button" className={`sh-rail-btn ${active === t.id ? 'on' : ''}`} onClick={() => onSelect(t.id)} aria-label={named(t.label, badges[t.id])} aria-current={active === t.id ? 'page' : undefined}>
       <Hi icon={t.icon} size={21} />
       <Badge count={badges[t.id]?.count} title={badges[t.id]?.title} />
       <span className="sh-tip">{t.label}</span>
@@ -133,8 +142,68 @@ function RailButton({ t, active, onSelect, badges }: {
   )
 }
 
-export function Rail({ tabs, foot = [], bottom, active, onSelect, panelOpen, onTogglePanel, badges, usage = false }: {
+/**
+ * The rail's last button: a menu of the pages that are not on it (`hidden`, which had no
+ * room, then `more`, which live here) over the quick panels and the terminal (`tools`).
+ * It wears the rail's mark, and says so, while the page showing is one of its own.
+ */
+function RailMore({ hidden, more, tools, active, onSelect, badges, unread }: {
+  hidden: TabDef[]
+  more: TabDef[]
+  tools: MenuItem[]
+  active: string
+  onSelect: (id: string) => void
+  badges: Record<string, { count: number; title?: string }>
+  unread: boolean
+}) {
+  const [at, setAt] = useState<{ el: HTMLElement; x: number; y: number } | null>(null)
+  const pages = [...hidden, ...more]
+  const here = pages.find((t) => t.id === active)
+  const waiting = pages.reduce((n, t) => n + (badges[t.id]?.count || 0), 0)
+  const label = ['More', here && `${here.label} open`, waiting && `${waiting} waiting`, unread && 'unread notifications'].filter(Boolean).join(', ')
+  // It hangs beside the button, which a resize moves.
+  useEffect(() => {
+    if (!at) return
+    const close = () => setAt(null)
+    window.addEventListener('resize', close)
+    return () => window.removeEventListener('resize', close)
+  }, [at])
+  const items: MenuEntry[] = [
+    ...pages.map((t) => ({
+      key: `page:${t.id}`, label: t.label, icon: t.icon, checked: t.id === active,
+      detail: badges[t.id]?.count ? String(badges[t.id].count) : undefined, onSelect: () => onSelect(t.id),
+    })),
+    ...(pages.length && tools.length ? ['separator' as const] : []),
+    ...tools,
+  ]
+  return (
+    <>
+      <button
+        type="button" className={`sh-rail-btn ${here ? 'on' : ''}`} aria-label={label} aria-current={here ? 'page' : undefined}
+        aria-haspopup="menu" aria-expanded={Boolean(at)}
+        onClick={(e) => {
+          const el = e.currentTarget
+          // WebKit does not focus a clicked button, and the menu gives focus back to what had it.
+          el.focus({ preventScroll: true })
+          const box = el.getBoundingClientRect()
+          setAt(at ? null : { el, x: box.right + 8, y: box.top })
+        }}
+      >
+        <Hi icon={NAV_ICONS.more} size={21} />
+        {waiting ? <Badge count={waiting} /> : unread && <span className="sh-dot" />}
+        <span className="sh-tip">{here ? `More: ${here.label}` : 'More'}</span>
+      </button>
+      {at && <Menu anchor={at.el} point={at} label="More" items={items} width={232} onClose={() => setAt(null)} />}
+    </>
+  )
+}
+
+export function Rail({ tabs, more = [], tools = [], foot = [], bottom, active, onSelect, panelOpen, onTogglePanel, badges, unread = 0, usage = false, manageProxy }: {
   tabs: TabDef[]
+  /** Pages that live under More, whatever the rail's height (Brain). */
+  more?: TabDef[]
+  /** Under the pages in More: notifications, the quick panels, the terminal. */
+  tools?: MenuItem[]
   /** Pinned at the foot, just above Settings (Inbox). */
   foot?: TabDef[]
   bottom: TabDef
@@ -143,14 +212,20 @@ export function Rail({ tabs, foot = [], bottom, active, onSelect, panelOpen, onT
   panelOpen: boolean
   onTogglePanel: () => void
   badges: Record<string, { count: number; title?: string }>
+  /** Unread notifications: a dot on More while the chats panel, whose bell shows it, is hidden. */
+  unread?: number
   /** The AI usage pills above Settings (off on the chat, whose header has them, and in the Mac app, whose title strip does). */
   usage?: boolean
+  manageProxy?: boolean
 }) {
   const inStrip = useUsageInTitleStrip()
+  const railRef = useRef<HTMLElement>(null)
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const shown = useRailFit(railRef, tabsRef, tabs.length)
   return (
-    <nav className="sh-rail" aria-label="Totem">
+    <nav className="sh-rail" aria-label="Totem" ref={railRef}>
       {/* The logo is the Totems page; its badge counts totem reports waiting. */}
-      <button type="button" className={`sh-rail-brand ${active === 'totems' ? 'on' : ''}`} onClick={() => onSelect('totems')} aria-label="Totems" aria-current={active === 'totems' ? 'page' : undefined}>
+      <button type="button" className={`sh-rail-brand ${active === 'totems' ? 'on' : ''}`} onClick={() => onSelect('totems')} aria-label={named('Totems', badges.totems)} aria-current={active === 'totems' ? 'page' : undefined}>
         <img src={totemLogo} alt="" className="sh-rail-logo" />
         <Badge count={badges.totems?.count} title={badges.totems?.title} />
         <span className="sh-tip">Totems</span>
@@ -162,13 +237,14 @@ export function Rail({ tabs, foot = [], bottom, active, onSelect, panelOpen, onT
           <span className="sh-tip">Show chats</span>
         </button>
       )}
-      {/* The fixed labels escape the scroller. Keep them level with the buttons on short windows. */}
-      <div className="sh-rail-tabs" onScroll={({ currentTarget }) => currentTarget.style.setProperty('--tip-shift', `${-currentTarget.scrollTop}px`)}>
-        {tabs.map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
+      {/* As many pages as fit, in order; the rest are in More (railFit.ts). */}
+      <div className="sh-rail-tabs" ref={tabsRef}>
+        {tabs.slice(0, shown).map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
+        <RailMore hidden={tabs.slice(shown)} more={more} tools={tools} active={active} onSelect={onSelect} badges={badges} unread={unread > 0 && !panelOpen} />
       </div>
       <div className="sh-rail-foot">
         <DesktopUpdate />
-        {usage && !inStrip && <UsageChips rail onManage={tabs.some((t) => t.id === 'cliproxy') ? () => onSelect('cliproxy') : undefined} />}
+        {usage && !inStrip && <UsageChips rail onManage={manageProxy ? () => onSelect('cliproxy') : undefined} />}
         {foot.map((t) => <RailButton key={t.id} t={t} active={active} onSelect={onSelect} badges={badges} />)}
         <RailButton t={bottom} active={active} onSelect={onSelect} badges={badges} />
         <Version />
@@ -187,11 +263,34 @@ function shortDate(iso: string): string {
 
 function Version({ inline = false }: { inline?: boolean }) {
   const { version, date, commit } = __TOTEM_VERSION__
+  const [checking, setChecking] = useState(false)
+  const label = checking ? 'Checking for updates' : 'Check for updates'
+  async function check() {
+    setChecking(true)
+    const running = runningBuild()
+    const served = await servedBuild().catch(() => null)
+    setChecking(false)
+    if (!running || !served) {
+      pushToast('Couldn’t check for updates. Try again.')
+    } else if (running === served) {
+      pushToast('Totem is up to date.', 'success')
+    } else {
+      pushToast('A Totem update is ready.', 'info', {
+        duration: 15_000,
+        action: { label: 'Reload', icon: IconRefresh, onClick: () => {
+          const reason = manualReload()
+          if (reason) pushToast(reason, 'info')
+        } },
+      })
+    }
+  }
   return (
-    <span className={`sh-version ${inline ? 'inline' : ''}`} title={`Totem ${version} · ${date}${commit ? ` · ${commit}` : ''}`}>
-      <span>{version}</span>
-      <span className="sh-version-date">{shortDate(date)}</span>
-    </span>
+    <button type="button" className={`sh-version ${inline ? 'inline' : ''}`} onClick={check}
+      disabled={checking} aria-label={label} aria-description={`Totem ${version} · ${date}`} aria-busy={checking}
+      title={`${label} · Totem ${version} · ${date}${commit ? ` · ${commit}` : ''}`}>
+      <span className="sh-version-stamp"><span>{version}</span><span>{shortDate(date)}</span></span>
+      <TI icon={IconRefresh} size={inline ? 16 : 13} className={checking ? 'spin' : ''} />
+    </button>
   )
 }
 
@@ -237,8 +336,7 @@ export function SidePanel({ onOpenChat, onNotifications, unread, onCollapse, cha
 /**
  * Phone: the bottom-right corner is a "new chat" button on every screen but the
  * chat itself — the quickest way from a todo list or a calendar to asking Totem
- * something. It replaced the utilities launcher there, which on a phone mostly
- * went unused; the drawer still reaches everything that launcher did.
+ * something.
  */
 export function NewChatFab({ onNewChat, onVoice }: { onNewChat: () => void; onVoice: () => void }) {
   return (

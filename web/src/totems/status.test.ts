@@ -16,6 +16,7 @@ describe('totemState (a totem page header)', () => {
     expect(totemState({ ...base, enabled: false, lastRun: { status: 'error' } })).toEqual({ tone: 'idle', text: 'Paused' })
     expect(totemState({ ...base, trigger: {}, watch: { error: 'DNS failed' }, lastRun: { status: 'error' } })).toEqual({ tone: 'bad', text: 'Can’t check: DNS failed' })
     expect(totemState({ ...base, lastRun: { status: 'error' } })).toEqual({ tone: 'bad', text: 'Last run failed' })
+    expect(totemState({ ...base, lastRun: { status: 'ok', problem: true } })).toEqual({ tone: 'bad', text: 'Last run hit a problem' })
   })
   it('a schedule says when it runs next and on what schedule', () => {
     expect(totemState(base)).toEqual({ tone: 'good', text: 'Next in 3h · Weekdays at 7:00 AM' })
@@ -31,6 +32,11 @@ describe('totemBrief (a row in the list)', () => {
   it('a healthy totem gets no dot, only its schedule', () => {
     expect(totemBrief(base)).toEqual({ text: 'Weekdays at 7:00 AM' })
     expect(totemBrief({ ...base, trigger: {}, watch: { changedAt: now - 3 * 86400e3 } })).toEqual({ text: 'Watching · changed 3d ago' })
+  })
+  it('a failed run stands out and keeps its schedule beside it', () => {
+    expect(totemBrief({ ...base, lastRun: { status: 'error' } })).toEqual({ tone: 'bad', text: 'Last run failed · Weekdays at 7:00 AM' })
+    expect(totemBrief({ ...base, lastRun: { status: 'skipped', problem: true } })).toEqual({ tone: 'bad', text: 'Last run hit a problem · Weekdays at 7:00 AM' })
+    expect(totemBrief({ ...base, lastRun: { status: 'skipped', preview: 'Nothing new.' } })).toEqual({ text: 'Weekdays at 7:00 AM' })
   })
   it('trouble, pauses and runs keep their dot, shortened', () => {
     expect(totemBrief({ ...base, trigger: {}, watch: { error: 'a very long error from the page fetch' } })).toEqual({ tone: 'bad', text: 'Can’t check what it watches' })

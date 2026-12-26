@@ -1,10 +1,10 @@
 // One message in the conversation (web chat/Message.tsx): his bubble on the
 // right, Totem's reply as Markdown on the left with its steps (WorkLog),
 // pictures, files, steers and totem proposals in the order they happened.
-// Long-press either for the native menu (copy, edit, regenerate, details); the
-// quiet action row under a reply stays too, as it does on the web phone. A skill
-// he cited ("/morning") is tinted in his bubble.
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+// Long-press his bubble for the native menu; a reply's text is selected in place, and
+// the quiet row under it copies, regenerates and shows its details. A skill he cited
+// ("/morning") is tinted in his bubble.
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Image } from 'expo-image'
 import * as Clipboard from 'expo-clipboard'
@@ -15,7 +15,6 @@ import Markdown from '../../ui/Markdown'
 import { T } from '../../ui/Text'
 import { Press } from '../../ui/kit'
 import { impact, success } from '../../ui/haptics'
-import { showMenu } from '../../ui/menu'
 import { colors, fonts } from '../../theme'
 import { openFile } from './openLink'
 import { openSelectText } from './selectText'
@@ -24,7 +23,7 @@ import { useTextTicks } from '../../lib/chat/ticks'
 import { POWER_NAMES } from '../../lib/chat/models'
 import { splitMentions } from '../../lib/chat/mentions'
 import { editableRefs, formatSize, middleTruncate, plainRefs, splitRefs } from '../../lib/chat/refs'
-import type { Attachment, ChangePart, ChatMessage, CompactionPart, Part, ProviderRow, QuestionsPart, SteerPart, ToolPart, ApprovalPart, InboxPart, VisualPart } from '../../lib/chat/types'
+import type { Attachment, ChangePart, ChatMessage, CompactionPart, Part, ProviderRow, QuestionsPart, SecretPart, SteerPart, ToolPart, ApprovalPart, InboxPart, VisualPart } from '../../lib/chat/types'
 import { getChatCommands, subscribeChatCommands } from '../../lib/studio'
 import WorkLog from './WorkLog'
 import { imageSource } from './imageSource'
@@ -36,6 +35,7 @@ import ChangeCard from './ChangeCard'
 import VisualCard from './VisualCard'
 import CompactionMark from './CompactionMark'
 import { QuestionsRecord } from './QuestionsPanel'
+import SecretCard from './SecretCard'
 import ApprovalRow from './ApprovalRow'
 import InboxCardRow from './InboxCardRow'
 import { outcomeLabel } from '../../lib/chat/inboxCards'
@@ -146,27 +146,6 @@ function MessageMenu({ items, children }: { items: { id: string; title: string; 
     >
       {children}
     </MenuView>
-  )
-}
-
-/**
- * The long-press menu around a reply, as an action sheet from React Native's own
- * long press. Not MessageMenu: that is a native UIButton with a context-menu
- * interaction, and a reply's links, tables and code sat inside it. Its touch
- * tracking swallowed sideways swipes in a table or code block, and with them some
- * taps on a link. Here a link or a scroller inside takes its touch first.
- */
-function ReplyMenu({ items, children }: { items: { title: string; run: () => void }[]; children: React.ReactNode }) {
-  return (
-    <Pressable
-      onLongPress={() => { showMenu(items.map((i) => ({ label: i.title, onPress: i.run }))) }}
-      delayLongPress={450}
-      // Not one VoiceOver element: the reply's links and cards stay focusable one by
-      // one. The row under the reply has Copy, Regenerate and the details.
-      accessible={false}
-    >
-      {children}
-    </Pressable>
   )
 }
 
@@ -349,6 +328,7 @@ type Block =
   | { kind: 'steer'; part: SteerPart; key: string }
   | { kind: 'totem'; answer: TotemAnswer; key: string }
   | { kind: 'questions'; part: QuestionsPart; key: string }
+  | { kind: 'secret'; part: SecretPart; key: string }
   | { kind: 'approval'; part: ApprovalPart; key: string }
   | { kind: 'inbox'; part: InboxPart; key: string }
   | { kind: 'visual'; part: VisualPart; key: string }
@@ -373,6 +353,7 @@ function blocks(parts: Part[]): Block[] {
     else if (p.type === 'tool' && isRenderTool(p.tool) && p.status !== 'error') continue
     else if (p.type === 'questions') out.push({ kind: 'questions', part: p, key: `q${i}` })
     // A tool call waiting on (or decided by) the owner stands on its own, never folded.
+    else if (p.type === 'secret') out.push({ kind: 'secret', part: p, key: p.id })
     else if (p.type === 'approval') out.push({ kind: 'approval', part: p, key: `ap${i}` })
     // An inbox proposal it staged: the approval card, on its own (InboxCardRow.tsx).
     else if (p.type === 'inbox') out.push({ kind: 'inbox', part: p, key: `ib${i}` })
@@ -478,11 +459,14 @@ function useQuiet(live: boolean, signature: string) {
   return live && quiet
 }
 
-/** The reply's last text block while it streams: released word by word. */
-function StreamingText({ text }: { text: string }) {
-  const shown = useSmoothText(text, true)
-  useTextTicks(shown)
-  return <Markdown text={shown} size={16} />
+/**
+ * A reply's words: released word by word while they stream, then whole. One component for
+ * both, so the native text is not built again when the reply finishes.
+ */
+function ReplyText({ text, live, onSelectAll }: { text: string; live: boolean; onSelectAll: () => void }) {
+  const shown = useSmoothText(text, live)
+  useTextTicks(shown, live)
+  return <Markdown text={shown} size={16} streaming={live} onSelectAll={onSelectAll} />
 }
 
 /** A screenshot or picture in a reply, at its own shape. */
@@ -522,8 +506,8 @@ export const AssistantMessage = React.memo(function AssistantMessage({ m, live, 
   const thinking = live && !list.length
   // Mid-reply silence (between tools, or thinking before the next sentence) gets
   // the working line too, so a live reply never looks stalled.
-  const asking = !!m.parts?.some((p) => (p.type === 'questions' || p.type === 'approval') && p.status === 'pending')
-  const approving = !!m.parts?.some((p) => p.type === 'approval' && p.status === 'pending')
+  const asking = !!m.parts?.some((p) => (p.type === 'questions' || p.type === 'approval' || p.type === 'secret') && p.status === 'pending')
+  const approving = !!m.parts?.some((p) => (p.type === 'approval' || p.type === 'secret') && p.status === 'pending')
   // A running compaction pulses in its own divider (CompactionMark.tsx).
   const toolRunning = !asking && !!m.parts?.some((p) => (p.type === 'tool' || p.type === 'compaction') && p.status === 'running')
   const quiet = useQuiet(live, `${m.content.length}:${m.parts?.length || 0}`)
@@ -534,63 +518,57 @@ export const AssistantMessage = React.memo(function AssistantMessage({ m, live, 
   const meta = [lane, modelName, lane ? null : secs].filter(Boolean).join(' · ')
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const doCopy = () => { copy(m.content); setCopied(true); clearTimeout(copiedTimer.current); copiedTimer.current = setTimeout(() => setCopied(false), 1200) }
-  const items = [
-    ...(m.content ? [{ id: 'copy', title: 'Copy', image: 'doc.on.doc', run: doCopy }] : []),
-    ...(m.content ? [{ id: 'select', title: 'Select text', image: 'character.cursor.ibeam', run: () => openSelectText(m.content, { markdown: true }) }] : []),
-    ...(isLast && onRegenerate ? [{ id: 'regen', title: 'Regenerate', image: 'arrow.clockwise', run: () => { impact(); onRegenerate() } }] : []),
-    ...(meta ? [{ id: 'details', title: details ? 'Hide reply details' : 'Reply details', image: 'info.circle', run: () => setDetails((d) => !d) }] : []),
-  ]
-
-  const body = (
-    <View style={{ gap: 10, minWidth: 0 }}>
-      {list.map((b, i) => {
-        if (b.kind === 'work') return <WorkLog key={b.key} items={b.items} live={live && i === list.length - 1} onOpenImage={setLightbox} />
-        if (b.kind === 'agents') return <AgentGroup key={b.key} tools={b.tools} live={live} />
-        if (b.kind === 'proposal') return <TotemProposal key={b.key} part={b.part} messageId={m.id} />
-        if (b.kind === 'change') return <ChangeCard key={b.key} part={b.part} />
-        if (b.kind === 'visual') return <VisualCard key={b.key} part={b.part} />
-        if (b.kind === 'compaction') return <CompactionMark key={b.key} p={b.part} />
-        if (b.kind === 'steer') return <SteerNote key={b.key} part={b.part} />
-        if (b.kind === 'totem') return <TotemSays key={b.key} answer={b.answer} live={live} />
-        if (b.kind === 'questions') return <QuestionsRecord key={b.key} part={b.part} />
-        if (b.kind === 'approval') return <ApprovalRow key={b.key} part={b.part} messageId={m.id} live={live} />
-        if (b.kind === 'inbox') return <InboxCardRow key={b.key} part={b.part} messageId={m.id} />
-        if (b.kind === 'file') return <FileCard key={b.key} file={b.part} />
-        if (b.kind === 'image') return <Shot key={b.key} part={b.part} onOpen={() => setLightbox(imageSource(b.part.url, b.part.uploadId))} />
-        // A run of calls is always inside a work block (workFold.ts).
-        if (b.kind !== 'text') return null
-        if (live && i === list.length - 1) return <StreamingText key={b.key} text={b.text} />
-        return <Markdown key={b.key} text={b.text} size={16} />
-      })}
-      {thinking ? <WorkingLine text={activity ? activity.split('\n')[0].replace(/^(Working|Running|Done):\s*/, '') : m.route === 'thinking' ? 'Thinking longer for a better answer' : 'Thinking'} /> : null}
-      {live && asking && !approving ? <WorkingLine text="Waiting for your answers" /> : null}
-      {live && !asking && !thinking && quiet && !toolRunning ? <WorkingLine text={activity && !/^Done:/.test(activity) ? activity.split('\n')[0].replace(/^(Working|Running):\s*/, '') : 'Working'} /> : null}
-      {m.status === 'error' ? (
-        <View style={st.error}>
-          <T size={14} lineHeight={20} color="#ffb3c0" style={{ flexShrink: 1 }}>{m.error || 'Something went wrong before the reply finished.'}</T>
-          {isLast && onRegenerate ? (
-            <Press style={st.vcBtn} onPress={() => { impact(); onRegenerate() }}>
-              <TI icon={IconRefresh} size={14} color={colors.text} /><T size={13} weight={500}>Try again</T>
-            </Press>
-          ) : null}
-        </View>
-      ) : null}
-      {/* A stopped compaction says so in its own divider. */}
-      {m.status === 'stopped' && !m.parts?.some((p) => p.type === 'compaction' && p.status === 'stopped') ? <T size={13} color={vc.faint}>Stopped</T> : null}
-      {/* A Voice chat answer that handed the request off links to the chat it started. */}
-      {m.handoffThreadId ? (
-        <Press onPress={() => { impact(); setActive(m.handoffThreadId!) }} style={st.handoffLink} accessibilityRole="link" accessibilityLabel="Open the chat it started">
-          <TI icon={IconArrowUpRight} size={14} color={colors.text} />
-          <T size={13.5}>Open the chat it started</T>
-        </Press>
-      ) : null}
-      <LandFlash on={flash} radius={12} pad={8} />
-    </View>
-  )
+  // Stable, or each streamed word would draw every finished block again.
+  const content = useRef(m.content)
+  content.current = m.content
+  const selectAll = useCallback(() => openSelectText(content.current, { markdown: true }), [])
 
   return (
     <View>
-      {items.length && !live ? <ReplyMenu items={items}>{body}</ReplyMenu> : body}
+      <View style={{ gap: 10, minWidth: 0 }}>
+        {list.map((b, i) => {
+          if (b.kind === 'work') return <WorkLog key={b.key} items={b.items} live={live && i === list.length - 1} onOpenImage={setLightbox} />
+          if (b.kind === 'agents') return <AgentGroup key={b.key} tools={b.tools} live={live} />
+          if (b.kind === 'proposal') return <TotemProposal key={b.key} part={b.part} messageId={m.id} />
+          if (b.kind === 'change') return <ChangeCard key={b.key} part={b.part} />
+          if (b.kind === 'visual') return <VisualCard key={b.key} part={b.part} />
+          if (b.kind === 'compaction') return <CompactionMark key={b.key} p={b.part} />
+          if (b.kind === 'steer') return <SteerNote key={b.key} part={b.part} />
+          if (b.kind === 'totem') return <TotemSays key={b.key} answer={b.answer} live={live} />
+          if (b.kind === 'questions') return <QuestionsRecord key={b.key} part={b.part} />
+          if (b.kind === 'secret') return <SecretCard key={b.key} part={b.part} messageId={m.id} live={live} />
+          if (b.kind === 'approval') return <ApprovalRow key={b.key} part={b.part} messageId={m.id} live={live} />
+          if (b.kind === 'inbox') return <InboxCardRow key={b.key} part={b.part} messageId={m.id} />
+          if (b.kind === 'file') return <FileCard key={b.key} file={b.part} />
+          if (b.kind === 'image') return <Shot key={b.key} part={b.part} onOpen={() => setLightbox(imageSource(b.part.url, b.part.uploadId))} />
+          // A run of calls is always inside a work block (workFold.ts).
+          if (b.kind !== 'text') return null
+          return <ReplyText key={b.key} text={b.text} live={live && i === list.length - 1} onSelectAll={selectAll} />
+        })}
+        {thinking ? <WorkingLine text={activity ? activity.split('\n')[0].replace(/^(Working|Running|Done):\s*/, '') : m.route === 'thinking' ? 'Thinking longer for a better answer' : 'Thinking'} /> : null}
+        {live && asking && !approving ? <WorkingLine text="Waiting for your answers" /> : null}
+        {live && !asking && !thinking && quiet && !toolRunning ? <WorkingLine text={activity && !/^Done:/.test(activity) ? activity.split('\n')[0].replace(/^(Working|Running):\s*/, '') : 'Working'} /> : null}
+        {m.status === 'error' ? (
+          <View style={st.error}>
+            <T size={14} lineHeight={20} color="#ffb3c0" style={{ flexShrink: 1 }}>{m.error || 'Something went wrong before the reply finished.'}</T>
+            {isLast && onRegenerate ? (
+              <Press style={st.vcBtn} onPress={() => { impact(); onRegenerate() }}>
+                <TI icon={IconRefresh} size={14} color={colors.text} /><T size={13} weight={500}>Try again</T>
+              </Press>
+            ) : null}
+          </View>
+        ) : null}
+        {/* A stopped compaction says so in its own divider. */}
+        {m.status === 'stopped' && !m.parts?.some((p) => p.type === 'compaction' && p.status === 'stopped') ? <T size={13} color={vc.faint}>Stopped</T> : null}
+        {/* A Voice chat answer that handed the request off links to the chat it started. */}
+        {m.handoffThreadId ? (
+          <Press onPress={() => { impact(); setActive(m.handoffThreadId!) }} style={st.handoffLink} accessibilityRole="link" accessibilityLabel="Open the chat it started">
+            <TI icon={IconArrowUpRight} size={14} color={colors.text} />
+            <T size={13.5}>Open the chat it started</T>
+          </Press>
+        ) : null}
+        <LandFlash on={flash} radius={12} pad={8} />
+      </View>
       {!live && (m.content || m.status === 'error') ? (
         <View style={st.actions}>
           {m.content ? <Act icon={copied ? IconCheck : IconCopy} label={copied ? 'Copied' : 'Copy'} onPress={doCopy} /> : null}

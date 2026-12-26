@@ -35,7 +35,7 @@ export function listProgress(list: Pick<TotemList, 'itemCount' | 'checkedCount'>
   const total = Math.max(0, list.itemCount)
   const checked = Math.min(Math.max(0, list.checkedCount), total)
   return {
-    label: total ? `${checked} of ${total}` : 'Empty',
+    label: total ? `${checked} of ${total}` : 'No items',
     ratio: total ? checked / total : 0,
     done: total > 0 && checked === total,
   }

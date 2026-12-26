@@ -8,27 +8,12 @@
 
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { connect, createServer } from 'node:net'
-import type { AddressInfo } from 'node:net'
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'habit-groups-test-secret'
-
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)) })
-})
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
 
 const B: any = {}
 async function call(method, path, body?) {
@@ -45,10 +30,7 @@ const onDisk = () => JSON.parse(readFileSync(B.file, 'utf8'))
 
 before(async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-habit-groups-')))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   mkdirSync(join(root, 'data'), { recursive: true })
   mkdirSync(join(root, 'user-home'))
@@ -78,33 +60,12 @@ before(async () => {
     entries: { '2026-01-05': { 'read-books': { count: 1 }, 'read-fiction': { count: 1 }, [`${'a'.repeat(40)}`]: { count: 1 }, [`${'r'.repeat(40)}`]: { count: 1 } } },
   }))
 
-  const port = await freePort()
-  B.base = `http://127.0.0.1:${port}`
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-  const deadline = Date.now() + 30_000
-  while (!(await canConnect(port))) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await wait(20)
-  }
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root }))
 })
 
 after(async () => {
   await B.stop?.()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('a hand-edited file keeps only valid one-level parents', async () => {

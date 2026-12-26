@@ -6,12 +6,12 @@ import { isMcpSource, sortSources, type SourceHealthPayload } from '../sources/h
 export type ServerState = 'signin' | 'error' | 'checking' | 'live' | 'off'
 
 // The order is the order the list shows them in: what needs the owner first.
-export const SERVER_STATES: Record<ServerState, { chip: string; group: string; rank: number }> = {
-  signin: { chip: 'warn', group: 'Needs sign-in', rank: 0 },
-  error: { chip: 'bad', group: 'Not working', rank: 1 },
-  checking: { chip: '', group: 'Not checked yet', rank: 2 },
-  live: { chip: 'on', group: 'Live', rank: 3 },
-  off: { chip: '', group: 'Switched off', rank: 4 },
+export const SERVER_STATES: Record<ServerState, { chip: string; rank: number }> = {
+  signin: { chip: 'warn', rank: 0 },
+  error: { chip: 'bad', rank: 1 },
+  checking: { chip: '', rank: 2 },
+  live: { chip: 'on', rank: 3 },
+  off: { chip: '', rank: 4 },
 }
 
 export const isRemote = (app: { transport?: string }) => app.transport === 'remote' || app.transport === 'http'

@@ -41,6 +41,7 @@ export function createAuthHttpHandler(auth, { approvalCode = null }: { approvalC
     if (!path.startsWith('/api/auth/')) return false
     try {
       if (req.method === 'GET' && path === '/api/auth/status') {
+        await auth.load().catch(() => {}) // a file that could not be read at boot may be back
         json(res, 200, auth.status(req))
         return true
       }

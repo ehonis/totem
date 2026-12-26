@@ -10,10 +10,10 @@ the `github-todos-sync` job, sharing a task to GitHub, and the GitHub App behind
 ## Statuses
 
 - The bridge stores and returns `todo` or `done` only.
-- Every input still accepts `doing` and stores `todo`: move, create, update, bulk `move`,
-  reorder (`status: 'doing'` reorders open tasks), the MCP `totem_*` task tools (a read filter of
-  `doing` means open), and an imported status. Older app bundles and the phone's
-  cached answers still send it. Anything else is a 400 `INVALID_STATUS`.
+- Every HTTP input still accepts `doing` and stores `todo`: move, create, update, bulk `move`,
+  reorder (`status: 'doing'` reorders open tasks), and an imported status. Older app bundles and
+  the phone's cached answers still send it. Anything else is a 400 `INVALID_STATUS`. The agent
+  tools (`tasks__*`) refuse it, as a status or a filter.
 - A `doing` row a restore brings back (an export taken before 011) reads as `todo`, and the next
   open of the file runs 011 over it.
 
@@ -32,7 +32,7 @@ the `github-todos-sync` job, sharing a task to GitHub, and the GitHub App behind
    log (`todo.github-outbox.drop`, with its title and repo) once the migration commits, and the
    `todos.db.pre-migration-11-*` backup still holds the row and its body. Those lines are written
    only when the bridge or the MCP gateway opens the file first (they pass their action log to
-   `openTodoDatabase`); the `todos`, `goals` and `notify` CLIs do not, so a migration they run
+   `openTodoDatabase`); the `todos` and `notify` CLIs do not, so a migration they run
    records no lines, and the backup is the only record.
 
 Running it again changes nothing. The GitHub sync's source-health row (`github-tasks`) is
@@ -89,7 +89,7 @@ beat), and a finished one reopens from its circle, its swipe or its menu.
 - `GET /api/todos/board` (any query) adds `counts: { archived, deleted }`, counted in SQL over
   the whole database, whatever the query: archived (archived and not deleted), deleted (the
   recycle bin). Tasks are not snoozed any more (`docs/tasks.md`).
-  A `status` filter of `doing` reads as `todo`; a status that never existed is a 400.
+  A `status` filter of `doing` reads as `todo` here; a status that never existed is a 400.
 - `POST /api/todos/board` creates a task and answers `{ todo }` in the board's own shape.
   `createBoardTodo` in `web/src/api.ts` and `mobile/src/lib/api.ts` uses it. `POST /api/todos`
   keeps its old (Todoist-like) shape for the phone shortcut and old clients.
@@ -98,7 +98,7 @@ beat), and a finished one reopens from its circle, its swipe or its menu.
 
 - One check, `assertSyncTarget` in `todos/errors.ts`, runs before anything is written on every
   path that takes a `syncTarget`: `POST /api/todos`, `POST /api/todos/board`, `PATCH /api/todos`
-  and `PATCH /api/todos/:id`, `share`, MCP `totem_create_task` and `totem_update_task`, and an
+  and `PATCH /api/todos/:id`, `share`, MCP `totem_tasks_create` and `totem_tasks_update`, and an
   inbox proposal's `sync:` marker. Only `local` (or none) passes. `github`, in any case, answers
   400 `GITHUB_SHARING_REMOVED`; `sheet` answers `SHEET_SHARING_REMOVED` (the two-way sheet sync
   went with migration 012, `docs/task-sheet.md`); anything else is `INVALID_SYNC_TARGET`.
@@ -109,7 +109,7 @@ beat), and a finished one reopens from its circle, its swipe or its menu.
   `GITHUB_TODOS_SYNC_ENABLED` are no longer read.
 - The `github-todos-sync` job is in the job store's `retiredIds`: a saved entry in
   `data/jobs.json` is dropped on read and never re-seeded.
-- A `github` inbox proposal (staged by the journal and meeting ingests) still files its finished
+- A `github` inbox proposal (staged by the meeting ingest) still files its finished
   issue when the owner accepts it, now directly through `gh api` (`todos/inbox-issue.ts`, every
   field a raw `-f`), and makes no task. Its repo is checked (`isGithubRepo` in
   `todos/issue-link.ts`) when the proposal is read, so a bad one is unreadable, never a send that

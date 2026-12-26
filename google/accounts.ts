@@ -5,12 +5,11 @@
 // address; everything about signing in, refreshing, renaming and revoking lives here.
 
 import { readFileSync } from 'node:fs'
-import { mkdir, writeFile, rename, chmod } from 'node:fs/promises'
+import { mkdir, writeFile, rename, chmod, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { USED_LINK, WRONG_SIGN_IN, createSignInStates, errorCode, exchangeProblem, redirectInfo } from '../connections/oauth.ts'
 
 export const LABEL_RE = /^[a-zA-Z0-9_-]{1,40}$/
-const SESSION_TTL = 15 * 60 * 1000
 
 export class GoogleError extends Error {
   declare status: number
@@ -29,7 +28,7 @@ export interface GoogleAccountsOptions {
   now?: () => number
   extraScopes?: string[]
   onConnected?: ((grant: any) => Promise<string | void> | string | void) | null
-  grantInUse?: (refreshToken: string) => boolean
+  grantInUse?: (refreshToken: string, email?: string) => boolean
   onForget?: (account: string) => void
   runs?: any
   cacheDir?: string | null
@@ -58,7 +57,7 @@ export function createGoogleAccounts({
 }: GoogleAccountsOptions = {}) {
   const access = new Map()      // account -> { token, exp }
   const refreshing = new Map()  // account -> Promise<token>, one refresh in flight per account
-  const sessions = new Map()    // state -> { label, createdAt }
+  const signIns = createSignInStates<{ label: string; redirectUri: string }>({ now })
 
   function client() {
     const raw = loadClient()
@@ -76,12 +75,19 @@ export function createGoogleAccounts({
   async function writeTokens(tokens) {
     await mkdir(dirname(tokensFile), { recursive: true })
     const tmp = `${tokensFile}.${process.pid}.tmp`
-    await writeFile(tmp, `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 })
-    await rename(tmp, tokensFile)
+    try {
+      await writeFile(tmp, `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 })
+      await rename(tmp, tokensFile)
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {}) // it holds every account's tokens
+      throw e
+    }
     await chmod(tokensFile, 0o600).catch(() => {})
   }
 
   const accountLabels = () => Object.keys(readTokens())
+  // Each account's address, lower case; '' where it is not known.
+  const accountEmails = () => Object.values(readTokens()).map((r: any) => String(r?.email || '').toLowerCase())
 
   function forget(account) {
     access.delete(account)
@@ -154,48 +160,49 @@ export function createGoogleAccounts({
     if (!LABEL_RE.test(key)) throw new GoogleError('label: letters, numbers, dash, underscore (max 40), no spaces')
     if (readTokens()[key]) throw new GoogleError(`"${key}" is already connected — pick a different label, or remove it first`)
     const creds = client()
-    const state = randomBytes(24).toString('base64url')
-    for (const [k, v] of sessions) if (now() - v.createdAt > SESSION_TTL) sessions.delete(k)
-    sessions.set(state, { label: key, createdAt: now() })
+    const back = redirectUri()
+    const state = signIns.issue({ label: key, redirectUri: back })
     const url = new URL(creds.auth_uri || 'https://accounts.google.com/o/oauth2/auth')
     url.searchParams.set('client_id', creds.client_id)
-    url.searchParams.set('redirect_uri', redirectUri())
+    url.searchParams.set('redirect_uri', back)
     url.searchParams.set('response_type', 'code')
     url.searchParams.set('scope', [scope, ...extraScopes].join(' '))
     url.searchParams.set('access_type', 'offline')
     url.searchParams.set('prompt', 'consent')
     url.searchParams.set('state', state)
-    return { ok: true, authUrl: url.toString(), label: key }
+    return { ok: true, authUrl: url.toString(), ...redirectInfo(back), label: key }
   }
 
-  // The unauthenticated callback's handler. The unguessable `state` is the guard.
-  async function completeAuth(query) {
+  // The unauthenticated callback's handler, and the paste box's (which names its `label`).
+  // The unguessable `state` is the guard, used up before the code is exchanged.
+  async function completeAuth(query, { label = '' }: { label?: string } = {}) {
     const state = query.get('state') || ''
     const code = query.get('code') || ''
     const err = query.get('error') || ''
-    const sess = sessions.get(state)
-    if (err) return { ok: false, message: `Authorization was denied (${err}).` }
-    if (!sess || now() - sess.createdAt > SESSION_TTL) return { ok: false, message: 'This sign-in link expired or was already used. Start again from the dashboard.' }
+    const asked = signIns.peek(state)
+    if (label && asked && asked.label !== label) return { ok: false, message: WRONG_SIGN_IN }
+    const sess = signIns.claim(state)
+    if (!sess) return { ok: false, message: USED_LINK }
+    if (err) return { ok: false, message: `Google did not approve the sign-in${errorCode(err) ? ` (${errorCode(err)})` : ''}.` }
     if (!code) return { ok: false, message: 'The callback had no authorization code.' }
     const creds = client()
     const r = await fetchImpl(creds.token_uri || 'https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams({
-        grant_type: 'authorization_code', code, redirect_uri: redirectUri(),
+        grant_type: 'authorization_code', code, redirect_uri: sess.redirectUri,
         client_id: creds.client_id, client_secret: creds.client_secret,
       }).toString(),
     })
     const txt = await r.text()
     let tok = null
     try { tok = JSON.parse(txt) } catch {}
-    if (!r.ok || !tok?.access_token) return { ok: false, message: `Token exchange failed (HTTP ${r.status}). ${txt.slice(0, 200)}` }
+    if (!r.ok || !tok?.access_token) return { ok: false, message: exchangeProblem(r.status, tok) }
     if (!tok.refresh_token) return { ok: false, message: 'Google returned no refresh token. Remove Totem at myaccount.google.com/permissions, then try again.' }
     // Unticking the service's box on Google's consent screen still "succeeds".
     if (tok.scope && !String(tok.scope).split(/\s+/).includes(scope)) {
       return { ok: false, message: `Google did not grant ${name} access (the checkbox on the consent screen was left unticked). Try again and allow it.` }
     }
-    sessions.delete(state)
     access.set(sess.label, { token: tok.access_token, exp: now() + (Number(tok.expires_in) || 3600) * 1000 })
     // Runs on the access token just cached, before the account is on disk.
     const email = (await describe(sess.label).catch(() => null))?.email || ''
@@ -212,12 +219,13 @@ export function createGoogleAccounts({
     const tokens = readTokens()
     if (!tokens[key]) throw new GoogleError(`No ${name} account "${key}"`)
     const refreshToken = tokens[key].refresh_token
+    const email = String(tokens[key].email || '')
     delete tokens[key]
     await writeTokens(tokens)
     forget(key)
     // Best effort: also revoke the grant at Google, so removing it here means it is gone,
     // unless the same grant still serves something else.
-    if (!grantInUse(refreshToken)) fetchImpl(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refreshToken)}`, { method: 'POST' }).catch(() => {})
+    if (!grantInUse(refreshToken, email)) fetchImpl(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refreshToken)}`, { method: 'POST' }).catch(() => {})
     return listAccounts()
   }
 
@@ -237,7 +245,7 @@ export function createGoogleAccounts({
   }
 
   return {
-    configured, readTokens, accountLabels, requireAccount, accessToken, forget,
+    configured, readTokens, accountLabels, accountEmails, requireAccount, accessToken, forget,
     listAccounts, startAuth, completeAuth, removeAccount, renameAccount,
   }
 }
@@ -253,4 +261,19 @@ export async function mapLimit(items, limit, fn) {
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
   return out
+}
+
+/**
+ * Whether revoking a removed account's grant would also end another sign-in: Google's
+ * revoke ends every token of that Google account for this OAuth client. `others` are
+ * the other sign-ins, each its address (or '' when not known) and refresh token. One
+ * with the same address or token shares it; one whose address is not known might,
+ * so it counts too (#476 r4 N1).
+ */
+export function googleGrantShared(email: string, refreshToken: string, others: { email?: string; refreshToken?: string }[]) {
+  const want = String(email || '').toLowerCase()
+  return others.some((o) => {
+    const e = String(o?.email || '').toLowerCase()
+    return (Boolean(refreshToken) && o?.refreshToken === refreshToken) || !e || !want || e === want
+  })
 }

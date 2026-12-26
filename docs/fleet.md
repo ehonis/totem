@@ -2,8 +2,15 @@
 
 The Fleet tab (`/fleet`, and Fleet in the iPhone app's Overview apps) is a health page for the
 owner's machines: whether each is up and for how long, what it is doing, what it draws from
-the wall and what that costs. Opening a machine (`/fleet#<id>`) shows a btop-style view:
+the wall and what that costs. Opening a machine (`/fleet#<id>`) shows everything it reports:
 per-core CPU, memory and swap, disks, network, GPU, fans, temperatures and the process list.
+
+The page's columns follow the room it has, not the window (`fleet.css`, a container query), so
+an open chats panel narrows it to two or one. Figures are the page's own type with digits of
+one width (`Figure` on the web, `Num` in the app), labels are sentence case, and monospace is only for a process's
+command. A machine's problems come first on its card. Most figures are neutral and
+their bar or chart carries the level's colour. A hot figure on a web card takes it too, as do
+the total CPU and a busy process's CPU on a machine's page in the app.
 
 Off on a fresh install. Switch it on from the tab.
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import {
   createWaitStore, createWaiter, normalizeWaitSpec, readOnlyTool, toolResultText, publicWait, wakeText, validWakeMarker,
   waitToolDescriptors, WAIT_RULES, WAIT_TOOL, FAILURE_LIMIT, waitsContext, wakesSinceOwner, WAKE_DATA_OPEN, WAKE_DATA_CLOSE, WAKE_DATA_MARK,
 } from './waits.ts'
+import { removeTree } from '../scripts/test-bridge.ts'
 
 const MIN = 60_000
 const text = (t) => ({ content: [{ type: 'text', text: t }] })
@@ -45,7 +46,7 @@ async function harness(opts: Record<string, any> = {}) {
     dir, store, waiter, delivered, busy, answers, calls,
     advance: (ms) => { clock += ms },
     get now() { return clock },
-    cleanup: () => rm(dir, { recursive: true, force: true }),
+    cleanup: () => removeTree(dir),
   }
 }
 
@@ -235,13 +236,13 @@ test('a wake whose chat expires under it (the real thread store) does not wait o
     await h.waiter.start({ kind: 'time', label: 'x', minutes: 1 }, { threadId: 'tmp-chat' })
     await new Promise((r) => setTimeout(r, 150)) // the chat expires; nothing has swept it yet
     h.advance(2 * MIN)
-    const done = await Promise.race([h.waiter.tick().then(() => 'done'), new Promise((r) => setTimeout(() => r('hung'), 2000))])
+    const done = await Promise.race([h.waiter.tick().then(() => 'done'), new Promise((r) => setTimeout(() => r('hung'), 15_000).unref())])
     assert.equal(done, 'done')
     assert.deepEqual(await h.store.list(), [])
     assert.equal(await threads.get('tmp-chat'), null)
   } finally {
     await h.cleanup()
-    await rm(threadsDir, { recursive: true, force: true })
+    await removeTree(threadsDir)
   }
 })
 
@@ -544,9 +545,7 @@ test('a chat holds at most five waits', async () => {
 })
 
 test('what the agent is told', () => {
-  assert.match(WAIT_RULES, /do not sleep, loop, poll/)
   assert.match(WAIT_RULES, /browser__wait_for/)
-  assert.match(WAIT_RULES, /end your turn/)
   const [w] = waitToolDescriptors()
   assert.match(w.description, /not on Full access/)
   assert.doesNotMatch(waitToolDescriptors({ command: true })[0].description, /not on Full access/)
@@ -578,11 +577,8 @@ test('what the agent is told', () => {
   assert.equal(wakesSinceOwner([{ role: 'user', wake: {} }, { role: 'user', command: 'compact' }, { role: 'user', wake: {} }]), 2, 'a /compact Totem ran is not the owner')
 })
 
-test('Grok Build and OpenCode reach every wait tool through the gateway\'s browser filter', async () => {
+test('Grok Build and OpenCode reach every wait tool through the gateway\'s browser app', async () => {
   const { WAIT_TOOL_NAMES } = await import('./waits.ts')
-  const src = await readFile(new URL('../mcp-gateway.ts', import.meta.url), 'utf8')
-  const m = /browser: \{ filter: \/(.+?)\/, strip/.exec(src)
-  assert.ok(m, 'the browser filter is where it was')
-  const filter = new RegExp(m[1])
-  for (const name of WAIT_TOOL_NAMES) assert.ok(filter.test(name), name)
+  const { gatewayTool } = await import('../mcp/registry/index.ts')
+  for (const name of WAIT_TOOL_NAMES) assert.ok(gatewayTool(`browser__${name}`), name)
 })

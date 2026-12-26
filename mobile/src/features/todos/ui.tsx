@@ -5,6 +5,7 @@ import React, { useState } from 'react'
 import { Modal, Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useWindowInsets } from '../../ui/windowInsets'
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { colors, fonts, radius } from '../../theme'
 import { T } from '../../ui/Text'
@@ -143,7 +144,7 @@ export function PickWhenSheet({ visible, title, mode, submitLabel, initial, mini
   onSubmit: (value: Date) => void
   onClose: () => void
 }) {
-  const insets = useSafeAreaInsets()
+  const insets = useWindowInsets()
   const [value, setValue] = useState(initial)
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onShow={() => setValue(initial)}>

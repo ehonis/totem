@@ -107,3 +107,39 @@ export function launchOptions({ executablePath, headed = false }) {
     ignoreDefaultArgs: ['--hide-scrollbars'],
   }
 }
+
+// Playwright's own --disable-features list (playwright-core 1.63, chromiumSwitches.ts).
+// Chromium keeps only the last --disable-features switch, so a launch that adds its
+// own repeats these, or Playwright's would be lost.
+const PLAYWRIGHT_DISABLED_FEATURES = [
+  'AvoidUnnecessaryBeforeUnloadCheckSync', 'DestroyProfileOnBrowserClose', 'DialMediaRouteProvider', 'GlobalMediaControls',
+  'HttpsUpgrades', 'LensOverlay', 'MediaRouter', 'PaintHolding', 'ThirdPartyStoragePartitioning',
+  'BlockOriginHeaderModificationOnRedirect', 'Translate', 'AutoDeElevate', 'OptimizationHints',
+]
+// Ways a page could reach the network that a read-only page has no use for. Belt and
+// braces: the proxy (browser/read-proxy.ts) is the boundary, not these.
+export const READ_ONLY_DISABLED_FEATURES = ['Reporting', 'NetworkErrorLogging', 'WebPayments', 'FedCm']
+
+/**
+ * Launch options for readPage's own Chromium (#476 r4 F2): the agent browser's,
+ * plus a single way out, the read-only proxy on `proxyPort`. Loopback goes through it
+ * too (`<-loopback>`), Chromium resolves no names itself, QUIC is off, WebRTC may not
+ * send UDP the proxy does not carry, and the proxy's one-launch certificate is
+ * accepted by its key's hash alone (nothing is added to a trust store).
+ */
+export function readOnlyLaunchOptions({ executablePath, headed = false, proxyPort, spki }: { executablePath: string; headed?: boolean; proxyPort: number; spki: string }) {
+  const base = launchOptions({ executablePath, headed })
+  return {
+    ...base,
+    args: [
+      ...base.args,
+      `--proxy-server=http://127.0.0.1:${proxyPort}`,
+      '--proxy-bypass-list=<-loopback>',
+      `--ignore-certificate-errors-spki-list=${spki}`,
+      '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+      '--disable-quic',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      `--disable-features=${[...PLAYWRIGHT_DISABLED_FEATURES, ...READ_ONLY_DISABLED_FEATURES].join(',')}`,
+    ],
+  }
+}

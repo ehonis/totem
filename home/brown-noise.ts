@@ -11,6 +11,19 @@ export const BROWN_NOISE_OFF = 'script.totem_brown_noise_off'
 export const SLEEP_SOUNDS = { brown: BROWN_NOISE_ON, rain: 'script.totem_rain_on', ocean: 'script.totem_ocean_on' }
 const SOUND_NAMES = { brown: 'Brown noise', rain: 'Rain', ocean: 'Ocean sounds' }
 
+// Music Assistant can report the FLAC tags or the builtin provider's media id.
+// Reduce those to the matching script here so a signed URL never leaves Home.
+const LOOPS = [
+  { script: SLEEP_SOUNDS.brown, title: 'Brown noise (loop)', id: 'builtin://track//media/brown-noise/brown-noise-loop.flac' },
+  { script: SLEEP_SOUNDS.rain, title: 'Rain (loop)', id: 'builtin://track//media/sleep-sounds/rain-loop.flac' },
+  { script: SLEEP_SOUNDS.ocean, title: 'Ocean waves (loop)', id: 'builtin://track//media/sleep-sounds/ocean-loop.flac' },
+]
+
+export function playingLoop(attrs) {
+  return LOOPS.find(({ title, id }) => attrs.media_content_id === id ||
+    (attrs.media_title === title && attrs.media_artist === 'Totem Home'))?.script
+}
+
 const LOCAL_MEDIA = /^media-source:\/\/media_source\/local\//
 
 // A request that is only for a sleep noise ("background noise", "white noise for sleep",
@@ -39,14 +52,15 @@ function core(text) {
   return words.replace(LEAD, '').replace(TAIL, '').trim()
 }
 
-/** Which sleep sound `text` is only a request for: 'brown' (every noise), 'rain', 'ocean', or null. */
-function onlySound(text) {
-  const c = core(text)
+/** Which loop a whole, lower-case sound name requests. */
+export function sleepSoundName(c: string) {
   if (NOISE.test(c)) return 'brown'
   if (RAIN.test(c) && !RAIN_WORD.test(c)) return 'rain'
   if (OCEAN.test(c)) return 'ocean'
   return null
 }
+
+const onlySound = (text) => sleepSoundName(core(text))
 
 /** Which sleep sound `text` asks for: brown noise by name anywhere, or a request that is only a sleep sound. */
 export function sleepSoundOf(text) {
@@ -88,7 +102,7 @@ export function noiseSearchRefusal(domain, service, data) {
   if (!named.length) return null
   const { s, sound } = named[0]
   const file = sound === 'brown' ? ` or play ${DEFAULT_BROWN_MEDIA} on a speaker` : ''
-  return `Brown noise, rain, ocean sounds and every other sleep noise play from local loops, never a music service: turn on ${SLEEP_SOUNDS[sound]} (agents: totem_home_brown_noise with sound ${sound})${file}. "${s.slice(0, 60)}" would stream a track through the owner's Spotify.`
+  return `Brown noise, rain, ocean sounds and every other sleep noise play from local loops, never a music service: turn on ${SLEEP_SOUNDS[sound]} (agents: the brown noise tool with sound ${sound})${file}. "${s.slice(0, 60)}" would stream a track through the owner's Spotify.`
 }
 
 /**

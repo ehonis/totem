@@ -1,17 +1,19 @@
 // chat/tools.ts — one readable name for a tool call, whichever CLI made it.
 //
 // The four CLIs spell the same call four ways: cursor nests it as
-// `mcpToolCall.args.toolName`, claude as `mcp__totem-gateway__tasks__get_tasks`,
-// codex as `{server, tool}`, opencode as `totem-gateway_tasks__get_tasks`. All of
+// `mcpToolCall.args.toolName`, claude as `mcp__totem-gateway__tasks__list`,
+// codex as `{server, tool}`, opencode as `totem-gateway_tasks__list`. All of
 // them, for a Totem app, end in the gateway's own `<app>__<tool>`. The chat shows
 // "Looked up tasks" with the Tasks icon rather than any of those strings, so this
 // file is where that translation lives — once, for every provider.
+
+import { FIND_TOOLS, isStandIn, realCall } from '../mcp/registry/on-demand.ts'
 
 const APP_LABELS = {
   tasks: 'Tasks', goals: 'Goals', lists: 'Lists', strava: 'Strava', plaud: 'Plaud', github: 'GitHub',
   'google-calendar': 'Calendar', calendar: 'Calendar', krakatoa: 'Krakatoa', vercel: 'Vercel', habits: 'Habits',
   'youtube-transcript': 'YouTube', notion: 'Notion', gmail: 'Gmail', drive: 'Drive', slack: 'Slack', linear: 'Linear',
-  'computer-use': 'Computer', computer_use: 'Computer', browser: 'Browser', playwright: 'Browser', totems: 'Totems',
+  'computer-use': 'Computer', computer_use: 'Computer', browser: 'Browser', playwright: 'Browser', totems: 'Totems', chats: 'Chats',
 }
 
 const VERBS: [RegExp, string][] = [
@@ -66,6 +68,12 @@ export function humanizeTool(tool) {
   if (verb) return verb
   const all = words.join(' ')
   return all.charAt(0).toUpperCase() + all.slice(1)
+}
+
+/** A tool named by its verb alone is about its app: `tasks__create` is "Added task". */
+function toolTitle({ app, tool }) {
+  const whole = ['tasks', 'lists', 'chats'].includes(app) && VERBS.some(([re]) => re.test(tool))
+  return humanizeTool(whole ? `${tool}_${tool === 'list' ? app : app.slice(0, -1)}` : tool)
 }
 
 export function inputDetail(input) {
@@ -151,14 +159,21 @@ function describeVisualCall(tool, input) {
 }
 
 export function describeMcpCall({ name, server, input }: { name?: string; server?: string; input?: any }) {
-  const parsed = parseToolName(name, server)
+  let parsed = parseToolName(name, server)
+  if (parsed.app && isStandIn(`__${parsed.tool}`)) {
+    // The card is the tool that ran, as if it had been called by its own name.
+    let real = null
+    try { real = realCall(`${parsed.app}__${parsed.tool}`, input) } catch {}
+    if (real) { parsed = { ...parsed, tool: real.name.slice(parsed.app.length + 2) || parsed.tool }; input = real.args }
+    else if (parsed.tool === FIND_TOOLS) return { kind: 'mcp', title: 'Looked for a tool', detail: inputDetail(input), server: parsed.app, tool: parsed.tool, input: stringifyInput(input) }
+  }
   const visual = describeVisualCall(parsed.tool, input)
   if (visual) return { ...visual, server: parsed.app || parsed.server || '' }
   const browser = /^preview_/.test(parsed.tool) ? describeBrowserCall(parsed.tool, input) : null
   return {
     kind: 'mcp',
     ...(browser ? { browser: true } : {}),
-    title: browser || humanizeTool(parsed.tool),
+    title: browser || toolTitle(parsed),
     detail: inputDetail(input),
     server: parsed.app || parsed.server || '',
     tool: parsed.tool,
@@ -221,7 +236,11 @@ export function connectorLook(tool, meta, server) {
 export function chatToolFromClaude(block, meta?) {
   const raw = block.name || 'tool'
   let tool
-  if (raw === 'Bash') tool = describeCommand(block.input?.command, block.input?.description)
+  if (raw === 'Bash') {
+    tool = describeCommand(block.input?.command, block.input?.description)
+    // Returns at once while the command keeps going (chat/cli-agents.ts reads it).
+    if (block.input?.run_in_background === true) tool.background = true
+  }
   else if (raw.startsWith('mcp__')) tool = describeMcpCall({ name: raw, input: block.input })
   else tool = { kind: raw, title: CLAUDE_TOOL_TITLES[raw] || humanizeTool(raw), detail: genericToolDetail(block.input), input: stringifyInput(block.input) }
   return { id: block.id, phase: 'start', ...tool, ...connectorLook(tool, meta, parseToolName(raw).server) }

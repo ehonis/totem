@@ -90,6 +90,8 @@ export interface ComposerProps {
   onVoice?: () => void
   busy: boolean
   placeholder?: string
+  /** Instead of the steer or queue hint: what a message does right now (declines a waiting approval). */
+  busyPlaceholder?: string
   autoFocus?: boolean
   compact?: boolean
   allowCommands?: boolean
@@ -295,7 +297,7 @@ const PlainBox = forwardRef<HTMLTextAreaElement, {
 })
 
 const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, ref) {
-  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, onVoice, busy, placeholder: idlePlaceholder = 'Ask Totem anything', autoFocus, compact, allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, rightSlot, leftSlot, compactSend, answering, above, destinations, ghost, subtask } = props
+  const { value, onChange, onAttachmentsChange, onSend, onStop, onSteer, onQueue, followUp = 'queue', queueEdit, onResume, onVoice, busy, busyPlaceholder, placeholder: idlePlaceholder = 'Ask Totem anything', autoFocus, compact, allowCommands = true, maxUploadBytes = 25 * 1024 * 1024, rightSlot, leftSlot, compactSend, answering, above, destinations, ghost, subtask } = props
   const ed = useRef<PromptEditorHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const photoInput = useRef<HTMLInputElement>(null)
@@ -542,7 +544,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
   const placeholder = answering ? answering.placeholder
     : inSub ? 'What comes next, e.g. “Write the migration tomorrow p2”'
     : inTask ? (here ? `A task for ${here.name}, e.g. “Renew passport fri p1”` : 'A task, e.g. “Renew passport fri p1 #folder”')
-    : followUps ? (actionFor(false) === 'steer' ? 'Steer this reply: add context or change course' : 'Queue a message for when this reply finishes')
+    : followUps ? busyPlaceholder || (actionFor(false) === 'steer' ? 'Steer this reply: add context or change course' : 'Queue a message for when this reply finishes')
     : idlePlaceholder
   const handing = useRef(false)
 
@@ -957,7 +959,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
             sub={inSub && subtask ? { of: subtask.title, parent: subtask.parentTitle, name: subName, onName: setSubName, done: subtask.canComplete ? subDone : null, onDone: setSubDone, startsThisChat: !!destinations } : undefined} />
         )}
         {tray.length > 0 && (
-          <div className="vc-tray">
+          <div className="vc-tray" data-hold-reload="Send or remove your attachments before updating.">
             {tray.map((d) => (
               <AttachmentChip
                 key={d.key}
@@ -981,7 +983,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
           </div>
         )}
         {dictation && (
-          <div className="vc-dictation">
+          <div className="vc-dictation" data-hold-reload="Finish dictation before updating.">
             <span className="vc-rec-dot" style={{ transform: `scale(${1 + Math.min(dictation.level * 6, 0.8)})` }} />
             <span className="vc-dictation-label">
               {dictation.state === 'recording' ? `Listening · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : 'Transcribing…'}

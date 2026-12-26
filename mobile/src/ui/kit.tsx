@@ -12,16 +12,18 @@ import { T } from './Text'
 import { tap } from './haptics'
 
 /** A Pressable that dims when held, the native stand-in for :hover/:active. */
-export function Press({ style, haptic, onPress, pressedOpacity = 0.6, ...rest }: PressableProps & {
+export function Press({ style, haptic, onPress, pressedOpacity = 0.6, disabledOpacity = 0.45, ...rest }: PressableProps & {
   style?: StyleProp<ViewStyle>
   haptic?: boolean
   pressedOpacity?: number
+  /** 1 when the control's own colours already say it is off. */
+  disabledOpacity?: number
 }) {
   return (
     <Pressable
       {...rest}
       onPress={(e) => { if (haptic) tap(); onPress?.(e) }}
-      style={({ pressed }) => [style, pressed && !rest.disabled ? { opacity: pressedOpacity } : null, rest.disabled ? { opacity: 0.45 } : null]}
+      style={({ pressed }) => [style, pressed && !rest.disabled ? { opacity: pressedOpacity } : null, rest.disabled && disabledOpacity < 1 ? { opacity: disabledOpacity } : null]}
     />
   )
 }
@@ -29,14 +31,19 @@ export function Press({ style, haptic, onPress, pressedOpacity = 0.6, ...rest }:
 type BtnKind = 'default' | 'primary' | 'danger' | 'ghost' | 'on'
 
 /** .btn and its variants. */
-export function Btn({ title, icon, kind = 'default', compact, onPress, disabled, loading, style, children }: {
+export function Btn({ title, label, hint, icon, kind = 'default', compact, onPress, disabled, loading, hitSlop, style, children }: {
   title?: string
+  /** What VoiceOver says in place of the title, when the title alone does not say what it acts on. */
+  label?: string
+  hint?: string
   icon?: IconType
   kind?: BtnKind
   compact?: boolean
   onPress?: () => void
   disabled?: boolean
   loading?: boolean
+  /** Room to touch around a button drawn smaller than 44 points. */
+  hitSlop?: PressableProps['hitSlop']
   style?: StyleProp<ViewStyle>
   children?: React.ReactNode
 }) {
@@ -47,8 +54,11 @@ export function Btn({ title, icon, kind = 'default', compact, onPress, disabled,
       onPress={onPress}
       pressedOpacity={kind === 'primary' ? 0.9 : undefined}
       accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
       accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       disabled={disabled || loading}
+      hitSlop={hitSlop}
       style={[s.btn, compact && s.btnCompact, kindStyle[kind], style]}
     >
       {loading ? <ActivityIndicator size="small" color={fg} /> : icon ? <Hi icon={icon} size={compact ? 14 : 16} color={fg} /> : null}
@@ -154,7 +164,7 @@ export function Segmented<V extends string>({ options, value, onChange, accent, 
         pressedOpacity={accent && on ? 0.9 : undefined}
         haptic
         onPress={() => onChange(o.value)}
-        style={[s.seg, !scroll && { flex: 1 }, on && { backgroundColor: accent ? colors.accent : colors.bg3 }]}
+        style={[s.seg, scroll ? { flexGrow: 1, paddingHorizontal: 8 } : { flex: 1 }, on && { backgroundColor: accent ? colors.accent : colors.bg3 }]}
       >
         <T size={14} weight={on ? 600 : 400} color={fg} numberOfLines={1}>
           {o.label}
@@ -165,7 +175,8 @@ export function Segmented<V extends string>({ options, value, onChange, accent, 
   })
   if (scroll) {
     return (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.segWrap, style]} contentContainerStyle={{ gap: 4 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        style={[s.segWrap, { padding: 0 }, style]} contentContainerStyle={{ flexGrow: 1, gap: 4, padding: 4 }}>
         {body}
       </ScrollView>
     )

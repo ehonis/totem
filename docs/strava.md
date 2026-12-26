@@ -10,26 +10,24 @@ record the AI coach in Bushido reasons from.
 **The grant is Bushido's** (since 2026-10-14). Bushido, the training app, holds the owner's
 Strava login, its OAuth client and the full activity mirror; Totem holds no Strava
 credentials and reads everything below from Bushido through `strava/remote.ts`. Every
-surface here (HTTP, MCP, gateway, CLI, goals) is unchanged; only where the calls land moved.
+surface here (HTTP, MCP, gateway, CLI) is unchanged; only where the calls land moved.
 One holder per account: never give Totem a grant of its own again, or two refreshers
 rotate each other's tokens away.
 
 Deliberately **unscoped**: this is the whole v3 API behind one OAuth grant, not
-the three fields a ride card needs. The bike-mileage goal that will live in the
-Productivity center's Goals later reads `gear.distanceMi` — Strava keeps each
-bike's odometer itself — so that feature is a consumer of this connector, not a
-change to it.
+the three fields a ride card needs. A bike's mileage is `gear.distanceMi`: Strava
+keeps each bike's odometer itself.
 
 ## Where it lives
 
 | Piece | Path | Job |
 |---|---|---|
 | Shaping | `strava/shape.ts` | Pure. An activity → a record carrying **both** unit systems (`distanceMi`/`distanceKm`, `avgMph`/`avgKph`, `elevationFt`/`elevationM`, `movingMin`/`movingSec`), a `family` (ride/run/walk/…), and the athlete's **local** date. Also the mileage roll-up. Tested in `shape.test.ts`. |
-| Cache | `strava/cache.ts` | `cachedActivities()`: the activity mirror (raw `SummaryActivity` rows keyed by id) as a list, newest first. The mirror itself is Bushido's (`strava-activities.json` in its data dir); goals do their arithmetic over the copy `readCache()` returns. Tested in `cache.test.ts`. |
+| Cache | `strava/cache.ts` | `cachedActivities()`: the activity mirror (raw `SummaryActivity` rows keyed by id) as a list, newest first. The mirror itself is Bushido's (`strava-activities.json` in its data dir); `readCache()` returns a copy. Tested in `cache.test.ts`. |
 | Client | `strava/remote.ts` | The same methods the old client had (`activities`, `activity`, `gear`, `sync`, `readCache`, `status`, …), each run on Bushido's copy over `POST <BUSHIDO_API_URL or BUSHIDO_URL>/api/strava/owner` with `BUSHIDO_API_TOKEN`. A `StravaError` from Bushido keeps its message and flags. The mirror is memoised for a minute. No connect or disconnect: those are Bushido's. Tested in `remote.test.ts`. |
 | OAuth and the API | Bushido `server/strava-api/client.ts` | Authorize, exchange, refresh, revoke, the API wrapper with rate-limit capture, every read and its shaping (athlete, gear, stats, laps, streams, routes, segments, clubs), the writes, the mirror's syncs. Moved there from here. |
 | Agent CLI | `strava/cli.ts` | `node strava/cli.ts <command>` (a job saved before #419 names `strava/cli.mjs`, gone since #420: change its prompt to `strava/cli.ts`) — the agent CLIs' way in. Talks to the **bridge** (`/api/strava/*`) with the bridge secret from the environment or `.env`; never holds Strava credentials. |
-| Bridge | `bridge.ts` "Strava" block | The remote `strava` client, `stravaApi()` route dispatcher, `STRAVA_RULES` (injected into every agent prompt once configured), the `totem_strava_*` MCP tools and their `MCP_TOOL_META`, the `strava-sync` job. |
+| Bridge | `bridge.ts` "Strava" block | The remote `strava` client, `stravaApi()` route dispatcher, `STRAVA_RULES` (injected into every agent prompt once configured), the `totem_strava_*` MCP tools' handlers (their entries are `mcp/registry/strava.ts`), the `strava-sync` job. |
 | Gateway | `mcp-gateway.ts` `BUILTIN_SERVERS` | Re-serves the `totem_strava_*` slice of the bridge's `/mcp` to the agent CLIs as `strava__*` (e.g. `strava__get_mileage`). |
 | Dashboard | `web/src/components/StravaConnection.tsx` | Settings → Connections › Accounts: status as Bushido reports it, a link to Bushido to connect, sync buttons, Strava's own totals, each bike's odometer, API budget, scopes. |
 | Bushido | `~/bushido/server/strava.js`, `~/bushido/app/src/strava.jsx` | Attaches a Strava activity to a logged session (the *Other training* card especially) with all its stats; see "Bushido" below. |
@@ -42,7 +40,7 @@ change to it.
    hostname Bushido is opened on, enter the client ID and secret in Bushido Settings →
    Strava, and connect from profile → Settings → **Connect Strava**. A new app accepts only
    its creator until it is raised to ten athletes on that page. Bushido's docs have the rest.
-2. **In Totem**: set `BUSHIDO_URL` (already set if goal cards show "Show in Bushido") and
+2. **In Totem**: set `BUSHIDO_URL` and
    `BUSHIDO_API_TOKEN` to Bushido's own `BUSHIDO_API_TOKEN`. When `BUSHIDO_URL` sits behind
    an auth proxy a server cannot pass (Cloudflare Access), set `BUSHIDO_API_URL` to an
    address the bridge can reach directly, such as `http://127.0.0.1:8099` when both run on
@@ -99,7 +97,7 @@ away in Bushido and in a model's reply, where a bare status code helps nobody.
 
 ### MCP — `totem_strava_*` on `POST /mcp` (ChatGPT, Claude.ai, Claude Code)
 
-Thirteen tools, all annotated (`MCP_TOOL_META`) and with output schemas:
+Thirteen tools, all annotated (`mcp/registry/strava.ts`) and with output schemas:
 `get_status`, `get_athlete` (profile + totals, `includeZones`), `get_activities`,
 `get_activity` (laps / zones / efforts / streams / comments / kudos on request),
 `get_gear`, `get_mileage`, `get_routes`, `get_segments`, `get_clubs` — read-only,
@@ -160,7 +158,7 @@ update-activity <id> [--name …] [--description …] [--sport-type …] [--gear
   **distance-weighted** `avgMph` (total distance over total time, not a mean of per-ride
   averages). Weeks are Sunday-start and labelled by the Sunday, like the habit tracker.
 - **Gear odometer.** `gear.distanceMi` is Strava's own running total for that bike. It is
-  the number for a "replace the bike at N miles" goal — not a sum over rides, which misses
+  the number for "replace the bike at N miles" — not a sum over rides, which misses
   anything logged before the bike was tagged or on another account.
 
 ## The cache

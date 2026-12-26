@@ -1,6 +1,6 @@
 // chat/thread-tools.ts — what an agent sees when it looks at the owner's other chats.
 //
-// threads__list and threads__read (totem_threads_* on /mcp) exist for the turn
+// chats__list and chats__read (totem_chats_* on /mcp) exist for the turn
 // where the owner says "another thread is working on this" or "we sorted that
 // out in the other chat", or where a reply plainly depends on work done in
 // another chat. They are not a habit: the tool descriptions and THREADS_RULE
@@ -56,7 +56,7 @@ export function shelfOf(t, { now = Date.now(), autoSettleDays = 3, running = fal
 
 const lastOf = (t, role) => [...(t.messages || [])].reverse().find((m) => m.role === role && (m.content || m.parts?.length))
 
-/** One row of threads__list. */
+/** One row of chats__list. */
 export function threadSummary(t, { projects = [], running = false, now = Date.now(), autoSettleDays = 3, matches }: { projects?: any[]; running?: boolean; now?: number; autoSettleDays?: number; matches?: any[] } = {}) {
   const request = lastOf(t, 'user')
   const reply = lastOf(t, 'assistant')
@@ -80,7 +80,7 @@ export function threadSummary(t, { projects = [], running = false, now = Date.no
 }
 
 /**
- * threads__list. `hits` are keyword matches from the search index, grouped by
+ * chats__list. `hits` are keyword matches from the search index, grouped by
  * thread id (only passed with a query); with a query a chat must match, by hit
  * or by title, and chats with more hits come first. Otherwise newest first.
  */
@@ -113,7 +113,7 @@ export function listThreads(threads, args: Record<string, any> = {}, { projects 
 const toolLine = (p) => `${p.status === 'running' ? '… ' : ''}${p.title}${p.detail ? ` — ${clip(p.detail, 160)}` : ''}${p.status === 'error' ? ' (failed)' : ''}`
 
 /**
- * threads__read: the chat's last `last` messages (or `last` from index `from`),
+ * chats__read: the chat's last `last` messages (or `last` from index `from`),
  * each clipped to `maxChars`. Tool rows come as one-liners on the message they
  * belong to, so "what is the other chat doing right now" is answerable.
  */
@@ -144,7 +144,7 @@ export function readThread(t, args: Record<string, any> = {}, { projects = [], r
 export function threadsRule(thread, projects = []) {
   const where = projectPath(thread.projectId, projects)
   return `OTHER CHATS: this chat's id is ${thread.id}${where ? `, in the owner's project "${where}" (project id ${thread.projectId})` : ''}. `
-    + 'threads__list and threads__read can look at the owner\'s other chats. Use them only when the owner points at another chat '
+    + 'chats__list and chats__read can look at the owner\'s other chats. Use them only when the owner points at another chat '
     + '("the other thread", "another agent is working on this", "what we figured out earlier"), or when you cannot do this turn '
     + 'well without context that clearly lives in another chat. Never look by habit, to be thorough, or at the start of a turn. '
     + 'When you do, narrow it (this project, a query, exclude this chat), read only what you need, and tell the owner which chat you drew on.'
@@ -162,7 +162,7 @@ function pickPlace(rows, want, what) {
 }
 
 /**
- * Where threads__create puts a chat. `project` is a project or folder (id or
+ * Where chats__create puts a chat. `project` is a project or folder (id or
  * name; "home" or nothing for no project); `folder` is a folder inside that
  * project, by id or name, made when no folder has that name yet
  * (`newFolder`). Folders go one level deep, as in the dashboard.
@@ -181,7 +181,7 @@ export function findChatPlace(projects, { project, folder }: { project?: string 
     if (sub && f) throw new Error(`"${sub.name}" is a folder, and a folder cannot hold folders`)
     if (sub) return { projectId: sub.id, newFolder: null }
     const names = tops.map((x) => `"${x.name}" (${x.id})`).join(', ')
-    throw new Error(`no project or folder called "${p}"${names ? `. Projects: ${names}` : '; the owner has no projects yet'}. See threads__projects.`)
+    throw new Error(`no project or folder called "${p}"${names ? `. Projects: ${names}` : '; the owner has no projects yet'}. List the projects and folders to pick one.`)
   }
   if (!f) return { projectId: parent.id, newFolder: null }
   const child = pickPlace(projects.filter((x) => x.parentId === parent.id), f, 'folder')
@@ -189,7 +189,7 @@ export function findChatPlace(projects, { project, folder }: { project?: string 
   return { projectId: null, newFolder: { name: f.slice(0, 80), parentId: parent.id } }
 }
 
-/** threads__projects: every project with its folders, and how many chats each holds. */
+/** chats__list_projects: every project with its folders, and how many chats each holds. */
 export function listChatPlaces(projects, threads = []) {
   const count = (id) => threads.filter((t) => t.projectId === id && (t.messages || []).length).length
   const row = (p) => ({ id: p.id, name: p.name, chats: count(p.id) })

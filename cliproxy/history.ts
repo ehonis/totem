@@ -1,6 +1,7 @@
 import { proxyAccountId } from './source.ts'
 
-const WINDOWS = {
+/** The usage windows kept for each provider's logins. */
+export const WINDOWS = {
   claude: ['five_hour', 'seven_day', 'seven_day_fable'],
   codex: ['primary', 'secondary', 'weekly'],
   antigravity: ['five_hour', 'seven_day'],

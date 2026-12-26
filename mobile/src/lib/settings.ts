@@ -15,7 +15,10 @@ export const DEFAULTS = {
   reduceMotion: false, // disable animations/transitions app-wide
   compact: false, // tighter spacing/density
   autoRefresh: true, // background polling on data views (e.g. Usage)
-  landingTab: 'overview', // which tab to open on a fresh load
+  // Which page to open on a fresh load: Chat, the bottom bar's first tab. A phone that
+  // opened on Overview before keeps it: setSetting saves every key, so one that ever
+  // changed a setting stored 'overview', and load() records it for one that never did.
+  landingTab: 'chat',
   // Overview tile order, set by dragging cards around on desktop. Empty = the
   // built-in order; OverviewView reconciles it against the tiles that exist.
   overviewOrder: [] as string[],
@@ -37,9 +40,20 @@ export interface StoredShortcuts {
 
 export type Settings = typeof DEFAULTS
 
+// connection.ts's key: a base URL saved before any settings were means the app was set up
+// before Chat became the landing page.
+const BRIDGE_BASE_KEY = 'totem.bridge.base'
+
 function load(): Settings {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) || 'null') || {}) }
+    const raw = localStorage.getItem(KEY)
+    if (!raw) {
+      // Recorded once, so a phone connected later never reads as one from before.
+      const landingTab = localStorage.getItem(BRIDGE_BASE_KEY) ? 'overview' : DEFAULTS.landingTab
+      localStorage.setItem(KEY, JSON.stringify({ landingTab }))
+      return { ...DEFAULTS, landingTab }
+    }
+    return { ...DEFAULTS, ...(JSON.parse(raw) || {}) }
   } catch {
     return { ...DEFAULTS }
   }

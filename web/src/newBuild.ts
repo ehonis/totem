@@ -1,12 +1,3 @@
-// Reloads an open dashboard after a deploy. A merge rebuilds and restarts the
-// server, but a window that stays open (the desktop app, a pinned tab, the Home
-// Screen app) keeps running the bundle it loaded days ago and never sees it.
-//
-// The bridge's /version names the bundle its index.html loads now; this page knows
-// the one it is running. When they differ the page reloads, but only when that
-// costs nothing: while hidden, or after a quiet spell with no half-typed text.
-// Chat runs live on the server and unsent messages sit in the outbox, so a reload
-// loses nothing else.
 import { downloadActive, downloads } from './downloads'
 
 const CHECK_MS = 5 * 60_000
@@ -28,11 +19,31 @@ export function hasUnsentText(doc: Document = document): boolean {
   return Array.from(doc.querySelectorAll<HTMLElement>('[contenteditable="true"]')).some((el) => !!el.textContent?.trim())
 }
 
-export function shouldReload(o: { running: string | null; served: string | null; hidden: boolean; idleMs: number; unsentText: boolean; downloading?: boolean }): boolean {
-  if (o.downloading) return false
+export function shouldReload(o: { running: string | null; served: string | null; hidden: boolean; idleMs: number; unsentText: boolean; held?: boolean }): boolean {
+  if (o.held) return false
   if (!o.running || !o.served || o.running === o.served) return false
   if (o.hidden) return true
   return o.idleMs >= IDLE_MS && !o.unsentText
+}
+
+export async function servedBuild(): Promise<string | null> {
+  const res = await fetch('/version', { cache: 'no-store', signal: AbortSignal.timeout(15_000) })
+  if (!res.ok) return null
+  const { build } = await res.json()
+  return typeof build === 'string' && build ? build : null
+}
+
+function reloadHold() {
+  if (downloads.getSnapshot().some(downloadActive)) return 'Wait for downloads to finish before updating.'
+  return document.querySelector<HTMLElement>('[data-hold-reload]')?.dataset.holdReload
+}
+
+export function manualReload(reload = () => location.reload()): string | null {
+  const hold = reloadHold()
+  if (hold) return hold
+  if (hasUnsentText()) return 'Save or clear your text before updating.'
+  reload()
+  return null
 }
 
 /** Watches for a deploy and reloads when that is safe. Returns the teardown (tests). */
@@ -46,15 +57,14 @@ export function watchForNewBuild(reload: () => void = () => location.reload()): 
 
   const decide = () => {
     if (reloading) return
-    if (shouldReload({ running, served, hidden: document.visibilityState === 'hidden', idleMs: Date.now() - lastInput, unsentText: hasUnsentText(), downloading: downloads.getSnapshot().some(downloadActive) })) {
+    if (shouldReload({ running, served, hidden: document.visibilityState === 'hidden', idleMs: Date.now() - lastInput, unsentText: hasUnsentText(), held: !!reloadHold() })) {
       reloading = true
       reload()
     }
   }
   const check = async () => {
     try {
-      const res = await fetch('/version', { cache: 'no-store' })
-      if (res.ok) served = (await res.json()).build || null
+      served = (await servedBuild()) ?? served
     } catch {
       // Offline or mid-restart: try again on the next check.
     }

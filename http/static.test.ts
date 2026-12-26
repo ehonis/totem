@@ -6,18 +6,14 @@
 // and web dir, no scheduler) and read the files over HTTP.
 import test, { before, after, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { request } from 'node:http'
-import { connect, createServer } from 'node:net'
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync, rmSync, realpathSync, existsSync, readFileSync, utimesSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, existsSync, readFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname, basename } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, basename } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { acceptsEncoding, pickEncoding } from './static.ts'
-import { precompressDir, pruneOldAssets, KEEP_OLD_MS } from '../web/precompress.ts'
-
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
+import { precompressDir, pruneOldAssets, wantsCopies, KEEP_OLD_MS } from '../web/precompress.ts'
+import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
 // A dashboard build in miniature: a big script, its stylesheet, a page, a picture
 // and a script too small to be worth compressing.
@@ -54,6 +50,20 @@ describe('precompressing a build', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+})
+
+test('a git worktree gets no copies, an install does, and TOTEM_PRECOMPRESS decides over both', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-copies-')))
+  try {
+    const [worktree, clone, image] = ['worktree', 'clone', 'image'].map((name) => join(root, name))
+    for (const dir of [worktree, join(clone, '.git'), image]) mkdirSync(dir, { recursive: true })
+    writeFileSync(join(worktree, '.git'), 'gitdir: /somewhere/.git/worktrees/worktree\n')
+    assert.deepEqual([worktree, clone, image].map((dir) => wantsCopies(dir, undefined)), [false, true, true])
+    assert.equal(wantsCopies(worktree, '1'), true)
+    assert.equal(wantsCopies(clone, '0'), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 describe('keeping the last builds\' files', () => {
@@ -148,17 +158,6 @@ describe('choosing an encoding', () => {
 
 // --- against a real bridge -------------------------------------------------------
 
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as import('node:net').AddressInfo; server.close(() => resolve(port)) })
-})
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
-
 const B: any = {}
 // Raw bytes and headers, with no client decoding in between.
 const get = (path, headers = {}, method = 'GET') => new Promise<any>((resolve, reject) => {
@@ -177,40 +176,16 @@ describe('a real bridge serving a precompressed build', () => {
     B.dist = makeDist()
     await precompressDir(B.dist)
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-static-bridge-')))
-    for (const entry of readdirSync(REPO)) {
-      if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-      symlinkSync(join(REPO, entry), join(root, entry))
-    }
+    shadowCheckout(root)
     B.root = root
     mkdirSync(join(root, 'data'))
     mkdirSync(join(root, 'user-home'))
-    const port = await freePort()
-    B.base = `http://127.0.0.1:${port}`
-    let output = ''
-    const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-      cwd: root,
-      env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: 'static-bridge-test-secret', BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root, WEB_DIR: B.dist },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    child.stdout.on('data', (d) => { output += d })
-    child.stderr.on('data', (d) => { output += d })
-    B.stop = () => new Promise<void>((resolve) => {
-      if (child.exitCode !== null) return resolve()
-      child.once('exit', resolve)
-      child.kill('SIGTERM')
-      setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-    })
-    const deadline = Date.now() + 30_000
-    while (!(await canConnect(port))) {
-      if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-      if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-      await wait(20)
-    }
+    Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: 'static-bridge-test-secret', AGENT_CWD: root, WEB_DIR: B.dist }))
   })
 
   after(async () => {
     await B.stop?.()
-    for (const dir of [B.root, B.dist]) if (dir) rmSync(dir, { recursive: true, force: true })
+    for (const dir of [B.root, B.dist]) if (dir) await removeTree(dir)
   })
 
   test('a script goes out as brotli to a browser, the same bytes once decoded, still cached for good', async () => {

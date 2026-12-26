@@ -1,10 +1,9 @@
 /* The CLIProxy tab (CliproxyView.tsx). Rows of logins per provider, each a card
    with its windows as full bars; the same green-amber-red ramp as the pills. */
-.view.cp-view { padding-bottom: 70px; scroll-padding-bottom: 70px; --cp-ok: #6fcf97; --cp-low: #f0cd72; --cp-bad: #ff8fa3; }
+.cp-view { --cp-ok: #6fcf97; --cp-low: #f0cd72; --cp-bad: #ff8fa3; }
 .cp-graphs { container: graphs / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 16px 0 24px; min-width: 0; }
 .cp-graph-title { margin: 0; font-size: 16px; font-weight: 600; }
 .cp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; overflow-wrap: anywhere; }
-.cp-head h1 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 22px; }
 .cp-head p { margin: 4px 0 0; font-size: 13px; }
 .cp-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cp-view .btn.primary { color: #0f1115; font-weight: 600; }
@@ -25,7 +24,9 @@
 
 .cp-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 9px 12px; border-radius: 10px; font-size: 13px; background: var(--bg-2); border: 1px solid var(--line); }
 .cp-banner.bad { color: var(--cp-bad); border-color: #f0506e44; background: #f0506e12; }
-.cp-banner.good { color: var(--cp-ok); border-color: #6fcf9744; background: #6fcf9712; }
+dialog.cp-confirm { margin: auto; border-width: 1px; padding: 18px; color: var(--text); width: min(420px, calc(100% - 32px)); border-radius: 12px; }
+dialog.cp-confirm::backdrop { background: rgb(0 0 0 / 55%); }
+.cp-confirm p { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .cp-banner .btn { margin-left: auto; }
 .cp-setup { padding: 18px 20px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
 .cp-setup p { margin: 0 0 10px; }
@@ -129,8 +130,6 @@
 }
 
 @media (max-width: 720px) {
-  .app.shell .view.cp-view { padding-top: 6px; padding-bottom: calc(var(--dock-clear) + 144px); scroll-padding-bottom: 150px; }
-  .cp-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .cp-head p { margin: 0; }
   .cp-pick { grid-template-columns: 1fr; }
   .cp-paste { flex-direction: column; }

@@ -101,7 +101,7 @@ export function cooldownsOf(cred, listedAt) {
   return out
 }
 
-/** Last 20 ten-minute buckets; a success in the last two means it is serving now. */
+/** The current and preceding ten-minute buckets include automated checks. */
 function servingRecently(cred) {
   const buckets = Array.isArray(cred.recent_requests) ? cred.recent_requests : []
   return buckets.slice(-2).some((b) => Number(b?.success) > 0)

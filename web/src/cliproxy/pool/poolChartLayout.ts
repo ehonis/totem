@@ -314,8 +314,7 @@ const WHOLE_PAGE_HOUR_STEPS_MIN = [180, 360];
 /** A partial day at the view's edge narrower than this gets no label. */
 const MIN_DAY_LABEL_PX = 28;
 
-/** Hour columns for the 5-hour view and for any view zoomed to three days or less. */
-export const usesHourColumns = (hourly: boolean, spanMs: number) => hourly || spanMs <= 3 * DAY_MS;
+export const usesHourColumns = (spanMs: number) => spanMs <= 3 * DAY_MS;
 
 export interface TimeColumn {
   /** Where the column starts on the calendar; may lie before the view. */

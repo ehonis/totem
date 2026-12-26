@@ -15,13 +15,17 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
 
 - `src/lib/` holds the web's logic, ported nearly verbatim at the **same relative paths** as
   `web/src/`: `api.ts` (every bridge call, same names), `chat/store.ts` (threads, SSE streaming, outbox,
-  resume, steer), `todos/`, `goals/`, `journal/`, `settings.ts`, `toast.ts`. When the web changes one of
+  resume, steer), `todos/`, `settings.ts`, `toast.ts`. When the web changes one of
   these, port the change the same way. Only fix what React Native needs (no `window`, `document`,
   `navigator`; no `Blob` object URLs).
 - `localStorage` is real: `src/lib/boot.ts` installs expo-sqlite's synchronous localStorage before
   anything else loads, so the ported code's caches and outbox persist unchanged.
 - `src/lib/connection.ts` holds the bridge base URL and the secret. The secret lives in the keychain
   (expo-secure-store), never in localStorage. Every request goes through `bridgeFetch`/`bridgeUrl`.
+- Chat private input (`src/features/chat/SecretCard.tsx`) uses `secureTextEntry` by default. Keep
+  `src/lib/chat/useSecret.ts` identical to the web hook. Only the pending form holds typed values.
+  Submit once through `POST /api/chat/secrets` with the approval code, never through chat drafts,
+  the outbox, ordinary questions or a follow-up message.
 - Every GET in `api.ts` goes through the on-disk cache (`src/lib/httpCache.ts`, its own SQLite file via
   `httpCacheStorage.ts`, memory only in the web preview). An answer is kept only when the bridge tagged it
   with an ETag (`http/etag.ts`'s allow list), keyed by bridge URL, a hash of the secret, and path; 200
@@ -46,7 +50,7 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   (it keeps its own `updatedAt` and count, and a reply it holds `streaming` that the summary shows finished counts too) until a window is actually taken.
   Every caller gets its own parsed copy. Screens draw the stored
   body first through the `peek*` twins beside the getters (`peekTodos`, `peekHabits`, …; Overview and the
-  todos, habits, lists and goals stores), then revalidate. While any screen shows a stored answer, the top bar
+  todos, habits and lists stores), then revalidate. While any screen shows a stored answer, the top bar
   (`Screen.tsx`) says "Offline · updated 5m ago"; the web has no such line. It goes once a call that began
   after the failure gets the bridge's own answer (a fresh GET of that path, or any write answered with JSON;
   not a captive or Access page). A 304 that lands after a newer answer leaves the newer one in place. Signing out or switching
@@ -61,12 +65,17 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   ended leaves it out (`runLeft`); a later list is the word.
 - Chats load as the web's do (docs/chat.md → Loading chats): the drawer from summaries, a chat's
   latest window on opening (`loadThread` in `lib/chat/store.ts`, drawn first from the stored answer via
-  `peekThreadPage`), "Load earlier messages" as the list's header, and every chat opening at its end
-  (`ChatFrame`; a Search hit lands on its message instead). `lib/chat/history.ts` is the
+  `peekThreadPage`), earlier pages read as he scrolls up near the first message held (`onNearStart`, 1.5 screens; the header
+  is a spinner, or Try again after a failure), and every chat opening at its end
+  (`ChatFrame`; a Search hit lands on its message instead). The list stays hidden until it has landed
+  there (ready, and within 2 pt of the end; 700 ms at most), so rows are never seen moving into place, and a row is
+  hidden until measured (`experimental_hideItemsUntilMeasured`), or a tall one is drawn over its neighbour for a frame. `lib/chat/history.ts` is the
   web's file byte for byte (`features/chat/history.shared.test.ts`): change it on the web and copy it.
-  A chat stream silent past 50 s is dropped and re-attached (`lib/chat/api.ts`). The Overview's
-  Recent chats (`features/overview/RecentChats.tsx`, `lib/chat/recents.ts`) puts chats with a composer
-  draft first, then the ones opened (`totem.chat.opened.v1`) or answered last.
+  A chat stream silent past 50 s is dropped and re-attached (`lib/chat/api.ts`). A new chat's page shows
+  Recent chats under its greeting (no starter prompts) (`features/chat/RecentChats.tsx`, `lib/chat/recents.ts`; the Overview no
+  longer has it or the ask box): chats with a composer
+  draft first, then the ones opened (`totem.chat.opened.v1`) or answered last. A chat with a draft
+  stays out while settled, by the drawer's manual and automatic rules. Undo brings the draft back.
 - Saved drafts are the web's (docs/chat.md → Drafts → On the iPhone): `lib/chat/drafts.ts`, `draftsShared.ts` and
   `refs.ts` are the web's files byte for byte (`features/chat/drafts.shared.test.ts`): change the logic on the web
   and copy it. `lib/chat/draftsApp.ts` is the app's storage (a record per bridge, saved as the app leaves the
@@ -86,7 +95,7 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   cards) accepts the same way, through the same `resolveInboxItem`, with the owner's optional note.
 - `src/theme.ts` holds the web's CSS variables (`--bg` → `colors.bg`). `src/ui/` holds the building blocks:
   `T` (text), and `kit.tsx` with Btn, IconBtn, Card, Chip, Segmented, Input, Toggle and Empty. `menu.ts` has native
-  menus/confirms, `haptics.ts` has haptics, `Markdown.tsx` renders markdown, `BridgeWebView.tsx` shows a bridge page
+  menus/confirms, `haptics.ts` has haptics, `Markdown.tsx` draws Markdown with T3 Code's native text renderer (Gotchas), `BridgeWebView.tsx` shows a bridge page
   in a locked-down WebView (Gotchas), and `ToastHost` reads the same toast store
   but draws errors only (a deliberate difference from the web: success and info toasts, Undo included, are dropped as
   they arrive, a success keeping its haptic; anything that needs the owner to act, like Access asking to sign in
@@ -98,38 +107,66 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   on the step `shell/drawerKeyboard.ts` names. The composer rides the keyboard over the drawer, so a keyboard left up
   covered half of it. KeyboardController resigns whatever holds the keyboard, not only the input React Native's focus
   tracker knows, which is all `Keyboard.dismiss()` blurs. A new way to open the drawer needs nothing more.
-- `src/shell/` is the frame: `AppDrawer` (the sidebar, the whole screen wide, with a close button in its head: Search,
-  which opens the Search page, by the wordmark; Overview (a dot while a totem's report waits, as on the Overview's
-  Totems tile), the Productivity tools as a
-  4 + 3 grid the heading's chevron folds away, remembered per device, then the chats, all in one scroll; a foot floating
+- The bottom tab bar is iOS's own (`src/app/(app)/(tabs)/_layout.tsx`: expo-router's `NativeTabs`, a
+  `UITabBarController` through react-native-screens, already in the build, so it ships over the air): a deliberate
+  difference from the web's phone layout, after ChatGPT's. iOS draws its liquid glass, the selection, the haptics and
+  the motion; never rebuild it in JavaScript (a custom capsule felt a beat late and never like real glass). Icons only,
+  SF Symbols matching the rail's Lucide glyphs (messages-square, list-todo, newspaper, layout-dashboard), the one
+  place a page's glyph is not from `navIcons.tsx`, because a system tab bar takes system symbols. Tabs, each with its
+  `accessibilityLabel` (a hidden label leaves VoiceOver nothing to read): Chat, Productivity, Feed, Overview, and
+  nothing else, so iOS centres the bar (no `search`-role tab: its separate circle pushed the bar off centre). Every
+  tab is always shown: changing a trigger's `hidden` remounts the native bar. Chat tapped on the chat starts a new chat,
+  Overview tapped on a page under it goes back to the Overview. Productivity (`(tabs)/productivity/`) and Overview
+  (`(tabs)/(overview)/`, holding Totems, Fleet, Home, Money, Analytics, CLIProxy, Inbox and Brain, which its app row and the drawer's More open, and the
+  drawer's Search and Settings, so the bar stays there and leads back) are each a
+  JavaScript `Tabs` with no bar, so their pages stay mounted and switch at once; Productivity first opens on Habits
+  and after that comes back to the tool last open (iOS keeps a tab's page), and its
+  tools switch from `features/productivity/ToolSwitcher.tsx` at the top of the page (Habits, Tasks, Calendar, and All
+  tools for the hub, whose tiles reach the rest). Feed shows its "Turn it on" page while the Feed is off. The Overview
+  tab wears the inbox's proposal count, or a dot for a totem's waiting report. The Overview's app row (`features/overview/apps.ts`)
+  repeats neither the bar nor the drawer's own buttons, and its limits line is the web's (`lib/components/overview/limits.ts`, a byte copy). Pages scroll under the bar (iOS's automatic insets are off,
+  `disableAutomaticContentInsets`) and pad their foot by `FAB_CLEARANCE`; `Screen` darkens the foot behind the bar
+  with `BAR_SCRIM`, as the chat's dock does under its composer, so the glass never sits over a page's text. Inside a tab the safe-area bottom inset
+  includes the bar (each tab has its own `SafeAreaProvider`), so `useTabBarSpace()` in `Screen.tsx` is the bar's
+  reach: Feed's cards end above it, the chat's dock keeps its gap under the composer (`dockBottom`),
+  the dock, the list (`keyboardOffset`) and the greeting rise by the keyboard less that gap, `Screen` lifts the toasts
+  by it (`bar` in `ui/toastFloor.ts`), and Tasks' "+" floats just above it and lifts them past itself (`raise`). A
+  `Modal` opened inside a tab covers the bar and wants the window's inset: `ui/windowInsets.ts`.
+- `src/shell/` is the frame: `AppDrawer` (the sidebar, the whole screen wide, with a close button in its head: Search, which opens the Search
+  page, and More, a system menu of the pages the tab bar has no room for (`more.ts`, whose test fails on a page with no
+  way in), by the wordmark; then the chats in one scroll; a foot floating
   over the scroll's end with the list's Snoozed and Settled buttons, which open `features/chat/ShelfSheet.tsx`, and New
-  chat and Settings on the right; no Totems row: totems' chats are not in the list, and the Totems page opens from the
-  Overview's app row), `Screen` (top bar with the AI usage pill on the right, where the web phone bar has new chat; plus
-  the corner new-chat button; voice mode starts from the home-screen quick action, not a corner button), `nav.ts` (`navigateTo` takes the
+  chat and Settings on the right; no page rows: the tab bar has the main pages and More the rest;
+  totems' chats are not in the list), `Screen` (top bar with the AI usage pill on the right, where the web phone bar has new chat, which is
+  the Chat tab tapped on the chat, or the drawer's New chat; voice mode starts from the home-screen quick action), `nav.ts` (`navigateTo` takes the
   web's tab/app ids, `openChat`, `newChat`, `startVoice`), `routes.ts` (where each id lands, pure and
   tested by `routes.test.ts`), `ToolIcon` (each tool's mark), `quickActions.ts` (home-screen long-press).
-- `src/app/` holds routes only. `(app)/` is the drawer with one screen per web tab. Pushed screens and sheets
+- `src/app/` holds routes only. `(app)/` is the drawer around `(tabs)`, the tab bar and every page in it. Route groups leave the URLs alone, so `/fleet` is still `/fleet`. Pushed screens and sheets
   are files directly under `src/app/` and set their own presentation with `<Stack.Screen options>`.
-- `src/features/<area>/` holds the screens. **Each Productivity tool is its own drawer page** at the web's
-  path (`(app)/productivity/todos.tsx` is `/productivity/todos`, and so on for calendar, habits, goals,
-  lists, recs, journal): `ToolPage` in `features/productivity/ProductivityScreen.tsx` gives it a `Screen`
+- `src/features/<area>/` holds the screens. **Each Productivity tool is its own page** at the web's
+  path (`(app)/(tabs)/productivity/todos.tsx` is `/productivity/todos`, and so on for calendar, habits
+  and lists): `ToolPage` in `features/productivity/ProductivityScreen.tsx` gives it a `Screen`
   titled with the tool's name (`TOOL_LABELS`: Tasks, not Todos; the ids stay the web's) and its own glow,
   and mounts the tool's `features/productivity/<Tool>View.tsx` with `active` = the page is focused
   (`useIsFocused`, so it is false under a pushed sheet too, and a tool that reloads on becoming active
-  revalidates when its sheet closes; the old pager kept it true). They are drawer screens, not a stack over
-  the hub, because a drawer keeps a visited page mounted: switching back is instant and keeps scroll, drafts
+  revalidates when its sheet closes; the old pager kept it true). They are pages of a bar-less tab navigator,
+  not a stack over the hub, because it keeps a visited page mounted: switching back is instant and keeps scroll, drafts
   and a recording in progress, and the left-edge swipe always opens the drawer. A mounted page's glow
-  holds still while it is out of view. `/productivity` itself is the hub, one tile per tool with a number
+  holds still while it is out of view. `/productivity` itself is the hub, one tile per tool, two by two (`hubRows`), with a number
   (`glance.ts`, Overview's rules) read from the tool's own store once its page has loaded, else from the
   GET cache, and never from a bridge call of its own; a cached answer from an earlier day or week shows no
-  number. It forwards the old pager's `/productivity?app=<id>` to that page. The drawer's Productivity
-  heading opens Tasks, as the web's Productivity tab does, so the hub is reached from Tasks' "…" menu
-  (All tools) or a link to `/productivity`.
+  number. It forwards the old pager's `/productivity?app=<id>` to that page. Goals, Recs and Journal are gone: a link to one (a notification
+  already on the phone, a saved landing tab, a deep link, which `src/app/+native-intent.ts` rewrites) opens the hub
+  (`isRetiredApp` in `routes.ts`). The Productivity tab
+  opens Habits; the hub is the switcher's All tools, its tiles being the way to every tool now the drawer has no
+  tool grid; Tasks' "…" menu (All tools) and a link to `/productivity` reach it too.
   `navigateTo('todos')`, `{ tab: 'productivity', app }`, notification links (`destination.ts`) and the
-  landing-tab preference all go through `routes.ts`.
+  landing-tab preference all go through `routes.ts`. The landing page defaults to Chat (`DEFAULTS.landingTab` in
+  `lib/settings.ts`); a phone set up before keeps Overview: one that ever changed a setting stored it, and `load()`
+  writes it once for a connected phone with no settings saved.
 
-- **Liquid glass** (`src/ui/glass.tsx`, `expo-glass-effect`, already in the build): the drawer's foot, the corner
-  new-chat button, the composer and the shelf sheet. `GlassButton` is a pressable glass shape with a solid `fallback`
+- **Liquid glass** (`src/ui/glass.tsx`, `expo-glass-effect`, already in the build): the drawer's foot, the composer
+  and the shelf sheet (the tab bar's glass is iOS's own). `GlassButton` is a pressable glass shape with a solid `fallback`
   for iOS before 26, and `GlassGroup` (a `GlassContainer`) melts shapes within `spacing` into one, so neighbouring
   buttons read as one piece; keep a row of floating buttons in one group. A sheet is glass when its route uses
   `glassSheet` in `src/app/_layout.tsx` (a formSheet over a clear screen, which iOS 26 draws in glass) and its content
@@ -145,7 +182,7 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   tapped notification, a quick action calling `noteArrival`, a link that moves the page or chat). Before reloading it
   notes the page and chat, and the next launch goes back there (`resumedFromUpdate`) and skips the quick action the
   app was first cold-launched from, which the native module never clears. Anything else a reload would lose takes
-  `holdReload()` while it lasts (voice mode, dictation, a journal take or typed entry, the Overview's ask box, a queued
+  `holdReload()` while it lasts (voice mode, dictation, a queued
   message or sent message being edited, an inbox card's note, unsent answers to an agent's questions, an edited
   LinkedIn draft); a chat not started yet is never reloaded under. An input added to the Overview or the chat screen
   that keeps unsent words only in React state takes a hold too; widening `safePage` needs the same audit of that page. A build from
@@ -190,6 +227,19 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   `features/work/shared.test.ts`). A task opens its page (`todo/[id]`), whose Chats section is the web card's;
   a chat's task strip and Link to task… sheet (`chat/task`) link chats to tasks through `linkTask`/`startTaskDraft`
   in `lib/chat/store.ts`. The drawer's Undo line is docked in its foot (`undoDock.tsx`).
+- **Habit day edits** use `lib/habits/dayEdit.ts`, a byte copy of the web helper.
+  Both Habits and Overview compare with the entry at sheet opening. Send count
+  steps as deltas and only changed notes and readings. A blank that clears an
+  existing reading sends null. An untouched reading may have changed on the bridge.
+  Both sheets use `dayEditors` in `lib/api.ts`, and every habit write in `lib/api.ts`
+  (log, create, update, reorder, delete) goes through it one at a time. It keeps an
+  uncertain submission and its `editId` through dismissal and reopen in either tab,
+  resends it byte for byte before any later write, and sends later changes under a
+  new ID. A read that overlaps a write never becomes the baseline. The two cached
+  habit windows are forgotten when a write is sent and answered, and a GET already
+  out then neither stores nor falls back (`forget` in `httpCache.ts` bumps a per-path
+  generation). Each sheet passes the habit's `createdAt`, so a recreated habit drops
+  the old edit. Switching bridge or signing out clears pending edits.
 - **Sub-habits**: `lib/habits/groups.ts` is the web's file byte for byte
   (`lib/habits/groups.test.ts`). A habit with sub-habits is a group: every view reads the payload through
   `foldGroups` (a group becomes a daily habit counting its sub-habits done) and lists rows with `habitTree`, so a group
@@ -198,6 +248,15 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   `complete` and its undo line sends `groupToggle(...).undo`; its streaks count whole days (`wholeDays`), and a day
   picked in its grid steps the page to that day. The form's "Part of" files a habit under one; `/habit/new?parentId=`
   starts one there. The morning check-in asks a group's sub-habits, never the group.
+- **Feed** (`src/features/feed/`, docs/feed.md): Feed is the tab bar's third tab. `lib/feed/types.ts` and `model.ts` are
+  the web's files byte for byte (`features/feed/shared.test.ts`). The page is the daily deck: a paging
+  scroll view (`DeckPager.tsx`), one card a swipe, only the near ones drawn, and an end card. What it does with the
+  bridge is `deckSession.ts` and what a scroll or drag means is `deckPlay.ts`, both pure and tested in node; Kept and Ask
+  are page sheets, which say their own errors because a toast is hidden behind them. A picture's `source` object must be
+  kept between renders (`useMemo`), or expo-image fetches it again on every one. Roundups put the topic icon, title and optional Discovery label over a full-width
+  authenticated cover, with the brief and story links below. A missing or failed cover uses the compact header. While summaries
+  are in progress the app re-reads the edition without hiding its cards. Videos play in a WebView kept to the youtube-nocookie embed (`VideoPlayer.tsx`, an iframe twin
+  for the web export), reads open in a native sheet (`Reader.tsx`).
 - **Home** (`src/features/home/`, docs/home.md → Home in the iPhone app): the web's Home tab, opened from the Overview's
   app row (after Fleet) only while Home Assistant is set up. `lib/home/types.ts`, `state.ts` and `automationModel.ts` are
   the web's files byte for byte (`lib/home/shared.test.ts`). One store (`homeStore.ts`, tested in node) holds the live
@@ -210,9 +269,24 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   adding an integration, over `lib/home/admin/flowModel.ts` and `types.ts` (the web's byte for byte,
   `lib/home/adminShared.test.ts`); every write, and reading a flow, carries the approval code
   (`lib/approvalRoutes.ts`).
-- **CLIProxy** (`src/features/cliproxy/`, docs/cliproxy.md → On the iPhone): the web's `/cliproxy` page as a drawer page, reached
-  from the Overview's app row and the usage sheet's "Forecast and logins", both only once the bridge has a proxy set up
-  (`useCliproxyConfigured`). The graphs first, then each login's windows; **read only**: every change to a login is an
+- **Money** (`src/features/finance/`, `docs/finance.md`) opens at `/money` from Overview once configured.
+  Settings → Connections › Accounts takes the Plaid keys and opens Hosted Link in the system browser.
+  The phone checks for completion on return. Setup, linking, relinking, archive/restore and manual scores carry the
+  approval code. The Advisor buttons resolve inbox proposals for the owner to carry out by hand.
+  Pull to refresh reads Totem's latest data, Sync requests new data. The app remembers only the
+  hide-balances preference on disk for this page (`privacy.ts`, which Analytics' Spending follows too). `lib/finance/{types,cashflow,useCashFlow}.ts` are the web's
+  files byte for byte (`features/finance/shared.test.ts`), including the net-worth trend and daily, weekly, monthly and yearly cash flow chart. The current calendar year is labeled YTD. Tap a period to see its totals and transactions. When `totals.estimate` is present, show its net worth and matching subtotals, label the estimate and show the oldest balance age. Reserve Stale for readings over 24 hours old or undated. Surface connection errors immediately, including in Settings. The trend stays confirmed only.
+- **Analytics** (`src/features/analytics/`, `/analytics` under Overview; docs/analytics.md → The page on the iPhone): the
+  dashboard's reports in its groups (Overview, Work, AI, Health, Money, Machines) under one set of dates, stepped with
+  the arrows or a pull sideways. The section and the dates are the route's params (`section`, `range`, `on`, `from`, `to`,
+  `compare`; `DATE_PARAMS` in `shell/routes.ts`), so `/analytics/<section>?…` links open here on their dates.
+  `lib/analytics/` is the web's pure files byte for byte (`analytics.test.ts`): change them on the web and copy them.
+  Everything reads through `useReport` (`page.ts`) and is drawn in a `Part`, which has every state and keeps its room.
+  Answers stay out of the disk cache. Pages are offered by what the bridge lists (`catalog.ts`), so an older one hides
+  what it lacks. A chart is one adjustable element for VoiceOver, with its figures as a list behind the table button.
+- **CLIProxy** (`src/features/cliproxy/`, docs/cliproxy.md → On the iPhone): the web's `/cliproxy` page as a page under the Overview tab, reached
+  from Overview, Analytics → AI › CLIProxy or the usage sheet’s "Forecast and logins", only once the bridge has a proxy set up
+  (`useCliproxyConfigured`). The graphs open on Weekly and also offer Combined, including sideways. “Used recently” includes successful health checks. Below the graphs are each login's windows. The page is **read only**: every change to a login is an
   approval route the app does not send, so the foot opens the dashboard. The pool model, the chart's layout and the cards'
   figures are the web's files byte for byte (`lib/cliproxy/pool/`, `lib/usagePools.ts`; `features/cliproxy/shared.test.ts`):
   change them on the web and copy them. `PoolChart.tsx` draws that layout with react-native-svg. In the page a press-and-hold
@@ -228,7 +302,9 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   `/settings/<pane>#<row>` link (`paneRoutes.ts`, which also sends retired panes where they went: AI → Providers,
   Integrations → General, Jobs → Totems) scrolls to it. Keyboard is left out (leader keys need a physical keyboard), and
   so are Voice's Reading aloud (the app has no read-aloud) and Appearance's Compact density (no screen has a denser
-  layout); `search.ts` lists them. Notification history follows Notifications. Detail screens are routed from
+  layout); `search.ts` lists them. The rules behind Activity's folding, skill rows, push devices and login rows are the web's files
+  byte for byte (`activityLog`, `useActivityLog`, `skillRows`, `pushDevices`, `loginRows` in `lib/components/settings/`).
+  Notification history follows Notifications. Detail screens are routed from
   `app/settings/*` and live under `features/settings/` (an account, a skill, a connection, Edit tracking, the log sheet).
   A screen with unsaved edits asks before Back or the edge swipe drops them (`useDiscardGuard`). Chat › Snooze options
   and Tasks › Snooze options are the web's editor (`features/settings/SnoozePresetsRow.tsx`, times typed as 13:00 like
@@ -246,21 +322,21 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   (`@media (max-width: 720px)`). A difference must be deliberate and native (a sheet, a swipe, a system
   menu), not drift.
 - **Except Productivity, where the phone leads its own UX** (epic #176). The tools there (Tasks, Calendar,
-  Habits, Goals, Lists, Recs, Journal) are designed for the phone first: own pages, layouts and gestures
+  Habits, Lists) are designed for the phone first: own pages, layouts and gestures
   that need not match the web. What stays shared is the logic ported into `src/lib/**` (`todos/board.ts`, `todos/format.ts` and `todos/parse.ts`,
   byte-for-byte copies of the web's, which `features/todos/` re-exports; `todos/state.ts`,
-  `todos/types.ts`, goals, journal, the habit check-in…): new helpers may sit beside it, but an existing
+  `todos/types.ts`, the habit check-in…): new helpers may sit beside it, but an existing
   helper keeps returning what the web's does. The bridge contract does not move either: the same `api.ts`
   calls with the same payloads, and nothing that deletes, completes or snoozes loses its undo or its way
   back (recycle bin, snoozed, archive).
 - **Never hand-draw an icon.** Heroicons via `src/lib/icons.tsx` (the web's names), Tabler via deep
   per-icon imports (`@tabler/icons-react-native/dist/esm/icons/IconX.mjs`, default export). A page's own glyph
-  (the drawer's Overview, Search and Settings, the Overview's app row) comes from `src/lib/navIcons.tsx`,
+  (the drawer's Search and Settings, the Overview's app row; the tab bar takes SF Symbols) comes from `src/lib/navIcons.tsx`,
   the web rail's Lucide table (`web/src/navIcons.tsx`); change both together. Brand art is
   rendered to PNG from the web's SVGs by `scripts/build-logo-assets.ts` (the app icon, splash and
   `assets/images/`); never edit those PNGs by hand.
 - **Keep the bridge contract aligned with `bridge.ts`.** The app has no API of its own.
-- Scrolling screens pad their foot by `FAB_CLEARANCE` so the floating buttons never cover the last row.
+- Scrolling screens pad their foot by `FAB_CLEARANCE` so iOS's tab bar never covers the last row.
 
 ## Running, building, shipping
 
@@ -280,7 +356,9 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   TestFlight builds. `runtimeVersion` uses the fingerprint policy, so an update only reaches binaries
   whose native code matches. If native code changed, build again instead.
 - **Which update is running:** the drawer shows the version and merge date beside TOTEM, as the web
-  rail does (`<major>.<minor>.<commits on main>`, `web/build-version.ts`). The deploy stamps
+  rail does (`<major>.<minor>.<commits on main>`, `web/build-version.ts`). The refresh button checks
+  immediately for a compatible update and offers Restart once downloaded. Manual restarts skip the
+  time away and keep the same page, draft, recording and navigation guards. The deploy stamps
   `src/lib/buildVersion.ts` with `node scripts/stamp-version.ts` (full history needed) right before
   `eas update`; the committed copy is unstamped and shows "dev". A hand-run `eas update` should stamp
   first too, and not commit the stamped file.
@@ -296,6 +374,8 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   (it sends no CORS headers). Native-only modules need a Platform guard or a `.web.tsx` fallback.
 
 ## Gotchas
+
+- `npx expo lint` installs ESLint and writes a config on the first run. For a read-only check, use the typechecks and tests above.
 
 - **A platform file never imports its own base name.** Metro resolves `./Level` from `Level.ios.tsx` to
   `Level.ios.tsx` itself, so what it re-exports from there recurses on the first render (Home's sliders did, #338);
@@ -313,7 +393,7 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   `loadConnection` reads through `readWhenUnlocked` (`src/lib/readWhenUnlocked.ts`), which waits
   for the app to be opened and reads again. Only after reads keep failing with the app open
   (three tries) does it log, count the refused items as absent and show Connect; never sooner.
-- `react-native-nitro-markdown`, `react-native-pager-view`, `@react-native-menu/menu` and `react-native-webview`
+- `react-native-enriched-markdown`, `react-native-pager-view`, `@react-native-menu/menu` and `react-native-webview`
   are native-only. They need a dev build; Expo Go cannot run this app.
 - **`ui/BridgeWebView.tsx` is the one WebView for bridge pages** (rules in `lib/bridgePage.ts`, tested by
   `lib/bridgePage.test.ts`; `docs/chat.md` → Charts in replies). Charts in replies use it; so should any screen that
@@ -358,25 +438,39 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   `ui/BridgeWebView.tsx` after checking the served type. Save or share downloads the original. Never load an HTML or SVG file in the web view by URL
   (`webViewSource`): the bridge serves those as downloads without a sandbox, and WebKit would run one as a
   page on the bridge's origin. `Markdown`'s
-  `onLinkPress` always returns false: left to `react-native-nitro-markdown`, mailto: and tel: went to
-  `Linking.canOpenURL`, which answers false for any scheme Info.plist doesn't declare, and every other
-  href it can't parse was dropped, so the tap did nothing. The bearer and the Access token go to the
+  links only report the tap (`onLinkPress`); the native text never opens one itself. The bearer and the Access token go to the
   bridge's own origin only (`headersFor`; `bridgeFetch` refuses any other), decided by one strict
   `originOf` (links.ts, also used by `destination.ts`): an authority with `\`, `@`, `%`, whitespace or a
   control character is never the bridge, because iOS's RFC 3986 parser and WHATWG URL read those
   differently. `FileViewer` and `FileSheet` take only a `/`-relative bridge path as their `url` param (a
   deep link can reach them). Tested in `lib/links.test.ts`.
-- **A reply's long-press menu is React Native's, not `@react-native-menu/menu`.** That `MenuView` is a
-  native UIButton with a context-menu interaction; a reply's links, tables and code sat inside it, and
-  its touch tracking swallowed sideways swipes and some link taps. `ReplyMenu` (Message.tsx) is a
-  `Pressable` long press that opens the same items as an action sheet. The bubble keeps `MessageMenu`.
-- **A sideways scroller inside a touchable needs its content to take the touch.** On iOS a ScrollView
-  refuses to start a drag while a view above it is the JS responder (`_shouldDisableScrollInteraction` in
-  RN's `RCTScrollViewComponentView`), so `ReplyMenu`'s Pressable stopped every table and code block in a
-  reply scrolling sideways. Their content claims the touch itself (`OWN_TOUCHES` in `ui/Markdown.tsx`),
-  over the whole content, padding included; that is also why tables are drawn by the app (`MdTable`)
-  rather than by `react-native-nitro-markdown`. Any new horizontal ScrollView inside a Pressable needs
-  the same.
+- **A reply is native text, and nothing with a long press may wrap it.** `ui/Markdown.tsx` is
+  `react-native-enriched-markdown`, T3 Code's build of it (MIT, Software Mansion; the tarball, its source commit
+  and how to replace it are in `deps/README.md`), with T3's spacing and Totem's colours. A long press on the words
+  selects them, a table and a code block scroll sideways and have their own menus, and a link has Open, Copy link
+  and Share. A `Pressable` or a `MenuView` around a reply takes those touches first, so the reply's old long-press
+  menu is gone: Copy, Regenerate and the details are in the row under it, and **Select whole reply** is in the
+  selection menu, because a selection stops at a table or a code block. The parser (md4c) is not the web's (marked);
+  `lib/chat/nativeMarkdown.ts` evens out what they read differently. A streaming reply and a finished one are the
+  same component (`ReplyText`), so the text is not rebuilt when the reply ends, and every prop but the text must be
+  stable, or each streamed word draws every finished block again.
+- **A scroller inside a touchable doesn't scroll.** On iOS a ScrollView, up and down or sideways, refuses to
+  start a drag while a view above it is the JS responder (`_shouldDisableScrollInteraction` in RN's
+  `RCTScrollViewComponentView`). The web export can't show it. Put the taps inside the scroller, around all
+  its content, padding included, with `flexGrow: 1` so a short page fills it (the Feed's `CardTouch` and
+  `CardScroll`; `features/feed/scrollers.test.ts` fails on a touchable above a scroller there). Where the
+  touchable has to stay outside, the scroller's content claims the touch itself.
+- **A run's events change the store at once and tell the screen once a frame** (`holdNotifications` in
+  `lib/chat/store.ts`, as the web's store does; another chat's at most every 250 ms). Told per word, the whole
+  screen and the drawer redrew for each, the waiting words were then handled back to back, no animation frame
+  ran, and the reply's text (`useSmoothText`, by frame) stayed empty until the run ended. A new event that ends a
+  reply or asks the owner something goes in `URGENT_EVENTS`; a run's `seq` is changed in place.
+- **Measure text that may be cut from a ScrollView's content, not from a View with `maxHeight`.** iOS clamps the
+  text's measured height to that limit, so `onLayout` never reports it as too tall: an approval card once hid the
+  end of a long command that way, with no "Show all" (`features/chat/ApprovalRow.tsx`).
+- **Never animate the layout of what a chat row holds.** The step list once moved its rows with
+  Reanimated's `LinearTransition`; a row in the conversation list is measured while that runs, so an
+  approval arriving mid-reply left the steps drawn on top of each other. `WorkLog` is plain views.
 - **A sheet you read in keeps its header out of the scroller.** In a formSheet, a drag on a scroll view
   only moves the sheet once the scroll view is at its top, so a header inside the scroller (sticky or
   not) left nothing to grab halfway down a document. `FileSheet` and `SearchResultSheet` put the title,
@@ -388,12 +482,12 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
   flattens the root away and its children become the screen's own: the shelf sheet's list was drawn under its
   heading, switch and note on iOS 26 only, since the solid fallback's root is kept. `ShelfSheet` keeps its root,
   so flexbox alone lays the list out; do the same for any new clear sheet with a header above a list.
-- **A message's text is selected in a sheet, not in place.** A press on a message opens its menu (the bubble's
-  `MessageMenu`, the reply's `ReplyMenu`), and RN's `<Text selectable>` on iOS offers only Copy for the whole
-  block, so both menus have **Select text**: `features/chat/selectText.ts` hands the text to
-  `SelectTextSheet.tsx` (`/chat/select`), a non-editable multiline `TextInput` (a UITextView: iOS's own
-  selection handles, Copy, Look Up). A reply goes through `lib/chat/plainText.ts` first, so it reads as its
-  words, not its Markdown. Its tests are `lib/chat/plainText.test.ts` (the root `npm test` runs
+- **The owner's own message is selected in a sheet, not in place.** A press on his bubble opens its menu
+  (`MessageMenu`), and RN's `<Text selectable>` on iOS offers only Copy for the whole block, so the menu has
+  **Select text**: `features/chat/selectText.ts` hands the text to `SelectTextSheet.tsx` (`/chat/select`), a
+  non-editable multiline `TextInput` (a UITextView: iOS's own selection handles, Copy, Look Up). A reply's
+  **Select whole reply** opens the same sheet, through `lib/chat/plainText.ts` first, so it reads as its words,
+  not its Markdown. Its tests are `lib/chat/plainText.test.ts` (the root `npm test` runs
   `mobile/src/lib/*/*.test.ts` too).
 - **A remote push's `content.data` is only its `body` key.** expo-notifications (iOS) builds
   `notification.request.content.data` from the APNs payload's `body` dictionary and ignores every

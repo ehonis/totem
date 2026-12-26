@@ -7,16 +7,17 @@
  * a deep link and a refresh both land where you'd expect.
  *
  * Query params are kept only for things that aren't hierarchy: `?thread=<id>`
- * on /chat. Old `?tab=` links (iOS Shortcut replies, saved bookmarks, anything
+ * on /chat, the dates on /analytics. Old `?tab=` links (iOS Shortcut replies, saved bookmarks, anything
  * the assistant wrote before this change) still resolve — `parseLocation` reads
  * them, and App rewrites the URL to the new shape on boot.
  */
 
 import { MOVED_SECTIONS, SETTINGS_SECTIONS } from './components/settings/sections.ts'
+import { readView, viewQuery } from './analytics/range.ts'
 
 export interface Route {
   tab: string
-  /** Sub-app inside Productivity (todos | calendar | habits | goals | lists | recs | journal). */
+  /** Sub-app inside Productivity (todos | calendar | habits | lists). */
   app: string | null
   /** Sub-tab inside Settings / Studio. */
   sub: string | null
@@ -28,16 +29,19 @@ export interface Route {
 export type NavTarget = string | Partial<Route>
 
 export const TAB_IDS = [
-  'overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'home', 'cliproxy', 'inbox', 'logs', 'brain', 'settings',
+  'overview', 'search', 'chat', 'messages', 'screen', 'productivity', 'totems', 'code', 'dev', 'fleet', 'home', 'feed', 'money', 'analytics', 'cliproxy', 'inbox', 'logs', 'brain', 'settings',
 ]
 
 // Todos/Calendar/Habits are apps *inside* Productivity, but their ids still turn
 // up on their own in old links, the `landingTab` pref, and Overview's View buttons.
-export const PRODUCTIVITY_APPS = ['todos', 'calendar', 'habits', 'goals', 'lists', 'recs', 'journal']
+export const PRODUCTIVITY_APPS = ['todos', 'calendar', 'habits', 'lists']
+// Pages Productivity used to have. Their old links, bookmarks and notifications open it.
+const RETIRED_APPS = ['goals', 'recs', 'journal']
 export const DEFAULT_PRODUCTIVITY_APP = 'todos'
 
 const SUB_TABS: Record<string, readonly string[]> = {
   settings: SETTINGS_SECTIONS,
+  analytics: ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines'],
   // Home's screens: /home/automations#<id> (the editor; `new` makes one),
   // /home/alarms (the alarm editor's place) and /home/admin (HA's own settings).
   home: ['automations', 'alarms', 'admin'],
@@ -58,6 +62,9 @@ export function toRoute(target: NavTarget): Route {
     if (partial.sub === 'skills' || partial.sub === 'connections') return toRoute({ ...partial, tab: 'settings' })
     return toRoute({ tab: 'totems', hash: partial.hash })
   }
+  if (partial.tab && RETIRED_APPS.includes(partial.tab)) return toRoute({ tab: 'productivity', app: partial.app })
+  // The logins themselves; Analytics opens on their history.
+  if (partial.tab === 'cliproxy') return toRoute({ ...partial, tab: 'analytics', sub: 'cliproxy', hash: partial.hash || 'live' })
   // The Code tab folded into Dev, whose last section is the same repo list.
   if (partial.tab === 'code') return toRoute({ ...partial, tab: 'dev' })
   // The action log is a Settings pane; /logs is its old address.
@@ -81,7 +88,7 @@ export function toRoute(target: NavTarget): Route {
 
 // Tabs that always have a pane showing, so the URL should name it rather than
 // leaving `/settings` pointing at whatever the view happens to default to.
-const DEFAULT_SUB: Record<string, string> = { settings: 'general' }
+const DEFAULT_SUB: Record<string, string> = { settings: 'general', analytics: 'overview' }
 
 /** Fill in the app / sub-tab a bare tab URL implies. */
 export function withDefaults(route: Route, landing?: string | null): Route {
@@ -125,8 +132,20 @@ export function buildPath(route: Route, search = ''): string {
     : route.tab === 'totems' ? totemQuery(search)
     : route.tab === 'search' ? searchQuery(search)
     : route.tab === 'messages' ? messagesQuery(search)
+    : route.tab === 'analytics' ? viewQuery(readView(search))
     : ''
   return `/${parts.join('/')}${query}${route.hash ? `#${route.hash}` : ''}`
+}
+
+/**
+ * The address bar as a route, for a URL put there by anything but navigate(). One
+ * inside Productivity is rewritten to the page it opened, so the address of a page
+ * that has gone does not stay in the bar.
+ */
+export function readAddress(landing?: string): Route {
+  const next = parseLocation(window.location, landing)
+  if (next.tab === 'productivity') window.history.replaceState(window.history.state, '', buildPath(next))
+  return next
 }
 
 /** On /search, ?q= is the search. */
@@ -170,7 +189,7 @@ export function parseLocation(loc: Location, landing?: string): Route {
 
   // An unknown first segment is a stale or typo'd URL, not a tab — fall through.
   const [first, second] = segments
-  if (first && (TAB_IDS.includes(first) || productivityApp(first))) {
+  if (first && (TAB_IDS.includes(first) || productivityApp(first) || RETIRED_APPS.includes(first))) {
     return withDefaults(toRoute({ tab: first, app: second, sub: second, hash }), landing)
   }
 

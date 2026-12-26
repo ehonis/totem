@@ -3,7 +3,7 @@
 // Bushido is the only holder of the owner's Strava grant (since 2026-10-14). It
 // serves the owner's client over `POST /api/strava/owner { method, args }`, which
 // runs that method there and answers `{ result }`. This module gives the bridge an
-// object with the same methods its own client had, so goals (goals/sources.ts),
+// object with the same methods its own client had, so
 // the totem_strava_* MCP tools, the gateway's strava__* tools and strava/cli.ts
 // did not change when the grant moved.
 //
@@ -32,16 +32,16 @@ export class StravaError extends Error {
   }
 }
 
-// The mirror is the whole activity history (hundreds of kB), and a page of goals
-// asks for it once per render. Memoised briefly; a sync through here clears it.
+// The mirror is the whole activity history (hundreds of kB), and one
+// request can ask for it several times. Memoised briefly; a sync through here clears it.
 const CACHE_TTL_MS = 60 * 1000
 
 // A list answers with its length; a sync with how many activities it holds.
 const countRows = (result) => (Array.isArray(result) ? result.length : Number.isFinite(result?.count) ? result.count : null)
 
 // Calls Bushido answers from its own mirror of the activity history. They say
-// Bushido is up, not that the grant works, so they are not runs: counted, the cache
-// reads behind a page of goals would reset the streak of a sync failing all day.
+// Bushido is up, not that the grant works, so they are not runs: counted, those
+// cache reads would reset the streak of a sync failing all day.
 const MIRROR = new Set(['readCache', 'cachedList', 'cachedMileage'])
 
 // A grant Bushido says needs reconnecting, or a rate limit, is the source failing

@@ -9,9 +9,9 @@
 // `data/*-tokens.json` rules that keep Claude's file tools off it and the change
 // flow from committing it).
 //
-// Every read is one page in a fresh context through `browser.readPage`
-// (browser/manager.ts), which lets only GET and HEAD requests to LinkedIn's hosts
-// out of the page. Nothing a page's own script tries (a like, a comment, a read
+// Every read is one page in a fresh context through `readPage` (browser/read-page.ts,
+// handed in by the bridge), whose Chromium reaches only LinkedIn's hosts, with GET and
+// HEAD, through the read-only proxy (browser/read-proxy.ts). Nothing a page's own script tries (a like, a comment, a read
 // receipt, a "seen" ping) is ever sent. This module never clicks, types or submits.
 //
 // Slowly: at most `maxPagesPerHour` page loads an hour (default 20), one at a
@@ -23,6 +23,7 @@ import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { LINKEDIN_HOSTS, canonicalLinkedinUrl } from './urls.ts'
 import { PAGE_URLS, extractLinkedinPage, signedOutPath } from './pages.ts'
+import { readRefusal } from '../browser/read-proxy.ts'
 
 export const SOURCE_ID = 'linkedin'
 const HOUR = 60 * 60_000
@@ -38,7 +39,7 @@ export class LinkedinError extends Error {
   }
 }
 
-const SIGN_IN_STEPS = 'Ask the owner to sign in: in a chat, open https://www.linkedin.com/login with preview_open, call preview_handoff so he signs in in the browser panel, then call linkedin__sign_in from that chat.'
+const SIGN_IN_STEPS = 'Ask the owner to sign in: in a chat, open https://www.linkedin.com/login with preview_open, call preview_handoff so he signs in in the browser panel, then call the LinkedIn sign-in tool from that chat.'
 
 /** Only LinkedIn's own cookies and storage, from a whole browser context's state. */
 export function linkedinOnly(state) {
@@ -58,16 +59,17 @@ export function sessionCookie(state, nowMs = Date.now()) {
 }
 
 export function createLinkedinReader({
-  browser,
+  readPage,
   file,
-  available = () => Boolean(browser?.available?.()),
+  available: isAvailable = () => true,
   runs = null,
   maxPagesPerHour = 20,
   log = () => {},
   now = () => Date.now(),
   pause = () => new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 3500))),
 }: {
-  browser?: any
+  /** The read-only page load (browser/read-page.ts); nothing else of a browser is handed in. */
+  readPage?: (opts: any) => Promise<any>
   file?: string
   available?: () => boolean
   runs?: any
@@ -77,6 +79,8 @@ export function createLinkedinReader({
   pause?: () => Promise<unknown>
 } = {}) {
   if (!file) throw new TypeError('createLinkedinReader requires file')
+  // No page load handed in is no browser, whatever `available` says.
+  const available = () => typeof readPage === 'function' && Boolean(isAvailable())
   const limit = Math.max(1, Math.min(120, Math.floor(Number(maxPagesPerHour) || 20)))
   const loads = [] // timestamps of page loads in the last hour
   let queue = Promise.resolve()
@@ -123,7 +127,7 @@ export function createLinkedinReader({
       if (over) throw over
       await pause()
       loads.push(now())
-      return browser.readPage({ storageState: state, url, hosts: LINKEDIN_HOSTS, extract: extractLinkedinPage, arg: { mode, limit: itemLimit }, scrolls })
+      return readPage({ storageState: state, url, hosts: LINKEDIN_HOSTS, extract: extractLinkedinPage, arg: { mode, limit: itemLimit }, scrolls })
     })
     queue = run.then(() => {}, () => {})
     return run
@@ -160,6 +164,11 @@ export function createLinkedinReader({
           await save({ ...record, signedOutAt: new Date(now()).toISOString() })
           throw new LinkedinError(`LinkedIn signed Totem out (it sent the browser to its sign-in page). ${SIGN_IN_STEPS}`, { status: 401, code: 'LINKEDIN_SIGNED_OUT' })
         }
+        // The read goes only through the read-only proxy (browser/read-proxy.ts); a site that
+        // refuses that connection is reported, never worked around (#476 r4 F2).
+        // A 429 stays a 429, so the Feed waits its whole schedule before asking again (#476 r5 F4).
+        const refusal = readRefusal(page)
+        if (refusal) throw new LinkedinError(`LinkedIn blocked the read (${refusal}). Totem reads LinkedIn only through its own read-only connection and never another way, and LinkedIn refused it.`, { status: page.status === 429 ? 429 : 502, code: 'LINKEDIN_BLOCKED' })
         if (page.status && page.status >= 400) throw new LinkedinError(`LinkedIn answered ${page.status} for ${url}.`, { status: page.status >= 500 ? 502 : page.status })
         // LinkedIn rotates cookies as it goes; keep the newest, and only its own.
         const rotated = linkedinOnly(page.storageState)

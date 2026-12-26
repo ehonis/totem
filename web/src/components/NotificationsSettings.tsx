@@ -14,43 +14,23 @@
  * The third is Duplicates: the dedupe gate's settings, and what it held back.
  */
 import React, { useCallback, useEffect, useState } from 'react'
-import { Hi, BellAlertIcon, WarnIcon, ArrowPathIcon, DevicePhoneMobileIcon } from '../icons'
-import { SettingsLoading, SettingsNote, SettingsPage, SettingsRow, SettingsSection, Switch } from './settings/ui'
+import { Hi, BellAlertIcon, WarnIcon, ArrowPathIcon } from '../icons'
+import { deviceRows, plural, removable, removeQuestion, testWords, when, type PushDevice, type TestResult } from './settings/pushDevices'
+import { SettingsFailed, SettingsFold, SettingsLoading, SettingsNote, SettingsPage, SettingsRow, SettingsSection, Switch } from './settings/ui'
+import { pushError, pushSuccess } from '../toast'
 import {
-  readPushState, subscribeToPush, unsubscribeFromPush, sendTestPush, getDevices,
+  readPushState, subscribeToPush, unsubscribeFromPush, sendTestPush, getDevices, ownFingerprint, removeDroppedDevices,
   getDedupe, saveDedupe, STORY_MATCH,
   type PushState, type DedupeState, type DedupeSettings,
 } from '../push'
 
-type Device = {
-  id: string
-  label: string
-  state: 'active' | 'expired'
-  host: string | null
-  createdAt: number
-  lastDeliveredAt: number | null
-  lastError: string | null
-}
-
-type TestResult = {
-  ok: boolean
-  reason: string | null
-  delivered: number
-  results: { label: string; ok: boolean; status: number; gone: boolean; error: string | null }[]
-}
-
-const when = (ts: number | null) => {
-  if (!ts) return 'never'
-  const diff = Date.now() - ts
-  if (diff < 60_000) return 'just now'
-  if (diff < 3_600_000) return `${Math.round(diff / 60_000)} min ago`
-  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)} h ago`
-  return new Date(ts).toLocaleDateString()
-}
-
 export default function NotificationsSettings() {
   const [state, setState] = useState<PushState | null>(null)
-  const [devices, setDevices] = useState<Device[]>([])
+  // null until the list has been read once.
+  const [devices, setDevices] = useState<PushDevice[] | null>(null)
+  const [listError, setListError] = useState('')
+  const [mine, setMine] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string[] | null>(null)
   const [configured, setConfigured] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -58,12 +38,15 @@ export default function NotificationsSettings() {
 
   const refresh = useCallback(async () => {
     setState(await readPushState())
+    setMine(await ownFingerprint())
     try {
       const data = await getDevices()
       setDevices(data.devices || [])
       setConfigured(data.configured !== false)
-    } catch {
-      // The device list is a nicety; the local state above is what gates the UI.
+      setListError('')
+    } catch (e) {
+      // The local state above is what gates the toggle; only the list is missing.
+      setListError(e instanceof Error ? e.message : String(e))
     }
   }, [])
 
@@ -104,10 +87,25 @@ export default function NotificationsSettings() {
     setBusy(false)
   }
 
+  const removeDropped = async (ids: string[]) => {
+    setBusy(true)
+    try {
+      const { removed } = await removeDroppedDevices(ids)
+      pushSuccess(`Removed ${plural(removed, 'device')}`)
+      setRemoving(null)
+    } catch (e) {
+      pushError(`Could not remove them: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    await refresh()
+    setBusy(false)
+  }
+
   if (!state) return <SettingsLoading />
 
-  const active = devices.filter((d) => d.state === 'active')
-  const expired = devices.filter((d) => d.state === 'expired')
+  const { live, dropped } = deviceRows(devices || [], (d) => !!mine && d.fingerprint === mine)
+  const removableIds = removable(dropped)
+  const question = removing && removeQuestion(removing.length)
+  const active = live.filter((r) => r.device.state === 'active')
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
 
   return (
@@ -142,10 +140,7 @@ export default function NotificationsSettings() {
           description="Goes the same way the real notifications do, to every registered device."
           status={test && (
             <span className={test.ok ? 's-ok' : 's-bad'}>
-              {test.ok
-                ? `Sent to ${test.delivered} device${test.delivered === 1 ? '' : 's'}. If nothing shows, check Focus modes${ios ? ' and that Totem is on the Home Screen' : ''}.`
-                : describeFailure(test)}
-              {test.results.filter((r) => !r.ok).map((r) => <em key={r.label}> {r.label}: {r.error || `HTTP ${r.status}`}.</em>)}
+              {testWords(test, [...live, ...dropped], ios ? 'Focus modes and that Totem is on the Home Screen' : 'Focus modes')}
             </span>
           )}
           control={
@@ -166,41 +161,41 @@ export default function NotificationsSettings() {
       </SettingsSection>
 
       <SettingsSection id="push-devices" title="Devices" description="Every device that gets Totem’s notifications.">
-        {devices.length === 0 && (
+        {listError && <SettingsRow title="Couldn’t load the devices" description={listError} control={<button className="btn compact" onClick={() => void refresh()}>Try again</button>} />}
+        {!devices && !listError && <SettingsRow title={<span className="muted" role="status">Loading devices…</span>} />}
+        {devices?.length === 0 && (
           <SettingsRow title="No devices yet" description="Turn push on from the device you want notified, most usefully your phone. The iPhone app registers itself." />
         )}
-        {active.map((device) => (
-          <SettingsRow
-            key={device.id}
-            title={<><Hi icon={DevicePhoneMobileIcon} size={14} /> {device.label}</>}
-            description={`Registered ${when(device.createdAt)} · last notification ${when(device.lastDeliveredAt)}${device.host ? ` · ${device.host}` : ''}`}
-            control={<span className="pill pill-ok">Active</span>}
-          />
+        {live.map((r) => (
+          <SettingsRow key={r.id} title={r.title} description={r.line} control={r.mine ? <span className="s-aside">This device</span> : undefined} />
         ))}
-        {expired.map((device) => (
-          // Named rather than hidden: the usual cause is the web app being removed
-          // from the Home Screen, and dropping the row makes that look like it never existed.
-          <SettingsRow
-            key={device.id}
-            title={device.label}
-            description={`Gone: the push service rejected it${device.lastError ? ` (${device.lastError})` : ''}. Add Totem to that device’s Home Screen again and turn push on.`}
-            control={<span className="pill pill-warn">Expired</span>}
-          />
-        ))}
+        {dropped.length > 0 && (
+          <SettingsFold
+            title={plural(dropped.length, 'dropped device')}
+            description="The push service says these are gone, so nothing is sent to them."
+            action={removableIds.length > 0 && !removing && <button type="button" className="btn compact" disabled={busy} onClick={() => setRemoving(removableIds)}>Remove all…</button>}
+          >
+            {dropped.map((r) => <SettingsRow key={r.id} title={r.title} description={r.line} />)}
+          </SettingsFold>
+        )}
+        {removing && question && (
+          // Asked in the page: a desktop webview can swallow window.confirm.
+          <div role="alertdialog" aria-label={question.title}>
+            <SettingsRow
+              title={question.title}
+              description={question.message}
+              control={<>
+                <button type="button" className="btn compact" disabled={busy} onClick={() => setRemoving(null)}>Keep them</button>
+                <button type="button" className="btn compact danger" autoFocus disabled={busy} onClick={() => void removeDropped(removing)}>{question.button}</button>
+              </>}
+            />
+          </div>
+        )}
       </SettingsSection>
 
       <DuplicatesSection />
     </SettingsPage>
   )
-}
-
-function describeFailure(test: TestResult): string {
-  if (test.reason === 'no-devices') return 'No registered devices to send to yet.'
-  if (test.reason === 'not-configured') return 'The server has no VAPID keys.'
-  if (test.reason === 'all-devices-gone') {
-    return 'Every registered device was rejected by the push service — they have been marked expired below.'
-  }
-  return 'The push service refused it.'
 }
 
 // One push per usage state and one per story: the gate every notification passes
@@ -211,7 +206,7 @@ function DuplicatesSection() {
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    try { setState(await getDedupe()) } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    try { setState(await getDedupe()); setError(null) } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }, [])
   useEffect(() => { void load() }, [load])
 
@@ -225,7 +220,7 @@ function DuplicatesSection() {
     }
   }
 
-  if (!state) return error ? <SettingsNote tone="error"><WarnIcon /><span>{error}</span></SettingsNote> : null
+  if (!state) return error ? <SettingsFailed title="Couldn’t load what was held back" error={error} onRetry={() => void load()} /> : null
   const { settings } = state
   const match = STORY_MATCH.some((m) => m.value === settings.sameStoryScore)
     ? STORY_MATCH

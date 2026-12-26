@@ -15,7 +15,7 @@ const pageOf = (url, origins = [BRIDGE]) => {
 }
 
 test('every tool’s web path opens that tool’s page', () => {
-  for (const app of ['todos', 'calendar', 'habits', 'goals', 'lists', 'recs', 'journal']) {
+  for (const app of ['todos', 'calendar', 'habits', 'lists']) {
     assert.equal(pageOf(`/productivity/${app}`), `/productivity/${app}`)
     // A bare web tab id (router.ts toRoute: a tool id is its own first segment).
     assert.equal(pageOf(`/${app}`), `/productivity/${app}`)
@@ -29,9 +29,17 @@ test('every tool’s web path opens that tool’s page', () => {
 
 test('the app’s old pager link (/productivity?app=) still opens the tool', () => {
   assert.equal(pageOf('/productivity?app=todos'), '/productivity/todos')
-  assert.equal(pageOf('/productivity?app=journal#x'), '/productivity/journal')
+  assert.equal(pageOf('/productivity?app=lists#x'), '/productivity/lists')
   // The path wins over a query that disagrees with it.
   assert.equal(pageOf('/productivity/habits?app=todos'), '/productivity/habits')
+})
+
+test('a notification for a tool that has gone opens the hub, never the browser or a blank page', () => {
+  for (const app of ['goals', 'recs', 'journal']) {
+    for (const url of [`/productivity/${app}`, `/productivity/${app}#x1`, `/${app}`, `/${app}#x1`, `/?tab=${app}`, `/?tab=productivity&app=${app}`, `/productivity?app=${app}`, `${BRIDGE}/${app}`]) {
+      assert.equal(pageOf(url), '/productivity', url)
+    }
+  }
 })
 
 test('Productivity with no tool, or one the app doesn’t have, opens the hub', () => {
@@ -54,6 +62,11 @@ test('links that are not Productivity are unchanged', () => {
   assert.deepEqual(dest('/home/alarms'), { kind: 'alarms', focus: null })
   assert.deepEqual(dest('/home/alarms#edit-x/../y'), { kind: 'alarms', focus: null })
   assert.deepEqual(dest('/cliproxy'), { kind: 'tab', tab: 'cliproxy' })
+  assert.deepEqual(dest('/money'), { kind: 'tab', tab: 'money' })
+  assert.deepEqual(resolveNav('money'), { pathname: '/money' })
+  // The Feed is a page in the app (a feed push or a shared link opens it, not the browser).
+  assert.deepEqual(dest('/feed'), { kind: 'tab', tab: 'feed' })
+  assert.deepEqual(dest(`${BRIDGE}/feed`, [BRIDGE]), { kind: 'tab', tab: 'feed' })
   assert.deepEqual(dest('/dev'), { kind: 'web', path: '/dev' })
   assert.deepEqual(dest('https://github.com/x'), { kind: 'external', url: 'https://github.com/x' })
   // A query on another tab never turns into a tool.
@@ -77,4 +90,27 @@ test('settings links land on the pane that has the setting now', () => {
   // The old Logs tab and Studio's sections.
   assert.deepEqual(settingsOf('/logs'), { pathname: '/settings', params: { sub: 'logs' } })
   assert.deepEqual(settingsOf('/?tab=studio&stab=skills'), { pathname: '/settings', params: { sub: 'skills' } })
+})
+
+test('Analytics links open the page and the dates they name, and CLIProxy’s live page stays its own', () => {
+  const open = (url: string) => { const d = dest(url) as any; return d.kind === 'tab' ? resolveNav(d.tab) : resolveNav({ tab: d.kind, sub: d.sub, hash: d.hash, dates: d.dates }) }
+  for (const section of ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines']) {
+    assert.deepEqual(open('/analytics/' + section), { pathname: '/analytics', params: { section } })
+  }
+  assert.deepEqual(open('/analytics'), { pathname: '/analytics', params: { section: 'overview' } })
+  assert.deepEqual(open('/analytics/sleep?range=week&on=2026-05-06&compare=off&other=1'),
+    { pathname: '/analytics', params: { section: 'sleep', range: 'week', on: '2026-05-06', compare: 'off' } })
+  assert.deepEqual(open('/analytics/cliproxy#live'), { pathname: '/cliproxy' })
+  assert.deepEqual(open('/cliproxy'), { pathname: '/cliproxy' })
+})
+
+test('a Brain link opens the app’s Brain page, and its note over it, not the browser', () => {
+  assert.deepEqual(dest('/brain'), { kind: 'brain', note: null })
+  assert.deepEqual(dest('/?tab=brain'), { kind: 'brain', note: null })
+  assert.deepEqual(dest('/brain#home/plants.md'), { kind: 'brain', note: 'home/plants.md' })
+  assert.deepEqual(dest(`${BRIDGE}/brain#home%2Fplants.md`, [BRIDGE]), { kind: 'brain', note: 'home/plants.md' })
+  // Not a note: the page alone.
+  assert.deepEqual(dest('/brain#recent'), { kind: 'brain', note: null })
+  // Pages the app still lacks open on the web.
+  assert.equal(dest('/dev').kind, 'web')
 })

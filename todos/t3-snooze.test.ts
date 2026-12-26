@@ -82,6 +82,7 @@ test('snoozing a linked thread holds it here and tells T3 Code; waking it does b
   assert.equal(woken.todo.t3Threads[0].snoozedUntil, null);
   assert.deepEqual(f.t3.calls.at(-1).args, { action: 'unsnooze', threadId: THREAD, environmentId: ENV });
   assert.equal(f.audit.at(-1).action, 'todo.t3-thread.unsnooze');
+  assert.deepEqual(f.t3.calls.map(c => c.opts.source), ['Tasks', 'Tasks']);
 });
 
 test('a snooze is the thread\'s: every task linking it shows it, and a new link takes it', async () => {
@@ -121,6 +122,7 @@ test('with T3 Code down the snooze stands here, and the next sync sends it', asy
   // The sync must not take T3 Code's "not snoozed" over a snooze it has not been told yet.
   await f.sync.sync({ force: true });
   assert.equal(t3.on(ENV).get(THREAD), LATER);
+  assert.deepEqual(f.t3.calls.filter(c => c.tool === 't3_thread_organize').map(c => c.opts.source), ['Tasks', 'Automation']);
   assert.equal(f.service.get(task.id).t3Threads[0].snoozedUntil, LATER);
 });
 
@@ -324,17 +326,4 @@ test('a list without an explicit end clears nothing', async () => {
     assert.equal(await sync.sync({ force: true }), 0);
     assert.equal(f.service.get(task.id).t3Threads[0].snoozedUntil, LATER);
   }
-});
-
-test('a new link takes the thread\'s latest snooze', async () => {
-  const f = store();
-  const { task, link } = linked(f);
-  const other = f.service.create({ title: 'Other' });
-  f.service.linkT3Thread(other.id, { environmentId: ENV, threadId: THREAD });
-  await f.commands.snoozeT3Thread(task.id, link.id, LATER);
-  f.tick(1000);
-  const otherLink = f.service.get(other.id).t3Threads[0];
-  await f.commands.snoozeT3Thread(other.id, otherLink.id, '2026-12-02T09:00:00.000Z');
-  const third = f.service.create({ title: 'Third' });
-  assert.equal(f.service.linkT3Thread(third.id, { environmentId: ENV, threadId: THREAD }).t3Threads[0].snoozedUntil, '2026-12-02T09:00:00.000Z');
 });

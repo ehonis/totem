@@ -24,7 +24,7 @@ RUN pnpm install --frozen-lockfile --no-optional --ignore-scripts \
   && pnpm --dir web install --frozen-lockfile
 
 COPY . .
-RUN pnpm --dir web run build && rm -rf web/node_modules \
+RUN pnpm --dir web run build && rm -rf web/node_modules web/*.tsbuildinfo \
   && mkdir -p data secrets && chown -R node:node /app
 
 ENV NODE_ENV=production BRIDGE_PORT=8787

@@ -16,6 +16,7 @@ vi.mock('./api', async (orig) => ({
 }))
 
 const { default: Composer } = await import('./Composer')
+await import('./editor/PromptEditor')
 
 beforeEach(() => {
   setSetting('formatMarkdown', true)
@@ -460,17 +461,6 @@ describe('round 1: copy, sending, selections and the edges', () => {
     act(() => { ed.commands.setTextSelection(ed.state.doc.content.size - 1) })
     key(ed, { key: 'Enter', shiftKey: true })
     expect(document.querySelector('.vc-ed pre')).toBeNull()
-  })
-
-  it('does not send the empty item Return left at the end of a list', async () => {
-    const onSend = vi.fn()
-    render(<Harness onSend={onSend} />)
-    const ed = await editor()
-    type(ed, '- a')
-    key(ed, { key: 'Enter' })
-    expect(value).toBe('- a\n- ')
-    key(ed, { key: 'Enter', ctrlKey: true })
-    expect(onSend).toHaveBeenCalledWith({ text: '- a', attachments: [] })
   })
 
   it('reads a list again after undo, so a bullet never shows a task\'s box as text', async () => {

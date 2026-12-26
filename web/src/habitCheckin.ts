@@ -1,4 +1,4 @@
-// The morning check-in, as WHOOP's journal does it: on the first open of the day
+// The morning check-in, as WHOOP does it: on the first open of the day
 // (after 4am, so a late night is still "today"), ask about the habits that were
 // not answered yesterday, which includes the night ones done late and answered
 // now, and today's morning ones. Pure, so the web and the app

@@ -1,33 +1,41 @@
-import React, { useCallback, useEffect, useState } from 'react'
-import { getDevRuns, setDevRunArchived, AuthError, type DevRun, type DevRunThread } from '../api'
-import { relTime } from '../usageMeta'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { getDevRuns, setDevIncidentsResolved, setDevRunArchived, AuthError, type DevRun, type DevRunThread } from '../api'
 import { readDevCache, writeDevCache } from '../devCache'
 import { pushToast } from '../toast'
-import { WarnIcon } from '../icons'
-import { CI_LABEL, ciTone, isStale, issueLabel, splitRuns, stageLabel, stageTone, threadSummary } from './runs'
+import { Hi, ChevronDownIcon, ChevronRightIcon, WarnIcon } from '../icons'
+import { ago, Status } from './Status'
+import { CI_LABEL, ciTone, incidentsOf, isLive, issueLabel, lastPost, splitRuns, splitThreads, stageLabel, stageTone, threadSummary } from './runs'
+import './dev.css'
 import './runs.css'
 
-// The Dev tab's first card: every orchestrated run whose ORCH thread pushes its
-// status here (POST /api/dev/runs/:slug, dev/runs.ts). One block per active
-// run, newest first; archived runs fold into Finished. Nothing shows until a run
-// has reported. docs/dev-tab.md → Runs.
+// The Dev tab's Runs card: orchestrated runs whose ORCH thread pushes its status here
+// (POST /api/dev/runs/:slug, dev/runs.ts). Runs still going and unresolved incidents
+// show; finished and stale runs and resolved incidents fold into History. Every run is a
+// group of rows in one table layout. docs/dev-tab.md → Runs.
 
 const POLL_MS = 60_000
-const ago = (iso?: string | null) => (iso ? relTime(new Date(iso).getTime()) : null)
 
-function Dot({ state }: { state: string }) {
-  return <span className={`dev-dot dev-dot-${state}`} aria-hidden="true" />
-}
+/** One press of a button, drawn over the bridge's answer until a poll that began after `done` carries it. */
+interface Change { id: number; slug: string; apply: (run: DevRun) => DevRun; done?: number }
 
 export default function RunsCard({ onAuthError, reload = 0 }: { onAuthError: () => void; reload?: number }) {
-  const [runs, setRuns] = useState<DevRun[] | null>(() => readDevCache<DevRun[]>('runs'))
+  const [stored, setStored] = useState<DevRun[] | null>(() => readDevCache<DevRun[]>('runs'))
   const [error, setError] = useState<string | null>(null)
+  const [history, setHistory] = useState(false)
   const [, tick] = useState(0)
+  const [changes, setChanges] = useState<Change[]>([])
+  // One count over polls and presses, so each knows which came first.
+  const clock = useRef(0)
+  const landed = useRef(0)
 
   const load = useCallback(async () => {
+    const began = ++clock.current
     try {
       const { runs: next } = await getDevRuns()
-      setRuns(next)
+      if (began < landed.current) return // a newer poll has answered already
+      landed.current = began
+      setStored(next)
+      setChanges((list) => list.filter((c) => !c.done || c.done > began))
       setError(null)
       writeDevCache('runs', next)
     } catch (e: any) {
@@ -46,116 +54,218 @@ export default function RunsCard({ onAuthError, reload = 0 }: { onAuthError: () 
   }, [load])
   useEffect(() => { if (reload) load() }, [reload, load])
 
-  const archive = async (run: DevRun, archived: boolean) => {
-    const before = runs
-    setRuns((list) => list && list.map((r) => (r.slug === run.slug ? { ...r, archived, archivedAt: archived ? new Date().toISOString() : null } : r)))
+  // On screen at once. A refusal takes back only its own change, never one made beside it.
+  const change = async (slug: string, apply: Change['apply'], send: () => Promise<unknown>, failed: string) => {
+    const id = ++clock.current
+    setChanges((list) => [...list, { id, slug, apply }])
     try {
-      await setDevRunArchived(run.slug, archived)
+      await send()
+      const done = ++clock.current
+      setChanges((list) => list.map((c) => (c.id === id ? { ...c, done } : c)))
     } catch (e: any) {
-      setRuns(before)
+      setChanges((list) => list.filter((c) => c.id !== id))
       if (e instanceof AuthError) onAuthError()
-      else pushToast(`Could not ${archived ? 'archive' : 'restore'} ${run.title}: ${e.message}`)
+      else pushToast(`${failed}: ${e.message}`)
     }
   }
+  const archive = (run: DevRun, archived: boolean) => {
+    const archivedAt = archived ? new Date().toISOString() : null
+    return change(run.slug, (r) => ({ ...r, archived, archivedAt }),
+      () => setDevRunArchived(run.slug, archived),
+      `Could not ${archived ? 'archive' : 'restore'} ${run.title}`)
+  }
+  const resolve = (run: DevRun, texts: string[], resolved: boolean) => change(run.slug,
+    (r) => {
+      const others = (r.resolvedIncidents || []).filter((text) => !texts.includes(text))
+      return { ...r, resolvedIncidents: resolved ? [...others, ...texts] : others }
+    },
+    () => setDevIncidentsResolved(run.slug, texts, resolved),
+    `Could not ${resolved ? 'resolve' : 'reopen'} the incident`)
 
-  if (!runs?.length) return error ? <div className="muted inline-warn"><WarnIcon /> Runs: {error}</div> : null
-  const { active, finished } = splitRuns(runs)
+  const runs = stored?.map((run) => changes.reduce((r, c) => (c.slug === r.slug ? c.apply(r) : r), run))
+  if (!runs?.length) return error ? <div className="muted inline-warn dev-warn"><WarnIcon /> Runs: {error}</div> : null
+  const { shown, live, history: past, resolved } = splitRuns(runs)
+  const waiting = shown.filter((r) => !r.archived && r.waitingOnEthan.length).length
+  // Folded for being quiet, yet still asking for him: said on the fold itself.
+  const quietWaiting = past.filter((r) => !r.archived && r.waitingOnEthan.length).length
+  const historyCount = [past.length && plural(past.length, 'run'), resolved.length && plural(resolved.length, 'resolved incident')].filter(Boolean).join(', ')
+  const group = (run: DevRun) => (
+    <RunGroup key={run.slug} run={run} onArchive={(archived) => archive(run, archived)} onResolve={(texts, on) => resolve(run, texts, on)} />
+  )
 
   return (
     <section className="card dev-card dev-runs" aria-labelledby="dev-runs-title">
       <div className="dev-card-head">
-        <h2 id="dev-runs-title" style={{ margin: 0 }}>Runs</h2>
-        <span className="muted dev-runs-count">{active.length ? `${active.length} active` : 'None active'}</span>
+        <h2 id="dev-runs-title">Runs</h2>
+        <span className="muted dev-count">{live.length ? `${live.length} active` : 'None active'}{waiting > 0 && `, ${waiting} waiting on you`}</span>
       </div>
-      {error && <div className="muted inline-warn"><WarnIcon /> {error}</div>}
-      {active.map((run) => <RunBlock key={run.slug} run={run} onArchive={() => archive(run, true)} />)}
-      {finished.length > 0 && (
-        <details className="dev-runs-finished">
-          <summary>Finished <span className="muted">{finished.length}</span></summary>
-          {finished.map((run) => (
-            <div className="dev-row" key={run.slug}>
-              <span className="dev-grow">
-                {run.orchUrl ? <a href={run.orchUrl} target="_blank" rel="noreferrer">{run.title}</a> : run.title}
-                {run.repo && <span className="muted"> · {run.repo}</span>}
-              </span>
-              {run.handoffUrl && <a className="muted" href={run.handoffUrl} target="_blank" rel="noreferrer">Handoff</a>}
-              <span className="muted dev-time">{ago(run.finishedAt || run.archivedAt)}</span>
-              <button type="button" className="btn compact" onClick={() => archive(run, false)}>Restore</button>
-            </div>
-          ))}
-        </details>
+      {error && <div className="muted inline-warn dev-warn"><WarnIcon /> Could not refresh: {error}</div>}
+      {shown.length > 0 && <RunTable label="Active runs">{shown.map(group)}</RunTable>}
+      {historyCount && (
+        <div className="dev-fold">
+          <button type="button" className="dev-fold-toggle" aria-expanded={history} onClick={() => setHistory((o) => !o)}>
+            <Hi icon={history ? ChevronDownIcon : ChevronRightIcon} size={13} /> History <span className="muted">{historyCount}</span>
+            {quietWaiting > 0 && <span className="dev-run-quiet">{quietWaiting === 1 ? '1 stale run still waits on you' : `${quietWaiting} stale runs still wait on you`}</span>}
+          </button>
+          {history && (
+            <>
+              {past.length > 0 && <RunTable label="Past runs">{past.map(group)}</RunTable>}
+              {resolved.length > 0 && (
+                <>
+                  <h3>Resolved incidents</h3>
+                  <ul className="dev-incidents" aria-label="Resolved incidents">
+                    {resolved.map(({ run, text, marked }) => (
+                      <Incident key={`${run.slug}:${text}`} text={text} from={run.title} onToggle={marked ? () => resolve(run, [text], false) : undefined} resolved />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          )}
+        </div>
       )}
     </section>
   )
 }
 
-function RunBlock({ run, onArchive }: { run: DevRun; onArchive: () => void }) {
-  const stale = isStale(run)
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+const COLUMNS = 7
+
+// The one layout every run is drawn in: fixed columns, so runs line up with each other.
+function RunTable({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <article className="dev-run" aria-label={run.title}>
-      <div className="dev-run-head">
-        <div className="dev-run-name">
-          {run.orchUrl
-            ? <a href={run.orchUrl} target="_blank" rel="noreferrer" title="Open the ORCH thread in T3 Code"><b>{run.title}</b></a>
-            : <b>{run.title}</b>}
-          <span className="muted dev-run-sub">
-            {run.repo && <>{run.repo} · </>}
-            {threadSummary(run.threads)}
-            {' · '}
-            <span className={stale ? 'dev-run-stale' : undefined} title={new Date(run.updatedAt).toLocaleString()}>
-              {stale ? `Stale, updated ${ago(run.updatedAt)}` : `Updated ${ago(run.updatedAt)}`}
-            </span>
-          </span>
-        </div>
-        <button type="button" className="btn compact" onClick={onArchive} title="Move to Finished">Archive</button>
-      </div>
-
-      {run.waitingOnEthan.length > 0 && (
-        <div className="dev-run-waiting">
-          <b>Waiting on you</b>
-          <ul>{run.waitingOnEthan.map((w) => <li key={w}>{w}</li>)}</ul>
-        </div>
-      )}
-      {run.incidents.length > 0 && (
-        <ul className="dev-run-incidents" aria-label="Incidents">
-          {run.incidents.map((i) => <li key={i}><WarnIcon /> {i}</li>)}
-        </ul>
-      )}
-
-      {run.threads.length > 0 && (
-        <table className="dev-run-threads">
-          <thead>
-            <tr><th>Thread</th><th>Stage</th><th>PR</th><th className="num">Code</th><th className="num">UX</th><th>Skipped</th></tr>
-          </thead>
-          <tbody>{run.threads.map((t, i) => <ThreadRow key={`${t.issue || ''}-${i}`} t={t} />)}</tbody>
-        </table>
-      )}
-    </article>
+    <div className="dev-table-wrap">
+      <table className="dev-table dev-run-table" aria-label={label}>
+        <colgroup><col /><col className="c-stage" /><col className="c-pr" /><col className="c-ci" /><col className="c-num" /><col className="c-num" /><col className="c-seats" /></colgroup>
+        <thead>
+          <tr><th>Thread</th><th>Stage</th><th>PR</th><th>CI</th><th className="num">Code</th><th className="num">UX</th><th className="c-seats">Skipped seats</th></tr>
+        </thead>
+        {children}
+      </table>
+    </div>
   )
 }
 
-function ThreadRow({ t }: { t: DevRunThread }) {
+/** When a run ended, or last posted. */
+function runWhen(run: DevRun) {
+  const posted = ago(new Date(lastPost(run)).toISOString())
+  if (run.archived) return run.finishedAt ? `Finished ${ago(run.finishedAt)}` : `Archived ${ago(run.archivedAt)}`
+  return isLive(run) ? `Updated ${posted}` : `Stale, last post ${posted}`
+}
+
+function RunGroup({ run, onArchive, onResolve }: {
+  run: DevRun
+  onArchive: (archived: boolean) => void
+  onResolve: (texts: string[], resolved: boolean) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const live = isLive(run)
+  const threads = splitThreads(run.threads)
+  const visible = live ? threads.open : []
+  const folded = live ? threads.merged : run.threads
+  const incidents = incidentsOf(run)
+  // A stopped run shows its unresolved incidents, and a stale one what it waits on; the rest is behind the toggle in its heading.
+  const details = live || open
+  const waits = run.waitingOnEthan.length
+  const rest = !live && ((run.archived && waits > 0) || incidents.resolved.length > 0)
+  const title = <b>{run.title}</b>
+  const toggle = (folded.length > 0 || rest) && (
+    <button type="button" className="dev-fold-toggle dev-run-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Hi icon={open ? ChevronDownIcon : ChevronRightIcon} size={13} /> {!folded.length ? 'Details' : live ? `${folded.length} merged` : plural(folded.length, 'thread')}
+    </button>
+  )
+  return (
+    <tbody aria-label={run.title} className="dev-run">
+      <tr className="dev-run-head">
+        <th colSpan={COLUMNS} scope="rowgroup">
+          <div className="dev-run-line">
+            <div className="dev-run-name">
+              {run.orchUrl ? <a href={run.orchUrl} target="_blank" rel="noreferrer" title="Open the thread in T3 Code">{title}</a> : title}
+              <span className="muted dev-run-sub" title={new Date(lastPost(run)).toLocaleString()}>
+                {[run.repo, threadSummary(run.threads), runWhen(run)].filter(Boolean).join(' · ')}
+                {run.archived && waits > 0 && <> · <span className="dev-run-waiting">{waits} waiting on you</span></>}
+              </span>
+            </div>
+            <span className="dev-card-actions">
+              {!live && toggle}
+              {run.handoffUrl && <a className="muted" href={run.handoffUrl} target="_blank" rel="noreferrer">Handoff</a>}
+              <button type="button" className="btn compact" onClick={() => onArchive(!run.archived)}
+                title={run.archived ? 'Take it out of the archive' : 'Move it to History'}>{run.archived ? 'Restore' : 'Archive'}</button>
+            </span>
+          </div>
+        </th>
+      </tr>
+      {(details || !run.archived) && waits > 0 && (
+        <tr className="dev-run-note"><td colSpan={COLUMNS}>
+          <b className="dev-run-waiting">Waiting on you</b>
+          <ul className="dev-run-asks" aria-label="Waiting on you">{run.waitingOnEthan.map((w, i) => <li key={`${i}:${w}`}>{w}</li>)}</ul>
+        </td></tr>
+      )}
+      {incidents.open.length > 0 && (
+        <tr className="dev-run-note"><td colSpan={COLUMNS}>
+          <div className="dev-run-line">
+            <b>{plural(incidents.open.length, 'unresolved incident')}</b>
+            {incidents.open.length > 1 && (
+              <button type="button" className="btn compact" onClick={() => onResolve(incidents.open.map((i) => i.text), true)}>Mark all resolved</button>
+            )}
+          </div>
+          <ul className="dev-incidents" aria-label="Unresolved incidents">
+            {incidents.open.map((i) => <Incident key={i.text} text={i.text} onToggle={() => onResolve([i.text], true)} />)}
+          </ul>
+        </td></tr>
+      )}
+      {!live && open && incidents.resolved.length > 0 && (
+        <tr className="dev-run-note"><td colSpan={COLUMNS}>
+          <b>{plural(incidents.resolved.length, 'resolved incident')}</b>
+          <ul className="dev-incidents" aria-label="Resolved incidents">
+            {incidents.resolved.map((i) => <Incident key={i.text} text={i.text} onToggle={i.marked ? () => onResolve([i.text], false) : undefined} resolved />)}
+          </ul>
+        </td></tr>
+      )}
+      {visible.map((t, i) => <ThreadRow key={`${t.issue || ''}-${i}`} t={t} live={live} />)}
+      {live && toggle && <tr><td colSpan={COLUMNS}>{toggle}</td></tr>}
+      {open && folded.map((t, i) => <ThreadRow key={`folded-${t.issue || ''}-${i}`} t={t} live={live} />)}
+    </tbody>
+  )
+}
+
+// One line until it is clicked: a run can carry dozens, and none of them may be hidden.
+function Incident({ text, from, resolved = false, onToggle }: { text: string; from?: string; resolved?: boolean; onToggle?: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <li>
+      {!resolved && <WarnIcon />}
+      <button type="button" className={`dev-incident-text${open ? ' is-open' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {from && <span className="muted">{from}: </span>}{text}
+      </button>
+      {onToggle && <button type="button" className="btn compact" onClick={onToggle}>{resolved ? 'Reopen' : 'Mark resolved'}</button>}
+    </li>
+  )
+}
+
+function ThreadRow({ t, live }: { t: DevRunThread; live: boolean }) {
   const issue = issueLabel(t.issue)
   const reported = ago(t.lastReportAt)
+  const seats = t.skippedSeats.join(', ')
+  const score = (n: number | null, label: string) => (
+    <td className={`num${n == null ? ' is-empty' : ''}`} data-label={label}>{n ?? <span className="muted">–</span>}</td>
+  )
   return (
-    <tr className={t.stage === 'blocked' ? 'is-blocked' : undefined}>
-      <td className="dev-run-thread">
-        {issue && <span className="muted">{issue} </span>}
-        <span title={reported ? `Last report ${reported}` : undefined}>{t.title || 'Untitled'}</span>
+    <tr className="dev-thread">
+      <td className="dev-main" title={reported ? `${t.title || 'Untitled'}, last report ${reported}` : t.title}>
+        {issue && <span className="muted">{issue} </span>}{t.title || 'Untitled'}
       </td>
-      <td className="dev-run-stage"><span className="dev-inline"><Dot state={stageTone(t.stage)} />{stageLabel(t)}</span></td>
-      <td className="dev-run-pr">
-        {t.pr ? (
-          <span className="dev-inline" title={CI_LABEL[t.ci]}>
-            <Dot state={ciTone(t.ci)} />
-            {t.pr.url ? <a href={t.pr.url} target="_blank" rel="noreferrer">#{t.pr.number ?? 'PR'}</a> : `#${t.pr.number}`}
-            <span className="sr-only">{CI_LABEL[t.ci]}</span>
-          </span>
-        ) : <span className="muted">No PR</span>}
+      <td><Status tone={live ? stageTone(t.stage) : t.stage === 'merged' ? 'success' : 'neutral'}>{stageLabel(t)}</Status></td>
+      <td className={t.pr ? undefined : 'is-empty'}>
+        {t.pr
+          ? t.pr.url ? <a href={t.pr.url} target="_blank" rel="noreferrer">{t.pr.number ? `#${t.pr.number}` : 'PR'}</a> : `#${t.pr.number}`
+          : <span className="muted">–</span>}
       </td>
-      <td className={`num dev-run-score${t.codeScore == null ? ' is-empty' : ''}`} data-label="Code">{t.codeScore ?? <span className="muted">–</span>}</td>
-      <td className={`num dev-run-score${t.uxScore == null ? ' is-empty' : ''}`} data-label="UX">{t.uxScore ?? <span className="muted">–</span>}</td>
-      <td className="dev-run-skipped muted" data-label={t.skippedSeats.length ? 'Skipped' : undefined}>{t.skippedSeats.join(', ')}</td>
+      <td className={t.pr ? undefined : 'is-empty'}>{t.pr ? <Status tone={ciTone(t.ci, live && t.stage !== 'merged')}>{CI_LABEL[t.ci]}</Status> : <span className="muted">–</span>}</td>
+      {score(t.codeScore, 'Code')}
+      {score(t.uxScore, 'UX')}
+      <td className="c-seats muted" title={seats || undefined}>{seats}</td>
     </tr>
   )
 }

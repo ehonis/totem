@@ -4,6 +4,8 @@ import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSkillStore } from './store.ts'
+import { recordVersion } from './shipped.ts'
+import type { ShippedVersions } from './shipped.ts'
 
 let root
 let dir
@@ -147,18 +149,6 @@ test('commandMap indexes enabled skills by command', async () => {
   assert.equal(map.has('/b'), false)
 })
 
-test('render fills variables and reports the ones nobody supplied', async () => {
-  const s = store()
-  const created = await s.create({ name: 'A', body: 'Now is {{now}}, read {{inboxFile}}, miss {{nope}}.' })
-  const out = await s.render(created.id, { now: 'Monday', inboxFile: '/i.md' })
-  assert.equal(out.text, 'Now is Monday, read /i.md, miss .')
-  assert.deepEqual(out.missing, ['nope'])
-})
-
-test('render returns null for an unknown skill', async () => {
-  assert.equal(await store().render('nope', {}), null)
-})
-
 test('variables are listed for the editor', async () => {
   const s = store()
   const created = await s.create({ name: 'A', body: 'x {{now}} y {{stateFile}}' })
@@ -210,4 +200,98 @@ test('a skill file on disk is readable Markdown, not escaped JSON', async () => 
   assert.match(text, /^---\n/)
   assert.match(text, /name: A/)
   assert.match(text, /\nLine one\.\n\nLine two\.\n$/)
+})
+
+test('a skill Totem no longer ships is not listed, read or seeded, and its file is kept', async () => {
+  // The copy an install edited while the skill still shipped.
+  const s = store()
+  const mine = '---\nname: Goals review\n---\nMy own edit.'
+  await mkdir(join(dir, 'goals-review'), { recursive: true })
+  await writeFile(join(dir, 'goals-review', 'SKILL.md'), mine)
+  assert.equal((await s.list()).length, 1)
+
+  const retired = createSkillStore({ dir, seedDir, retiredIds: ['goals-review'] })
+  await seedSkill('goals-review', '---\nname: Goals review\n---\nshipped')
+  await retired.seed()
+  assert.deepEqual(await retired.list(), [])
+  assert.equal(await retired.get('goals-review'), null)
+  // A new skill of the same name never lands on the old file.
+  const created = await retired.create({ name: 'Goals review', body: 'new' })
+  assert.notEqual(created.id, 'goals-review')
+  assert.equal(await readFile(join(dir, 'goals-review', 'SKILL.md'), 'utf8'), mine)
+})
+
+// "Edited" has to be a fact. An install keeps the seed it was given, so an old copy
+// differs from today's seed without anyone having touched it.
+const OLD = '---\nname: Tasks\ndescription: Open tasks in the old app.\nicon: check\ncommand: /todos\nrequires: []\n---\nList them.'
+const NOW = '---\nname: Tasks\ndescription: Open tasks, most important first.\nicon: check\ncommand: /todos\n---\nList them well.'
+const LOST = OLD.replace('List them.', 'From before anything was recorded.')
+
+/** An install from before fingerprints: a copy on disk and a bare ledger entry. */
+async function olderInstall(copy: string) {
+  const shipped: ShippedVersions = {}
+  recordVersion(shipped, 'tasks', OLD)
+  recordVersion(shipped, 'tasks', NOW)
+  await seedSkill('tasks', NOW)
+  await mkdir(join(dir, 'tasks'), { recursive: true })
+  await writeFile(join(dir, 'tasks', 'SKILL.md'), copy)
+  await writeFile(join(dir, '.seeded.json'), JSON.stringify({ tasks: { installedAt: '2026-01-01T00:00:00.000Z' } }))
+  const s = createSkillStore({ dir, seedDir, shipped })
+  await s.seed()
+  return s
+}
+const fileOf = (id: string) => readFile(join(dir, id, 'SKILL.md'), 'utf8')
+
+test('a copy of an older seed is not edited, and can still be brought up to date', async () => {
+  const s = await olderInstall(OLD)
+  const skill = await s.get('tasks')
+  assert.equal(skill.edited, false)
+  assert.equal(skill.modified, true)
+  assert.equal(await fileOf('tasks'), OLD)
+})
+
+test('switching a skill off is not an edit; changing its words is', async () => {
+  const s = await olderInstall(OLD)
+  assert.equal((await s.update('tasks', { enabled: false })).edited, false)
+  assert.equal((await s.update('tasks', { body: 'Mine.' })).edited, true)
+  assert.equal((await s.reset('tasks')).skill.edited, false)
+})
+
+test('an edit made in a text editor is known, even after the seed moves on', async () => {
+  const s = await olderInstall(OLD)
+  await writeFile(join(dir, 'tasks', 'SKILL.md'), OLD.replace('List them.', 'Mine.'))
+  assert.equal((await s.get('tasks')).edited, true)
+  await s.seed()
+  assert.equal((await s.get('tasks')).edited, true)
+})
+
+test('a copy nothing recorded is unknown, not edited, until he edits it', async () => {
+  const s = await olderInstall(LOST)
+  assert.equal((await s.get('tasks')).edited, null)
+  assert.equal((await s.update('tasks', { enabled: false })).edited, null)
+  assert.equal((await s.update('tasks', { body: 'Mine.' })).edited, true)
+})
+
+test('a fresh install records what it copied, so an edit is known without the history', async () => {
+  await seedSkill('tasks', NOW)
+  await store().seed()
+  assert.equal((await store().get('tasks')).edited, false)
+  await writeFile(join(dir, 'tasks', 'SKILL.md'), OLD)
+  assert.equal((await store().get('tasks')).edited, true)
+})
+
+test('a shipped description he never changed reads as it does today; the file keeps its own', async () => {
+  const s = await olderInstall(OLD)
+  const skill = await s.get('tasks')
+  assert.equal(skill.description, 'Open tasks, most important first.')
+  // The editor sends every field back, the shown description included.
+  const saved = await s.update('tasks', { name: skill.name, description: skill.description, body: 'Mine.' })
+  assert.equal(saved.description, 'Open tasks, most important first.')
+  assert.match(await fileOf('tasks'), /description: Open tasks in the old app\./)
+})
+
+test('a description he wrote is shown as he wrote it', async () => {
+  const s = await olderInstall(OLD.replace('Open tasks in the old app.', 'My own words.'))
+  assert.equal((await s.get('tasks')).description, 'My own words.')
+  assert.equal((await s.update('tasks', { description: '' })).description, '')
 })

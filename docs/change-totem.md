@@ -1,6 +1,6 @@
 # Changing Totem from a chat
 
-"Build me a page for my reading list" or "add a notes field to goals" asked in a chat ends as a
+"Build me a page for my reading list" or "add a notes field to lists" asked in a chat ends as a
 pull request the owner merges. Merging deploys it. The agent never edits the checkout Totem runs
 from, and the flow has no way to merge.
 
@@ -88,14 +88,15 @@ could apply it.
   be copied into `web/dist` by the build and served with no sign-in.
 - **Case collisions:** a new path that differs from an existing one only in case.
 - **Protected:**
-  - `auth/`, `logs/approval*` and `.github/`;
+  - `auth/`, `logs/approval*`, `.github/` and `mcp/registry/` (so a chat that adds or changes an
+    MCP tool cannot finish through this flow);
   - the change flow itself (`dev/change.ts`, its test, `skills/seeds/change-totem/`);
   - code served before sign-in, each guarding itself: `chat/uploads.ts`, `notify/http.ts`,
     `dev/ingest.ts`, `fleet/http.ts`, `google/accounts.ts` (the OAuth callbacks' state check),
     and in `bridge.ts` `/mcp`, the callbacks, the push and alert routes and the signed uploads;
   - files that enforce rules agents are held to: `providers/instances.ts`, `drive/index.ts`,
     `providers/claude-tools.ts`, `chat/approvals.ts`,
-    `scripts/kill-tree.ts`, `gmail/index.ts`, `terminal/sessions.ts`, `goals/http.ts`,
+    `scripts/kill-tree.ts`, `gmail/index.ts`, `terminal/sessions.ts`,
     `chat/reach.ts`, `mcp-gateway.ts`, `scripts/start.ts`, `scripts/service-manager.ts`.
 - **`bridge.ts` lines** naming the approval routes (including Claude's tool approvals,
   `/api/chat/approvals`, `askApproval`, `permissionResult`, `allowedTools`), inbox resolution

@@ -1,5 +1,5 @@
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyHomeEvent, EMPTY_STATE } from '../state'
 import type { AlarmRing, HomeSnapshot } from '../types'
@@ -8,7 +8,7 @@ import type { AlarmsPayload, AlarmView } from './types'
 
 const TZ = 'America/New_York'
 const NOW = Date.parse('2026-11-27T15:00:00Z') // 10:00 on a Friday in New York
-const view = (spec: object, nextAt: string | null): AlarmView => ({ ...normalizeAlarm(spec), summary: '', nextAt, backupRinging: false })
+const view = (spec: object, nextAt: string | null): AlarmView => ({ ...normalizeAlarm(spec), summary: '', nextAt, backupRinging: false, missed: false })
 let payload: AlarmsPayload
 const api = {
   listAlarms: vi.fn(async () => structuredClone(payload)),
@@ -29,6 +29,8 @@ const api = {
   searchPlaylists: vi.fn(async (q: string) => ({ query: q, playlists: [{ name: 'Morning mix', uri: 'spotify://playlist/m1' }, { name: 'Bad', uri: '{{ x }}' }] })),
 }
 vi.mock('./api', () => api)
+const toasts = vi.fn()
+vi.mock('../../toast', async (original) => ({ ...await original<object>(), pushToast: toasts }))
 
 const { default: AlarmsView } = await import('./AlarmsView')
 
@@ -59,9 +61,172 @@ describe('the alarms screen', () => {
 
   it('lists an alarm with its next ring in words, in Home Assistant\'s zone', async () => {
     mount()
-    const row = await screen.findByRole('button', { name: /6:30 AM, Work/ })
-    expect(row).toHaveTextContent('Monday at 6:30 AM · in 2 days')
-    expect(screen.getByText('Next: Monday at 6:30 AM')).toBeInTheDocument()
+    const next = await screen.findByRole('region', { name: 'Next alarm' })
+    expect(next).toHaveTextContent('in 2 days')
+    expect(within(next).getByRole('button', { name: '6:30 AM, Monday. Work · Weekdays. Edit' })).toBeInTheDocument()
+    expect(within(next).getByRole('switch', { name: 'Work on' })).toBeChecked()
+  })
+
+  const pastOne = () => ({ ...view({ id: 'nap', time: '14:00', date: '2026-11-20', enabled: false, label: 'Nap' }, null) })
+
+  it('folds a spent one-off under Past, where one tap sets it again and nothing else is sent', async () => {
+    payload.alarms.push(pastOne())
+    mount()
+    const fold = await screen.findByRole('button', { name: 'Past (1)' })
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^2:00 PM, Nap/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Off' })).not.toBeInTheDocument()
+    fireEvent.click(fold)
+    const past = within(screen.getByRole('list', { name: 'Past' }))
+    expect(past.getByRole('button', { name: '2:00 PM, Nap. Fri 20 Nov. Edit' })).toBeInTheDocument()
+    expect(past.queryByRole('switch')).not.toBeInTheDocument()
+    expect(api.saveAlarm).not.toHaveBeenCalled()
+    expect(api.deleteAlarm).not.toHaveBeenCalled()
+    fireEvent.click(past.getByRole('button', { name: 'Set 2:00 PM, Nap again' }))
+    await waitFor(() => expect(api.saveAlarm).toHaveBeenCalledTimes(1))
+    expect(api.saveAlarm).toHaveBeenCalledWith('nap', { date: '2026-11-27', enabled: true })
+  })
+
+  it('keeps a missed one-off in the list, saying so, with Set again', async () => {
+    payload.alarms.push({ ...pastOne(), missed: true })
+    mount()
+    const off = within(await screen.findByRole('list', { name: 'Off' }))
+    expect(off.getByText('Fri 20 Nov · Missed')).toBeInTheDocument()
+    expect(off.getByRole('button', { name: 'Set 2:00 PM, Nap again' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Past/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps a snoozed one-off off Past and offers nothing on its row that its card does not', async () => {
+    payload.alarms.push(pastOne())
+    mount({ rings: { nap: { id: 'nap', state: 'snoozed', at: new Date(NOW - 60_000).toISOString(), snoozes: 1 } } })
+    expect(await screen.findByRole('alert', { name: 'Nap snoozed' })).toHaveTextContent('Snoozed. Rings again at 10:08 AM')
+    const off = within(screen.getByRole('list', { name: 'Off' }))
+    expect(off.getByText('Fri 20 Nov · Snoozed')).toBeInTheDocument()
+    expect(off.getAllByRole('button')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /^Past/ })).not.toBeInTheDocument()
+  })
+
+  it('opens Past for a link to an alarm in it', async () => {
+    payload.alarms.push(pastOne())
+    mount({ hash: 'nap' })
+    expect(await screen.findByRole('button', { name: 'Past (1)' })).toHaveAttribute('aria-expanded', 'true')
+    expect(document.getElementById('alarm-nap')).toBeVisible()
+  })
+
+  describe('a link to an alarm (#id)', () => {
+    const seen = vi.fn()
+    beforeEach(() => { seen.mockClear(); Element.prototype.scrollIntoView = function scrollIntoView() { seen(this.id) } })
+    afterEach(() => { delete (Element.prototype as Partial<Element>).scrollIntoView })
+    const page = (hash: string | null, house: HomeSnapshot | null = snapshot()) =>
+      <AlarmsView snapshot={house} rings={{}} changed={0} hash={hash} connected onBack={() => {}} onOpen={() => {}} onAuthError={() => {}} />
+
+    it('scrolls to it under Past, whichever of the list and the house comes last', async () => {
+      payload.alarms.push(pastOne())
+      let answer = (_: AlarmsPayload) => {}
+      api.listAlarms.mockImplementationOnce(() => new Promise((ok) => { answer = ok }))
+      render(page('nap'))
+      expect(seen).not.toHaveBeenCalled()
+      await act(async () => answer(structuredClone(payload)))
+      expect(seen.mock.calls).toEqual([['alarm-nap']])
+      cleanup()
+      seen.mockClear()
+      const { rerender } = render(page('nap', null))
+      await screen.findByRole('list', { name: 'Past' })
+      expect(seen).not.toHaveBeenCalled()
+      rerender(page('nap'))
+      expect(seen.mock.calls).toEqual([['alarm-nap']])
+    })
+
+    it('scrolls to one opened on a page already showing, once per link, and Past can be folded again', async () => {
+      payload.alarms.push(pastOne())
+      const { rerender } = render(page('work'))
+      await waitFor(() => expect(seen.mock.calls).toEqual([['alarm-work']]))
+      rerender(page('nap'))
+      expect(seen.mock.calls).toEqual([['alarm-work'], ['alarm-nap']])
+      const fold = screen.getByRole('button', { name: 'Past (1)' })
+      fireEvent.click(fold)
+      rerender(page('nap', snapshot()))
+      expect(fold).toHaveAttribute('aria-expanded', 'false')
+      rerender(page(null))
+      rerender(page('nap'))
+      expect(fold).toHaveAttribute('aria-expanded', 'true')
+      expect(seen.mock.calls).toEqual([['alarm-work'], ['alarm-nap'], ['alarm-nap']])
+    })
+
+    it('waits for one the list does not have yet', async () => {
+      const { rerender } = render(page('nap'))
+      await screen.findByRole('region', { name: 'Next alarm' })
+      expect(seen).not.toHaveBeenCalled()
+      payload.alarms.push(pastOne())
+      rerender(<AlarmsView snapshot={snapshot()} rings={{}} changed={1} hash="nap" connected onBack={() => {}} onOpen={() => {}} onAuthError={() => {}} />)
+      await waitFor(() => expect(seen.mock.calls).toEqual([['alarm-nap']]))
+    })
+  })
+
+  describe('the keyboard', () => {
+    const press = (el: HTMLElement) => { el.focus(); fireEvent.click(el) }
+    // The bridge says when a saved alarm rings next; the list read after it agrees.
+    const saves = (nextAt: string | null) => api.saveAlarm.mockImplementationOnce(async (id, spec) => {
+      const i = payload.alarms.findIndex((a) => a.id === id)
+      payload.alarms[i] = view({ ...specOf(payload.alarms[i]), ...spec }, nextAt)
+      return { alarm: payload.alarms[i], created: false, synced: true }
+    })
+
+    it('follows an alarm set again out of Past, to the row and not to the button that skips its ring', async () => {
+      payload.alarms.push(pastOne())
+      saves('2026-11-27T19:00:00Z')
+      mount({ hash: 'nap' })
+      press(await screen.findByRole('button', { name: 'Set 2:00 PM, Nap again' }))
+      const next = within(screen.getByRole('region', { name: 'Next alarm' }))
+      await waitFor(() => expect(next.getByRole('button', { name: /^2:00 PM, Today/ })).toHaveFocus())
+      expect(toasts).toHaveBeenCalledWith('Alarm set for today at 2:00 PM', 'success')
+    })
+
+    it('stays on a switch whose row moves, and goes to Past when the row is folded away there', async () => {
+      payload.alarms.push({ ...pastOne(), enabled: true })
+      saves(null)
+      saves(null)
+      mount()
+      press(await screen.findByRole('switch', { name: 'Work on' }))
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Work off' })).toHaveFocus())
+      expect(within(screen.getByRole('list', { name: 'Off' })).getByRole('switch')).toHaveFocus()
+      press(screen.getByRole('switch', { name: 'Nap on' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Past (1)' })).toHaveFocus())
+    })
+
+    it('is left where he moved it meanwhile', async () => {
+      payload.alarms.push(pastOne())
+      saves('2026-11-27T19:00:00Z')
+      mount({ hash: 'nap' })
+      press(await screen.findByRole('button', { name: 'Set 2:00 PM, Nap again' }))
+      const elsewhere = screen.getByRole('button', { name: 'New' })
+      elsewhere.focus()
+      await screen.findByRole('button', { name: /^2:00 PM, Today/ })
+      expect(elsewhere).toHaveFocus()
+    })
+  })
+
+  it('counts the away days: a one-off for one does not lead the page, and setting one says so', async () => {
+    payload.away = { value: '2026-12-08' }
+    payload.alarms = [view({ id: 'trip', time: '06:30', date: '2026-12-08', label: 'Trip' }, null)]
+    mount()
+    const on = within(await screen.findByRole('list', { name: 'On' }))
+    expect(on.getByText('Tue 8 Dec · Away that day, so it won\'t ring')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Next alarm' })).not.toBeInTheDocument()
+    expect(screen.getByText('Nothing rings this week')).toBeInTheDocument()
+    cleanup()
+    mount({ hash: 'edit-trip' })
+    expect(await screen.findByText('Away that day, so it won\'t ring')).toBeInTheDocument()
+  })
+
+  it('says why Set again failed and leaves the alarm where it was', async () => {
+    payload.alarms.push(pastOne())
+    api.saveAlarm.mockRejectedValueOnce(new Error('at most 30 alarms'))
+    mount({ hash: 'nap' })
+    const button = await screen.findByRole('button', { name: 'Set 2:00 PM, Nap again' })
+    fireEvent.click(button)
+    await waitFor(() => expect(toasts).toHaveBeenCalledWith('Couldn\'t set it again: at most 30 alarms', 'error'))
+    await waitFor(() => expect(button).toBeEnabled())
   })
 
   it('sets an alarm in three taps: time, days, add', async () => {
@@ -91,7 +256,7 @@ describe('the alarms screen', () => {
     mount()
     fireEvent.click(await screen.findByRole('button', { name: /Skip next/ }))
     await waitFor(() => expect(api.skipNextAlarm).toHaveBeenCalledWith('work', true))
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo skip' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo skip: 6:30 AM, Work' }))
     await waitFor(() => expect(api.skipNextAlarm).toHaveBeenLastCalledWith('work', false))
   })
 
@@ -136,7 +301,7 @@ describe('the alarms screen', () => {
     expect(await screen.findByRole('alert', { name: 'Work ringing' })).toHaveTextContent('from the alert')
     cleanup()
     mount({ hash: null, lastTriggered: new Date(NOW - 5 * 60_000).toISOString() })
-    await screen.findByRole('button', { name: /6:30 AM, Work/ })
+    await screen.findByRole('button', { name: /^6:30 AM/ })
     expect(screen.queryByRole('alert', { name: 'Work ringing' })).not.toBeInTheDocument()
   })
 
@@ -196,7 +361,7 @@ describe('the alarms screen', () => {
 
   it('reads the list again when the tab is shown again', async () => {
     mount()
-    await screen.findByRole('button', { name: /6:30 AM, Work/ })
+    await screen.findByRole('button', { name: /^6:30 AM/ })
     const reads = api.listAlarms.mock.calls.length
     document.dispatchEvent(new Event('visibilitychange'))
     await waitFor(() => expect(api.listAlarms.mock.calls.length).toBe(reads + 1))

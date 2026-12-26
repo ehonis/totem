@@ -7,6 +7,7 @@ import { SettingsNote, SettingsRow, SettingsSection, Switch } from '../component
 import { findLanding, landKey, useLandOn } from '../landing'
 import { RunHistory, relativeTime } from './schedule'
 import { TotemIcon, kindOf, openTotemChat, setTotemEnabled, totemState, useTotemRun, type Rec, type Watch } from './shared'
+import { lastRunTrouble } from './outcome'
 import { AutoText, BehaviourSection, IconRow, ModelSection, SaveBar, TextRow, WhenSection, watchReady } from './fields'
 
 // One totem's page, opened from a row's gear or its chat's header: what it is,
@@ -214,13 +215,13 @@ export default function Detail({ job, onBack, onChanged, onDeleted, onOpenChat }
     find: ({ id, extra }) => (id === job.id ? findLanding(landKey(extra.section === 'memory' ? 'totem-memory' : 'totem-instructions', id)) : null),
   })
   const state = totemState(job, running)
-  const failed = job.lastRun?.status === 'error' && !running
+  const trouble = running ? null : lastRunTrouble(job.lastRun)
   const toggle = async (v: boolean) => { const fresh = await setTotemEnabled(job, v); if (fresh) onChanged(fresh) }
   return (
     <div className="tm-page">
       <button type="button" className="tm-crumb" onClick={onBack}><TI icon={IconArrowLeft} size={15} />Totems</button>
       <header className="tm-hero">
-        <span className={`tm-icon lg${job.enabled ? '' : ' off'}`}><TotemIcon name={job.iconName} size={24} /></span>
+        <span className={`tm-icon lg${state.tone === 'bad' ? ' bad' : job.enabled ? '' : ' off'}`}><TotemIcon name={job.iconName} size={24} /></span>
         <div className="tm-hero-text">
           <h1>{job.name}</h1>
           <p className="tm-hero-sub">
@@ -239,11 +240,11 @@ export default function Detail({ job, onBack, onChanged, onDeleted, onOpenChat }
           </label>
         </div>
       </header>
-      {failed && (
+      {trouble && (
         <SettingsNote tone="error">
           <span>
-            <strong>Its last run failed{job.lastRun?.ts ? ` ${relativeTime(job.lastRun.ts)}` : ''}.</strong>{' '}
-            {job.lastRun?.error || 'No error text was recorded.'}{tab !== 'runs' && <> · <button type="button" className="tm-link" onClick={() => setTab('runs')}>See its runs</button></>}
+            <strong>{trouble}{job.lastRun?.ts ? ` ${relativeTime(job.lastRun.ts)}` : ''}.</strong>{' '}
+            {job.lastRun?.status === 'error' ? job.lastRun.error || 'No error text was recorded.' : job.lastRun?.preview}{tab !== 'runs' && <>{' '}<button type="button" className="tm-link" onClick={() => setTab('runs')}>See its runs</button></>}
           </span>
         </SettingsNote>
       )}

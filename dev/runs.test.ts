@@ -252,6 +252,55 @@ test('a finish line archives the run once; after that only the owner moves it', 
   await assert.rejects(runs.setArchived('missing', true), (e: any) => e.status === 404)
 })
 
+test('an incident the owner marked resolved stays so while the run reports it word for word, and only then', async () => {
+  const { runs, file } = store()
+  const one = 'Deleted a worktree', two = 'Live API call'
+  const resolved = async () => (await runs.list())[0].resolvedIncidents
+  await runs.ingest('totem', body({ incidents: [one, two] }))
+  assert.deepEqual(await resolved(), [])
+
+  await runs.setIncidentsResolved('totem', [one, 'never reported'], true)
+  assert.deepEqual(await resolved(), [one], 'a line the run does not report is not kept')
+  assert.deepEqual((await runs.list())[0].incidents, [one, two], 'the incident itself is untouched')
+  assert.deepEqual((await runs.ingest('totem', body({ incidents: [one, two] }))).run.resolvedIncidents, [one], 'the next push keeps it')
+
+  await runs.ingest('totem', body({ incidents: [`${one} again`, two] }))
+  assert.deepEqual(await resolved(), [], 'reworded is a new incident')
+  await runs.setIncidentsResolved('totem', [two], true)
+  await runs.ingest('totem', body())
+  await runs.ingest('totem', body({ incidents: [two] }))
+  assert.deepEqual(await resolved(), [], 'dropped and reported again is unresolved again')
+
+  await runs.setIncidentsResolved('totem', [two], true)
+  await runs.setIncidentsResolved('totem', [two], false)
+  assert.deepEqual(await resolved(), [], 'and the owner can take it back')
+
+  // A run stored before incidents could be marked has no list.
+  const raw = JSON.parse(readFileSync(file, 'utf8'))
+  delete raw.runs.totem.resolvedIncidents
+  writeFileSync(file, JSON.stringify(raw))
+  assert.deepEqual(await resolved(), [])
+  await runs.setIncidentsResolved('totem', [two], true)
+  assert.deepEqual(await resolved(), [two])
+  await assert.rejects(runs.setIncidentsResolved('missing', [two], true), (e: any) => e.status === 404)
+})
+
+test('incidents are marked resolved through the owner route, all of a run at once', async () => {
+  const { runs } = store()
+  const req = await server(runs)
+  const incidents = Array.from({ length: 50 }, (_, i) => `${i} `.padEnd(500, 'x'))
+  await runs.ingest('totem', body({ incidents }))
+  const owner = { authorization: 'Bearer owner' }
+  const put = (b, headers: any = owner) => req('PUT', '/api/dev/runs/totem', b, headers)
+  assert.equal((await put({ incidents, resolved: true }, { authorization: `Bearer ${TOKEN}` })).status, 401, 'not the ingest token')
+  assert.equal((await put({ incidents })).status, 400)
+  assert.equal((await put({ incidents: [1], resolved: true })).status, 400)
+  const all = await put({ incidents, resolved: true })
+  assert.equal(all.status, 200)
+  assert.equal(all.body.run.resolvedIncidents.length, 50)
+  assert.equal(all.body.run.archived, false)
+})
+
 test('each new waiting line is a Needs you that opens the ORCH thread; an incident too; never the same item twice in an hour', async () => {
   const { runs, notified, clock } = store()
   const orch = 'https://t3.example/e36bafe1-8d6e-476d-9a6e-b7ac1f84c02b/mcp%3Alaunch%3Aabc123'

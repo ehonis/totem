@@ -2,7 +2,7 @@
 //
 // The status check (`mcp-gateway.ts --status`, run by the bridge when
 // Connections is open) is the one place every manifest server is connected and
-// listed, so each check is one run per server. Built-ins (tasks, goals, …) are
+// listed, so each check is one run per server. Built-ins (tasks, lists, …) are
 // Totem's own and not a source. A server waiting for its sign-in is not set up,
 // not failing. Refreshing Connections three times in a row is three runs seconds
 // apart, which is not long enough to count as failing (health.ts).

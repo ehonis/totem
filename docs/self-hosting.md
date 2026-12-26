@@ -33,6 +33,11 @@ hash in `data/auth.json` (mode 0600). `AUTH_FILE` moves that file.
 To reset a forgotten password, stop the server, delete `data/auth.json`, and start it again; a
 new setup link is printed. Sessions signed with the old key stop working.
 
+Only a missing `data/auth.json` means there is no owner. One that is there but cannot be read
+(wrong permissions, a failing disk, damaged JSON) prints no setup link: password sign-in answers
+503, nothing is written over the file, and the log says why. Fix the permissions or restore the
+file, and the next request reads it again.
+
 ### Existing installs that used only BRIDGE_SECRET
 
 A browser that saved the bridge secret before sign-in existed keeps working: the dashboard
@@ -57,10 +62,12 @@ approving its own proposal with one `curl`. **It does not stop an agent that can
   - showing a held proposal after all (`/api/inbox/release`);
   - approving or declining a tool call a Claude chat run is waiting on
     (`/api/chat/approvals`), so the run cannot answer its own request with the bearer;
-  - deciding a recommendation or recording its outcome (`/api/recs/<id>/decision`,
-    `/outcome`), so an agent cannot accept or grade its own. Recording one
-    (`POST /api/recs`) is not gated, but without a session or the code it is recorded as
-    an agent's, so a recommendation the owner declined in the last 30 days is refused;
+  - providing or declining [private input](chat.md#private-input) for a live chat
+    (`/api/chat/secrets`). A signed-in session or the approval code can answer locally.
+    Chats on another computer also use the higher-risk check.
+  - accepting or declining a Weekly Wrapped suggestion
+    (`/api/feed/wrapped/suggestions/<id>/apply`, `/decline`, and the older app's
+    `/api/recs/<id>/decision`), so an agent cannot accept its own;
   - adding, changing or removing an away span (`POST /api/away`, `PATCH`/`DELETE
     /api/away/<id>`): an away day holds back nudges, and agents only propose spans.
 
@@ -71,8 +78,8 @@ approving its own proposal with one `curl`. **It does not stop an agent that can
     command, opening a prompt, filing a GitHub issue,
     activating an MCP session, and any kind the table does not know.
   - **Low risk** needs only a signed-in session (or proxy mode): a local task, a calendar
-    event, a goal metric, a totem's own instructions, a chat's tool approval, a recommendation's decision or
-    outcome, the owner's own away-span edits, any denial. Accepting an agent's `away`
+    event, a totem's own instructions, a chat's tool approval, a Weekly Wrapped suggestion,
+    the owner's own away-span edits, any denial. Accepting an agent's `away`
     proposal is high risk: it is an inference, and it holds back nudges. An agent can make the same
     changes directly through its tools, so a code there would protect nothing.
   - A request carrying the code passes with either the session or the bearer, which is how
@@ -107,6 +114,10 @@ approving its own proposal with one `curl`. **It does not stop an agent that can
   of both, plus the hash record's id.
 - **Missing.** Once a code has been set, a missing or emptied hash file refuses every
   high-risk approval until a new code is set. Deleting the file never turns the check off.
+- **Unreadable.** When either file is there but cannot be read, high-risk approvals are refused
+  and neither file is written. Totem tries again on the next check, so fixing the file is enough.
+  A `data/approval-code.json` that reads but is damaged counts as missing: it holds nothing but
+  the code's hash, so set a new code, or restore the file and restart.
 - **Tampered.** The record Totem set is held in memory and compared with the file on every
   check, and the two copies are compared at every start. On any difference (the hash
   replaced with someone else's code while Totem runs, a hash file Totem did not write, or
@@ -238,7 +249,7 @@ docker compose) always wins and is shown as read-only.
 | Approval code | Settings -> Security, or `npm run approval-code` | hash in `data/approval-code.json` |
 | Default AI provider and model, accounts | Settings -> Providers | `data/provider-config.json` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CURSOR_API_KEY` | Settings -> Providers › API keys | `data/ai-settings.json` |
-| `PUBLIC_URL`; task sheet ID/tab/assignees/title/account/folder; CLIProxy | Settings -> General; Settings -> Tasks; Settings -> Providers | `data/integrations.json` |
+| `PUBLIC_URL`, `GOOGLE_PUBLIC_REDIRECT`; task sheet ID/tab/assignees/title/account/folder; CLIProxy | Settings -> General; Settings -> Tasks; Settings -> Providers | `data/integrations.json` |
 | `HA_URL`, `HA_TOKEN`, `HOME_SATELLITE_ENTITY`, `HOME_SPEAKER_ENTITY` | Settings -> Connections › Home Assistant | `data/home-tokens.json` (never put into the bridge's environment; docs/home.md) |
 | Task folders | A task's pane or card; a sheet row's pane or card | `data/todos.db` (`folder_id`); `data/task-folders.json` for sheet rows |
 | MCP servers | Settings -> Connections | `data/mcp-manifest.json` |
@@ -259,13 +270,225 @@ them.
 
 - Scheduled jobs: every job is created disabled except the two local task-board housekeeping
   jobs, which only apply archive and retention preferences you set.
-- Sibling apps: the "Show in Bushido" toggle on goal cards appears only with `BUSHIDO_URL`.
 - The web terminal: `TERMINAL_ENABLED=true`, and `node-pty` must have built (it needs a C++
   toolchain; `pnpm install` continues without it).
-- Voice journal transcription: run `scripts/install-whisper.sh`.
+- Dictation in chat: run `scripts/install-whisper.sh`.
 - Web push: generate VAPID keys with `node notify/cli.ts keys`.
 
 `OWNER_NAME` sets how prompts and greetings refer to you; without it they say "the owner".
+
+### Spanish practice minutes
+
+To accept completed sessions from Habla, set `SPANISH_PRACTICE_TOKEN` to a fresh random
+secret on the bridge and give it only to the practice server. Restart the bridge. An
+empty token or one equal to `BRIDGE_SECRET` disables this route. Set `SPANISH_HABIT_ID`
+if your Spanish habit's id differs from `spanish`. Choose an active, hand-logged habit
+without active sub-habits and with a metric in `min`, `mins`, `minute` or `minutes`.
+Use the same owner timezone on both servers (`MORNING_BRIEFING_TZ` on Totem).
+Give the practice server a private bridge URL it can reach. If you use an auth
+proxy, check that the request reaches this route with its bearer header intact.
+The local agent CLI needs `BRIDGE_SECRET`. The practice endpoint works with just
+its dedicated credential. Keep the bridge secret on the Totem side.
+
+Send `POST /api/habits/spanish/practice` with `Authorization: Bearer <token>` and
+`Content-Type: application/json`. A finalized session sends exactly three fields.
+
+```json
+{"sessionId":"practice-01","date":"2026-03-08","minutes":5}
+```
+
+Use a unique, case-sensitive session ID of 1–128 characters. Start with an ASCII
+letter or digit. The rest can also include dots, colons, underscores and hyphens.
+Send the local date the session started and 1–15 whole active minutes. Skip
+zero-minute sessions and those already logged by hand. Totem adds to the day's
+metric value and preserves the count, note and other readings. A new entry starts
+with count zero. The ordinary habit editor still sets an absolute value.
+The web and iPhone day editors send changed readings and count deltas. Update the
+bridge first, then load the updated clients and reopen older sheets before
+enabling sync. An older editor can still submit a stale total when saving a note.
+
+Each browser tab or running app sends its habit writes one at a time: a sheet's
+save, a quick check from a row, a habit edit, a reorder or a delete waits for the
+write before it to be answered. So a later write never commits before an earlier
+one, and every reply carries all the writes sent before it. A read that overlaps
+one of the client's own writes, or that a newer read has already answered, is
+shown but never becomes the baseline for the next sheet. Habit reads are never
+shared between callers, so each keeps its own place in that order. The iPhone app forgets its stored copies of the habit windows when a
+write is sent and again when it is answered. A read already out at that moment
+neither stores its answer nor falls back to the older copy, and an answer to an
+older request never replaces a newer one in its stored copies (so a later 304
+answers the copy it confirmed).
+
+If Save day loses its reply, retry in the same browser tab or running app.
+Reopening the day from Habits or Overview restores the submitted draft. Both
+screens share the original baseline and `editId` (1–128 ASCII letters, digits
+or hyphens). The retry resends the lost request byte for byte under that ID,
+then sends anything typed since (a changed note, another step) as a new edit
+with a new ID. A lost save left closed is resent the same way before the next
+write from that client, so a quick check from a row never overtakes it. Saving
+a sheet that changes nothing sends nothing. A matching count alone cannot tell
+you which edit went through. If you quit the app, reload the page, sign out or
+switch devices, check the day on the bridge before repeating a step. Do the
+same for any client that omits the edit ID.
+
+A client resends a lost save only to a bridge that keeps receipts: the habits
+payload says so with `dayEdits: 1`, and every screen reads it before a sheet
+opens. A sheet saved before any answer from the bridge (the iPhone app at launch,
+on its stored copy) reads it first. What counts is the newest answer from the bridge: a write's reply, or a
+read that none of the client's own writes overlapped and no newer read had
+already answered. A copy the iPhone app answered from its storage never counts.
+When that answer does not say so (an older bridge, mid-upgrade or after a
+rollback), a lost save is not resent, whether by a retry or before the next
+write; the next save of that day reads the day first, as after a lost quick
+check. A client cannot know that a bridge was rolled back until it hears from
+the rolled-back bridge, so a lost save can still be resent once to a bridge
+that changed in between (see downgrading below).
+
+A reply that never comes is given up after 60 seconds and treated as lost, so
+the writes queued behind it go on. The request may still reach the bridge
+later. Until it settles, for at most five more minutes, every sheet reads its
+day before sending. A refresh in that time shows the bridge's day and says
+whether it keeps receipts, but it does not become the next sheet's baseline. A
+sheet may therefore still open on the day before the timeout; its save reads the
+day, says "This day changed" if it moved, and reopening shows it. Once the request
+settles, the next save reads its day again, and a day read that was already out
+when it settled is read once more. A step that lands after such a read has
+finished, or more than five minutes after its timeout (a connection that stalls
+for minutes), can still be counted under a correction made meanwhile, so after a
+timed-out quick check, look at the day before adding the step again.
+A lost connection, a timeout, HTTP 401, 403, 408, 425, 429 and any 5xx may have
+landed: the save is kept and resent first. If the bridge answers that resend
+with a 5xx every time, every later habit write from that tab or app waits behind
+it and fails too, until the page is reloaded or the app relaunched (which drops
+the save: check the day afterwards). A 401 usually signs the tab or app out,
+because most screens clear the saved secret on one, and that drops kept saves
+like any sign-out. Any other 4xx is a refusal for good (400 bad input, 404 a
+habit that no longer exists, 409 an ID already used with another body or a
+habit made again): the save is dropped, the sheet opens on the bridge's day, and
+later writes go on. After a 409, or when the client itself finds the habit made
+again, the screen reads the habits again so a reopened sheet opens on the
+replacement; the refused save is never retried.
+Signing out or switching account mid-save sends nothing more from the old
+account, and the new one starts from its own habits.
+
+A quick check whose reply is lost carries no edit ID. After one, and for a sheet
+that opened while a write was still out or that another write overtook, the
+sheet reads the bridge before it sends. If the day no longer reads as it did
+when the sheet opened, nothing is sent and the sheet says "This day changed.
+Reopen it to see the latest." Reopening shows the bridge's day and keeps the
+note and readings you typed, but not the count step, which is never added on
+top of the new count. Deleting a habit drops its unconfirmed edit once the
+delete is answered (a delete that fails keeps it). Any read that shows the
+habit gone or recreated under the same id, a 40-day Overview window included,
+drops it too. A sheet that is open while another device deletes the habit, or
+deletes it and makes one with the same name, saves nothing once this client has
+read that change, and asks you to reopen; a resend checks the habit the same
+way. Before this client reads the change, the bridge checks instead: a sheet's
+save names the creation time of the habit it opened on (`habitCreatedAt` on
+`POST /api/habits/log`), and a bridge holding a different habit under that id
+refuses it with a 409, binding no edit ID. A matching retry of an edit that was
+already saved still answers as before. A bridge from before this check ignores
+the field, so after a downgrade only the client's own reads protect the sheet.
+Callers that name no creation time (Krakatoa, Bushido, agents, a quick check)
+write as they always did. A habit saved
+before creation times were recorded, or with a blank one, reads as created at
+the epoch, the same on every read, and a blank creation time named on a day edit
+is read the same way. A screen still showing the habit from before it was made
+again cannot open over an unsent edit for the replacement: its sheet saves
+nothing, the edit is kept, and the screen reads the habits again.
+
+A sheet opened on a stored copy (the iPhone app shows its last copy at launch,
+before the bridge answers) reads the bridge once before its first save, only to
+learn whether it keeps receipts, so a save whose reply is then lost is resent
+under its ID. If that read fails, nothing is sent and the draft waits for the next
+save. It does not compare the day: a step is added to whatever the bridge holds,
+as a sheet opened on the bridge's answer does, so nothing is lost, but if another
+device changed the day meanwhile the sheet showed an older count than the one it
+ends on. Steps from other writers between opening and saving are kept on purpose.
+
+`POST /api/habits/log` stores the ID and request digest in `dayEditReceipts`
+alongside the change, even with practice off. An identical retry returns the
+latest habits. A failed write leaves the ID available. HTTP 409 means the ID
+was used with a different body. The current editors never send one; a client
+from before this release could, and then the day must be refreshed and reviewed.
+A day log for a habit that does not exist is a 404 and for an invalid day a
+400, never a 500, and neither leaves a receipt.
+
+While the bridge restarts (a deploy), avoid editing days. A write sent into the
+restart may fail without an answer; afterwards, refresh the page or app and
+check the day before saving again. Unconfirmed edits live in the open tab or
+app only and do not survive a reload or relaunch.
+Keep the receipts with the file. They are in the habits file on the bridge's
+machine (`HABITS_FILE`, default `data/habits.json`), under `dayEditReceipts`,
+and in no HTTP answer. Each saved edit adds
+one ID and digest (about 90 bytes) that is never pruned, because even a late
+retry needs that record.
+
+Upgrading to this release: a dashboard tab or app that loads the new client
+before the bridge restarts can talk to the old bridge. It never resends to a
+bridge that has not said `dayEdits: 1`, so nothing is counted twice, but a save
+lost in that window is checked rather than resent. From the merge until the
+deploy finishes, do not edit days on the web. Then reload every dashboard tab.
+The iPhone app downloads an update on one launch and runs it on the next cold
+launch, so quit it from the app switcher and open it twice. Neither client
+shows an edit ID, so check by count: on the bridge's machine, note the number
+of keys under `dayEditReceipts` in the habits file
+(`node -e 'const d=require("./data/habits.json");console.log(Object.keys(d.dayEditReceipts||{}).length)'`
+in the checkout, with your `HABITS_FILE` path if you set one), save one day edit, and confirm the number went up by one and
+that `/api/habits?days=1` answers `"dayEdits":1`.
+
+The first delivery returns HTTP 200 with the session facts and a fixed source.
+
+```json
+{"status":"recorded","receipt":{"source":"habla","sessionId":"practice-01","date":"2026-03-08","minutes":5}}
+```
+
+- After a timeout or a lost reply, retry exactly the same session. HTTP 200 with
+  `status` set to `already_recorded` and the same receipt confirms the original
+  write, even after a restart or a later manual correction.
+- HTTP 409 with `{"error":"conflict"}` means the session ID was used with a different
+  date or duration. Reconcile the original session before attempting a manual entry.
+- HTTP 400 rejects invalid input and future dates, 401 a missing or wrong bearer,
+  404 a disabled route, 413 a body over 4096 bytes and 422 an incompatible or missing
+  habit or unreadable metric. Retry a server error with the same ID and payload.
+
+Logs records one `habit.practice` action at the original write, with the habit,
+source, day and minutes. An uncertain result means the file was replaced but
+directory sync failed. Retry the same session to confirm durability. Replays
+leave the original log entry in place.
+
+Use one bridge writer for `habits.json`. With sync enabled, agents use
+`totem_log_habit` when available or send JSON to `node habits/cli.ts <action>` on
+the bridge machine. The command uses the ordinary habit API and needs loopback
+access. It reads each of
+`BRIDGE_SECRET` and `BRIDGE_PORT` from the environment, falling back to the
+checkout's `.env` for each missing setting. Direct writes can undo a concurrent edit.
+
+When practice is enabled, a local Codex phone run in the default
+network-restricted workspace can return edits to the bridge. This works with
+the gateway enabled or MCP off. The bridge
+validates the batch and confirms it after saving. Phone requests can log, create, update, archive or reorder habits. Only
+final count increases trigger activity and sharing. Use the dashboard to erase history.
+
+Even with sync off, the bridge rejects malformed JSON, flushes its replacement
+file (mode 0600) and syncs the directory on Unix. The bridge needs read, write
+and traversal permissions on that directory. If the file is damaged, stop
+writes and restore a valid backup. A directory sync warning after replacement
+means a manual edit committed. Practice retries use the same session ID.
+
+Before downgrading, pause practice sync and finish pending day saves on every
+client while the current bridge still recognizes edit IDs. Resolve any missing
+replies or conflicts, refresh from the bridge and verify the saved counts,
+notes and readings. Close all day editors, back up the complete file, then
+downgrade and reload the dashboard and app. This applies even with sync off.
+An older bridge can apply a pending count step twice and drop
+`practiceReceipts` and `dayEditReceipts` on any save. Before resuming sync,
+reconcile receipts, daily totals and pending deliveries against the backup.
+A deploy that fails its health check rolls back on its own, without these
+steps. After any rollback, manual or automatic, reload every dashboard tab and
+relaunch the app before editing a day, and check the days of any saves made
+around the deploy: a save whose reply was lost then may have been resent to the
+older bridge and counted twice.
 
 ### Settings the dashboard cannot change
 
@@ -346,8 +569,13 @@ Claude Code and Codex CLIs (override with `--build-arg AGENT_CLIS=...`). Three n
 hold `data/`, `secrets/` and the container user's home, where the CLIs keep their logins.
 `.env` is read if present. `docker compose logs totem` shows the setup link.
 
+Keep comments in `.env` on their own lines. After an empty value (`NAME=   # note`) Compose passes
+the comment as the value; Totem treats a setting that is only a comment (`#`, a space, then text) as empty and logs its name
+at startup. If yours names `BRIDGE_SECRET`, set a real one (`openssl rand -hex 32`) for the callers
+that need it.
+
 The image leaves out `node-pty`, so the web terminal is unavailable, and has no whisper.cpp, so
-voice journal transcription is unavailable.
+dictation in chat is unavailable.
 
 ### Behind a reverse proxy
 
@@ -356,11 +584,24 @@ have the proxy send `X-Forwarded-Proto: https` so session cookies are marked `Se
 proxy authenticates users itself and the port is not reachable any other way, `TOTEM_AUTH=proxy`
 removes the second sign-in.
 
+With an https `PUBLIC_URL`, sign-ins to MCP servers come back to
+`<PUBLIC_URL>/mcp-oauth/callback/<server id>` and finish by themselves in any browser
+([connections.md](connections.md#where-the-browser-comes-back)).
+
 ## Data and backups
 
 Everything a running install creates is under `data/` and `secrets/`:
 
-- `data/todos.db`: tasks, goals, lists (SQLite; backups before purges in `data/todo-backups/`)
+- `data/todos.db`: tasks and lists (SQLite; backups before purges in `data/todo-backups/`), plus
+  any goals and recommendations from before those features were removed
+- `data/journal/`: old voice journal entries, if any ([where the old data is](retired-data.md))
+- `data/analytics-history.db`: quota readings, page opens, alarm rings and daily run totals kept
+  for Analytics, up to about 50 MB a year with a busy CLIProxy ([docs/analytics.md](analytics.md)).
+  It cannot be rebuilt: the logs it reads have forgotten most of it. Copy its `-wal` file with it,
+  or stop Totem first
+- `data/analytics-rollup.db`: a row of figures per chat reply, for Analytics, with no text. It is
+  built again from the chats, except the rows of chats since deleted, which exist nowhere else. Copy
+  its `-wal` file with it, or stop Totem first
 - `data/brain/`: the Markdown notes repo, its own local git repository
 - `data/*.json`, `data/*.jsonl`: settings, jobs, threads, habits, logs, notification state
 - `secrets/`: the Google OAuth client file (WHOOP and Strava tokens are Bushido's)

@@ -100,3 +100,23 @@ describe('desktop updates', () => {
     expect(desktopUpdate()).toEqual({ state: 'ready', version: '0.2.6' })
   })
 })
+
+describe('asking the app for its runner', () => {
+  it('names the key the app gave this page, and nothing extra for an app that gave none', async () => {
+    const { requestDesktopRunner } = await import('./desktop')
+    const went: string[] = []
+    vi.stubGlobal('location', { ...window.location, set href(to: string) { went.push(to) } })
+    window.__TAURI_INTERNALS__ = { invoke: async () => undefined }
+    window.__TOTEM_DESKTOP__ = { runAgents: true, key: 'page-key' }
+    requestDesktopRunner('pair', { code: '123' })
+    requestDesktopRunner('off')
+    window.__TOTEM_DESKTOP__ = { runAgents: true }
+    requestDesktopRunner('off')
+    vi.unstubAllGlobals()
+    expect(went).toEqual([
+      'totem-desktop://runner/pair?code=123&k=page-key',
+      'totem-desktop://runner/off?k=page-key',
+      'totem-desktop://runner/off',
+    ])
+  })
+})

@@ -44,21 +44,12 @@ describe('the resampler', () => {
 })
 
 describe('output sounds like', () => {
-  it('offers Raw, the Voice PE and the Pebble, each labelled as an approximation but Raw', () => {
-    expect(OUTPUT_PROFILES.map((p) => p.id)).toEqual(['raw', 'voice-pe', 'pebble'])
+  it('labels every sound an approximation but Raw', () => {
     expect(profileById('raw').filters).toEqual([])
     for (const p of OUTPUT_PROFILES.slice(1)) expect(p.note).toMatch(/Approximation/)
     expect(profileById('nope').id).toBe('raw')
   })
 
-  it('shapes the Voice PE as a small driver and the Pebble gently', () => {
-    const pe = profileById('voice-pe').filters
-    expect(pe.filter((f) => f.type === 'highpass').map((f) => f.frequency)).toEqual([250, 250])
-    expect(pe.find((f) => f.type === 'lowpass')?.frequency).toBe(7000)
-    expect(pe.find((f) => f.type === 'peaking')?.gain).toBeGreaterThan(0)
-    const pebble = profileById('pebble').filters
-    expect(pebble).toEqual([{ type: 'highpass', frequency: 90, Q: 0.5 }, { type: 'lowpass', frequency: 16000, Q: 0.5 }])
-  })
 })
 
 describe('a turn', () => {

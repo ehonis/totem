@@ -8,7 +8,7 @@ services:
       - path: .env
         required: false
     volumes:
-      - totem-data:/app/data          # tasks, goals, settings, sign-in, skills, jobs
+      - totem-data:/app/data          # tasks, settings, sign-in, skills, jobs
       - totem-secrets:/app/secrets    # OAuth client files and key files
       - totem-home:/home/node         # agent CLI logins (~/.claude, ~/.codex)
     restart: unless-stopped

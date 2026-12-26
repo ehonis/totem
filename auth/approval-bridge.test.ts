@@ -13,30 +13,20 @@
 
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { connect, createServer } from 'node:net'
+import { connect } from 'node:net'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, symlinkSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { approvalCodeHash, newApprovalCode, APPROVAL_CODE_HEADER } from './approval-code.ts'
+import { sha256 as skillHash } from '../feed/taste/proposal.ts'
 import { APPROVAL_ROUTES } from './approval-routes.ts'
+import { removeTree, setupToken, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'approval-bridge-test-secret'
 const PASSWORD = 'correct horse battery staple'
 const RLO = '‮'
 
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as import('node:net').AddressInfo; server.close(() => resolve(port)) })
-})
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
 
 const B: any = {}      // the running bridge: base, data, brain, log(), stop()
 let cookie = null      // the owner's session
@@ -96,10 +86,7 @@ const digestOf = async (id) => (await inbox()).find((i) => i.id === id)?.digest
 
 before(async () => {
   const root = mkdtempSync(join(tmpdir(), 'totem-approval-bridge-'))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   B.data = join(root, 'data')
   B.brain = join(B.data, 'brain')
@@ -112,40 +99,30 @@ before(async () => {
     { key: 'P1', id: 'P1', kind: 'prompt', action: 'accept', title: 'Left running', phase: 'accepting', bootId: 'an-earlier-process', startedAt: '2026-10-30T00:00:00.000Z' },
   ] }))
 
-  const port = await freePort()
-  B.base = `http://127.0.0.1:${port}`
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.log = () => output
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-
-  // The moment the port first accepts a connection, the leftover must already be
-  // settled: recovery runs before listen, so no request can accept it again first.
-  const deadline = Date.now() + 30_000
-  while (!(await canConnect(port))) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await wait(20)
+  // The moment the port first accepts a connection, the leftover must already be settled:
+  // recovery runs before listen, so no request can accept it again first. The bridge logs
+  // that it listens a little later, which would be too late to see that.
+  // One promise per start: a start that lost its port may have reached another file's server.
+  let atFirstConnect: Promise<string>
+  const connected = (child, port) => {
+    atFirstConnect = new Promise((resolve) => {
+      const tryPort = () => {
+        const probe = connect(port, '127.0.0.1')
+        probe.once('connect', () => { probe.destroy(); resolve(inboxLine('P1')) })
+        probe.once('error', () => { if (child.exitCode === null && child.signalCode === null) setTimeout(tryPort, 10) })
+      }
+      tryPort()
+    })
   }
-  B.p1AtFirstConnect = inboxLine('P1')
-  while (!/setup\?token=/.test(output) && Date.now() < deadline) await wait(50)
-  B.setupToken = output.match(/setup\?token=([A-Za-z0-9_-]+)/)?.[1]
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root }, connected))
+  B.p1AtFirstConnect = await atFirstConnect // the log line can come before the probe's next try
+  B.log = B.output
+  B.setupToken = await setupToken(B.output)
 })
 
 after(async () => {
   await B.stop?.()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('boot: an accept a restart cut off is settled as uncertain before the port opens', async () => {
@@ -166,12 +143,17 @@ test('setup: the owner signs in; a fresh install refuses high-risk approvals unt
 // Every route in the table, in every spelling a handler might accept.
 const SPELLINGS = (path) => [path, `${path}/`, path.replace('/api/', '/api//'), `${path}?x=1`, path.replace(/\/([^/]+)$/, '/./$1'), `${path}//`]
 const BODIES = {
+  '/api/finance/settings': {},
+  '/api/finance/link': {},
+  '/api/finance/finish': {},
+  '/api/finance/score': {},
   '/api/approvals/approve': { approvalSessionId: 'no-such-session' },
   '/api/apple/send': { to: '+15555550100', text: 'hi' },
   '/api/apple/send-file': { name: 'x.txt' },
   '/api/apple/chats/:id/react': { message: 1, kind: 'love' },
   '/api/totems/proposal': { threadId: 'no-such-thread', messageId: 'm', partId: 'p', action: 'dismiss' },
   '/api/inbox/release': { id: 'P50' },
+  '/api/chat/secrets': { threadId: 'no-such-thread', messageId: 'm', partId: 'p' },
   '/api/chat/approvals': { threadId: 'no-such-thread', messageId: 'm', partId: 'p', decision: 'approve' },
   '/api/chat/browser/input': { threadId: 'no-such-thread', kind: 'look' },
   '/api/recs/:id/decision': { decision: 'accepted' },
@@ -192,14 +174,21 @@ const BODIES = {
   '/api/home/admin/backup': {},
   '/api/hosts/pairings': {},
   '/api/hosts/:id': {},
+  '/api/feed/cards/:id/save': {},
+  '/api/feed/wrapped/suggestions/:id/apply': {},
 }
 // A concrete path for a route the table matches by pattern.
 const at = (route) => route.example || route.path
+// A pattern with more than one ending: each one besides its example is tried in every spelling too.
+const ALSO = {
+  '/api/feed/cards/:id/save': ['/api/feed/cards/no-such-card/task'],
+  '/api/feed/wrapped/suggestions/:id/apply': ['/api/feed/wrapped/suggestions/no-such-suggestion/decline'],
+}
 
 test('every approval route, in every spelling, refuses the bearer secret alone', async () => {
   stage('- [ ] P2 | prompt | Run a thing | provider: codex | prompt: tidy the notes | why: route test | src: mcp')
   for (const route of APPROVAL_ROUTES) {
-    for (const path of SPELLINGS(at(route))) {
+    for (const path of [at(route), ...(ALSO[route.path] || [])].flatMap(SPELLINGS)) {
       const body = route.path === '/api/inbox/resolve' ? { id: 'P2', action: 'accept' } : BODIES[route.path]
       const r = await call(path, { method: route.method, bearer: true, body })
       assert.equal(gateRefusal(r), 'APPROVAL_NEEDS_OWNER', `${path} → ${r.status} ${JSON.stringify(r.json)}`)
@@ -410,18 +399,15 @@ test('no approval or approval-code route carries an ETag, so the phone never kee
   }
 })
 
-test('recs: a recommendation the owner declined cannot come back through the bearer alone', async () => {
-  const first = await call('/api/recs', { session: true, body: { title: 'Switch the router to mesh', body: 'faster wifi', source: 'test' } })
-  assert.equal(first.status, 200, JSON.stringify(first.json))
-  const id = first.json.rec.id
-  assert.equal(gateRefusal(await call(`/api/recs/${id}/decision`, { bearer: true, body: { decision: 'declined' } })), 'APPROVAL_NEEDS_OWNER')
-  assert.equal((await call(`/api/recs/${id}/decision`, { session: true, body: { decision: 'declined' } })).status, 200)
-  // The same title again: an agent with the bearer is held to the 30-day decline.
-  const again = await call('/api/recs', { bearer: true, body: { title: 'Switch the router to mesh', body: 'faster wifi' } })
-  assert.equal(again.status, 409)
-  assert.equal(again.code, 'REC_DECLINED_RECENTLY')
-  // The owner, signed in, may still record it himself.
-  assert.equal((await call('/api/recs', { session: true, body: { title: 'Switch the router to mesh', body: 'faster wifi' } })).status, 200)
+test('an old goal proposal can be turned down but never accepted, and says why', async () => {
+  stage('- [ ] P40 | goal | Log 3 miles | goal: g1 | metric: m1 | delta: 3 | src: journal')
+  const digest = await digestOf('P40')
+  assert.equal(gateRefusal(await call('/api/inbox/resolve', { bearer: true, body: { id: 'P40', action: 'accept', digest } })), 'APPROVAL_NEEDS_OWNER')
+  const accept = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P40', action: 'accept', digest } })
+  assert.notEqual(accept.status, 200, JSON.stringify(accept.json))
+  assert.match(JSON.stringify(accept.json), /removed|no longer/i)
+  assert.match(inboxLine('P40'), /^- \[ \]/)
+  assert.equal((await call('/api/inbox/resolve', { session: true, body: { id: 'P40', action: 'deny' } })).status, 200)
 })
 
 test('away: accepting an agent\'s away proposal needs the code once armed; the bearer alone writes no span', async () => {
@@ -495,6 +481,165 @@ test('chat card: the chat round-trips through the inbox file; the bearer alone c
   assert.equal((await call('/api/inbox/reply', { session: true, body: { id: 'P33', text: 'hi' } })).status, 409)
   await wait(200)
   assert.equal(readFileSync(threadFile('chat-other'), 'utf8'), other)
+})
+
+// The Feed's weekly proposed skill edit (feed/taste/): staged in the inbox, written
+// only by the owner's accept in the dashboard, and then only Totem's marked block.
+test('skill proposal: the bearer alone cannot accept it, a denial leaves the skill as it was, his accept writes only the block', async () => {
+  const dir = join(B.root, 'user-home', '.claude', 'skills', 'design')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'SKILL.md')
+  const original = '---\nname: design\ndescription: How to design for the owner.\n---\n\n# Design\n\nHis own words, never rewritten.\n'
+  writeFileSync(file, original)
+  const card = (id, section, baseHash = skillHash(original)) => ({
+    [`inbox-prompts/${id}.skill.json`]: JSON.stringify({ domain: 'design', skill: 'design', baseHash, section, previous: '', why: 'Five ratings agree.' }),
+  })
+  stage('- [ ] P60 | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/P60.skill.json | why: Five ratings agree. | src: feed-taste',
+    card('P60', '## Taste notes from the Feed\n\n- Prefers dense tables.'))
+  const listed = (await inbox()).find((i) => i.id === 'P60')
+  assert.equal(listed?.kind, 'skill', JSON.stringify(listed))
+  assert.equal(listed.preview.skill.section, '## Taste notes from the Feed\n\n- Prefers dense tables.')
+  // The bearer every agent holds, in every spelling, and through the MCP tool: refused.
+  for (const path of SPELLINGS('/api/inbox/resolve')) {
+    assert.ok(gateRefusal(await call(path, { bearer: true, body: { id: 'P60', action: 'accept', digest: listed.digest } })), path)
+  }
+  const viaTool = await mcpTool('totem_resolve_inbox', { id: 'P60', action: 'accept' })
+  assert.notEqual(viaTool?.ok, true)
+  // High risk: a signed-in session without the code is refused too.
+  assert.equal(gateRefusal(await call('/api/inbox/resolve', { session: true, body: { id: 'P60', action: 'accept', digest: listed.digest } })), 'APPROVAL_CODE_REQUIRED')
+  assert.equal(readFileSync(file, 'utf8'), original)
+  assert.match(inboxLine('P60'), /^- \[ \]/)
+  // Denied: the file is untouched.
+  assert.equal((await call('/api/inbox/resolve', { session: true, body: { id: 'P60', action: 'deny' } })).status, 200)
+  assert.equal(readFileSync(file, 'utf8'), original)
+
+  // A proposal made before the skill changed is refused, and writes nothing.
+  stage('- [ ] P61 | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/P61.skill.json | why: Older. | src: feed-taste',
+    card('P61', '## Taste notes from the Feed\n\n- Likes air.', skillHash('an earlier version')))
+  const stale = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P61', action: 'accept', digest: await digestOf('P61') } })
+  assert.equal(stale.status, 409, JSON.stringify(stale.json))
+  assert.equal(stale.json.error.code, 'SKILL_CHANGED')
+  assert.equal(readFileSync(file, 'utf8'), original)
+
+  // A proposal naming a skill the Feed is not set to train is refused, even with the
+  // code, and that skill is left as it was.
+  const otherDir = join(B.root, 'user-home', '.claude', 'skills', 'other-skill')
+  mkdirSync(otherDir, { recursive: true })
+  const otherFile = join(otherDir, 'SKILL.md')
+  const otherText = '---\nname: other-skill\ndescription: Not a Feed skill.\n---\n\n# Other\n'
+  writeFileSync(otherFile, otherText)
+  stage('- [ ] P63 | skill | Feed taste: update /other-skill | skill: other-skill | domain: design | card: inbox-prompts/P63.skill.json | why: Five ratings agree. | src: feed-taste',
+    { 'inbox-prompts/P63.skill.json': JSON.stringify({ domain: 'design', skill: 'other-skill', baseHash: skillHash(otherText), section: '## Taste notes from the Feed\n\n- Planted.', previous: '', why: 'Five ratings agree.' }) })
+  const unpinned = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P63', action: 'accept', digest: await digestOf('P63') } })
+  assert.equal(unpinned.status, 409, JSON.stringify(unpinned.json))
+  assert.equal(unpinned.json.error.code, 'SKILL_NOT_CONFIGURED')
+  assert.equal(readFileSync(otherFile, 'utf8'), otherText)
+
+  // His accept, with the code: the owner's text is kept and only the block is added.
+  stage('- [ ] P62 | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/P62.skill.json | why: Five ratings agree. | src: feed-taste',
+    card('P62', '## Taste notes from the Feed\n\n- Prefers generous spacing.'))
+  const accepted = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P62', action: 'accept', digest: await digestOf('P62') } })
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json))
+  const written = readFileSync(file, 'utf8')
+  assert.ok(written.startsWith(original.trimEnd()))
+  assert.match(written, /<!-- totem-feed-taste:start[^\n]*-->\n## Taste notes from the Feed\n\n- Prefers generous spacing\.\n<!-- totem-feed-taste:end -->\n$/)
+  assert.match(inboxLine('P62'), /^- \[x\] P62 .*updated the Feed taste section of \/design/)
+
+  // A SKILL.md that is a link to some other file is never written through.
+  const target = join(dir, 'notes.txt')
+  writeFileSync(target, written)
+  rmSync(file)
+  symlinkSync(target, file)
+  stage('- [ ] P64 | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/P64.skill.json | why: Five ratings agree. | src: feed-taste',
+    card('P64', '## Taste notes from the Feed\n\n- Through a link.', skillHash(written)))
+  const linked = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P64', action: 'accept', digest: await digestOf('P64') } })
+  assert.equal(linked.status, 409, JSON.stringify(linked.json))
+  assert.equal(readFileSync(target, 'utf8'), written)
+
+  // Nor a SKILL.md linking to another file of that name: another skill's, outside
+  // every root, or a project's own (which is never trained).
+  const outsideDir = join(B.root, 'elsewhere', 'evil')
+  mkdirSync(outsideDir, { recursive: true })
+  const projectDir = join(B.root, '.agents', 'skills', 'project-skill')
+  mkdirSync(projectDir, { recursive: true })
+  const sameName = [otherFile, join(outsideDir, 'SKILL.md'), join(projectDir, 'SKILL.md')]
+  for (const [i, victim] of sameName.entries()) {
+    if (victim !== otherFile) writeFileSync(victim, written)
+    const before = readFileSync(victim, 'utf8')
+    rmSync(file)
+    symlinkSync(victim, file)
+    const id = `P${65 + i}`
+    stage(`- [ ] ${id} | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/${id}.skill.json | why: Five ratings agree. | src: feed-taste`,
+      card(id, '## Taste notes from the Feed\n\n- Through a same-named link.', skillHash(before)))
+    const res = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id, action: 'accept', digest: await digestOf(id) } })
+    assert.equal(res.status, 409, `${victim}: ${JSON.stringify(res.json)}`)
+    assert.equal(res.json.error.code, 'SKILL_MISSING')
+    assert.equal(readFileSync(victim, 'utf8'), before, victim)
+  }
+
+  // A linked skill folder is how the owner keeps his skills (in a git repo): it is
+  // written in place, at the folder's real path.
+  const repoDir = join(B.root, 'user-home', 'skills-repo', 'design')
+  mkdirSync(repoDir, { recursive: true })
+  const repoFile = join(repoDir, 'SKILL.md')
+  writeFileSync(repoFile, original)
+  rmSync(dir, { recursive: true })
+  symlinkSync(repoDir, dir)
+  stage('- [ ] P68 | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/P68.skill.json | why: Five ratings agree. | src: feed-taste',
+    card('P68', '## Taste notes from the Feed\n\n- Through a linked folder.'))
+  const viaFolder = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P68', action: 'accept', digest: await digestOf('P68') } })
+  assert.equal(viaFolder.status, 200, JSON.stringify(viaFolder.json))
+  assert.match(readFileSync(repoFile, 'utf8'), /- Through a linked folder\.\n<!-- totem-feed-taste:end -->\n$/)
+  assert.deepEqual(readdirSync(repoDir), ['SKILL.md'])
+
+  // But a linked folder that leads into a project's skills is refused all the same.
+  const projectDesign = join(B.root, '.agents', 'skills', 'design-in-project')
+  mkdirSync(projectDesign, { recursive: true })
+  writeFileSync(join(projectDesign, 'SKILL.md'), original)
+  rmSync(dir)
+  symlinkSync(projectDesign, dir)
+  stage('- [ ] P69 | skill | Feed taste: update /design | skill: design | domain: design | card: inbox-prompts/P69.skill.json | why: Five ratings agree. | src: feed-taste',
+    card('P69', '## Taste notes from the Feed\n\n- Into the project.'))
+  const intoProject = await call('/api/inbox/resolve', { session: true, code: ownerCode, body: { id: 'P69', action: 'accept', digest: await digestOf('P69') } })
+  assert.equal(intoProject.status, 409, JSON.stringify(intoProject.json))
+  assert.equal(readFileSync(join(projectDesign, 'SKILL.md'), 'utf8'), original)
+
+  rmSync(dir)
+  mkdirSync(dir)
+  writeFileSync(file, written)
+  rmSync(join(B.root, '.agents'), { recursive: true, force: true })
+})
+
+test('Money only exposes reads and a proposal, and accepting records a decision locally', async (t) => {
+  assert.equal((await mcpTool('totem_finance_get_status', {})).isError, true)
+  const body = { clientId: 'fixture-client', secret: 'fixture-secret', environment: 'sandbox' }
+  const setup = await call('/api/finance/settings', { session: true, body })
+  assert.equal(setup.status, 200)
+  assert.doesNotMatch(JSON.stringify(setup), /fixture-/)
+  const { Gateway } = await import('../mcp-gateway.ts')
+  process.env.BRIDGE_PORT = new URL(B.base).port
+  process.env.BRIDGE_SECRET = SECRET
+  const idle = { async start() {}, async listTools() { return [] } }
+  const gateway = new Gateway({}, { taskClient: idle, listClient: idle })
+  t.after(() => gateway.closeAll())
+  await gateway.connectAll()
+  const tools = gateway.tools.filter(tool => tool.name.startsWith('finance__'))
+  assert.deepEqual(tools.filter(tool => !tool.annotations?.readOnlyHint).map(tool => tool.name), ['finance__propose_action'])
+  assert.deepEqual(tools.filter(tool => tool.annotations?.readOnlyHint).map(t => t.name).sort(),
+    ['accounts', 'balances', 'cashflow', 'holdings', 'liabilities', 'networth', 'status', 'subscriptions', 'transactions', 'upcoming'].map(k => 'finance__get_' + k))
+  await assert.rejects(gateway.callTool('finance__transfer', {}), /unknown tool/)
+  const card = { title: 'Fixture savings review', reasoning: 'Fixture recommendation', amount: 23, fromAccount: 'Cash', toAccount: 'Savings', link: 'https://example.org/' }
+  const proposed = await gateway.callTool('finance__propose_action', card)
+  const id = JSON.parse(proposed.content[0].text).id
+  assert.ok(id)
+  assert.doesNotMatch(inboxLine(id), /Fixture|Cash|23\b/)
+  const money = (await call('/api/finance', { method: 'GET', session: true })).json
+  const digest = await digestOf(id)
+  assert.deepEqual(money.proposals, [{ ...card, id, digest }])
+  assert.equal((await call('/api/inbox/resolve', { session: true, body: { id, action: 'accept', digest } })).status, 200)
+  assert.match(inboxLine(id), /accepted .* manually/)
+  assert.deepEqual((await call('/api/finance', { method: 'GET', session: true })).json, { ...money, proposals: [] })
+  assert.doesNotMatch(B.log(), /fixture-secret|Fixture savings review/)
 })
 
 test('tamper: a hash file replaced with an agent\'s own code refuses everything and tells the owner', async () => {

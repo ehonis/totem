@@ -1,5 +1,5 @@
-// iOS 26's liquid glass for the app's floating controls: the drawer's foot, the
-// corner new-chat button and the sheets opened from the drawer. Each control is its
+// iOS 26's liquid glass for the app's floating controls: the drawer's foot and the
+// sheets opened from the drawer (the tab bar's glass is iOS's own). Each control is its
 // own glass shape; a GlassGroup lets shapes within `spacing` of each other melt
 // together, the way iOS 26's toolbars do, so a row of buttons reads as one piece.
 // Older iOS, Android and the web preview get the solid `fallback` style instead.
@@ -10,8 +10,8 @@ import { Press } from './kit'
 
 export const GLASS = Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable()
 
-/** The light glass of the app's one primary button: New chat, in the corner and the drawer's foot. */
-export const FAB_TINT = 'rgba(230, 232, 238, 0.82)'
+/** The light glass of the app's one primary button: New chat in the drawer's foot. */
+export const PRIMARY_TINT = 'rgba(230, 232, 238, 0.82)'
 
 /** Shapes inside melt into one another when closer than `spacing`. */
 export function GlassGroup({ spacing = 12, style, children }: { spacing?: number; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {

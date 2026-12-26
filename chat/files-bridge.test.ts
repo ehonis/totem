@@ -11,27 +11,12 @@
 
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { connect, createServer } from 'node:net'
-import type { AddressInfo } from 'node:net'
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'files-bridge-test-secret'
-
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)) })
-})
-const wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise<boolean>((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
 
 const B: Record<string, any> = {}
 const bearer = { authorization: `Bearer ${SECRET}` }
@@ -40,10 +25,7 @@ const raw = (p) => `/api/chat/files/raw?path=${encodeURIComponent(p)}`
 
 before(async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-files-bridge-')))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   B.thread = join(root, 'data', 'chat-outputs', 'thread-files-1')
   mkdirSync(B.thread, { recursive: true })
@@ -54,33 +36,12 @@ before(async () => {
   writeFileSync(B.other, 'other')
   writeFileSync(join(root, 'data', 'auth.json'), '{}')
 
-  const port = await freePort()
-  B.base = `http://127.0.0.1:${port}`
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-  const deadline = Date.now() + 30_000
-  while (!(await canConnect(port))) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await wait(20)
-  }
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root }))
 })
 
 after(async () => {
   await B.stop?.()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('the raw route still needs a sign-in or the bearer', async () => {
@@ -161,4 +122,56 @@ test('media seeks and bounded reads work on signed outputs and uploads', async (
     assert.match(download.headers.get('content-disposition'), /^attachment/)
     assert.equal(await download.text(), '0123456789')
   }
+})
+
+test('a deleted note answers 404 in words, never with where it was on disk', async () => {
+  mkdirSync(join(B.root, 'data', 'brain', 'home'), { recursive: true })
+  const note = join(B.root, 'data', 'brain', 'home', 'plants.md')
+  writeFileSync(note, '# Plants\n')
+  const read = () => get('/api/brain/note?path=home%2Fplants.md', { headers: bearer })
+  assert.equal((await (await read()).json() as any).markdown, '# Plants\n')
+  rmSync(note)
+  const gone = await read()
+  assert.equal(gone.status, 404)
+  assert.deepEqual(await gone.json(), { error: 'This note is no longer there.' })
+  // A folder in its path that is now a file is the same to the reader.
+  writeFileSync(join(B.root, 'data', 'brain', 'home', 'a.md'), 'x')
+  assert.equal((await get('/api/brain/note?path=home%2Fa.md%2Fb.md', { headers: bearer })).status, 404)
+})
+
+test('a note outside the notes folder is refused, and no failure says where a note is on disk', async () => {
+  const brain = join(B.root, 'data', 'brain')
+  const beside = join(B.root, 'data', 'brain-other')
+  mkdirSync(join(brain, 'home'), { recursive: true })
+  mkdirSync(beside, { recursive: true })
+  writeFileSync(join(beside, 'x.md'), 'not his notes')
+  symlinkSync(join(beside, 'x.md'), join(brain, 'home', 'out.md'))
+  symlinkSync(join(brain, 'home', 'loop.md'), join(brain, 'home', 'loop.md'))
+  mkdirSync(join(brain, 'home', 'folder.md'))
+  const read = async (path) => {
+    const r = await get(`/api/brain/note?path=${encodeURIComponent(path)}`, { headers: bearer })
+    return [r.status, await r.text()]
+  }
+  const invalid = [400, JSON.stringify({ error: 'invalid path' })]
+  const cant = [422, JSON.stringify({ error: 'This note can’t be read.' })]
+  assert.deepEqual(await read('../brain-other/x.md'), invalid)
+  assert.deepEqual(await read('home/out.md'), invalid)
+  assert.deepEqual(await read(`home/${'a'.repeat(400)}.md`), invalid)
+  assert.deepEqual(await read('home/\0.md'), invalid)
+  assert.deepEqual(await read('home/loop.md'), cant)
+  assert.deepEqual(await read('home/folder.md'), cant)
+  // Nor is it in the graph, which would offer a note that cannot be opened.
+  const graph = await (await get('/api/brain', { headers: bearer })).json() as any
+  assert.equal(graph.nodes.some((n) => /out\.md|loop\.md/.test(n.id)), false)
+})
+
+test('the graph links a person whose name ends in an accent or a bracket, and only whole names', async () => {
+  const brain = join(B.root, 'data', 'brain')
+  mkdirSync(join(brain, 'people'), { recursive: true })
+  mkdirSync(join(brain, 'home'), { recursive: true })
+  writeFileSync(join(brain, 'people', 'people.md'), '## José\n\n## Ann (work)\n\n## Rob\n')
+  writeFileSync(join(brain, 'home', 'party.md'), 'With José and Ann (work), not Robin.')
+  const graph = await (await get('/api/brain', { headers: bearer })).json() as any
+  const met = graph.links.filter((l) => l.source === 'note:home/party.md' && l.kind === 'mention').map((l) => l.target)
+  assert.deepEqual(met, ['person:josé', 'person:ann (work)'])
 })

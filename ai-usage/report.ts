@@ -568,7 +568,7 @@ export function limitReport(samples, { from, to, now = Date.now(), tz, names = n
       reason: a.source !== 'cliproxy'
         ? (a.backend === 'cursor'
           ? 'Grok Build is read live only; no history is recorded for it.'
-          : 'Not a CLIProxy login, so only live readings exist (usage__get_current).')
+          : 'Not a CLIProxy login, so only live readings exist (the current usage).')
         : 'No readings from this login in the range.',
     }));
 

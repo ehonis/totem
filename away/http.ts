@@ -3,7 +3,7 @@
  * auth gate like every /api route; agents use the propose-only MCP tools instead.
  */
 
-import { todayKey } from '../goals/periods.ts';
+import { todayKey } from '../dates/day-keys.ts';
 import { AwayError } from './store.ts';
 
 const JSON_TYPE = { 'content-type': 'application/json; charset=utf-8' };

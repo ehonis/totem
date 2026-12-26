@@ -109,7 +109,7 @@ function Room({ snapshot, disabled, reconnecting, version }: { snapshot: HomeSna
             <T size={24} weight={700} accessibilityRole="header" numberOfLines={1}>{name}</T>
             <T size={13} muted>{roomSummary(view)}</T>
           </View>
-          <ConnPill word={connectionWord(!disabled, reconnecting)} version={version} />
+          <ConnPill word={connectionWord(!disabled, reconnecting)} />
           <IconBtn icon={WrenchScrewdriverIcon} size={18} box={44} label="Admin: pairing, integrations, areas, voice, backups" onPress={() => router.push('/home/admin')} style={{ marginTop: -10, marginRight: -10 }} />
         </View>
         {rooms.length > 1 && (
@@ -121,7 +121,7 @@ function Room({ snapshot, disabled, reconnecting, version }: { snapshot: HomeSna
         )}
       </HmCard>
       <NextAlarm alarm={snapshot.nextAlarm} />
-      <NowPlaying media={view.media} disabled={disabled} />
+      <NowPlaying speakers={view.speakers} offline={view.offline} disabled={disabled} />
       {empty ? (
         <HmCard style={st.empty}>
           <Hi icon={HomeIcon} size={28} color={colors.muted} />

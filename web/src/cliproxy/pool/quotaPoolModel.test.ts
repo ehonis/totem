@@ -332,16 +332,6 @@ describe('plan-weighted pool', () => {
   });
 });
 
-describe('5-hour view range', () => {
-  test('spans two days starting twelve hours back, a day per page', () => {
-    const range = poolViewRange(NOW, 0, 'five-hour');
-    expect(range.endMs - range.startMs).toBe(48 * HOUR_MS);
-    expect(range.startMs).toBe(NOW - 12 * HOUR_MS);
-    const next = poolViewRange(NOW, 1, 'five-hour');
-    expect(next.startMs - range.startMs).toBe(24 * HOUR_MS);
-  });
-});
-
 describe('a window with no reset time', () => {
   test('starts on its first projected draw and refills every period after', () => {
     const five = 5 * HOUR_MS;

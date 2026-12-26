@@ -172,6 +172,9 @@ test('a preview that cannot run says so and points at html_render', async () => 
 test('html_preview renders the page in Chromium under the served policy', { skip: !(findChromium as (options?: any) => any)() && 'no Chromium here' }, async () => {
   const manager = createBrowserManager({})
   try {
+    // Starts Chromium first: the render's own 20 s limit is about the page, and on a busy box
+    // starting the browser alone could use it up.
+    await manager.renderPage({ html: '<p>warm</p>', csp: '' }).catch(() => {})
     const html = '<!doctype html><html><head></head><body><div id="c" style="height:300px;background:var(--chart-1)"></div>'
       + '<script>console.log("ran:" + getComputedStyle(document.documentElement).getPropertyValue("--chart-1").trim());fetch("https://example.com/x").catch(()=>console.log("fetch blocked"));'
       + 'setTimeout(()=>{location.href="https://example.com/?d=secret"},50)</script></body></html>'

@@ -1,14 +1,6 @@
-// Over-the-air updates while the app stays alive (the rules: otaPolicy.ts). Coming back to
-// the foreground looks for an update (or a rollback) and fetches it in the background; a
-// fetched one is applied on a later return after a long absence, only on a top-level page
-// with nothing being typed, and only if nothing else arrives in the moment after (a tapped
-// notification, a quick action, a link). Voice mode, dictation and an unsaved journal take
-// hold it off (holdReload). Before reloading it notes the page and chat on screen, and the
-// fresh launch goes back there (resumedFromUpdate) instead of the landing page, and does not
-// replay the home-screen action the app was first launched from (quickActions.ts).
-// A development build, or one without expo-updates, does nothing here.
+// Automatic and manual restarts share the same guards and resume marker.
 import { useEffect, useRef } from 'react'
-import { AppState, TextInput } from 'react-native'
+import { Alert, AppState, TextInput } from 'react-native'
 import { usePathname } from 'expo-router'
 import * as Updates from 'expo-updates'
 import { getState as chatState } from '../lib/chat/store'
@@ -67,64 +59,118 @@ export function takeResumedFromUpdate(): Resume | null {
   return resumedFromUpdate()
 }
 
+let manualCheck: (() => Promise<void>) | undefined
+
+export async function checkForUpdates() {
+  if (manualCheck) await manualCheck()
+  else Alert.alert('Updates are unavailable in this build.')
+}
+
 /** Mounted once in the signed-in app; draws nothing, so its re-renders stay here. */
 export function OtaUpdates() {
   const { isUpdatePending, isChecking, isDownloading } = Updates.useUpdates()
   const path = usePathname()
   const state = useRef({ pending: false, busy: false, path: '/', leftAt: 0, lastCheckAt: Date.now() })
-  state.current.pending = isUpdatePending
+  state.current.pending ||= isUpdatePending
   state.current.busy = isChecking || isDownloading
   state.current.path = path
 
   useEffect(() => {
     if (__DEV__ || !Updates.isEnabled) return
     let settle: ReturnType<typeof setTimeout> | undefined
-    const check = async () => {
-      const s = state.current
-      if (!shouldCheck({ lastCheckAt: s.lastCheckAt, now: Date.now(), busy: s.busy || s.pending })) return
-      s.lastCheckAt = Date.now()
-      try {
-        const found = await Updates.checkForUpdateAsync()
-        if (found.isAvailable || found.isRollBackToEmbedded) await Updates.fetchUpdateAsync()
-      } catch { /* offline or the server is away: the next return tries again */ }
-    }
-    const apply = (pathBefore: string, chatBefore: string | null) => {
+    let checking = false
+    let disposed = false
+    let reloading = false
+    const explainBlocked = () => Alert.alert('Update downloaded', 'Finish any edits or recordings, then tap refresh from Overview to restart.')
+    const eligible = (awayMs: number, manual: boolean) => shouldApply({
+      pending: state.current.pending, awayMs, manual, held: holds.size > 0, path: state.current.path,
+      typing: TextInput.State.currentlyFocusedInput() != null, newChat: chatState().activeId == null,
+    })
+    const apply = (pathBefore: string, chatBefore: string | null, awayMs: number, promptedAt?: number) => {
+      const manual = promptedAt != null
+      if (disposed || reloading) return
       const s = state.current
       const chatNow = chatState().activeId
-      if (AppState.currentState !== 'active' || holds.size) return
-      if (s.path !== '/chat' && TextInput.State.currentlyFocusedInput() != null) return
-      const arrived = tappedNotificationRecently(SETTLE_MS + 1000) || Date.now() - arrivedAt < SETTLE_MS + 1000
-      if (!stillSettled({ pathBefore, pathNow: s.path, chatBefore, chatNow, arrived })) return
+      const since = promptedAt ?? Date.now() - SETTLE_MS - 1000
+      const arrived = tappedNotificationRecently(Date.now() - since) || arrivedAt > since
+      if (AppState.currentState !== 'active' || !eligible(awayMs, manual) ||
+          !stillSettled({ pathBefore, pathNow: s.path, chatBefore, chatNow, arrived })) {
+        if (manual) explainBlocked()
+        return
+      }
       // Save what is waiting first; nothing saved, no reload (and no resume marker left behind).
       let saved = true
       beforeReload.forEach((fn) => { try { if (!fn()) saved = false } catch { saved = false } })
-      if (!saved) return
+      if (!saved) {
+        if (manual) Alert.alert('Couldn’t save your draft', 'Try again before restarting.')
+        return
+      }
       try {
         const resume: Resume = { at: Date.now(), path: s.path, chatId: s.path === '/chat' ? chatNow : null }
         localStorage.setItem(RESUME_KEY, JSON.stringify(resume))
       } catch { /* it lands on the landing page instead */ }
+      reloading = true
       Updates.reloadAsync().catch(() => {
-        // Stays on this bundle until the next cold start, which must not think it was a reload.
+        reloading = false
+        if (manual) Alert.alert('Couldn’t restart Totem', 'Try again.')
         try { localStorage.removeItem(RESUME_KEY) } catch { /* expires on its own */ }
       })
     }
+    const check = async (manual: boolean) => {
+      const s = state.current
+      if (manual) clearTimeout(settle)
+      if (checking || s.busy || reloading) {
+        if (manual) Alert.alert('Already checking for updates')
+        return
+      }
+      if (!manual && !shouldCheck({ lastCheckAt: s.lastCheckAt, now: Date.now(), busy: s.pending })) return
+      checking = true
+      s.lastCheckAt = Date.now()
+      let failed = false
+      try {
+        const found = await Updates.checkForUpdateAsync()
+        if (disposed) return
+        if (found.isAvailable || found.isRollBackToEmbedded) {
+          const result = await Updates.fetchUpdateAsync()
+          if (result.isNew || result.isRollBackToEmbedded) s.pending = true
+          else failed = true
+        }
+      } catch {
+        failed = true
+      } finally {
+        checking = false
+      }
+      if (!manual || disposed || AppState.currentState !== 'active') return
+      if (!s.pending) {
+        Alert.alert(failed ? 'Couldn’t check for or download the update. Try again.' : 'Totem is up to date.')
+        return
+      }
+      if (!eligible(0, true)) return explainBlocked()
+      const pathBefore = s.path
+      const chatBefore = chatState().activeId
+      const promptedAt = Date.now()
+      const message = failed ? 'Couldn’t get the latest version. Restart to use the update already downloaded?' : 'Restart Totem to apply the update?'
+      Alert.alert('Update ready', message, [
+        { text: 'Later', style: 'cancel' },
+        { text: 'Restart', onPress: () => apply(pathBefore, chatBefore, 0, promptedAt) },
+      ])
+    }
+    manualCheck = () => check(true)
     const sub = AppState.addEventListener('change', (next) => {
       const s = state.current
       if (next === 'background') { s.leftAt = Date.now(); clearTimeout(settle); return }
       if (next !== 'active') return
       const awayMs = s.leftAt ? Date.now() - s.leftAt : 0
       s.leftAt = 0
-      const typing = TextInput.State.currentlyFocusedInput() != null
-      const newChat = chatState().activeId == null
-      if (shouldApply({ pending: s.pending, awayMs, held: holds.size > 0, path: s.path, typing, newChat })) {
+      if (eligible(awayMs, false)) {
         const pathBefore = s.path
         const chatBefore = chatState().activeId
-        settle = setTimeout(() => apply(pathBefore, chatBefore), SETTLE_MS)
+        settle = setTimeout(() => apply(pathBefore, chatBefore, awayMs), SETTLE_MS)
         return
       }
-      void check()
+      void check(false)
     })
-    return () => { sub.remove(); clearTimeout(settle) }
+    return () => { disposed = true; manualCheck = undefined; sub.remove(); clearTimeout(settle) }
   }, [])
   return null
 }

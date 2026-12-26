@@ -59,7 +59,8 @@ export function useSmoothText(target: string, live: boolean): string {
 
   // Finished: show everything immediately.
   useEffect(() => { if (!live) { shownRef.current = target; setShown(target) } }, [target, live])
-  return shown
+  // The effect above lands a render later: never draw a finished reply half written.
+  return live ? shown : target
 }
 
 function commonPrefix(a: string, b: string) {

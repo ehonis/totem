@@ -161,6 +161,27 @@ export function createCliproxyManager({ client, snapshot = () => null, refresh =
     return normalizeHistory(body, files, now())
   }
 
+  /**
+   * The proxy's last `hours` of readings for the history store (analytics/history/), as the
+   * bytes it sent: weeks of them are megabytes of JSON, which the store's worker parses.
+   * null when the proxy is not set up or keeps no history.
+   */
+  async function historyRaw(hours) {
+    if (!client.configured()) return null
+    const fingerprint = client.fingerprint()
+    let body
+    try {
+      body = await client.request('GET', '/quota/history', { query: { hours }, raw: true })
+    } catch (err) {
+      if (err.status === 404) return null
+      throw err
+    }
+    const { files } = await list()
+    if (fingerprint !== client.fingerprint()) throw fail(409, 'Proxy settings changed.')
+    // Only what normalizeHistory matches a reading to its login by.
+    return { body, files: files.map((c) => ({ name: nameOf(c), provider: providerOf(c), auth_index: c.auth_index })) }
+  }
+
   const accountId = (cred) => proxyAccountId(providerOf(cred), nameOf(cred))
   const poke = (cred) => refresh(cred ? accountId(cred) : null).catch(() => {})
 
@@ -534,7 +555,7 @@ export function createCliproxyManager({ client, snapshot = () => null, refresh =
   }
 
   return {
-    overview, history, setDisabled, patchFields, refreshLogin, resetCooldown, remove, models,
+    overview, history, historyRaw, setDisabled, patchFields, refreshLogin, resetCooldown, remove, models,
     startLogin, submitCallback, loginStatus, cancelLogin,
     grants, claimGrant, credits, consumeCredit,
   }

@@ -139,13 +139,18 @@ set up.
 
 ## The CLIProxy tab
 
-`/cliproxy`, on the rail once the proxy is set up (and reachable from the usage panel's
-"Manage accounts"). One card per login, grouped by provider, showing every window it reports,
-its cooldowns, its last 200 minutes of requests and whether the proxy has used it recently.
+Choose Analytics → CLIProxy › Live and forecast once the proxy is set up. The old `/cliproxy` address and
+“Manage accounts” in the usage panel both open it, at `/analytics/cliproxy#live`; History beside it
+has the kept readings for any dates ([Analytics](analytics.md)). One card per login, grouped by provider, showing every window it reports,
+its cooldowns and its last 200 minutes of requests. “Used recently” means at least one successful
+request in the current or previous ten-minute interval. Even a small automated health check counts.
 
 The graphs above the login cards reuse CLI Proxy API Management Center's pool chart and
-projection model: weekly, 5-hour and combined; separate or together providers; remaining or
-drain rate; 1/3/6-hour burn windows; future usage, quiet hours, off days and account stacks.
+projection model. They open on Weekly. Combined also accounts for five-hour limits where available.
+You can group providers, switch between remaining quota and drain rate, and adjust the forecast.
+Totem also copies these readings into its own history every hour, which outlives the proxy's
+21 days ([Analytics](analytics.md)).
+
 `GET /api/cliproxy/history` reads the proxy's last 21 days, maps current credential IDs and
 returns only numeric quota windows. It needs `GET /v8/management/quota/history` in the scoped
 key; active sample recording also needs `POST /v8/management/quota/history`. Older proxies
@@ -209,10 +214,16 @@ differs from the defaults and offers Reset to defaults. Refresh login tokens is 
 header's ⋯ menu.
 
 Projection routing is a forecast control (soonest reset by default, fill first or round
-robin); it does not change the proxy's routing configuration. Match it to your proxy.
+robin); the chart does not read live account priorities or session bindings. Changing a forecast leaves proxy routing alone.
 Forecasts and weekly-to-5-hour ratios are estimates; quiet hours and off days use the
 viewer's local time. The MIT notice for the chart port is in
 `web/src/cliproxy/pool/LICENSE` and shipped in `/third-party-notices.txt`.
+
+The dashboard asks for confirmation before refreshing login tokens, deleting a login,
+resetting cooldowns or spending a grant or credit. Progress and results appear in
+notifications even when the graphs are offscreen. **Reset cooldown** lets the proxy try
+the login again immediately. The provider’s quota still applies, so another refusal
+can put the login straight back on cooldown.
 
 | Action | Route (`POST`, body names the login) | Gate |
 |---|---|---|
@@ -248,7 +259,7 @@ only one spend per login runs at a time.
 
 ## On the iPhone
 
-The app has the page too, at `/cliproxy` (Overview's app row, or "Forecast and logins" under the
+The app has the page too, at `/cliproxy` (Analytics → More, Overview's app row, or "Forecast and logins" under the
 top bar's usage pill), once a proxy is set up. It shows the same graphs, settings and figures as
 the web, computed by the web's own files, then each login's windows and cooldowns. It only reads:
 switching logins, signing in, cooldown resets and reset grants are approval routes, done from the

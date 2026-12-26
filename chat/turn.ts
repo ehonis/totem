@@ -180,7 +180,7 @@ export function projectBlock(project, { memory = null, files = [], parent = null
     out.push(`PROJECT: This chat is in "${project.name}", a folder inside the owner's project "${parent.project.name}". The folder is a side topic: the other chats in it share its instructions, memory and files; the parent project's are shown for context and are read-only here.`)
     const pi = String(parent.project.instructions || '').trim()
     if (pi) out.push(`Instructions from the parent project "${parent.project.name}" (follow them in this chat):\n${pi}`)
-    if (parent.memory?.entries) {
+    if (parent.memory?.entries || parent.memory?.unreadable) {
       out.push(`${memoryRef('Parent project memory', parent.memory, 'decisions, facts or preferences from the parent project')}\nRead-only: never edit that file, and do not copy this folder's notes into it.`)
     }
     const pf = fileLines(parent.files || [])
@@ -273,6 +273,13 @@ export function applyEvent(msg, event, now = Date.now()) {
       else msg.parts.push({ type: 'questions', ...q })
       break
     }
+    case 'secret': {
+      const part = { type: 'secret', ...event.secret }
+      const at = msg.parts.findIndex(p => p.type === 'secret' && p.id === part.id)
+      if (at < 0) msg.parts.push(part)
+      else msg.parts[at] = part
+      break
+    }
     case 'approval': {
       // A tool call waiting on the owner (chat/approvals.ts): added where it was
       // asked, then updated in place with his decision.
@@ -350,6 +357,7 @@ export function finalizeMessage(msg, { status, error, finalText, startedAt, now 
   for (const p of msg.parts) {
     if (p.type === 'tool' && p.status === 'running') { p.status = status === 'error' ? 'error' : 'done'; p.endedAt = now }
     // The process that asked is gone, so nothing can answer it now.
+    if (p.type === 'secret' && p.status === 'pending') p.status = 'expired'
     if (p.type === 'approval' && p.status === 'pending') { p.status = 'expired'; p.decidedAt = now }
     // A compaction the run never closed: cut short by Stop, or the CLI died mid-way.
     if (p.type === 'compaction' && p.status === 'running') { p.status = status === 'stopped' ? 'stopped' : 'failed'; p.endedAt = now }

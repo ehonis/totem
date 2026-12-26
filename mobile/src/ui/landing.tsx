@@ -2,7 +2,7 @@
 // screen calls to scroll to the item once it can show it, and the flash drawn
 // over that item. The web's twin is web/src/landing.ts.
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Dimensions, StyleSheet, type ScrollView, type View } from 'react-native'
+import { StyleSheet } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 import { FLASH_MS, pendingLanding, pollLanding, subscribeLanding, type Landing } from '../lib/landing'
 import { useSettings } from '../lib/settings'
@@ -48,19 +48,6 @@ export function useLandOn(kind: string, { ready = true, delayMs, prepare, locate
     return () => clearTimeout(timer)
   }, [flashing])
   return flashing
-}
-
-/**
- * Scroll a ScrollView so `node` (inside `content`, the scroll's first child)
- * sits a little below the top: a smooth scroll when `animated` and it is within
- * about two screens of the top, a jump otherwise. False when it cannot be measured yet.
- */
-export function scrollToNode(scroll: ScrollView | null, content: View | null, node: View | null | undefined, animated: boolean): boolean {
-  if (!scroll || !content || !node) return false
-  let ok = true
-  const screen = Dimensions.get('window').height
-  node.measureLayout(content as any, (_x, y) => { scroll.scrollTo({ y: Math.max(0, y - 120), animated: animated && y < 2 * screen }) }, () => { ok = false })
-  return ok
 }
 
 /**

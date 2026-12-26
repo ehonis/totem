@@ -17,25 +17,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { createServer } from 'node:net'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
+import { bridgePort } from '../scripts/test-bridge.ts'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'terminal-e2e-secret'
 const enabled = process.env.TERMINAL_E2E === '1'
 
-const freePort = () =>
-  new Promise((resolve) => {
-    const server = createServer()
-    server.listen(0, () => {
-      const { port } = server.address() as import('node:net').AddressInfo
-      server.close(() => resolve(port))
-    })
-  })
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const bearer = () => `totem.bearer.${Buffer.from(SECRET).toString('base64url')}`
@@ -43,7 +35,7 @@ const bearer = () => `totem.bearer.${Buffer.from(SECRET).toString('base64url')}`
 /** Boot a bridge with the terminal on, in its own temp dir, and wait for readiness. */
 async function startBridge() {
   const dir = mkdtempSync(join(tmpdir(), 'totem-term-e2e-'))
-  const port = await freePort()
+  const port = await bridgePort()
   const activityLog = join(dir, 'activity.jsonl')
   const envPath = join(dir, 'env')
   writeFileSync(envPath, [
@@ -52,7 +44,6 @@ async function startBridge() {
     'TERMINAL_ENABLED=true',
     'TERMINAL_MAX_SESSIONS=3',
     'MORNING_BRIEFING_ENABLED=false',
-    'JOURNAL_INGEST_ENABLED=false',
     'PLAUD_MEETINGS_INGEST_ENABLED=false',
     'WEATHER_ENABLED=false',
     'NEWS_ENABLED=false',

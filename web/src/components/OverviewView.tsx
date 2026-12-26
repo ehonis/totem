@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isScopedMeter } from '../usagePools'
 import {
-  getTodos, getCalendar, getHabits, getJobs, getAssistantUsage, getProductivity, getInboxCount, getGoals, getAway,
+  getTodos, getCalendar, getHabits, getJobs, getAssistantUsage, getProductivity, getInboxCount, getAway,
   closeTodo, logHabit, AuthError,
 } from '../api'
 import { awayStatus, dayKey, upcomingAway, type AwaySpan } from '../away'
@@ -9,24 +9,25 @@ import AwayEditor from './AwayEditor'
 import { useAiUsageLive } from '../useAiUsageLive'
 import { OPEN_HABIT_CHECKIN } from './HabitCheckin'
 import { CHECKIN_FROM_HOUR, checkinItems } from '../habitCheckin'
-import { DayModal, GroupCheck, HabitCheckButton, HabitMetricInput, HabitMetricSection, QuotaDots, isSyncedSleep, type DaySave } from './HabitsView'
+import { DayModal, GroupCheck, HabitCheckButton, HabitMetricInput, HabitMetricSection, QuotaDots, isSyncedSleep } from './HabitsView'
 import { foldGroups, groupProgress, groupToggle, groupWords, habitTree, handLogged, rowDone as habitRowDone } from '../habits/groups'
 import { networkText, send, setActive } from '../chat/store'
 import { TI, ProviderLogo } from '../chat/ui'
 import type { NavTarget } from '../router'
 import { pushError, pushToast } from '../toast'
 import {
-  IconArrowUp, IconChevronRight, IconRefresh, IconCalendarEvent, IconChecklist, IconFlame, IconTarget,
-  IconListCheck, IconBulb, IconMicrophone2, IconBrain, IconHistory, IconWand,
+  IconArrowUp, IconChevronRight, IconRefresh, IconCalendarEvent, IconChecklist, IconFlame,
+  IconListCheck, IconHistory, IconWand,
   IconAlertTriangle, IconMapPin, IconPlus, IconMinus, IconMessageCircle, IconCheck, IconBolt,
   IconPlane, IconBeach, IconLuggage,
 } from './overview/icons'
+import { limitsLine } from './overview/limits'
 import { clock, dueDiff, dueLabel, periodTotal, startOfDay, until } from './overview/time'
 import './overview/overview.css'
 import { useOwnerName } from '../useOwnerName'
 import { NAV_ICONS } from '../navIcons'
 import ChatAbout from '../chat/about/ChatAbout'
-import { goalsContext, habitMetricContext, habitsContext, scheduleContext, systemContext, tasksContext, type ChatContext } from '../chat/about/context'
+import { habitMetricContext, habitsContext, scheduleContext, systemContext, tasksContext, type ChatContext } from '../chat/about/context'
 
 // Usage is its own Settings pane; a failing job opens the Totems page, where
 // every job lives.
@@ -35,22 +36,15 @@ const JOBS_SECTION: NavTarget = { tab: 'totems' }
 
 type Tabler = React.ComponentType<any>
 
-// Everything Totem has, one tap away. A page that is also on the rail wears the
-// rail's glyph (navIcons.tsx). Code, Brain, Logs and Studio are no longer
-// in the side nav, so this row is the way in to them.
+// What the rail has no button for: the Productivity tools and two Settings panes.
+// Six, so the row breaks 3 + 3 or 2 + 2 + 2 and never leaves one alone (overview.css).
 const APPS: { id: string; label: string; icon: Tabler; to: NavTarget }[] = [
   { id: 'todos', label: 'Tasks', icon: IconChecklist, to: { tab: 'productivity', app: 'todos' } },
   { id: 'calendar', label: 'Calendar', icon: IconCalendarEvent, to: { tab: 'productivity', app: 'calendar' } },
   { id: 'habits', label: 'Habits', icon: IconFlame, to: { tab: 'productivity', app: 'habits' } },
-  { id: 'goals', label: 'Goals', icon: IconTarget, to: { tab: 'productivity', app: 'goals' } },
   { id: 'lists', label: 'Lists', icon: IconListCheck, to: { tab: 'productivity', app: 'lists' } },
-  { id: 'recs', label: 'Recs', icon: IconBulb, to: { tab: 'productivity', app: 'recs' } },
-  { id: 'journal', label: 'Journal', icon: IconMicrophone2, to: { tab: 'productivity', app: 'journal' } },
-  { id: 'dev', label: 'Dev', icon: NAV_ICONS.dev, to: 'dev' },
-  { id: 'brain', label: 'Brain', icon: IconBrain, to: 'brain' },
   { id: 'logs', label: 'Activity', icon: IconHistory, to: { tab: 'settings', sub: 'logs' } },
   { id: 'studio', label: 'Skills', icon: IconWand, to: { tab: 'settings', sub: 'skills' } },
-  { id: 'settings', label: 'Settings', icon: NAV_ICONS.settings, to: 'settings' },
 ]
 
 // Stored priority is 1..4 with 4 meaning P1.
@@ -209,12 +203,21 @@ function AwayBand({ spans, today, onEdit }: { spans: AwaySpan[]; today: string; 
   return (
     <div className="ovx-away">
       {shown.map((s) => {
-        const now = s.start <= today
+        const now = s.start <= today, when = awayStatus(s, today)
         return (
-          <button type="button" key={s.id} className={`ovx-away-band${now ? ' now' : ''}`} onClick={onEdit} title="Edit time away">
+          <button
+            type="button"
+            key={s.id}
+            className={`ovx-away-band${now ? ' now' : ''}`}
+            onClick={onEdit}
+            title="Edit time away"
+            aria-label={`${now ? 'Away' : 'Next away'}: ${s.label}, ${when}. Edit time away`}
+          >
             <TI icon={AWAY_ICON[s.kind] || IconLuggage} size={16} />
-            <span className="ovx-away-label">{now ? 'Away' : 'Next away'} · {s.label}</span>
-            <span className="ovx-away-when">{awayStatus(s, today)}</span>
+            <span className="ovx-away-text">
+              <span className="ovx-away-label">{s.label}</span>
+              <span className="ovx-away-when">{when}</span>
+            </span>
           </button>
         )
       })}
@@ -259,13 +262,12 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
         return [key, null, networkText(e)]
       }
     }
+    const habitsAtStart = dataRef.current.habits
     const results = await Promise.all([
       run('todos', getTodos),
       run('habits', () => getHabits(40)),
       run('cal', () => getCalendar(3)),
       run('inbox', getInboxCount),
-      run('week', () => getGoals('this_week')),
-      run('month', () => getGoals('this_month')),
       run('jobs', () => getJobs()),
       run('assistant', getAssistantUsage),
       run('prod', getProductivity),
@@ -277,6 +279,8 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
     setData((prev: any) => {
       const d: any = {}
       for (const [k, v, err] of results) d[k] = err && prev[k] != null ? prev[k] : v
+      // A save can land after the habits GET while another section is loading.
+      if (prev.habits !== habitsAtStart) d.habits = prev.habits
       return d
     })
     setErrs((prevErrs) => {
@@ -375,17 +379,6 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
   }, [habitDay, data.habits, habitBusy, habitWrite])
   const logDelta = useCallback((h: any, delta: number) => habitDay && habitWrite(h.id, { date: habitDay, delta }), [habitDay, habitWrite])
   const logValue = useCallback((h: any, value: number | null) => habitDay && habitWrite(h.id, { date: habitDay, value, complete: value !== null }), [habitDay, habitWrite])
-  const saveHabitDay = useCallback(async ({ count, note, value, parts }: DaySave) => {
-    if (!habitNote) return
-    try {
-      const payload = await logHabit({ id: habitNote.habit.id, date: habitNote.date, count, note, value, parts })
-      setData((d: any) => ({ ...d, habits: payload }))
-      setHabitNote(null)
-    } catch (e) {
-      if (e instanceof AuthError) { onAuthError(); return }
-      throw e // the modal shows it inline
-    }
-  }, [habitNote, onAuthError])
 
   // ---- away ------------------------------------------------------------
   // The bridge's today is the owner's time zone; the device's is the fallback.
@@ -439,30 +432,15 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
   const checkinLeft = data.habits && new Date().getHours() >= CHECKIN_FROM_HOUR ? checkinItems(data.habits).items.length : 0
   const pinned = habits.filter((h) => h.metric?.pinned)
 
-  // ---- goals -----------------------------------------------------------
-  const live = (g: any) => !g.abandoned
-  const weekGoals: any[] = (data.week?.goals || []).filter(live)
-  const monthGoals: any[] = (data.month?.goals || []).filter(live)
-  const goalGroups = [
-    { key: 'week', label: 'This week', goals: weekGoals },
-    { key: 'month', label: data.month?.period?.label || 'This month', goals: monthGoals },
-  ].filter((g) => g.goals.length)
-
   // ---- system ----------------------------------------------------------
   const jobs: any[] = data.jobs?.jobs || []
   const jobsOn = jobs.filter((j) => j.enabled)
   const failing = jobsOn.filter((j) => j.lastRun?.status === 'error')
   const nextJob = jobsOn.filter((j) => j.nextRunAt).sort((a, b) => a.nextRunAt - b.nextRunAt)[0]
-  // Switched-off logins serve nothing, and a pooled seat running low is not news
-  // while another in its pool can serve (the pills and nudges agree).
+  // Switched-off logins serve nothing.
   const accounts: any[] = ai?.ok ? (ai.accounts || []).filter((a: any) => !a.hidden && !a.disabled) : []
-  const pools: any[] = ai?.pools || []
   const tightest = (acct: any) => [...(acct.meters || [])].filter((m: any) => m.remainingPct != null && !isScopedMeter(m))
     .sort((a: any, b: any) => a.remainingPct - b.remainingPct)[0]
-  // Another seat, not this one: the last seat serving is the one worth naming.
-  const servesItself = (a: any) => a.state === 'ok' || a.state === 'low'
-  const pooledAndServing = (a: any) => a.source === 'cliproxy' && pools.some((p) => p.backend === a.backend && p.total > 1 && p.usable - (servesItself(a) ? 1 : 0) > 0)
-  const lowAccounts = accounts.filter((a) => { const m = tightest(a); return m && m.remainingPct <= 15 && !pooledAndServing(a) })
   const inboxOpen: number = data.inbox?.open || 0
 
   const daily = useMemo(() => {
@@ -484,7 +462,7 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
   if (data.todos) summary.push(focus.length ? `${focus.length} ${focus.length === 1 ? 'task' : 'tasks'} due` : 'nothing due')
   if (data.habits && habits.length) summary.push(habitsLeft.length ? `${habitsLeft.length} ${habitsLeft.length === 1 ? 'habit' : 'habits'} to go` : 'habits done')
 
-  const attention: { key: string; icon: Tabler; text: React.ReactNode; tone: 'warn' | 'info'; to: NavTarget }[] = []
+  const attention: { key: string; icon: Tabler; text: React.ReactNode; tone: 'warn' | 'info'; to: NavTarget; /** Shown whole, over two lines if need be. */ wrap?: boolean }[] = []
   if (inboxOpen) attention.push({
     key: 'inbox', icon: NAV_ICONS.inbox, tone: 'info', to: 'inbox',
     text: <><b>{inboxOpen} {inboxOpen === 1 ? 'proposal' : 'proposals'}</b> waiting in your inbox</>,
@@ -493,13 +471,11 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
     key: `job-${j.id}`, icon: IconAlertTriangle, tone: 'warn', to: JOBS_SECTION,
     text: <><b>{j.name}</b> failed {j.lastRun?.ts ? relAgo(j.lastRun.ts) : ''}{j.lastRun?.error ? <span className="ovx-attn-sub"> · {j.lastRun.error}</span> : null}</>,
   })
-  for (const a of lowAccounts) {
-    const m = tightest(a)
-    attention.push({
-      key: `ai-${a.id}`, icon: IconBolt, tone: 'warn', to: USAGE_SECTION,
-      text: <><b>{a.displayName || a.label}</b> is down to {Math.round(m.remainingPct)}% of its {m.label.toLowerCase()}{m.resetsAt ? `, resets ${until(m.resetsAt)}` : ''}</>,
-    })
-  }
+  const limits = limitsLine(ai, now.getTime())
+  if (limits) attention.push({
+    key: 'limits', icon: IconBolt, tone: 'warn', to: USAGE_SECTION, wrap: true,
+    text: <><b>{limits.head}</b>{limits.detail && <span className="ovx-attn-sub"> · {limits.detail}</span>}</>,
+  })
 
   return (
     <div className="ovx">
@@ -532,7 +508,7 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
             {attention.map((a) => (
               <button type="button" key={a.key} className={`ovx-attn-row ${a.tone}`} onClick={() => onNavigate(a.to)}>
                 <span className="ovx-attn-ico"><TI icon={a.icon} size={16} /></span>
-                <span className="ovx-attn-text">{a.text}</span>
+                <span className={`ovx-attn-text${a.wrap ? ' wrap' : ''}`}>{a.text}</span>
                 <TI icon={IconChevronRight} size={16} className="ovx-attn-go" />
               </button>
             ))}
@@ -542,7 +518,7 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
         <nav className="ovx-apps" aria-label="Apps">
           {APPS.map((app) => (
             <button type="button" key={app.id} className="ovx-app" onClick={() => onNavigate(app.to)}>
-              <span className="ovx-app-ico"><TI icon={app.icon} size={21} /></span>
+              <span className="ovx-app-ico"><TI icon={app.icon} size={19} /></span>
               <span className="ovx-app-label">{app.label}</span>
             </button>
           ))}
@@ -652,41 +628,6 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
                         {focus.length - taskShown.length} more due
                       </button>
                     )}
-                  </div>
-                )}
-            </Section>
-            <Section title="Goals" meta={data.week?.period?.label} onOpen={() => onNavigate({ tab: 'productivity', app: 'goals' })} about={() => goalGroups.length ? goalsContext(goalGroups) : null}>
-              {errs.week ? <Failed msg={errs.week} />
-                : !data.week ? <Loading />
-                : !goalGroups.length ? (
-                  <div className="ovx-empty-action">
-                    <Quiet>No goals set for this week or month.</Quiet>
-                    <button type="button" className="ovx-pill-btn" onClick={() => onNavigate({ tab: 'productivity', app: 'goals' })}>
-                      <TI icon={IconPlus} size={15} />Plan the week
-                    </button>
-                  </div>
-                )
-                : (
-                  <div className="ovx-goals">
-                    {goalGroups.map((group) => (
-                      <div key={group.key} className="ovx-goal-group">
-                        {goalGroups.length > 1 && <div className="ovx-subhead">{group.label}</div>}
-                        {group.goals.slice(0, 4).map((g) => {
-                          const pct = g.progress?.percent ?? (g.complete ? 100 : 0)
-                          const steps = g.progress?.subGoalsTotal
-                          return (
-                            <button type="button" key={g.id} className={`ovx-goal${g.complete ? ' done' : ''}`} onClick={() => onNavigate({ tab: 'productivity', app: 'goals' })}>
-                              <span className="ovx-goal-top">
-                                <span className="ovx-goal-title">{g.title}</span>
-                                <span className="ovx-goal-pct">{g.complete ? 'Done' : `${Math.round(pct)}%`}</span>
-                              </span>
-                              <Bar value={g.complete ? 100 : pct} tone={g.complete ? 'var(--green)' : undefined} />
-                              {steps ? <span className="ovx-goal-sub">{g.progress.subGoalsDone} of {steps} steps</span> : null}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ))}
                   </div>
                 )}
             </Section>
@@ -842,8 +783,9 @@ export default function OverviewView({ onNavigate, onAuthError }: OverviewViewPr
           habit={habitNote.habit}
           date={habitNote.date}
           entry={entries[habitNote.date]?.[habitNote.habit.id]}
-          onClose={() => setHabitNote(null)}
-          onSave={saveHabitDay}
+          onClose={() => setHabitNote(current => current === habitNote ? null : current)}
+          onData={payload => setData((d: any) => ({ ...d, habits: payload }))}
+          onAuthError={onAuthError}
         />
       )}
     </div>

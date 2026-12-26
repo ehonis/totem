@@ -260,7 +260,7 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
         </span>
       </div>
 
-      {error && <div className="muted inline-warn"><WarnIcon /> {error}</div>}
+      {error && <div className="muted inline-warn dev-warn"><WarnIcon /> {error}</div>}
       {error && !view ? null : !view ? (
         <div className="spinner">Searching GitHub…</div>
       ) : (

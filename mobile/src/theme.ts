@@ -88,6 +88,7 @@ export const fonts = {
   500: 'Inter_500Medium',
   600: 'Inter_600SemiBold',
   700: 'Inter_700Bold',
+  italic: 'Inter_400Regular_Italic',
   brand: 'Unbounded_600SemiBold',
   mono: 'Menlo',
 } as const

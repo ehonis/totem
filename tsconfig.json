@@ -6,6 +6,7 @@
   // (habits/share-page/) is browser code with its own two tsconfigs, which
   // `typecheck` runs after this one.
   "compilerOptions": {
+    "incremental": true,
     "noEmit": true,
     "target": "es2024",
     "lib": ["es2024"],

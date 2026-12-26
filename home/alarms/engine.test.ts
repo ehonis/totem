@@ -13,12 +13,13 @@ import { createHomeMcpTools } from '../mcp.ts'
 import { defaultHome, startFakeHa, waitFor } from '../testing/fake-ha.ts'
 import { createAlarmStore } from './store.ts'
 import { createAlarmEngine } from './engine.ts'
+import { MAX_ALARMS } from './spec.ts'
 import { RING_SCRIPT_ID } from './compile.ts'
 
 const at = (iso) => Date.parse(iso)
 const EVERY_DAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
-async function setup(t, { clock: start = '2026-12-01T05:00:00Z', dir = null, fake = null, tz = 'UTC', ringer: ringerOpts = {} }: { clock?: string; dir?: string | null; fake?: any; tz?: string; ringer?: Record<string, any> } = {}) {
+async function setup(t, { clock: start = '2026-12-01T05:00:00Z', dir = null, fake = null, tz = 'UTC', ringer: ringerOpts = {}, engine: engineOpts = {} }: { clock?: string; dir?: string | null; fake?: any; tz?: string; ringer?: Record<string, any>; engine?: Record<string, any> } = {}) {
   const ownFake = !fake
   fake ??= await startFakeHa()
   const folder = dir || mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'totem-alarms-'))
@@ -52,6 +53,9 @@ async function setup(t, { clock: start = '2026-12-01T05:00:00Z', dir = null, fak
     notify: async (n) => { env.pushes.push(n) },
     audit: (entry) => env.audits.push(entry),
     now: () => env.clock,
+    dismissConfirmMs: 2_000,
+    dismissResendMs: 40,
+    ...engineOpts,
   })
   Object.assign(env, { client, service, store, engine })
   t.after(async () => {
@@ -87,6 +91,76 @@ async function haUp(env) {
 /** HA's ring script ran at `iso` (its last_triggered). */
 const scriptRan = (env, iso) => env.fake.setState('script.totem_alarm_ring', undefined, { last_triggered: iso })
 const missed = (env) => env.pushes.filter((p) => p.category === 'home.alarm-missed')
+
+test('a voice batch validates before writing, deduplicates concurrent retries and keeps its speaker across syncs', async (t) => {
+  const fake = await startFakeHa()
+  t.after(() => fake.close())
+  fake.addEntity({ entity_id: 'assist_satellite.second', state: 'idle', device_id: 'second' })
+  fake.addEntity({ entity_id: 'media_player.second', state: 'idle', device_id: 'second' })
+  const env = await setup(t, { fake })
+  const turn = { satellite: 'assist_satellite.second', signal: new AbortController().signal, began: () => {} }
+  const ctx = { actor: 'agent', channel: 'voice' }
+  const once = { time: '06:00', date: '2026-12-01' }
+  const repeating = { time: '06:15', days: ['mon', 'fri'] }
+  await assert.rejects(env.engine.setVoice([once, { time: '25:00' }], turn, ctx), /What time/)
+  assert.deepEqual(env.audits.map((e) => e.status), ['denied'])
+  await assert.rejects(env.engine.setVoice([once], { ...turn, signal: AbortSignal.abort() }, ctx), /abort/i)
+  assert.equal(env.store.list().length, 0)
+  await Promise.all([1, 2].map(() => env.engine.setVoice([once, repeating, once], turn, ctx)))
+  assert.equal(env.store.list().length, 2)
+  assert.equal(env.audits.filter((e) => e.action === 'home.alarm.set' && !e.status).length, 2)
+  const [alarm] = env.store.list()
+  await env.engine.set({ id: alarm.id, label: 'Wake up' })
+  assert.equal(env.fake.automationConfigs.get(`totem_alarm_${alarm.id}`).actions[0].data.variables.speaker, 'media_player.second')
+  fake.setState('media_player.second', 'unavailable')
+  fake.setState('assist_satellite.second', 'unavailable')
+  await waitFor(async () => (await env.service.getState('assist_satellite.second'))?.state === 'unavailable')
+  await assert.rejects(env.engine.setVoice([{ minutes: 1 }], turn, ctx), /unavailable/)
+  assert.equal(env.store.list().length, 2)
+})
+
+test('a minute wake keeps its seconds past midnight and only unedited spent wakes make room at capacity', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T04:59:41Z' })
+  env.fake.timeZone = 'America/New_York'
+  await env.engine.start()
+  const turn = { satellite: 'assist_satellite.voice_pe', began: () => {} }
+  const create = (requests) => env.engine.setVoice(requests, turn, { channel: 'voice' })
+  const { alarms: [once, edited] } = await create([{ minutes: 1 }, { minutes: 2 }])
+  assert.equal(once.nextAt, '2026-12-01T05:00:41.000Z')
+  assert.equal(once.date, '2026-12-01')
+  assert.equal(env.fake.automationConfigs.get(`totem_alarm_${once.id}`).triggers[0].at, '00:00:41')
+  env.clock += 8000
+  const retry = await create([{ minutes: 1 }])
+  assert.equal(retry.alarms[0].id, once.id)
+  assert.equal(retry.alarms[0].nextAt, once.nextAt)
+  await env.engine.set({ id: edited.id, label: 'Keep' })
+  for (const alarm of [once, edited]) {
+    env.clock = at(alarm.nextAt)
+    env.fake.fireEvent('totem_alarm_ringing', { alarm_id: alarm.id })
+    await waitFor(() => !env.store.get(alarm.id).enabled)
+  }
+  await env.engine.sync()
+  for (let i = 2; i < MAX_ALARMS; i++) env.store.put({ ...env.store.get(edited.id), id: `other_${i}` })
+  await assert.rejects(create([{ minutes: 1 }]), /full/)
+  env.clock += 25 * 3600_000
+  await assert.rejects(create([{ minutes: 1 }, { minutes: 2 }]), /full/)
+  assert.ok(env.store.get(once.id))
+  await create([{ minutes: 1 }])
+  assert.equal(env.store.get(once.id), null)
+  assert.ok(env.store.get(edited.id))
+  assert.equal(env.store.list().length, MAX_ALARMS)
+})
+
+test('a voice alarm that passed while checking HA is refused before arming', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T05:59:59.900Z' })
+  const read = env.client.automationConfig.get
+  env.client.automationConfig.get = (id) => {
+    env.clock += 120
+    return read(id)
+  }
+  await assert.rejects(env.engine.setVoice([{ time: '06:00' }], { began: assert.fail }, {}), /just passed/)
+  assert.equal(env.store.list().length, 0)
+})
 
 test('an alarm is written to HA as totem_alarm_<id> with the ring script, and the mirror is a 0600 file', async (t) => {
   const env = await setup(t)
@@ -960,10 +1034,437 @@ test('agents reach alarms only through list/set/delete with a spec; the generic 
   assert.deepEqual(alarms.map((a) => a.label), ['Gym'])
   await assert.rejects(tools.totem_home_set_alarm({ alarm: { time: '06:45', days: ['mon'], actions: [{ action: 'homeassistant.restart' }] } }), /no field "actions"/)
   // The generic tools keep refusing the alarm's automation, the ring script and the away-days helper.
-  await assert.rejects(tools.totem_home_upsert_automation({ id: `totem_alarm_${made.alarm.id}`, config: { alias: 'x', triggers: [{ trigger: 'time', at: '01:00:00' }], actions: [] } }), /alarm/)
+  await assert.rejects(tools.totem_home_save_automation({ id: `totem_alarm_${made.alarm.id}`, config: { alias: 'x', triggers: [{ trigger: 'time', at: '01:00:00' }], actions: [] } }), /alarm/)
   await assert.rejects(tools.totem_home_call_service({ domain: 'script', service: 'turn_on', target: { entity_id: 'script.totem_alarm_ring' } }), /ring script/)
   await assert.rejects(tools.totem_home_call_service({ domain: 'input_text', service: 'set_value', target: { entity_id: 'input_text.totem_away_days' }, data: { value: '' } }), /Totem's own helper/)
   const removed = await tools.totem_home_delete_alarm({ id: made.alarm.id }, { actor: 'agent', channel: 'mcp' })
   assert.equal(removed.ok, true)
   assert.deepEqual(env.audits.filter((a) => a.action.startsWith('home.alarm')).map((a) => a.action), ['home.alarm.set', 'home.alarm.set', 'home.alarm.delete'])
+})
+
+// ---- ending a ring when its alarm goes away ----------------------------------------
+// HA's ring script keeps its own state: once a run has started, deleting the alarm's
+// automation does not reach it, and it wakes from a snooze to ring again. `ringRun` stands
+// in for one run as compile.ts writes it: it ends only on a dismiss naming its alarm (or
+// naming none while it is the only run), then fires `totem_alarm_dismissed`, and it hears
+// nothing for its first `deaf` dismisses (its sound still starting).
+
+function ringRun(env, id, { deaf = 0, snoozed = false } = {}) {
+  const run = { id, over: false, deaf, unhook: null }
+  const runs = () => Number(env.fake.states.get('script.totem_alarm_ring').attributes.current) || 0
+  env.fake.setState('script.totem_alarm_ring', 'on', { current: runs() + 1, last_triggered: new Date(env.clock).toISOString() })
+  run.unhook = env.fake.onFired((type, data) => {
+    if (run.over || type !== 'totem_alarm_command' || data.action !== 'dismiss') return
+    if (!(data.alarm_id === id || ((data.alarm_id ?? '') === '' && (!snoozed || runs() <= 1 || data.all === true)))) return
+    if (run.deaf > 0) { run.deaf -= 1; return }
+    run.over = true
+    run.unhook()
+    env.fake.setState('script.totem_alarm_ring', runs() > 1 ? 'on' : 'off', { current: runs() - 1 })
+    env.fake.fireEvent('totem_alarm_dismissed', { alarm_id: id, by: 'owner', snoozes: 0 })
+  })
+  env.fake.fireEvent('totem_alarm_ringing', { alarm_id: id, snoozes: 0 })
+  return run
+}
+const requestIndex = (env, method, path) => env.fake.requests.findIndex((r) => r.method === method && r.path === path)
+const liveState = (env, id) => env.engine.list().alarms.find((a) => a.id === id)?.ring?.state
+const dismissesFor = (env, id) => env.fake.firedEvents.filter((e) => e.eventType === 'totem_alarm_command' && e.data.alarm_id === id).length
+
+test('deleting a snoozed alarm dismisses its ring in HA first, so nothing rings when the snooze ends', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:58:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'wake_0700_ab12', time: '07:00', date: '2026-12-01' })
+  env.clock = at('2026-12-01T07:00:01Z')
+  const run = ringRun(env, 'wake_0700_ab12', { snoozed: true })
+  await waitFor(() => liveState(env, 'wake_0700_ab12') === 'ringing', { what: 'the ringing event' })
+  env.clock = at('2026-12-01T07:01:00Z')
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'wake_0700_ab12', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'wake_0700_ab12') === 'snoozed', { what: 'the snooze' })
+  // A one-off that rang is disarmed and its automation leaves HA at once: removing
+  // automations was never what could stop the run.
+  await waitFor(() => !env.fake.automationConfigs.has('totem_alarm_wake_0700_ab12'), { what: 'the disarm' })
+
+  const out = await env.engine.remove('wake_0700_ab12', { actor: 'agent', channel: 'mcp' })
+  assert.equal(out.ringDismissed, true)
+  assert.equal(out.synced, true)
+  assert.equal(env.store.get('wake_0700_ab12'), null)
+  assert.equal(run.over, true)
+  assert.deepEqual(env.fake.firedEvents.at(-1).data, { action: 'dismiss', alarm_id: 'wake_0700_ab12', quiet: true }, 'quiet: no morning routine for a deleted alarm')
+  assert.deepEqual(env.audits.find((a) => a.action === 'home.alarm.delete').detail.endedRing, { dismissed: true, confirmed: true, stoppedBackup: false })
+
+  env.clock = at('2026-12-01T07:10:30Z')
+  await env.engine.tick()
+  assert.equal(env.rings.length, 0, 'the backup has nothing to make up after the snooze')
+})
+
+test('deleting a ringing alarm dismisses it at once, repeating until HA hears it; one HA refuses is kept', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  // Its sound is still starting: the first two dismisses reach no listener.
+  const run = ringRun(env, 'daily', { deaf: 2 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+
+  const rest = env.client.rest
+  env.client.rest = (method, path, opts) => (path.startsWith('/api/events/') ? Promise.reject(new Error('HA said no')) : rest(method, path, opts))
+  await assert.rejects(env.engine.remove('daily'), (e: any) => e.status === 502 && /did not take the dismiss/.test(e.message))
+  assert.ok(env.store.get('daily'), 'not deleted')
+  assert.ok(env.fake.automationConfigs.has('totem_alarm_daily'))
+  env.client.rest = rest
+
+  const out = await env.engine.remove('daily')
+  assert.equal(out.ringDismissed, true)
+  assert.equal(run.over, true)
+  assert.equal(dismissesFor(env, 'daily'), 3, 'sent again until the run heard it')
+  const dismissed = requestIndex(env, 'POST', '/api/events/totem_alarm_command')
+  const deleted = requestIndex(env, 'DELETE', '/api/config/automation/config/totem_alarm_daily')
+  assert.ok(dismissed >= 0 && deleted > dismissed, 'the dismiss reached HA before the automation was deleted')
+})
+
+test('a delete HA never confirms while the ring script runs is refused; one that ended on its own goes ahead', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 200 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  await assert.rejects(env.engine.remove('daily'), (e: any) => e.status === 502 && /not confirmed/.test(e.message))
+  assert.ok(env.store.get('daily'))
+  assert.ok(dismissesFor(env, 'daily') > 1)
+  // A ring script whose state cannot be read is not taken for idle.
+  const rest = env.client.rest
+  env.client.rest = (method, path, opts) => (method === 'GET' && path === '/api/states/script.totem_alarm_ring' ? Promise.reject(new Error('HA busy')) : rest(method, path, opts))
+  await assert.rejects(env.engine.remove('daily'), (e: any) => e.status === 502 && /not confirmed/.test(e.message))
+  assert.ok(env.store.get('daily'))
+  env.client.rest = rest
+  // The run ended some other way (its hour ran out) without Totem hearing it.
+  run.unhook()
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  await waitFor(async () => Number((await env.client.rest('GET', '/api/states/script.totem_alarm_ring')).attributes.current) === 0)
+  const out = await env.engine.remove('daily')
+  assert.equal(out.ok, true)
+  assert.equal(env.store.get('daily'), null)
+})
+
+test('turning off a ringing or snoozed alarm ends its ring; other edits and quiet alarms send nothing', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  await env.engine.set({ id: 'other', time: '08:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { snoozed: true })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'daily', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'daily') === 'snoozed', { what: 'the snooze' })
+  const commands = () => env.fake.firedEvents.filter((e) => e.eventType === 'totem_alarm_command').length
+
+  await env.engine.set({ id: 'daily', label: 'Up' })
+  await env.engine.set({ id: 'other', enabled: false })
+  assert.equal(commands(), 0, 'a new label, or another alarm turned off, leaves the snooze alone')
+  await env.engine.set({ id: 'daily', enabled: false })
+  assert.equal(run.over, true)
+  assert.equal(commands(), 1)
+  assert.equal(env.store.get('daily').enabled, false)
+})
+
+test('a turn-off racing a delete does not bring the deleted alarm back', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  ringRun(env, 'daily', { deaf: 3 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  const off = env.engine.set({ id: 'daily', enabled: false })
+  const gone = env.engine.remove('daily')
+  const [offOut, goneOut] = await Promise.allSettled([off, gone])
+  assert.equal(goneOut.status, 'fulfilled')
+  // Whichever resumes first, the delete wins: a turn-off resuming after it is refused.
+  if (offOut.status === 'rejected') assert.equal((offOut as any).reason.code, 'changed')
+  assert.equal(env.store.get('daily'), null)
+  // And the other order, forced: the delete lands while the turn-off waits.
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-02T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the second ring' })
+  const late = env.engine.set({ id: 'daily', enabled: false })
+  await waitFor(() => dismissesFor(env, 'daily') > 0)
+  env.store.remove('daily')
+  run.unhook()
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  env.fake.fireEvent('totem_alarm_dismissed', { alarm_id: 'daily', by: 'owner', snoozes: 0 })
+  await assert.rejects(late, (e: any) => e.code === 'changed')
+  assert.equal(env.store.get('daily'), null)
+})
+
+test('Totem restarted mid-snooze: a delete still dismisses while the ring script runs, and refuses when HA will not take it', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  await env.engine.set({ id: 'other', time: '08:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { snoozed: true })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'daily', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'daily') === 'snoozed', { what: 'the snooze' })
+
+  const again = await setup(t, { clock: '2026-12-01T07:02:00Z', dir: env.folder, fake: env.fake })
+  await again.engine.start()
+  const rest = again.client.rest
+  again.client.rest = (method, path, opts) => (path.startsWith('/api/events/') ? Promise.reject(new Error('HA said no')) : rest(method, path, opts))
+  await assert.rejects(again.engine.remove('other'), (e: any) => e.status === 502, 'a run it cannot dismiss could be this alarm’s')
+  assert.ok(again.store.get('other'))
+  again.client.rest = rest
+
+  const out = await again.engine.remove('daily')
+  assert.equal(out.ringDismissed, true)
+  assert.equal(run.over, true)
+})
+
+test('a ring whose alarm is gone is stopped by its id; nothing ringing is still a 404', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  await assert.rejects(env.engine.dismiss('wake_0930_2wk3'), /No alarm/)
+  await assert.rejects(env.engine.snooze('wake_0930_2wk3'), /No alarm/)
+  // An alarm deleted by an older Totem keeps ringing: HA's events name an id Totem lacks.
+  const stray = ringRun(env, 'wake_0930_2wk3')
+  await waitFor(() => env.engine.list().orphans.some((o) => o.id === 'wake_0930_2wk3'), { what: 'the stray ring' })
+  await assert.rejects(env.engine.snooze('wake_0930_2wk3'), /No alarm/, 'a snooze is only for an alarm Totem has')
+  await assert.rejects(env.engine.dismiss('../../x'), /No alarm/, 'only an alarm id is sent')
+  const byId = await env.engine.dismiss('wake_0930_2wk3', { actor: 'agent', channel: 'mcp' })
+  assert.deepEqual(byId, { ok: true, id: 'wake_0930_2wk3', action: 'dismiss', sentToHa: true, stoppedBackup: false, deleted: true, heard: true })
+  assert.equal(stray.over, true)
+  await waitFor(() => env.engine.list().orphans.length === 0, { what: 'the stray dismissed' })
+  await assert.rejects(env.engine.dismiss('wake_0930_2wk3'), /No alarm/, 'once over, gone')
+})
+
+test('dismissing every ring names each one heard, then sends one unnamed dismiss, and says which HA did not confirm', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 200 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const own = ringRun(env, 'daily', { snoozed: true })
+  const lost = ringRun(env, 'wake_0600_zz99', { snoozed: true, deaf: Infinity })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'daily', snoozes: 1, seconds: 540 })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'wake_0600_zz99', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'daily') === 'snoozed' && env.engine.list().orphans.some((o) => o.state === 'snoozed'), { what: 'both snoozes' })
+  const tools = createHomeMcpTools({ service: env.service, alarms: env.engine })
+  await assert.rejects(tools.totem_home_dismiss_alarm({ id: '' }), /alarm id/, 'an empty id is not "all"')
+  const all = await tools.totem_home_dismiss_alarm({}, { actor: 'agent', channel: 'mcp' })
+  assert.equal(own.over, true)
+  assert.equal(lost.over, false)
+  assert.deepEqual([all.ok, all.dismissed, all.unconfirmed], [false, ['daily'], ['wake_0600_zz99']])
+  assert.deepEqual(env.fake.firedEvents.filter((e) => e.eventType === 'totem_alarm_command').at(-1).data, { action: 'dismiss', all: true, quiet: true })
+  assert.equal(env.audits.at(-1).action, 'home.alarm.dismiss_all')
+  assert.deepEqual(env.engine.list().orphans.map((o) => o.id), ['wake_0600_zz99'], 'still listed until it ends')
+})
+
+test('a turn-off HA will not dismiss is refused; with HA out of reach a delete goes ahead and dismisses on reconnect', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: 1 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  const rest = env.client.rest
+  env.client.rest = (method, path, opts) => (path.startsWith('/api/events/') ? Promise.reject(new Error('HA said no')) : rest(method, path, opts))
+  await assert.rejects(env.engine.set({ id: 'daily', enabled: false }), (e: any) => e.status === 502)
+  assert.equal(env.store.get('daily').enabled, true)
+  env.client.rest = rest
+
+  await haDown(env)
+  const out = await env.engine.remove('daily')
+  assert.equal(out.ok, true)
+  assert.equal(env.store.get('daily'), null)
+  assert.equal(dismissesFor(env, 'daily'), 0)
+  await haUp(env)
+  // Back while its sound restarts: the first dismiss reaches no listener, so it is repeated.
+  await waitFor(() => run.over, { what: 'the dismiss on reconnect' })
+  assert.equal(dismissesFor(env, 'daily'), 2)
+  await env.engine.tick()
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(dismissesFor(env, 'daily'), 2, 'confirmed: nothing more is owed')
+})
+
+test('a ring record left stale (its run ended unheard) delays nothing: the wait stops once the ring script is idle', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 5_000 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  env.fake.fireEvent('totem_alarm_ringing', { alarm_id: 'daily', snoozes: 0 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  const started = Date.now()
+  const out = await env.engine.remove('daily')
+  assert.equal(out.ok, true)
+  assert.ok(Date.now() - started < 4_000, 'not held for the whole confirm window')
+  assert.equal(env.store.get('daily'), null)
+})
+
+test('an alarm turned back on is owed no dismiss from when HA was away', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  ringRun(env, 'daily', { snoozed: true })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  await haDown(env)
+  await env.engine.set({ id: 'daily', enabled: false })
+  await env.engine.set({ id: 'daily', enabled: true })
+  await haUp(env)
+  await env.engine.tick()
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(dismissesFor(env, 'daily'), 0)
+})
+
+test('a ring script HA reports unavailable is not idle: the dismiss is repeated until heard', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: 1 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  env.fake.setState('script.totem_alarm_ring', 'unavailable', { current: undefined })
+  const out = await env.engine.remove('daily')
+  assert.equal(out.ringDismissed, true)
+  assert.equal(run.over, true)
+  assert.equal(dismissesFor(env, 'daily'), 2)
+})
+
+test('a dismiss owed while HA was away stops as soon as the alarm is turned back on, even mid-send', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  ringRun(env, 'daily', { snoozed: true, deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  await haDown(env)
+  await env.engine.set({ id: 'daily', enabled: false })
+  await haUp(env)
+  await waitFor(() => dismissesFor(env, 'daily') > 1, { what: 'the owed dismiss repeating' })
+  await env.engine.set({ id: 'daily', enabled: true })
+  await new Promise((r) => setTimeout(r, 100))
+  const sent = dismissesFor(env, 'daily')
+  await new Promise((r) => setTimeout(r, 200))
+  await env.engine.tick()
+  assert.equal(dismissesFor(env, 'daily'), sent, 'its next ring is real: nothing more is sent')
+})
+
+test('a turn-off refused for a change made while it waited leaves no dismiss owed', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 400 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  const refused = assert.rejects(env.engine.set({ id: 'daily', enabled: false }), (e: any) => e.code === 'changed')
+  await waitFor(() => dismissesFor(env, 'daily') > 0)
+  env.store.put({ ...env.store.get('daily'), label: 'Changed' })
+  await haDown(env)
+  await refused
+  const sent = dismissesFor(env, 'daily')
+  await haUp(env)
+  await env.engine.tick()
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(dismissesFor(env, 'daily'), sent)
+  assert.equal(env.store.get('daily').enabled, true)
+})
+
+test('dismissing every ring with HA out of reach does not try each alarm in turn', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  for (const id of ['a1', 'a2', 'a3']) await env.engine.set({ id, time: '07:00', days: EVERY_DAY })
+  await haDown(env)
+  let posts = 0
+  const rest = env.client.rest
+  env.client.rest = (method, path, opts) => { if (method === 'POST' && path.startsWith('/api/events/')) posts += 1; return rest(method, path, opts) }
+  await assert.rejects(env.engine.dismissAll(), (e: any) => e.status === 502)
+  assert.equal(posts, 1, 'only the unnamed dismiss is tried')
+})
+
+test('two deletes racing: the one that finds the alarm gone still owes its dismiss', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 400 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  // The first delete starts before the ring; its read of the ring script ("idle") comes back late.
+  let release = () => {}
+  const gate = new Promise<void>((r) => { release = r })
+  let held = false
+  const rest = env.client.rest
+  env.client.rest = async (method, path, opts) => {
+    const answer = await rest(method, path, opts)
+    if (!held && method === 'GET' && path === '/api/states/script.totem_alarm_ring') { held = true; await gate }
+    return answer
+  }
+  const first = env.engine.remove('daily')
+  await waitFor(() => held, { what: 'the first delete reading the ring script' })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  const second = env.engine.remove('daily')
+  await waitFor(() => dismissesFor(env, 'daily') > 0)
+  await haDown(env)
+  release()
+  assert.equal((await first).ok, true)
+  assert.equal((await second).ok, true)
+  assert.equal(env.store.get('daily'), null)
+  run.deaf = 0
+  await haUp(env)
+  await waitFor(() => run.over, { what: 'the dismiss the second delete owed' })
+})
+
+test('a dismiss owed again while an older one is still being sent is sent at once on reconnect', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 10_000, dismissResendMs: 3_000 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  await haDown(env)
+  await env.engine.set({ id: 'daily', enabled: false })
+  await haUp(env)
+  await waitFor(() => dismissesFor(env, 'daily') === 1, { what: 'the owed dismiss, unheard' })
+  // It rings again; HA drops; the alarm is deleted, owing a new dismiss while the old drain sleeps.
+  env.fake.fireEvent('totem_alarm_ringing', { alarm_id: 'daily', snoozes: 0 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the second ringing event' })
+  await haDown(env)
+  await env.engine.remove('daily')
+  run.deaf = 0
+  await haUp(env)
+  await waitFor(() => run.over, { what: 'the new dismiss', timeoutMs: 1_500 })
+})
+
+test('HA dropping while a delete waits for its dismiss: the delete goes ahead and the dismiss is owed until HA confirms it', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 400 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ringing event' })
+  const gone = env.engine.remove('daily')
+  await waitFor(() => dismissesFor(env, 'daily') > 0)
+  await haDown(env)
+  const out = await gone
+  assert.equal(out.ok, true)
+  assert.equal(env.store.get('daily'), null)
+  assert.deepEqual(env.audits.find((a) => a.action === 'home.alarm.delete').detail.endedRing, { dismissed: false, pending: true, stoppedBackup: false })
+  run.deaf = 0
+  await haUp(env)
+  await waitFor(() => run.over, { what: 'the owed dismiss' })
+})
+
+test('dismissing every ring after a restart still confirms a ring Totem heard before it', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 200 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { snoozed: true, deaf: Infinity })
+  await waitFor(() => env.store.rings('daily').haRangAt, { what: 'the ring on disk' })
+  const again = await setup(t, { clock: '2026-12-01T07:02:00Z', dir: env.folder, fake: env.fake, engine: { dismissConfirmMs: 200 } })
+  await again.engine.start()
+  const all = await again.engine.dismissAll()
+  assert.deepEqual([all.ok, all.unconfirmed], [false, ['daily']], 'not heard over: said so, not ok')
+  run.deaf = 0
+  const retry = await again.engine.dismissAll()
+  assert.deepEqual([retry.ok, retry.dismissed], [true, ['daily']])
+  assert.equal(run.over, true)
 })

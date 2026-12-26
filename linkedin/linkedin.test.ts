@@ -10,10 +10,12 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createBrowserManager, readOnlyRequestDecision } from '../browser/manager.ts'
+import { readOnlyRequestDecision } from '../browser/read-only.ts'
+import { createReadPage } from '../browser/read-page.ts'
 import { LINKEDIN_HOSTS, canonicalLinkedinUrl } from './urls.ts'
 import { createLinkedinReader, linkedinOnly, sessionCookie } from './reader.ts'
-import { LINKEDIN_MCP_TOOL_DEFINITIONS, createLinkedinMcpTools } from './mcp.ts'
+import { createLinkedinMcpTools } from './mcp.ts'
+import { linkedin } from '../mcp/registry/linkedin.ts'
 import { MAX_PENDING, linkedinHistory, normalizeLinkedinProposal, proposalTitle, stagingConflict } from './proposals.ts'
 import { signedOutPath } from './pages.ts'
 
@@ -29,7 +31,7 @@ const signedInState = () => ({
 // ---- what the connector may do ------------------------------------------------
 
 test('no LinkedIn tool mutates LinkedIn', () => {
-  const byName = new Map(LINKEDIN_MCP_TOOL_DEFINITIONS.map((d) => [d.name.replace('totem_linkedin_', ''), d]))
+  const byName = new Map(linkedin.tools.map((d) => [d.name.replace('totem_linkedin_', ''), d]))
   // The only tools that change anything change Totem's own files: the stored
   // sign-in, and a card in the owner's inbox.
   const writes = [...byName].filter(([, d]) => !d.annotations.readOnlyHint).map(([n]) => n).sort()
@@ -41,7 +43,7 @@ test('no LinkedIn tool mutates LinkedIn', () => {
     if (name === 'propose_action') continue
     assert.doesNotMatch(name, /(^|_)(like|react|comment|repost|share|send|post|reply|connect|follow|invite|accept|withdraw|endorse)($|_)/, name)
   }
-  for (const d of LINKEDIN_MCP_TOOL_DEFINITIONS) {
+  for (const d of linkedin.tools) {
     for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) assert.equal(typeof d.annotations[hint], 'boolean', `${d.name} ${hint}`)
     assert.ok(d.outputSchema.required.includes('fetchedAt'), d.name)
   }
@@ -77,13 +79,15 @@ test('a read-only page lets only GETs to LinkedIn out', () => {
 test('readPage puts that policy on every request of the page, and closes its sockets', async () => {
   // A stand-in for Playwright, so this runs without a Chromium.
   const seen: any = { routes: [], sockets: [], contextOptions: null, closed: false }
-  const route = (method, url, resourceType = 'xhr') => {
-    const r: any = { outcome: null, request: () => ({ method: () => method, url: () => url, resourceType: () => resourceType }) }
+  const mainFrame = {}
+  const route = (method, url, resourceType = 'xhr', frame: any = mainFrame) => {
+    const r: any = { outcome: null, request: () => ({ method: () => method, url: () => url, resourceType: () => resourceType, frame: () => frame }) }
     r.continue = async () => { r.outcome = 'continue' }
     r.abort = async () => { r.outcome = 'abort' }
     return r
   }
   const page = {
+    mainFrame: () => mainFrame,
     goto: async () => {
       for (const r of [route('GET', POST, 'document'), route('POST', 'https://www.linkedin.com/voyager/api/messaging/seen'), route('GET', 'https://ads.example.com/px'), route('PUT', 'https://www.linkedin.com/x')]) {
         await seen.handler(r)
@@ -97,10 +101,11 @@ test('readPage puts that policy on every request of the page, and closes its soc
   const context = {
     route: async (_glob, handler) => { seen.handler = handler },
     routeWebSocket: async (_re, handler) => { const ws = { close: () => seen.sockets.push('closed') }; handler(ws) },
-    on: () => {}, newPage: async () => page, storageState: async () => signedInState(), close: async () => { seen.closed = true },
+    addInitScript: async () => {},
+    on: () => {}, newPage: async () => page, newCDPSession: async () => ({ on: () => {}, send: async (m) => { seen.cdp = [...(seen.cdp || []), m] } }), storageState: async () => signedInState(), close: async () => { seen.closed = true },
   }
   const chromium = { launch: async () => ({ on: () => {}, newContext: async (opts) => { seen.contextOptions = opts; return context }, close: async () => {} }) }
-  const manager = createBrowserManager({ executablePath: '/bin/true', loadPlaywright: async () => ({ chromium }) })
+  const manager = createReadPage({ executablePath: '/bin/true', loadPlaywright: async () => ({ chromium }) })
   const out = await manager.readPage({ url: POST, hosts: LINKEDIN_HOSTS, extract: () => null, arg: { mode: 'feed' }, storageState: signedInState() })
   assert.deepEqual(seen.routes, [['GET', 'continue'], ['POST', 'abort'], ['GET', 'abort'], ['PUT', 'abort']])
   assert.deepEqual(out.blocked, ['POST https://www.linkedin.com/voyager/api/messaging/seen', 'GET https://ads.example.com/px', 'PUT https://www.linkedin.com/x'])
@@ -178,11 +183,11 @@ async function readerFixture(t, { pages = [], limit = 20, available = true } = {
     readPage: async (opts) => {
       loads.push(opts)
       const next = pages.shift() || {}
-      return { url: next.url || opts.url, status: next.status ?? 200, title: 'LinkedIn', data: { text: 'hello', links: [], posts: [], conversations: [] }, storageState: next.storageState || opts.storageState, blocked: [] }
+      return { url: next.url || opts.url, status: next.status ?? 200, title: next.title || 'LinkedIn', upstreamFailed: next.upstreamFailed || 0, data: { text: 'hello', links: [], posts: [], conversations: [] }, storageState: next.storageState || opts.storageState, blocked: [] }
     },
   }
   const runs = { tracked: [], unconfigured: [], track: async (source, fn) => { runs.tracked.push(source); return fn() }, markUnconfigured: (s, r) => runs.unconfigured.push([s, r]) }
-  const reader = createLinkedinReader({ browser, file, runs, maxPagesPerHour: limit, pause: async () => {} })
+  const reader = createLinkedinReader({ ...browser, file, runs, maxPagesPerHour: limit, pause: async () => {} })
   return { reader, file, loads, runs }
 }
 
@@ -215,6 +220,16 @@ test("signing in keeps only LinkedIn's cookies, in a private file, and checks th
   assert.equal((await reader.status()).state, 'connected')
   await reader.signOut()
   assert.equal((await reader.status()).state, 'not-signed-in')
+})
+
+test('LinkedIn refusing the read-only connection is a clear source-health failure (#476 r4 F2)', async (t) => {
+  const { reader } = await readerFixture(t, { pages: [{}, { status: 200, title: 'Just a moment...' }, { status: 403 }, { status: 429 }] })
+  await reader.signIn(signedInState())
+  await assert.rejects(reader.feed(), { code: 'LINKEDIN_BLOCKED', status: 502, message: 'LinkedIn blocked the read (a bot check). Totem reads LinkedIn only through its own read-only connection and never another way, and LinkedIn refused it.' })
+  await assert.rejects(reader.feed(), { code: 'LINKEDIN_BLOCKED', status: 502, message: /HTTP 403/ })
+  // A 429 stays a 429, so whatever backs off waits its full time (#476 r5 F4).
+  await assert.rejects(reader.feed(), { code: 'LINKEDIN_BLOCKED', status: 429, message: /HTTP 429/ })
+  assert.equal((await reader.status()).state, 'connected')
 })
 
 test('LinkedIn sending the browser to its sign-in page marks the sign-in ended', async (t) => {

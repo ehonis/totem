@@ -1,0 +1,1355 @@
+{
+ "_license": "Text from Wikipedia (https://en.wikipedia.org), CC BY-SA 4.0, shortened. Each page's address is in content_urls.",
+ "tfa": {
+  "type": "standard",
+  "titles": {
+   "normalized": "William Hanna"
+  },
+  "description": "American animator and voice actor (1910–2001)",
+  "extract": "William Hanna was an American animator, musician, and voice actor. Hanna and Joseph Barbera co-created Tom and Jerry and founded the animation studio and production company Hanna-Barbera, with Hanna providing the vocal effects for Tom and Jerry's title characters.",
+  "content_urls": {
+   "desktop": {
+    "page": "https://en.wikipedia.org/wiki/William_Hanna"
+   }
+  },
+  "originalimage": {
+   "source": "https://upload.wikimedia.org/wikipedia/commons/d/d2/William_Hanna_1977.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+   "width": 1119,
+   "height": 1400
+  },
+  "thumbnail": {
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/William_Hanna_1977.jpg/960px-William_Hanna_1977.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "width": 960,
+   "height": 1201
+  }
+ },
+ "mostread": {
+  "articles": [
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Jannik Sinner"
+    },
+    "description": "Italian tennis player (born 2001)",
+    "extract": "Jannik Sinner is an Italian professional tennis player. He has been ranked as the world No. 1 in men's singles by the Association of Tennis Professionals (ATP) for 95 weeks, and finished as the year-end No. 1 in 2024. Sinner has won 30 ATP Tour–level singles titles, including five majors, ten Masters and two ATP Finals titles. He led Italy to consecutive Davis Cup crowns in 2023 and 2024.",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Jannik_Sinner"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/6/64/Jannik_Sinner_2025_US_Open.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 1200,
+     "height": 1600
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Jannik_Sinner_2025_US_Open.jpg/330px-Jannik_Sinner_2025_US_Open.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 440
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Carlos Alcaraz"
+    },
+    "description": "Spanish tennis player (born 2003)",
+    "extract": "Carlos Alcaraz Garfia is a Spanish professional tennis player. He has been ranked as the world No. 1 in men's singles by the Association of Tennis Professionals (ATP) for 66 weeks, and finished as the year-end No. 1 in 2022 and 2025. Alcaraz has won 30 ATP Tour–level singles titles, including seven majors, nine ATP Masters 1000 titles, and the 2026 ATP Finals. He is the ninth and youngest man in history to complete the career Grand Slam in singles.",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Carlos_Alcaraz"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/d/d4/25th_Laureus_World_Sports_Awards_-_Red_Carpet_-_Carlos_Alcaraz_-_240422_192324_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 1000,
+     "height": 1391
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d4/25th_Laureus_World_Sports_Awards_-_Red_Carpet_-_Carlos_Alcaraz_-_240422_192324_%28cropped%29.jpg/330px-25th_Laureus_World_Sports_Awards_-_Red_Carpet_-_Carlos_Alcaraz_-_240422_192324_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 459
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Superman (2025 film)"
+    },
+    "description": "DC Studios film by James Gunn",
+    "extract": "Superman is a 2025 American superhero film written and directed by James Gunn. Based on the DC Comics character Superman, it is the first film in the DC Universe (DCU) and a reboot of the Superman film series. David Corenswet stars as Kal-El / Clark Kent / Superman, alongside Rachel Brosnahan, Nicholas Hoult, Edi Gathegi, Anthony Carrigan, Nathan Fillion, and Isabela Merced. In the film, Superman faces unintended consequences after he intervenes in an international conflict orchestrated by billionaire Lex Luthor",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Superman_(2025_film)"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/en/3/32/Superman_%282025_film%29_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 258,
+     "height": 387
+    },
+    "thumbnail": {
+     "source": "https://upload.wikimedia.org/wikipedia/en/3/32/Superman_%282025_film%29_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 258,
+     "height": 387
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Rosie O'Donnell"
+    },
+    "description": "American comedian and actress (born 1962)",
+    "extract": "Roseann O'Donnell is an American comedian, actress and television personality. She began her comedy career as a teenager and received her breakthrough on the television series Star Search in 1984. After a series of television and film roles that introduced her to a larger national audience, O'Donnell hosted her own syndicated daytime talk show, The Rosie O'Donnell Show, between 1996 and 2002, which won several Daytime Emmy Awards. During this period, she developed the nickname \"Queen of Nice\", as well as a",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Rosie_O'Donnell"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/8/8c/Rosie_O%27Donnell_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 292,
+     "height": 462
+    },
+    "thumbnail": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/8/8c/Rosie_O%27Donnell_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 292,
+     "height": 462
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Iga Świątek"
+    },
+    "description": "Polish tennis player (born 2001)",
+    "extract": "Iga Natalia Świątek is a Polish professional tennis player. She has been ranked as the world No. 1 in women's singles by the Women's Tennis Association (WTA) for 125 weeks, and finished as the year-end No. 1 in 2022 and 2023. Świątek has won 26 WTA Tour–level singles titles, including six singles major titles: four at the French Open, one at Wimbledon, and one at the US Open. She has also won the 2023 WTA Finals and twelve WTA 1000 events, and claimed an Olympic bronze medal at the 2024 Paris Olympics. Świątek is",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Iga_%C5%9Awi%C4%85tek"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/9/98/Iga_Swiatek_2023_Cropped_%2B_Retouched.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 1085,
+     "height": 1370
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Iga_Swiatek_2023_Cropped_%2B_Retouched.jpg/330px-Iga_Swiatek_2023_Cropped_%2B_Retouched.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 417
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Kota Srinivasa Rao"
+    },
+    "description": "Indian Telugu actor (1942–2025)",
+    "extract": "Kota Srinivasa Rao was an Indian actor and politician. Known for his work primarily in Telugu cinema and theatre, he also starred in films in Tamil, Hindi, Kannada and Malayalam. As a politician, Rao has served as the MLA from Vijayawada East in Andhra Pradesh, India from 1999 to 2004. He made his debut with the Telugu film Pranam Khareedu in 1978. He starred in over 750 feature films. He won nine state Nandi Awards in various categories of villain, character actor, and supporting actor. In 2012, he garnered the",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Kota_Srinivasa_Rao"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Kota_Srinivasa_Rao_2016.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 1549,
+     "height": 2324
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Kota_Srinivasa_Rao_2016.JPG/330px-Kota_Srinivasa_Rao_2016.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 495
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "List of Wimbledon gentlemen's singles champions"
+    },
+    "description": "",
+    "extract": "Wimbledon Championships is an annual British tennis tournament created in 1877 and played on outdoor grass courts at the All England Lawn Tennis and Croquet Club (AELTC) in the Wimbledon suburb of London, United Kingdom. The Gentlemen's Singles was the first event contested in 1877.",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/List_of_Wimbledon_gentlemen's_singles_champions"
+     }
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "David Corenswet"
+    },
+    "description": "American actor (born 1993)",
+    "extract": "David Packard Corenswet is an American actor. After graduating from The Juilliard School in 2016, he began guest-starring in television series, including House of Cards in 2018. He played lead roles in the Netflix series The Politician (2019–2020) and Hollywood (2020), both created by Ryan Murphy. In 2022, he starred in the films Look Both Ways and Pearl, and the HBO miniseries We Own This City. After supporting roles in the film Twisters and the miniseries Lady in the Lake, he rose to prominence with his",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/David_Corenswet"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/d/dd/David_Corenswet_-_Mr_Irrelevant.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 1500,
+     "height": 2000
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dd/David_Corenswet_-_Mr_Irrelevant.jpg/330px-David_Corenswet_-_Mr_Irrelevant.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 440
+    }
+   }
+  ]
+ },
+ "onthisday": [
+  {
+   "text": "A man deliberately drove a truck into crowds in Nice, France, resulting in 86 deaths.",
+   "year": 2016,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "2016 Nice truck attack"
+     },
+     "description": "2016 Islamist terrorist attack in France",
+     "extract": "On the evening of 14 July 2016, a 19-tonne cargo truck was deliberately driven into crowds of people celebrating Bastille Day on the Promenade des Anglais in Nice, France, resulting in the deaths of 86 people and injuring 458 others. The driver was Mohamed Lahouaiej-Bouhlel, a Tunisian living in France. The attack ended following an exchange of gunfire, during which he was shot and killed by police.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/2016_Nice_truck_attack"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Nice_Promenade_des_Anglais_FRANCE-cropped.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1242,
+      "height": 786
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Nice_Promenade_des_Anglais_FRANCE-cropped.jpg/330px-Nice_Promenade_des_Anglais_FRANCE-cropped.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 209
+     },
+     "coordinates": {
+      "lat": 43.6936,
+      "lon": 7.2557
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Nice"
+     },
+     "description": "Prefecture of Alpes-Maritimes, Southern France",
+     "extract": "Nice is a city and commune, and the prefecture of the department of Alpes-Maritimes, and the administrative region of Provence-Alpes-Côte d'Azur, France. It is located on the French Riviera, the country's southeastern coast on the Mediterranean Sea, at the foot of the French Alps. It was the capital city of the historical County of Nice.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Nice"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Promenade_des_Anglais_Nice_IMG_1255.jpg/3840px-Promenade_des_Anglais_Nice_IMG_1255.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 5311,
+      "height": 3541
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Promenade_des_Anglais_Nice_IMG_1255.jpg/330px-Promenade_des_Anglais_Nice_IMG_1255.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     },
+     "coordinates": {
+      "lat": 43.7034,
+      "lon": 7.2663
+     }
+    }
+   ]
+  },
+  {
+   "text": "Lightning strikes started four fires in the Methow Valley in the U.S. state of Washington, collectively known as the Carlton Complex Fire.",
+   "year": 2014,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Methow River"
+     },
+     "description": "River in Washington, United States",
+     "extract": "The Methow River is a tributary of the Columbia River in northern Washington in the United States. The river's 1,890-square-mile (4,900 km2) watershed drains the eastern North Cascades, with a population of about 5,000 people. The Methow's watershed is characterized by relatively pristine habitats, as much of the river basin is located in national forests and wildernesses. Many tributaries drain the large Pasayten Wilderness. An earlier economy based on agriculture is giving way to one based on recreation and",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Methow_River"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/c/c6/Methow_River.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2592,
+      "height": 1944
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Methow_River.JPG/330px-Methow_River.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 248
+     },
+     "coordinates": {
+      "lat": 48.05055556,
+      "lon": -119.89527778
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Carlton Complex Fire"
+     },
+     "description": "2014 wildfire in Washington state, US",
+     "extract": "The Carlton Complex Fire was a massive wildfire in north central Washington which burned 256,108 acres (1,036.4 km2) during the 2014 Washington wildfire season. It began on July 14, 2014, as four separate lightning-caused fires in the Methow Valley which merged into one by July 18. The complex destroyed 353 homes in and around the towns of Pateros and Brewster, as well as rural Okanogan County. The fire caused an estimated $98 million in damages. The Carlton Complex remains the largest single wildfire in",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Carlton_Complex_Fire"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/5/5d/MODIS_Washington_wildfires_7_18_2014.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1629,
+      "height": 1150
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/MODIS_Washington_wildfires_7_18_2014.jpg/330px-MODIS_Washington_wildfires_7_18_2014.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 233
+     },
+     "coordinates": {
+      "lat": 48.211,
+      "lon": -120.103
+     }
+    }
+   ]
+  },
+  {
+   "text": "Valerie Plame's identity as a CIA operative was leaked to and published by journalist Robert Novak.",
+   "year": 2003,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Valerie Plame"
+     },
+     "description": "American writer, spy novelist and former CIA officer (born 1963)",
+     "extract": "Valerie Elise Plame is an American writer, novelist, and former Central Intelligence Agency (CIA) officer. As the subject of the 2003 Plame affair, also known as the CIA leak scandal, Plame's identity as a CIA officer was leaked by Richard Armitage to and subsequently published by Robert Novak of The Washington Post. She described this period and the media firestorm that ensued as \"mortifying, and I think I was in shock for a couple years\".",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Valerie_Plame"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/e1/Valerie_plame_wilson_2014.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 843,
+      "height": 1265
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Valerie_plame_wilson_2014.jpg/330px-Valerie_plame_wilson_2014.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 495
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Central Intelligence Agency"
+     },
+     "description": "U.S. intelligence and covert action agency",
+     "extract": "The Central Intelligence Agency is a civilian foreign intelligence service of the federal government of the United States tasked with advancing national security through collecting and analyzing intelligence from around the world and conducting covert operations. The agency is headquartered in the George Bush Center for Intelligence in Langley, Virginia, and is sometimes metonymously called \"Langley\". A major member of the United States Intelligence Community (IC), the CIA has reported to the director of national",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Central_Intelligence_Agency"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Seal_of_the_Central_Intelligence_Agency.svg/960px-Seal_of_the_Central_Intelligence_Agency.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 510,
+      "height": 510
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Seal_of_the_Central_Intelligence_Agency.svg/330px-Seal_of_the_Central_Intelligence_Agency.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     },
+     "coordinates": {
+      "lat": 38.95194444,
+      "lon": -77.14611111
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Plame affair"
+     },
+     "description": "2003 American political scandal",
+     "extract": "The Plame affair was a political scandal that revolved around journalist Robert Novak's public identification of Valerie Plame as a covert Central Intelligence Agency officer in 2003.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Plame_affair"
+      }
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Robert Novak"
+     },
+     "description": "American journalist and columnist (1931–2009)",
+     "extract": "Robert David Sanders Novak was an American syndicated columnist, journalist, television personality, author, and conservative political commentator. After working for two newspapers before serving in the U.S. Army during the Korean War, he became a reporter for the Associated Press and then for The Wall Street Journal. He teamed up with Rowland Evans in 1963 to start Inside Report, which became the longest running syndicated political column in U.S. history and ran in hundreds of papers. They also started the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Robert_Novak"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/92/Robert_Novaak_2002.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 570,
+      "height": 727
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Robert_Novaak_2002.jpg/330px-Robert_Novaak_2002.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 421
+     }
+    }
+   ]
+  },
+  {
+   "text": "More than 100 mm (3.9 in) of rain fell in a two-and-a-half-hour period in parts of Montreal, causing severe flooding.",
+   "year": 1987,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Montreal flood of 1987"
+     },
+     "description": "Floods in Montreal, Canada in 1987",
+     "extract": "The Montreal flood of 1987 happened on July 14 of that year when a series of strong thunderstorms crossed the island of Montreal, Quebec, Canada, between the noon hour and 2:30 p.m. Over 100 millimetres (3.9 in) of rain fell during this very short period of time. The sewer systems were overwhelmed by the deluge and the city was paralyzed by the flooded roads. Autoroute 15, a sunken highway also known as the Décarie Expressway, soon filled with water, trapping motorists. Some 350,000 houses lost electricity, and",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Montreal_flood_of_1987"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/85/D%C3%A9luge_Montr%C3%A9al.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 120,
+      "height": 90
+     },
+     "thumbnail": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/85/D%C3%A9luge_Montr%C3%A9al.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 120,
+      "height": 90
+     }
+    }
+   ]
+  },
+  {
+   "text": "Northwest Orient Airlines Flight 1-11 ditched off Polillo Island in the Philippines, killing one person and injuring 44 others.",
+   "year": 1960,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Northwest Orient Airlines Flight 1-11"
+     },
+     "description": "1960 aviation accident",
+     "extract": "Northwest Orient Airlines Flight 1–11 was a Northwest Orient Airlines flight from New York City to Manila, with stopovers in Seattle, Anchorage, Tokyo, and Okinawa. On July 14, 1960, the Douglas DC-7C serving the flight ditched in the ocean 8 km (5.0 mi) northeast off Polillo Island, Quezon, Philippines. Of the 58 people on board, 57 survived with 44 suffering from minor injuries and 1 passenger losing her life.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Northwest_Orient_Airlines_Flight_1-11"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/da/SR_DC7.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2056,
+      "height": 1416
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/SR_DC7.jpg/330px-SR_DC7.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 227
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Water landing"
+     },
+     "description": "Aircraft landing on a body of water",
+     "extract": "In aviation, a water landing is, in the broadest sense, an aircraft landing on a body of water. Seaplanes, such as floatplanes and flying boats, land on water as a normal operation. Ditching is a controlled emergency landing on the water surface in an aircraft not designed for the purpose, and it is a very rare occurrence. Controlled flight into the surface and uncontrolled flight ending in a body of water are generally not considered water landings or ditching, but are considered accidents. Most times, ditching",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Water_landing"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/3/38/8Q-MAI_%2816252881394%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1500,
+      "height": 844
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/8Q-MAI_%2816252881394%29.jpg/330px-8Q-MAI_%2816252881394%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 186
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Polillo Island"
+     },
+     "description": "Island in the Philippines",
+     "extract": "Polillo is an island in the northeastern region of the Philippine archipelago. It is the largest island and the namesake of the Polillo Islands. It is separated from Luzon Island by the Polillo Strait and forms the northern side of Lamon Bay.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Polillo_Island"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/d3/Polillo_Island%2C_PH%2C_Sentinel-2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 437,
+      "height": 679
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Polillo_Island%2C_PH%2C_Sentinel-2.jpg/330px-Polillo_Island%2C_PH%2C_Sentinel-2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 513
+     },
+     "coordinates": {
+      "lat": 14.84277778,
+      "lon": 121.92916667
+     }
+    }
+   ]
+  },
+  {
+   "text": "Korean War: North Korean troops began attacking the headquarters of the American 24th Infantry Division in present-day Daejeon, South Korea.",
+   "year": 1950,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Korean War"
+     },
+     "description": "1950–1953 conflict on the Korean Peninsula",
+     "extract": "The Korean War was an armed conflict fought on the Korean Peninsula between North Korea and South Korea and their allies. North Korea was supported by China and the Soviet Union, while South Korea was supported by the United Nations led by the United States under the auspices of the United Nations Command (UNC).",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Korean_War"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Chosin.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2858,
+      "height": 2294
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Chosin.jpg/330px-Chosin.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 265
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Battle of Taejon"
+     },
+     "description": "1950 battle of the Korean War",
+     "extract": "The Battle of Taejon was an early battle of the Korean War, between U.S. and North Korean forces. Forces of the United States Army attempted to defend the headquarters of the 24th Infantry Division. The 24th Infantry Division was overwhelmed by numerically superior forces of the Korean People's Army (KPA) at the major city and transportation hub of Daejon. The 24th Infantry Division's regiments were already exhausted from the previous two weeks of delaying actions to stem the advance of the KPA.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Battle_of_Taejon"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/5/5b/US_Retreat_from_Taejon.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1024,
+      "height": 756
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/US_Retreat_from_Taejon.jpg/330px-US_Retreat_from_Taejon.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 244
+     },
+     "coordinates": {
+      "lat": 36.47472222,
+      "lon": 127.27277778
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "24th Infantry Division (United States)"
+     },
+     "description": "1921–2006 United States Army division",
+     "extract": "The 24th Infantry Division was an infantry division of the United States Army that was deactivated in October 1996. Formed during World War II from the disbanding Hawaiian Division, the division saw action throughout the Pacific theater, first fighting in New Guinea before landing on the Philippine islands of Leyte and Luzon, driving Japanese forces from them. Following the end of the war, the division participated in occupation duties in Japan, and was the first division to respond at the outbreak of the Korean",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/24th_Infantry_Division_(United_States)"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/24_Infantry_Division_SSI.svg/960px-24_Infantry_Division_SSI.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 560,
+      "height": 560
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/24_Infantry_Division_SSI.svg/330px-24_Infantry_Division_SSI.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Daejeon"
+     },
+     "description": "City in South Korea",
+     "extract": "Daejeon is South Korea's fifth-largest metropolis, with a population of nearly 1.5 million. Located in a central lowland valley between the Sobaek Mountains and the Geum River, the city is known both as a technology and research center, and for its close relationship with the natural environment. Daejeon is a major transportation hub, having developed as a railway town, and is approximately 50 minutes from Seoul by KTX or SRT high speed rail.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Daejeon"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/de/Korea-Daejeon-Uam_Historic_Park-01.jpg/3840px-Korea-Daejeon-Uam_Historic_Park-01.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 3872,
+      "height": 2592
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/de/Korea-Daejeon-Uam_Historic_Park-01.jpg/330px-Korea-Daejeon-Uam_Historic_Park-01.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 221
+     },
+     "coordinates": {
+      "lat": 36.35,
+      "lon": 127.385
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Battle of Delville Wood began as an action within the Battle of the Somme, lasting until 3 September 1916.",
+   "year": 1916,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Battle of Delville Wood"
+     },
+     "description": "First World War event",
+     "extract": "The Battle of Delville Wood (15 July – 3 September 1916) was a series of engagements in the 1916 Battle of the Somme in the First World War, between the armies of the German Empire and the British Empire. Delville Wood (Bois d'Elville), was a thick tangle of trees, chiefly beech and hornbeam, with dense hazel thickets, intersected by grassy rides, to the east of Longueval. As part of a general offensive starting on 14 July, which became known as the Battle of Bazentin Ridge (14–17 July), General Douglas Haig,",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Battle_of_Delville_Wood"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Map_of_the_Battle_of_the_Somme%2C_1916.svg/1280px-Map_of_the_Battle_of_the_Somme%2C_1916.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1204,
+      "height": 921
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Map_of_the_Battle_of_the_Somme%2C_1916.svg/330px-Map_of_the_Battle_of_the_Somme%2C_1916.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 252
+     },
+     "coordinates": {
+      "lat": 50.0278,
+      "lon": 2.8099
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Battle of the Somme"
+     },
+     "description": "WWI battle pitting France and Britain against Germany",
+     "extract": "The Battle of the Somme, also known as the Somme offensive, was a battle of the First World War fought by the armies of the British Empire and the French Republic against the German Empire. It took place between 1 July and 18 November 1916 on both sides of the upper reaches of the river Somme in France. The battle was intended to hasten a victory for the Allies. More than three million men fought in the battle, of whom more than one million were either wounded or killed, making it one of the deadliest battles in",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Battle_of_the_Somme"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/5/55/Going_over_the_top_01.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2480,
+      "height": 1806
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Going_over_the_top_01.jpg/330px-Going_over_the_top_01.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 240
+     },
+     "coordinates": {
+      "lat": 50.01555556,
+      "lon": 2.6975
+     }
+    }
+   ]
+  },
+  {
+   "text": "The medieval St Mark's Campanile in Venice collapsed, also demolishing the Loggetta del Sansovino.",
+   "year": 1902,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "St Mark's Campanile"
+     },
+     "description": "Basilica bell tower in Venice, Italy",
+     "extract": "St Mark's Campanile is the bell tower of St Mark's Basilica in Venice, Italy. The campanile is a reconstruction completed in 1912, the previous tower having collapsed in 1902. At 98.6 metres (323 ft) in height, it is the tallest structure in Venice and is colloquially termed \"el paròn de casa\". It is one of the most recognizable symbols of the city.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/St_Mark's_Campanile"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Campanile_of_St._Mark%27s_Basilica_-_remote_view.jpg/3840px-Campanile_of_St._Mark%27s_Basilica_-_remote_view.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 5889,
+      "height": 9178
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Campanile_of_St._Mark%27s_Basilica_-_remote_view.jpg/330px-Campanile_of_St._Mark%27s_Basilica_-_remote_view.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 514
+     },
+     "coordinates": {
+      "lat": 45.434,
+      "lon": 12.339
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Loggetta del Sansovino"
+     },
+     "description": "Building in Venice, Italy",
+     "extract": "The Loggetta is a small, richly decorated building at the base of the bell tower in Saint Mark's Square, Venice, Italy. Built by Jacopo Sansovino between 1538 and 1546, it served at various times as a gathering place for nobles and for meetings of the procurators of Saint Mark, the officials of the Venetian Republic who were responsible principally for the administration of the treasury of the Church of Saint Mark and for the public buildings around Saint Mark's Square.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Loggetta_del_Sansovino"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/Loggetta_Sansovino_a_Venezia.jpg/3840px-Loggetta_Sansovino_a_Venezia.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 7415,
+      "height": 4994
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/Loggetta_Sansovino_a_Venezia.jpg/330px-Loggetta_Sansovino_a_Venezia.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 222
+     },
+     "coordinates": {
+      "lat": 45.4341,
+      "lon": 12.3392
+     }
+    }
+   ]
+  },
+  {
+   "text": "An expedition led by Peruvian explorer and farmer Agustín Lizárraga discovered the Incan city of Machu Picchu (pictured).",
+   "year": 1902,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Agustín Lizárraga"
+     },
+     "description": "Peruvian explorer and farmer (1865–1912)",
+     "extract": "Agustín Lizárraga Ruiz was a Peruvian explorer and farmer who visited the Inca site of Machu Picchu on 14 July 1902, nine years before American explorer Hiram Bingham brought it to international attention.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Agust%C3%ADn_Liz%C3%A1rraga"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Retrato_de_Agustin_Lizarraga.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1174,
+      "height": 1109
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Retrato_de_Agustin_Lizarraga.jpg/330px-Retrato_de_Agustin_Lizarraga.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 312
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Inca Empire"
+     },
+     "description": "1438–1533 empire in South America",
+     "extract": "The Inca Empire, officially known as the Realm of the Four Parts, was the largest empire in pre-Columbian America. The administrative, political, and military center of the empire was in the city of Cusco. The Inca civilisation rose from the Peruvian highlands sometime in the early 13th century. The Portuguese explorer Aleixo Garcia was the first European to reach the Inca Empire in 1524. Later, in 1532, the Spanish began the conquest of the Inca Empire, and by 1572 the last Inca state was fully conquered.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Inca_Empire"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Banner_of_the_Inca_Empire.svg/500px-Banner_of_the_Inca_Empire.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 500,
+      "height": 500
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Banner_of_the_Inca_Empire.svg/330px-Banner_of_the_Inca_Empire.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Machu Picchu"
+     },
+     "description": "15th-century Inca citadel in Peru",
+     "extract": "Machu Picchu is a 15th-century Inca citadel located in the Eastern Cordillera of southern Peru on a mountain ridge at 2,430 meters (7,970 ft). It is situated in the Machupicchu District of Urubamba Province about 80 kilometers northwest of Cusco, above the Sacred Valley and along the Urubamba River, which forms a deep canyon with a subtropical mountain climate.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Machu_Picchu"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bb/Machu_Picchu%2C_2023_%28012%29.jpg/3840px-Machu_Picchu%2C_2023_%28012%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 6960,
+      "height": 4640
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bb/Machu_Picchu%2C_2023_%28012%29.jpg/330px-Machu_Picchu%2C_2023_%28012%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     },
+     "coordinates": {
+      "lat": -13.16333333,
+      "lon": -72.54555556
+     }
+    }
+   ]
+  },
+  {
+   "text": "While on the run from a death sentence, American outlaw Billy the Kid was shot and killed by Sherriff Pat Garrett in Fort Sumner, New Mexico.",
+   "year": 1881,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Billy the Kid"
+     },
+     "description": "American outlaw and gunfighter (1859–1881)",
+     "extract": "Henry McCarty, alias William H. Bonney, better known as Billy the Kid, was an American outlaw and gunfighter of the Old West who was linked to nine murders. He was solely responsible for four of them, and he may have played a role in five, alongside other men. He is also noted for his involvement in New Mexico's Lincoln County War.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Billy_the_Kid"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/0/01/Billy_the_Kid_tintype%2C_Fort_Sumner%2C_1879-80-Edit2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3530,
+      "height": 5573
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/01/Billy_the_Kid_tintype%2C_Fort_Sumner%2C_1879-80-Edit2.jpg/330px-Billy_the_Kid_tintype%2C_Fort_Sumner%2C_1879-80-Edit2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 521
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Pat Garrett"
+     },
+     "description": "American lawman (1850–1908)",
+     "extract": "Patrick Floyd Jarvis Garrett was an American Old West lawman, bartender, and customs agent known for killing Billy the Kid. He was the sheriff of Lincoln County, New Mexico, as well as Doña Ana County, New Mexico. Stories about him, especially his involvement with Billy the Kid, are part of the legends of the American Old West.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Pat_Garrett"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/da/Pat_Garrett2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 384,
+      "height": 493
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/Pat_Garrett2.jpg/330px-Pat_Garrett2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 424
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Fort Sumner, New Mexico"
+     },
+     "description": "Village and county seat in De Baca County, New Mexico, United States",
+     "extract": "Fort Sumner is a village in and the county seat of De Baca County, New Mexico, United States. As of the 2020 census, Fort Sumner had a population of 889. Fort Sumner is the spring and fall home of the Columbia Scientific Balloon Facility.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Fort_Sumner%2C_New_Mexico"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/4/43/Ft_sumner_nm.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1600,
+      "height": 1200
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Ft_sumner_nm.jpg/330px-Ft_sumner_nm.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 248
+     },
+     "coordinates": {
+      "lat": 34.47583333,
+      "lon": -104.24805556
+     }
+    }
+   ]
+  },
+  {
+   "text": "A fire destroyed 812 structures and killed 20 people in Chicago, leading to reforms in the city's fire-prevention and firefighting efforts.",
+   "year": 1874,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Chicago Fire of 1874"
+     },
+     "description": "American fire",
+     "extract": "The Chicago Fire of 1874 took place on July 14. Reports of the extent of the damage vary somewhat, but sources generally agree that the fire burned 47 acres (19 ha) just south of the Loop, destroyed 812 structures and killed 20 people. The affected neighborhood had been home to Chicago's community of Jewish immigrants from Russia and Poland, as well as to a significant population of middle-class African-American families; both ethnic groups were displaced in the aftermath of the fire to other neighborhoods on the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Chicago_Fire_of_1874"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/2/2f/The_City_of_Chicago%2C_showing_the_burnt_district_%281874%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1596,
+      "height": 1144
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/The_City_of_Chicago%2C_showing_the_burnt_district_%281874%29.jpg/330px-The_City_of_Chicago%2C_showing_the_burnt_district_%281874%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 237
+     }
+    }
+   ]
+  },
+  {
+   "text": "A seven-man mountaineering team made the first ascent of the Matterhorn, marking the end of the golden age of alpinism.",
+   "year": 1865,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "First ascent of the Matterhorn"
+     },
+     "description": "1865 expedition in the Pennine Alps",
+     "extract": "The first ascent of the Matterhorn was a mountaineering expedition of the Matterhorn made by Edward Whymper, Lord Francis Douglas, Charles Hudson, Douglas Hadow, Michel Croz, and two Zermatt guides, Peter Taugwalder and his son of the same name, on 14 July 1865. Douglas, Hudson, Hadow and Croz were killed on the descent when Hadow slipped and pulled the other three with him down the north face. Whymper and the Taugwalder guides, who survived, were later accused of having cut the rope to ensure that they were not",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/First_ascent_of_the_Matterhorn"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/65/Picswiss_VS-01-16.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 450,
+      "height": 450
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/65/Picswiss_VS-01-16.jpg/330px-Picswiss_VS-01-16.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Golden age of alpinism"
+     },
+     "description": "Decade in mountaineering (1854–1865)",
+     "extract": "The golden age of alpinism was the decade in mountaineering between Alfred Wills's ascent of the Wetterhorn in 1854 and Edward Whymper's ascent of the Matterhorn in 1865, during which many major peaks in the Alps saw their first ascents.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Golden_age_of_alpinism"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/be/Matterhorn_ascent_Dore.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2516,
+      "height": 3617
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Matterhorn_ascent_Dore.jpg/330px-Matterhorn_ascent_Dore.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 474
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Sedition Act became law, making it a federal crime to write, publish, or utter false or malicious statements about the U.S. federal government.",
+   "year": 1798,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Alien and Sedition Acts"
+     },
+     "description": "Set of 1798 laws in the United States",
+     "extract": "The Alien and Sedition Acts of 1798 were four U.S. statutes that restricted naturalization, empowered the president of the United States to detain and deport foreigners, and criminalized false or malicious statements against the federal government. The laws were endorsed by the Federalist Party, led by President John Adams, on national security grounds in response to the later stages of the French Revolution and ongoing disputes with the French revolutionary government which had culminated in naval skirmishes. The",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Alien_and_Sedition_Acts"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Great_Seal_of_the_United_States_%28obverse%29.svg/960px-Great_Seal_of_the_United_States_%28obverse%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 600,
+      "height": 600
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Great_Seal_of_the_United_States_%28obverse%29.svg/330px-Great_Seal_of_the_United_States_%28obverse%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Federal government of the United States"
+     },
+     "description": "National government",
+     "extract": "The federal government of the United States is the national government of the United States.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Federal_government_of_the_United_States"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Greater_coat_of_arms_of_the_United_States.svg/500px-Greater_coat_of_arms_of_the_United_States.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 451,
+      "height": 476
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Greater_coat_of_arms_of_the_United_States.svg/330px-Greater_coat_of_arms_of_the_United_States.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 348
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Priestley Riots, targeting religious dissenters such as Joseph Priestley, began in Birmingham, England.",
+   "year": 1791,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Priestley Riots"
+     },
+     "description": "1791 religious riots in Birmingham, England",
+     "extract": "The Priestley Riots took place from 14 July to 17 July 1791 in Birmingham, Warwickshire, England; the rioters' main targets were religious dissenters, most notably the politically and theologically controversial Joseph Priestley. Both local and national issues stirred the passions of the rioters, from disagreements over public library book purchases, controversies over Dissenters' attempts to gain full civil rights and their support of the French Revolution.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Priestley_Riots"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/2/24/Priestley_Riots_painting.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 539,
+      "height": 440
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/Priestley_Riots_painting.jpg/330px-Priestley_Riots_painting.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 269
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "English Dissenters"
+     },
+     "description": "Protestant Separatists from the Church of England",
+     "extract": "English Dissenters or English Separatists were Protestants who separated from the Church of England between the 16th and 19th centuries. English Dissenters opposed state interference in religious matters and founded their own churches, educational institutions and communities. They tended to see the established church as too Catholic, but did not agree on what should be done about it.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/English_Dissenters"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/bd/Catalogue_of_Sects.GIF?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2236,
+      "height": 1404
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bd/Catalogue_of_Sects.GIF/330px-Catalogue_of_Sects.GIF?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 207
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Joseph Priestley"
+     },
+     "description": "English chemist and polymath (1733–1804)",
+     "extract": "Joseph Priestley was an English chemist, Unitarian, natural philosopher, separatist theologian, grammarian, multi-subject educator and classical liberal political theorist. He published over 150 works, and conducted experiments in several areas of science.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Joseph_Priestley"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/63/Joseph_Priestley_%28NPG%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2937,
+      "height": 4000
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/63/Joseph_Priestley_%28NPG%29.jpg/330px-Joseph_Priestley_%28NPG%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 449
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Birmingham"
+     },
+     "description": "City in the West Midlands, England",
+     "extract": "Birmingham is a city and metropolitan borough in the West Midlands county of England. It is the largest local authority district in England by population and the second-largest city in Britain – commonly referred to as the second city of the United Kingdom – with a population of 1.2 million people in the city proper in 2025. Birmingham borders the Black Country to its west and, together with the city of Wolverhampton and towns including Walsall, West Bromwich, Dudley and Solihull, forms the West Midlands",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Birmingham"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/7/73/Birmingham_Skyline_from_the_West.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1374,
+      "height": 887
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/73/Birmingham_Skyline_from_the_West.jpg/330px-Birmingham_Skyline_from_the_West.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 213
+     },
+     "coordinates": {
+      "lat": 52.48,
+      "lon": -1.9025
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Bastille, a fortress and prison in Paris, was stormed by a crowd during the flashpoint of the French Revolution.",
+   "year": 1789,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Bastille"
+     },
+     "description": "Fortress in Paris (1370 – 1789)",
+     "extract": "The Bastille Saint-Antoine, often referred to simply as The Bastille was a medieval fortress (bastille) in Paris. It played an important role in the internal conflicts of France and for most of its history was used as a state prison by the kings of France. It was stormed by a crowd on 14 July 1789, in the French Revolution, becoming an important symbol for the French Republican movement. It was later demolished and replaced by the Place de la Bastille public square in Paris.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Bastille"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Bastille_Exterior_1790_or_1791.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1588,
+      "height": 1155
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Bastille_Exterior_1790_or_1791.jpg/330px-Bastille_Exterior_1790_or_1791.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 240
+     },
+     "coordinates": {
+      "lat": 48.85333,
+      "lon": 2.36917
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Storming of the Bastille"
+     },
+     "description": "Major event of the French Revolution",
+     "extract": "The Storming of the Bastille, also known as Fall of the Bastille, which occurred in Paris, France, on 14 July 1789, was an act of political violence by revolutionary insurgents who attempted to storm and seize control of the medieval armoury, fortress, and political prison known as the Bastille. After four hours of fighting and 94 deaths, the insurgents were able to enter the Bastille. The governor of the Bastille, Bernard-René Jourdan de Launay, and several members of the Garrison were killed after surrendering.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Storming_of_the_Bastille"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Anonymous_-_Prise_de_la_Bastille.jpg/3840px-Anonymous_-_Prise_de_la_Bastille.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 8332,
+      "height": 6571
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Anonymous_-_Prise_de_la_Bastille.jpg/330px-Anonymous_-_Prise_de_la_Bastille.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 260
+     },
+     "coordinates": {
+      "lat": 48.85305556,
+      "lon": 2.36916667
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "French Revolution"
+     },
+     "description": "1789–1799 sociopolitical change in France",
+     "extract": "The French Revolution was a period resulting in the political and societal changes in France that began with the Estates General of 1789 and ended with the Coup of 18 Brumaire on 9 November 1799. Many of the revolution's ideas are considered fundamental principles of liberal democracy, and its values remain central to modern French political discourse. It was caused by a combination of social, political, and economic factors which the existing regime proved unable to manage.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/French_Revolution"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Anonymous_-_Prise_de_la_Bastille.jpg/3840px-Anonymous_-_Prise_de_la_Bastille.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 8332,
+      "height": 6571
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Anonymous_-_Prise_de_la_Bastille.jpg/330px-Anonymous_-_Prise_de_la_Bastille.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 260
+     }
+    }
+   ]
+  },
+  {
+   "text": "1454–1466 Thirteen Years' War: The Battle for Kneiphof ended with a decisive victory for the Teutonic Order.",
+   "year": 1455,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Thirteen Years' War (1454–1466)"
+     },
+     "description": "Conflict between the Prussian Confederation, Poland, and the Teutonic Order",
+     "extract": "The Thirteen Years' War, also called the War of the Cities, was a conflict fought in 1454–1466 between the Prussian Confederation, allied with the Crown of the Kingdom of Poland, and the State of the Teutonic Order.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Thirteen_Years'_War_(1454%E2%80%931466)"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/2/21/Polish_Knights_1447-1492.PNG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1227,
+      "height": 875
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/Polish_Knights_1447-1492.PNG/330px-Polish_Knights_1447-1492.PNG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 235
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Battle for Kneiphof"
+     },
+     "description": "Part of the Thirteen Years' War",
+     "extract": "The Battle for Kneiphof was the culmination of the struggle for control over the port district of Königsberg, Kneiphof, lasting from April 13 to July 14, 1455, during the Thirteen Years' War (1454–1466), ending with a decisive victory for the Teutonic Order.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Battle_for_Kneiphof"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/f/fd/Pregelkaliningrad.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2048,
+      "height": 1536
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/Pregelkaliningrad.jpg/330px-Pregelkaliningrad.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 248
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Teutonic Order"
+     },
+     "description": "Medieval military order",
+     "extract": "The Teutonic Order is a Catholic religious institution founded as a military society c. 1198 in Acre, Kingdom of Jerusalem. The Order of Brothers of the German House of Saint Mary in Jerusalem was formed to aid Christians on their pilgrimages to the Holy Land and to establish hospitals. Its members have commonly been known as the Teutonic Knights, having historically served as a crusading military order for supporting Catholic rule in the Holy Land and the Northern Crusades during the Middle Ages, as well as",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Teutonic_Order"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Insignia_Germany_Order_Teutonic.svg/330px-Insignia_Germany_Order_Teutonic.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 260,
+      "height": 300
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Insignia_Germany_Order_Teutonic.svg/330px-Insignia_Germany_Order_Teutonic.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 381
+     }
+    }
+   ]
+  },
+  {
+   "text": "Louis VIII (seal pictured) began his three-year reign as King of France.",
+   "year": 1223,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Louis VIII of France"
+     },
+     "description": "King of France from 1223 to 1226",
+     "extract": "Louis VIII, nicknamed The Lion, was King of France from 1223 to 1226. As a prince, he invaded England on 21 May 1216 and was excommunicated by a papal legate on 29 May 1216. On 2 June 1216, Louis was proclaimed \"King of England\" by rebellious barons in London, though never crowned. With the assistance of allies in England and Scotland he gained control of approximately one third of the English kingdom and part of southern Wales. He was eventually defeated by English loyalists and those barons who swapped sides",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Louis_VIII_of_France"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/1/18/Louis8.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 346,
+      "height": 325
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/18/Louis8.jpg/330px-Louis8.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 310
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "List of French monarchs"
+     },
+     "description": "",
+     "extract": "France was ruled by monarchs from the establishment of the kingdom of West Francia in 843 until the end of the Second French Empire in 1870, with several interruptions.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/List_of_French_monarchs"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Family_tree_of_French_monarchs_509%E2%80%931870.svg/3840px-Family_tree_of_French_monarchs_509%E2%80%931870.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 2000,
+      "height": 4945
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Family_tree_of_French_monarchs_509%E2%80%931870.svg/330px-Family_tree_of_French_monarchs_509%E2%80%931870.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 816
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -9,7 +9,7 @@
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-// Bodies that are not JSON on purpose: the voice journal posts raw audio.
+// Bodies that are not JSON on purpose: dictation posts raw audio.
 const RAW_BODY_TYPES = /^(audio\/|video\/(mp4|webm)|application\/octet-stream)/i
 
 function hostOf(value) {

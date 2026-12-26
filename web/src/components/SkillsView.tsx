@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Hi, SparklesIcon, PlusIcon, TrashIcon, CommandLineIcon, XMarkIcon,
-  ArrowPathIcon, EyeIcon, ClockIcon, ExclamationTriangleIcon, InformationCircleIcon,
+  Hi, PlusIcon, TrashIcon, ArrowPathIcon, EyeIcon, ExclamationTriangleIcon, InformationCircleIcon,
 } from '../icons'
 import { iconFor } from '../studio'
 import IconPicker from './IconPicker'
 import SkillReviser from './SkillReviser'
+import { isEdited, resetWords, scheduleWords } from './settings/skillRows'
+import { SettingsFailed, SettingsLoading, SettingsNote, SettingsPage, SettingsRow, SettingsSection, Switch } from './settings/ui'
 import {
   getSkills, createSkill, updateSkill, deleteSkill, resetSkill, previewSkill, AuthError,
 } from '../api'
@@ -14,15 +15,7 @@ import { copyText } from '../clipboard'
 
 // Skills — every prompt Totem runs, and all of them editable.
 //
-// What this replaces: a hardcoded `SYSTEM_SKILLS` array in studio.ts that could
-// only be toggled on and off, plus a separate localStorage bag of "user skills"
-// the bridge never read. So the skills that shipped couldn't be changed, and the
-// ones you wrote couldn't actually run. Worse, the real work — the sixty-line
-// prompts behind the daily brief and both Plaud ingests — wasn't here at all. It
-// was a template literal inside bridge.ts, reachable only by editing the server
-// and restarting it.
-//
-// Now every skill is a Markdown file on the bridge that this tab reads and writes.
+// Every skill is a Markdown file on the bridge that this tab reads and writes.
 // A skill that shipped with Totem is edited, renamed and deleted exactly like one
 // you wrote; the only difference is that it has a shipped version to reset back to,
 // which is what makes editing one safe to try.
@@ -40,45 +33,41 @@ const VARIABLE_HELP: Record<string, string> = {
   weather: 'Today’s weather snapshot. Costs a network call, so only ask when you use it.',
   news: 'Recent AI and world headlines. Also a network call.',
   inboxFile: 'Path to the brain’s inbox.md, where confirm-only proposals are staged.',
-  since: 'The journal watermark as an exact instant — empty on a first run.',
+  since: 'Where the last run left off, as an exact instant. Empty on a first run.',
   sinceDate: 'The same watermark as YYYY-MM-DD, for Plaud’s whole-day filter.',
   stateFile: 'Path to the Plaud meetings state file.',
   processedSummary: 'The Plaud recordings already processed, as a skip list.',
 }
 
-interface SkillCardProps {
+function SkillRow({ skill, open, busy, onOpen, onToggle, children }: {
   skill: any
-  active: boolean
-  onOpen: (skill: any) => void
-}
-
-function SkillCard({ skill, active, onOpen }: SkillCardProps) {
+  open: boolean
+  busy: boolean
+  onOpen: () => void
+  onToggle: (enabled: boolean) => void
+  children?: React.ReactNode
+}) {
   const Icon = iconFor(skill.iconName, skill.kind === 'seeded' ? 'sparkles' : 'command')
+  const schedule = scheduleWords(skill)
   return (
-    <button
-      type="button"
-      className={`skill-card as-button ${skill.enabled ? '' : 'off'} ${active ? 'active' : ''}`}
-      onClick={() => onOpen(skill)}
-    >
-      <div className="skill-card-head">
-        <span className={`skill-glyph ${skill.kind}`}><Hi icon={Icon} size={16} /></span>
-        <div className="skill-card-title">
-          <strong>{skill.name}</strong>
-          {skill.command && <span className="skill-command">{skill.command}</span>}
-        </div>
-      </div>
-      <p className="skill-card-desc">{skill.description || 'No description.'}</p>
-      <div className="skill-card-meta">
-        <span className={`skill-tag ${skill.kind}`}>{skill.kind === 'seeded' ? 'Default' : 'Yours'}</span>
-        {skill.modified && <span className="skill-tag edited">Edited</span>}
-        {!skill.enabled && <span className="skill-tag off">Off</span>}
-        {skill.usedBy?.map((job: any) => (
-          <span key={job.id} className="skill-tag usage" title={`Runs as the job “${job.name}”`}>
-            <Hi icon={ClockIcon} size={11} /> {job.scheduleLabel}
+    <div className={`setting-row sr sk-row${open ? ' open' : ''}`}>
+      <button type="button" className="sk-open" aria-expanded={open} onClick={onOpen}>
+        <span className="sk-icon"><Hi icon={Icon} size={17} /></span>
+        <span className="setting-copy">
+          <span className="sr-title">
+            <strong>{skill.name}</strong>
+            {skill.command && <code>{skill.command}</code>}
+            {isEdited(skill) && <span className="sk-edited">Edited</span>}
           </span>
-        ))}
+          <span className="sr-desc">{skill.description || 'No description'}</span>
+        </span>
+        {schedule && <span className="sk-when" title={skill.usedBy.map((job: any) => `${job.name}: ${job.scheduleLabel}`).join('\n')}>{schedule}</span>}
+      </button>
+      <div className="setting-control">
+        <Switch checked={skill.enabled !== false} disabled={busy} onChange={onToggle} label={`${skill.enabled !== false ? 'Turn off' : 'Turn on'} ${skill.name}`} />
       </div>
-    </button>
+      {children && <div className="sr-body">{children}</div>}
+    </div>
   )
 }
 
@@ -87,10 +76,12 @@ interface EditorProps {
   variables: string[]
   onSaved: (payload: any) => void
   onClose: () => void
+  /** Whether closing now would lose something. */
+  onDirty: (dirty: boolean) => void
   onAuthError?: () => void
 }
 
-function SkillEditor({ skill, variables, onSaved, onClose, onAuthError }: EditorProps) {
+function SkillEditor({ skill, variables, onSaved, onClose, onDirty, onAuthError }: EditorProps) {
   // Some prompts get values only their caller has, so the allowed set is
   // per-skill, not global.
   const allowed = skill.knownVariables?.length ? skill.knownVariables : variables
@@ -99,7 +90,6 @@ function SkillEditor({ skill, variables, onSaved, onClose, onAuthError }: Editor
   const [iconName, setIconName] = useState(skill.iconName)
   const [command, setCommand] = useState(skill.command || '')
   const [mode, setMode] = useState(skill.mode || 'send')
-  const [enabled, setEnabled] = useState(skill.enabled !== false)
   const [body, setBody] = useState(skill.body)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<any>(null)
@@ -108,13 +98,14 @@ function SkillEditor({ skill, variables, onSaved, onClose, onAuthError }: Editor
   useEffect(() => {
     setName(skill.name); setDescription(skill.description); setIconName(skill.iconName)
     setCommand(skill.command || ''); setMode(skill.mode || 'send')
-    setEnabled(skill.enabled !== false); setBody(skill.body); setPreview(null)
+    setBody(skill.body); setPreview(null)
   }, [skill.id])
 
   const dirty = name !== skill.name || description !== skill.description
     || iconName !== skill.iconName || (command || '') !== (skill.command || '')
-    || mode !== (skill.mode || 'send') || enabled !== (skill.enabled !== false)
+    || mode !== (skill.mode || 'send')
     || body !== skill.body
+  useEffect(() => { onDirty(dirty); return () => onDirty(false) }, [dirty, onDirty])
 
   // Placeholders in the body the bridge has no value for. These render as an
   // empty string at run time, which is the quiet failure worth catching here
@@ -138,12 +129,12 @@ function SkillEditor({ skill, variables, onSaved, onClose, onAuthError }: Editor
   }
 
   const save = () => act(
-    () => updateSkill(skill.id, { name, description, iconName, command, mode, enabled, body }),
+    () => updateSkill(skill.id, { name, description, iconName, command, mode, body }),
     `Saved “${name}”`,
   )
 
   function reset() {
-    if (!window.confirm(`Discard your changes to “${skill.name}” and restore the version that ships with Totem?`)) return
+    if (!window.confirm(`Reset “${skill.name}”? ${resetWords(skill)}`)) return
     act(() => resetSkill(skill.id), `Restored the default “${skill.name}”`)
   }
 
@@ -172,13 +163,6 @@ function SkillEditor({ skill, variables, onSaved, onClose, onAuthError }: Editor
 
   return (
     <div className="skill-editor">
-      <div className="skill-form-head">
-        <strong>{skill.kind === 'seeded' ? 'Edit default skill' : 'Edit skill'}</strong>
-        <button type="button" className="icon-btn small" onClick={onClose} aria-label="Close editor">
-          <Hi icon={XMarkIcon} size={15} />
-        </button>
-      </div>
-
       {skill.usedBy?.length > 0 && (
         <div className="job-form-note">
           <Hi icon={InformationCircleIcon} size={14} />
@@ -287,10 +271,7 @@ function SkillEditor({ skill, variables, onSaved, onClose, onAuthError }: Editor
           </button>
         </div>
         <div className="skill-form-actions">
-          <label className="skill-enable-toggle">
-            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-            <span>Enabled</span>
-          </label>
+          <button type="button" className="btn compact" onClick={onClose}>{dirty ? 'Discard changes' : 'Close'}</button>
           <button type="button" className="btn compact primary" onClick={save} disabled={busy || !dirty || !name.trim()}>
             Save
           </button>
@@ -312,13 +293,7 @@ function NewSkillForm({ onCreate, onCancel }: { onCreate: (f: any) => void; onCa
   }
 
   return (
-    <form className="skill-form" onSubmit={submit}>
-      <div className="skill-form-head">
-        <strong>New skill</strong>
-        <button type="button" className="icon-btn small" onClick={onCancel} aria-label="Cancel">
-          <Hi icon={XMarkIcon} size={15} />
-        </button>
-      </div>
+    <form className="skill-editor" onSubmit={submit}>
       <label className="catalog-field">
         <span>Name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Weekly review" autoFocus />
@@ -349,6 +324,9 @@ export default function SkillsView({ onAuthError }: { onAuthError?: () => void }
   const [error, setError] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const dirty = useRef(false)
+  const setDirty = useCallback((value: boolean) => { dirty.current = value }, [])
 
   const load = useCallback(async () => {
     try {
@@ -364,10 +342,8 @@ export default function SkillsView({ onAuthError }: { onAuthError?: () => void }
 
   const skills = payload?.skills || []
   const variables = payload?.variables || []
-  const open = skills.find((s: any) => s.id === openId) || null
 
-  // Defaults first, then yours — same ordering rule as Jobs, so the two tabs read
-  // the same way.
+  // Yours first: the built-in ones are a long list, and New skill must not sit under it.
   const [seeded, mine] = useMemo(() => [
     skills.filter((s: any) => s.kind === 'seeded'),
     skills.filter((s: any) => s.kind !== 'seeded'),
@@ -390,59 +366,76 @@ export default function SkillsView({ onAuthError }: { onAuthError?: () => void }
     if (next?.skill) setOpenId(next.skill.id)
   }
 
+  async function toggle(skill: any, enabled: boolean) {
+    setBusyId(skill.id)
+    try {
+      setPayload(await updateSkill(skill.id, { enabled }))
+    } catch (e: any) {
+      if (e instanceof AuthError) return onAuthError?.()
+      pushError(e?.message || 'That did not work.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  if (!payload) return error ? <SettingsPage><SettingsFailed title="Couldn’t load the skills" error={error} onRetry={() => void load()} /></SettingsPage> : <SettingsLoading />
+
+  // One editor at a time, so opening another row closes this one.
+  function openRow(id: string) {
+    if (dirty.current && !window.confirm('Discard the changes you have not saved?')) return
+    setOpenId(id === openId ? null : id)
+    setCreating(false)
+  }
+
+  const rows = (list: any[]) => list.map((s) => (
+    <SkillRow
+      key={s.id}
+      skill={s}
+      open={s.id === openId}
+      busy={busyId === s.id}
+      onOpen={() => openRow(s.id)}
+      onToggle={(on) => void toggle(s, on)}
+    >
+      {s.id === openId && (
+        <SkillEditor skill={s} variables={variables} onSaved={onSaved} onClose={() => setOpenId(null)} onDirty={setDirty} onAuthError={onAuthError} />
+      )}
+    </SkillRow>
+  ))
+
+  async function copyFolder() {
+    if (await copyText(payload.dir)) pushSuccess('Folder path copied')
+    else pushError(`Could not copy. The folder is ${payload.dir}`)
+  }
+
   return (
-    <div className="studio-pane">
-      <header className="studio-pane-head">
-        <div>
-          <h2>Skills</h2>
-          <p>
-            Every prompt Totem runs, the built-in ones included. Each is a Markdown file on the server, so you can edit it here or in your editor
-            {payload?.dir ? <> (<button type="button" className="s-link" title={payload.dir} onClick={() => copyText(payload.dir).then((ok) => (ok ? pushSuccess('Folder path copied') : pushError(`Could not copy. The folder is ${payload.dir}`)))}>copy the folder path</button>)</> : null}.
-          </p>
-        </div>
-        {!creating && (
-          <button className="btn compact primary" onClick={() => { setCreating(true); setOpenId(null) }}>
-            <Hi icon={PlusIcon} size={15} /> New skill
+    <SettingsPage>
+      {error && <SettingsNote tone="error">{error}</SettingsNote>}
+      <SettingsSection
+        id="skills"
+        title="Yours"
+        action={!creating && (
+          <button type="button" className="btn compact" onClick={() => { setCreating(true); setOpenId(null) }}>
+            <Hi icon={PlusIcon} size={14} /> New skill
           </button>
         )}
-      </header>
+      >
+        {creating && <div className="setting-row sr"><div className="sr-body"><NewSkillForm onCreate={create} onCancel={() => setCreating(false)} /></div></div>}
+        {mine.length ? rows(mine) : !creating && (
+          <SettingsRow title="None yet" description="Write one here, or change a skill that ships with Totem." />
+        )}
+      </SettingsSection>
 
-      {error && <div className="studio-empty error"><Hi icon={ExclamationTriangleIcon} size={22} /><span>{error}</span></div>}
-      {creating && <NewSkillForm onCreate={create} onCancel={() => setCreating(false)} />}
-      {open && (
-        <SkillEditor
-          key={open.id}
-          skill={open}
-          variables={variables}
-          onSaved={onSaved}
-          onClose={() => setOpenId(null)}
-          onAuthError={onAuthError}
-        />
-      )}
-
-      <div className="settings-section-title"><span /><strong>Ships with Totem</strong></div>
-      {seeded.length ? (
-        <div className="skill-grid">
-          {seeded.map((s: any) => <SkillCard key={s.id} skill={s} active={s.id === openId} onOpen={(x) => { setOpenId(x.id); setCreating(false) }} />)}
-        </div>
-      ) : (
-        <div className="studio-empty">
-          <Hi icon={SparklesIcon} size={22} />
-          <span>You’ve deleted every default skill. New ones still arrive when Totem ships them.</span>
-        </div>
-      )}
-
-      <div className="settings-section-title"><span /><strong>Yours</strong></div>
-      {mine.length ? (
-        <div className="skill-grid">
-          {mine.map((s: any) => <SkillCard key={s.id} skill={s} active={s.id === openId} onOpen={(x) => { setOpenId(x.id); setCreating(false) }} />)}
-        </div>
-      ) : (
-        <div className="studio-empty">
-          <Hi icon={CommandLineIcon} size={22} />
-          <span>No skills of your own yet. Create one, or copy a default and change it.</span>
-        </div>
-      )}
-    </div>
+      <SettingsSection
+        title="Ships with Totem"
+        description={<>
+          The instructions Totem runs. Each is a Markdown file on the server, so your own editor works too.
+          {payload.dir ? <> <button type="button" className="s-link" title={payload.dir} onClick={() => void copyFolder()}>Copy the folder path</button></> : null}
+        </>}
+      >
+        {seeded.length ? rows(seeded) : (
+          <SettingsRow title="No default skills" description="You deleted them all. New ones still arrive when Totem ships them." />
+        )}
+      </SettingsSection>
+    </SettingsPage>
   )
 }

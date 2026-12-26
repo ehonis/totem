@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, appendFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectAgentCli, codexRolloutSteps, claudeRecordSteps, antigravityRecordSteps, antigravitySubagentNotices, extractAgyPrompt, createAntigravitySubagentWatch, markNativeSessionLog, foldAgent, normalizeAgent, watchSessionLog, createCliAgentWatch, MAX_STEPS } from './subagents.ts'
+import { detectAgentCli, detectAgentClis, codexRolloutSteps, claudeRecordSteps, antigravityRecordSteps, antigravitySubagentNotices, extractAgyPrompt, createAntigravitySubagentWatch, markNativeSessionLog, foldAgent, normalizeAgent, watchSessionLog, MAX_STEPS } from './subagents.ts'
+import { createCliAgentWatch } from './cli-agents.ts'
 import { applyEvent, finalizeMessage } from './turn.ts'
 import { normalizePart } from './store.ts'
 
@@ -306,8 +307,9 @@ test('a delegation shows the model it was given even when its log is never found
     const watch = createCliAgentWatch({ emit: (e) => events.push(e), env: { CODEX_HOME: home.dir } })
     watch.tool({ id: 'c', phase: 'start', kind: 'command', input: 'codex exec -m gpt-6.1-terra "make three icons for the app"' })
     watch.tool({ id: 'c', phase: 'end', status: 'done', output: 'Done.' })
-    await new Promise((r) => setTimeout(r, 50))
-    const agent = events.filter((e) => e.toolId === 'c').reduce((a, e) => foldAgent(a, e), null)
+    const fold = () => events.filter((e) => e.toolId === 'c').reduce((a, e) => foldAgent(a, e), null)
+    for (const until = Date.now() + 10_000; !(fold()?.model && fold()?.log === 'none') && Date.now() < until;) await new Promise((r) => setTimeout(r, 10))
+    const agent = fold()
     assert.equal(agent.model, 'gpt-6.1-terra')
     assert.equal(agent.log, 'none')
   } finally { await home.done() }
@@ -492,9 +494,9 @@ test('createAntigravitySubagentWatch keeps watching across direct messages, hand
       line({ step_index: 3, type: 'SYSTEM_MESSAGE', created_at: new Date().toISOString(), content: `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-04T14:00:01Z sender=${childId} priority=H content=Halfway there\n</SYSTEM_MESSAGE>` })
       + line({ step_index: 4, type: 'SYSTEM_MESSAGE', created_at: new Date().toISOString(), content: `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-04T14:00:02Z sender=system priority=H content=Subagent ${childB} failed: early boom\n</SYSTEM_MESSAGE>` }))
     watch.flush()
-    await new Promise((r) => setTimeout(r, 100))
     // Still running after direct message; progress updated.
-    const mid = agentEvents.filter((e) => e.toolId === 'agy-run1-2').reduce((a, e) => foldAgent(a, e), null)
+    assert.ok(await until(() => agentOf(agentEvents, 'agy-run1-2')?.progress))
+    const mid = agentOf(agentEvents, 'agy-run1-2')
     assert.equal(mid.status, 'running')
     assert.equal(mid.progress, 'Halfway there')
     // Register childB after its failure notice was already read; buffered notice settles it as error.
@@ -554,5 +556,212 @@ test('createAntigravitySubagentWatch keeps watching across direct messages, hand
     assert.equal(resFolded.log, 'live')
     assert.ok(resFolded.steps.some((s) => s.text === 'Resumed answer'))
     assert.ok(!resFolded.steps.some((s) => s.text === 'Old answer'))
+  } finally { await home.done() }
+})
+
+const COUNCIL_SEATS = `D=/tmp/council
+cd $D
+(codex exec --skip-git-repo-check -m gpt-6.3-astra -c model_reasoning_effort=high -s read-only "$(cat BRIEF.txt)" > $D/seat-astra.txt 2>&1 &)
+(agy --model gemini-4-neon-high --settings x.json --print-timeout 20m -p "$(cat BRIEF.txt)" > $D/seat-neon.txt 2>&1 &)
+sleep 2; ls $D`
+
+test('detectAgentClis finds every CLI a command starts, and which outlive it', () => {
+  const seen = (cmd) => detectAgentClis(cmd).map((h) => [h.provider, h.prompt, !!h.bg])
+  assert.deepEqual(detectAgentClis(COUNCIL_SEATS).map((h) => [h.provider, h.model, h.source, h.bg]), [
+    ['codex', 'gpt-6.3-astra', 'BRIEF.txt', true],
+    ['antigravity', 'gemini-4-neon-high', 'BRIEF.txt', true],
+  ])
+  assert.equal(detectAgentCli(COUNCIL_SEATS).provider, 'codex')
+  assert.deepEqual(seen(`/bin/zsh -lc '${COUNCIL_SEATS.replace(/'/g, `'"'"'`)}'`).map(([p, , bg]) => [p, bg]), [['codex', true], ['antigravity', true]])
+  for (const cmd of [
+    'codex exec "review the whole diff" 2>&1 | tee out.txt &',
+    '(codex exec "review the whole diff" > out; echo $? > rc) &',
+    '{ codex exec "review the whole diff" > out; } &',
+    '(\n  codex exec "review the whole diff" > out 2>&1\n) &',
+    'if true; then (codex exec "review the whole diff" &); fi',
+    'for m in a b; do codex exec "review the whole diff" & done',
+    'nohup codex exec "review the whole diff" > out.txt 2>&1 &',
+    'codex exec "review the whole diff" > out 2>&1 && touch done &',
+    'time ( codex exec "review the whole diff" & )',
+    "# Start it; don't wait\n(codex exec \"review the whole diff\" &)",
+    '(\n  exec > >(tee run.log) 2>&1\n  codex exec "review the whole diff"\n) &',
+    '{\n  arr=(a b)\n  codex exec "review the whole diff"\n} &',
+  ]) assert.deepEqual(seen(cmd), [['codex', 'review the whole diff', true]], cmd)
+  for (const cmd of [
+    'codex exec "review the whole diff" > out.txt 2>&1',
+    'codex exec "review the whole diff" &> out.txt',
+    'out=$(codex exec "review the whole diff")',
+    'if codex exec "review the whole diff"; then echo ok; fi',
+    'echo $((1<<n))\ncodex exec "review the whole diff"',
+    'codex exec "review the whole diff" & pid=$!; wait $pid',
+  ]) assert.deepEqual(seen(cmd), [['codex', 'review the whole diff', false]], cmd)
+  // `wait` holds the command until both are done, but not what a subshell started.
+  assert.deepEqual(seen('codex exec "review the backend" & agy -p "review the frontend" & wait'), [['codex', 'review the backend', false], ['antigravity', 'review the frontend', false]])
+  assert.deepEqual(seen('(codex exec "review the backend" &)\n(agy -p "review the frontend" &)\nwait').map(([, , bg]) => bg), [true, true])
+  assert.deepEqual(seen('(codex exec "review the backend" & agy -p "review the frontend" & wait; touch done) &').map(([, , bg]) => bg), [true, true])
+  // Files it writes or reads are never its prompt.
+  for (const cmd of [
+    '(codex exec -m gpt-6.3-astra "$(cat BRIEF.txt)" > "/tmp/council/seat-astra.txt" 2>&1 &)',
+    '(codex exec -m gpt-6.3-astra "$(cat BRIEF.txt)" >"$D/seat-astra-review.txt" 2>&1 &)',
+    '(codex exec -m gpt-6.3-astra "$(cat BRIEF.txt)" >& "/tmp/council/seat-astra.txt" &)',
+  ]) assert.deepEqual(detectAgentClis(cmd).map((h) => [h.prompt, h.source]), [['', 'BRIEF.txt']], cmd)
+  // A heredoc is the prompt of the command it was written in, even with a substitution after it.
+  assert.deepEqual(seen("codex exec - <<'EOF' -C $(pwd) &\nReview the whole diff\nEOF"), [['codex', 'Review the whole diff', true]])
+  assert.deepEqual(seen('codex exec "review the backend" & if true; then wait; fi').map(([, , bg]) => bg), [false])
+  assert.deepEqual(seen('codex exec - <<<"review the whole diff"'), [['codex', 'review the whole diff', false]])
+  // A command substitution in its words.
+  assert.deepEqual(detectAgentClis('claude --add-dir $(pwd) --model opus -p "review the whole diff"').map((h) => [h.provider, h.model, h.prompt]), [['claude', 'opus', 'review the whole diff']])
+  assert.deepEqual(seen("codex exec -C $(git rev-parse --show-toplevel) - <<\\EOF &\nReview the whole diff\nEOF"), [['codex', 'Review the whole diff', true]])
+  // A fallback that may never run.
+  assert.deepEqual(seen('codex exec "review the whole diff" || claude -p "review it instead"'), [['codex', 'review the whole diff', false]])
+  assert.deepEqual(seen('codex exec "review the whole diff" || (echo fallback; claude -p "review it instead")').map(([p]) => p), ['codex'])
+  assert.deepEqual(seen('codex exec "review the whole diff" || (echo fallback || claude -p "review it instead")').map(([p]) => p), ['codex'])
+  assert.deepEqual(seen('codex exec "review the backend" &\n[ -n "$X" ] || agy -p "review the frontend"').map(([p]) => p), ['codex', 'antigravity'])
+  // A script written by a heredoc is not run by it.
+  assert.deepEqual(seen("cat > run.sh <<'EOF'\n(codex exec \"review the whole diff\" &)\nEOF\nchmod +x run.sh"), [])
+  // Each CLI reads its own heredoc.
+  assert.deepEqual(seen("codex exec - <<'A' &\nReview the backend diff\nA\nagy -p - <<'B' &\nReview the frontend diff\nB"), [['codex', 'Review the backend diff', true], ['antigravity', 'Review the frontend diff', true]])
+})
+
+const codexDay = (home) => {
+  const d = new Date()
+  return join(home, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+}
+const agentOf = (events, id) => events.filter((e) => e.toolId === id).reduce((a, e) => foldAgent(a, e), null)
+const until = async (check, ms = 5000) => {
+  const end = Date.now() + ms
+  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 50))
+  return check()
+}
+
+test('a command starting two background CLIs gets a card for each, followed past the command until each answers', async () => {
+  const home = await tempHome()
+  try {
+    await mkdir(codexDay(home.dir), { recursive: true })
+    const cliDir = join(home.dir, '.gemini', 'antigravity-cli', 'brain', 'neon-seat', '.system_generated', 'logs')
+    await mkdir(cliDir, { recursive: true })
+    const events = []
+    const cards = []
+    const watch = createCliAgentWatch({ emit: (e) => events.push(e), emitTool: (c) => cards.push(c), env: { CODEX_HOME: home.dir, HOME: home.dir } })
+    watch.tool({ id: 'toolu_1', phase: 'start', kind: 'command', input: COUNCIL_SEATS })
+    assert.deepEqual(cards.map((c) => [c.id, c.phase, c.kind, c.title]), [['toolu_1.2', 'start', 'agent', 'Ran Antigravity']])
+    assert.equal(agentOf(events, 'toolu_1').provider, 'codex')
+    assert.equal(agentOf(events, 'toolu_1.2').provider, 'antigravity')
+
+    const at = new Date().toISOString()
+    const rollout = join(codexDay(home.dir), 'rollout-astra.jsonl')
+    await writeFile(rollout, line({ type: 'session_meta', payload: { id: 'astra', timestamp: at, originator: 'codex_exec' } })
+      + line({ type: 'event_msg', payload: { type: 'user_message', message: 'Review only. Read the brief.' } }))
+    const transcript = join(cliDir, 'transcript.jsonl')
+    await writeFile(transcript, line({ step_index: 0, type: 'USER_INPUT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\nReview only. Read the brief.\n</USER_REQUEST>' })
+      + line({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, model: 'gemini-4-neon-high', tool_calls: [{ name: 'invoke_subagent', args: {} }] })
+      // Looks final, but its sub-agent is still out.
+      + line({ step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: 'Launched the subagent. Waiting for its response.' }))
+    watch.tool({ id: 'toolu_1', phase: 'end', status: 'done', output: 'BRIEF.txt\nseat-astra.txt\nseat-neon.txt' })
+    assert.deepEqual(cards.map((c) => [c.id, c.phase, c.status]), [['toolu_1.2', 'start', undefined], ['toolu_1.2', 'end', 'done']])
+    assert.ok(await until(() => agentOf(events, 'toolu_1')?.log === 'live' && agentOf(events, 'toolu_1.2')?.steps?.length >= 2))
+    assert.equal(agentOf(events, 'toolu_1').status, 'running')
+    assert.equal(agentOf(events, 'toolu_1.2').status, 'running')
+
+    await appendFile(rollout, line({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: 'F1 [should] the sums are off.' } }))
+    await appendFile(transcript, line({ step_index: 3, type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: at, content: '<SYSTEM_MESSAGE>\n[Message] timestamp=x sender=system content=Subagent 95603a20-1111-2222-3333-444444444444 has gone idle.\n</SYSTEM_MESSAGE>' })
+      + line({ step_index: 4, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: 'RECOMMENDATION: go' }))
+    assert.ok(await until(() => agentOf(events, 'toolu_1')?.status === 'done' && agentOf(events, 'toolu_1.2')?.status === 'done'))
+    assert.equal(agentOf(events, 'toolu_1').summary, 'F1 [should] the sums are off.')
+    assert.equal(agentOf(events, 'toolu_1.2').summary, 'RECOMMENDATION: go')
+    await watch.close()
+  } finally { await home.done() }
+})
+
+test('a background CLI with no log is settled soon after its command, one gone quiet later, and a steer stops only what it waited on', async () => {
+  const home = await tempHome()
+  try {
+    await mkdir(codexDay(home.dir), { recursive: true })
+    const events = []
+    const cards = []
+    const watch = createCliAgentWatch({ emit: (e) => events.push(e), emitTool: (c) => cards.push(c), env: { CODEX_HOME: home.dir }, idleMs: 1500, logGraceMs: 300 })
+    // Never writes a log.
+    watch.tool({ id: 'none', phase: 'start', kind: 'command', input: 'codex exec "review the change for bugs" > out.txt 2>&1 &' })
+    const over = { none: Date.now() } as Record<string, number>
+    watch.tool({ id: 'none', phase: 'end', status: 'done', output: '' })
+    // Writes one, then goes quiet: Claude's own `run_in_background`.
+    watch.tool({ id: 'quiet', phase: 'start', kind: 'command', background: true, input: 'codex exec "check the other half of it"' })
+    await writeFile(join(codexDay(home.dir), 'rollout-quiet.jsonl'), line({ type: 'session_meta', payload: { id: 'q', timestamp: new Date().toISOString(), originator: 'codex_exec' } })
+      + line({ type: 'event_msg', payload: { type: 'user_message', message: 'check the other half of it' } }))
+    assert.ok(await until(() => agentOf(events, 'quiet')?.log === 'live'))
+    over.quiet = Date.now()
+    watch.tool({ id: 'quiet', phase: 'end', status: 'done', output: '' })
+    // A failed command whose seats never wrote a log: settled as errors once the minute passes.
+    watch.tool({ id: 'failed', phase: 'start', kind: 'command', input: COUNCIL_SEATS })
+    over.failed = Date.now()
+    watch.tool({ id: 'failed', phase: 'end', status: 'error', output: 'cd: no such file or directory' })
+    // Cut off by a steer while it ran: a CLI it waited on stops; one it put in the background may have left the killed tree.
+    watch.tool({ id: 'steered', phase: 'start', kind: 'command', input: COUNCIL_SEATS })
+    over.steered = Date.now()
+    watch.cut('steered')
+    watch.tool({ id: 'waited', phase: 'start', kind: 'command', input: 'codex exec "waited on, in the foreground"' })
+    watch.cut('waited')
+    assert.deepEqual(cards.filter((c) => c.phase === 'end').map((c) => [c.id, c.status]), [['failed.2', 'done'], ['steered.2', 'done']])
+    assert.ok(await until(() => agentOf(events, 'waited')?.status === 'stopped'))
+    assert.ok(await until(() => agentOf(events, 'none')?.status === 'done'))
+    assert.ok(await until(() => agentOf(events, 'failed')?.status === 'error' && agentOf(events, 'failed.2')?.status === 'error'))
+    assert.ok(await until(() => agentOf(events, 'steered')?.status === 'stopped' && agentOf(events, 'steered.2')?.status === 'stopped'))
+    assert.equal(agentOf(events, 'none').log, 'none')
+    assert.ok(await until(() => agentOf(events, 'quiet')?.status === 'stopped'))
+    // Each kept running for its grace after its command. Read from when it was settled:
+    // looking inside the 300 ms was a race a busy runner lost.
+    for (const [id, grace] of [['none', 300], ['failed', 300], ['failed.2', 300], ['steered', 300], ['steered.2', 300], ['quiet', 1500]] as const) {
+      const kept = agentOf(events, id).endedAt - over[id.split('.')[0]]
+      assert.ok(kept >= grace, `${id} was settled ${kept} ms after its command, inside its ${grace} ms`)
+    }
+    await watch.close()
+  } finally { await home.done() }
+})
+
+test('a background CLI still running when the reply ends is stopped, not done', async () => {
+  const home = await tempHome()
+  try {
+    await mkdir(codexDay(home.dir), { recursive: true })
+    const events = []
+    const watch = createCliAgentWatch({ emit: (e) => events.push(e), emitTool: () => {}, env: { CODEX_HOME: home.dir } })
+    watch.tool({ id: 'seat', phase: 'start', kind: 'command', input: '(codex exec "review the whole diff carefully" > out 2>&1 &)' })
+    await writeFile(join(codexDay(home.dir), 'rollout-seat.jsonl'), line({ type: 'session_meta', payload: { id: 's', timestamp: new Date().toISOString(), originator: 'codex_exec' } })
+      + line({ type: 'event_msg', payload: { type: 'user_message', message: 'review the whole diff carefully' } }))
+    assert.ok(await until(() => agentOf(events, 'seat')?.log === 'live'))
+    watch.tool({ id: 'seat', phase: 'end', status: 'done', output: '' })
+    await watch.close('done')
+    assert.equal(agentOf(events, 'seat').status, 'stopped')
+    assert.equal(agentOf(events, 'seat').summary, 'Still running when the reply ended.')
+    // One whose last answer lands in the close's final read of its log is done.
+    watch.tool({ id: 'late', phase: 'start', kind: 'command', input: '(codex exec "check the other half of it" > out 2>&1 &)' })
+    const late = join(codexDay(home.dir), 'rollout-late.jsonl')
+    await writeFile(late, line({ type: 'session_meta', payload: { id: 'l', timestamp: new Date().toISOString(), originator: 'codex_exec' } })
+      + line({ type: 'event_msg', payload: { type: 'user_message', message: 'check the other half of it' } }))
+    assert.ok(await until(() => agentOf(events, 'late')?.log === 'live'))
+    watch.tool({ id: 'late', phase: 'end', status: 'done', output: '' })
+    await appendFile(late, line({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: 'Clean.' } }))
+    await watch.close('done')
+    assert.equal(agentOf(events, 'late').status, 'done')
+  } finally { await home.done() }
+})
+
+test('an Antigravity child whose sub-agent failed to launch is done at its last answer', async () => {
+  const home = await tempHome()
+  try {
+    const cliDir = join(home.dir, '.gemini', 'antigravity-cli', 'brain', 'seat', '.system_generated', 'logs')
+    await mkdir(cliDir, { recursive: true })
+    const events = []
+    const watch = createCliAgentWatch({ emit: (e) => events.push(e), emitTool: () => {}, env: { HOME: home.dir } })
+    watch.tool({ id: 'a', phase: 'start', kind: 'command', input: '(agy -p "Audit the auth flow carefully." > out 2>&1 &)' })
+    const at = new Date().toISOString()
+    await writeFile(join(cliDir, 'transcript.jsonl'), line({ step_index: 0, type: 'USER_INPUT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\nAudit the auth flow carefully.\n</USER_REQUEST>' })
+      + line({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, tool_calls: [{ name: 'view_file', args: {} }, { name: 'invoke_subagent', args: {} }] })
+      + line({ step_index: 2, type: 'GENERIC', status: 'DONE', created_at: at, content: '1: ok' })
+      + line({ step_index: 3, type: 'GENERIC', status: 'ERROR', created_at: at, content: 'subagent quota exceeded' })
+      + line({ step_index: 4, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: 'Audited it myself: clean.' }))
+    watch.tool({ id: 'a', phase: 'end', status: 'done', output: '' })
+    assert.ok(await until(() => agentOf(events, 'a')?.status === 'done'))
+    assert.equal(agentOf(events, 'a').summary, 'Audited it myself: clean.')
+    await watch.close()
   } finally { await home.done() }
 })

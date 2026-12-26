@@ -68,6 +68,8 @@ async function resolveTarget(p) {
   return null
 }
 
+const unreadable = (p) => new Error(`${p} is there but could not be read, so it was left as it is. Tell the owner.`)
+
 export function createServerFiles({ read = [], write = [], fetchHere = null } = {}) {
   // Roots are compared by their real paths, resolved once per call (they may not exist yet).
   const rootsOf = async (list) => (await Promise.all(list.filter((p) => typeof p === 'string' && isAbsolute(p)).map(async (p) => (await resolveTarget(p))?.real))).filter(Boolean)
@@ -150,6 +152,7 @@ export function createServerFiles({ read = [], write = [], fetchHere = null } = 
     const t = await check(p, 'write')
     const st = await stat(t.real).catch(() => null)
     if (st?.isDirectory()) return text(`${p} is a folder.`, true)
+    await readFile(t.real).catch((e) => { if (e?.code !== 'ENOENT') throw unreadable(p) }) // not replaced unseen
     await atomicWrite(t.real, content)
     return text(`Saved ${p} on Totem's server.`)
   }
@@ -158,7 +161,7 @@ export function createServerFiles({ read = [], write = [], fetchHere = null } = 
     if (typeof from !== 'string' || typeof to !== 'string' || !from) return text('old_string and new_string are needed.', true)
     const t = await check(p, 'write')
     let body
-    try { body = await readFile(t.real, 'utf8') } catch { return text(`${p} does not exist; create it with ${SERVER_WRITE}.`, true) }
+    try { body = await readFile(t.real, 'utf8') } catch (e) { if (e?.code !== 'ENOENT') throw unreadable(p); return text(`${p} does not exist; create it with ${SERVER_WRITE}.`, true) }
     const count = body.split(from).length - 1
     if (!count) return text(`old_string was not found in ${p}. Read the file first.`, true)
     if (count > 1 && !all) return text(`old_string appears ${count} times in ${p}; give more context or set replace_all.`, true)

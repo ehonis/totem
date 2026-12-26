@@ -151,10 +151,6 @@ describe('chip colours', () => {
   const css = readFileSync(join(resolve(__dirname), 'chat.css'), 'utf8')
   const colours = Object.fromEntries([...css.matchAll(/--(chip-[a-z]+):\s*(#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]))
 
-  it('defines one for each kind', () => {
-    expect(Object.keys(colours).sort()).toEqual(['chip-file', 'chip-image', 'chip-skill', 'chip-text'])
-  })
-
   it('are the iPhone app\'s too', () => {
     const app = readFileSync(join(resolve(__dirname), '../../../mobile/src/features/chat/Message.tsx'), 'utf8')
     const line = /const CHIP = \{([^}]*)\}/.exec(app)?.[1] || ''

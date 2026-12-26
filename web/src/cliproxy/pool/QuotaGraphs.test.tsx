@@ -38,7 +38,7 @@ it('switches the copied graph views, provider merge, drain rate and forecast con
   render(<QuotaGraphs accounts={accounts} onAuthError={() => {}} />)
   expect(await screen.findByRole('article', { name: 'Claude pool' })).toBeTruthy()
   const weekly = screen.getByRole('button', { name: 'Weekly' })
-  fireEvent.click(weekly)
+  expect(screen.queryByRole('button', { name: '5-hour' })).toBeNull()
   expect(weekly.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Combined' }))
   expect(screen.getAllByText('Weekly runs out')).toHaveLength(2)
@@ -95,7 +95,7 @@ it('shows only observed seats in history and includes new seats at Now', async (
     render(<QuotaGraphs accounts={[older, fresh]} onAuthError={() => {}} />)
     const chart = await screen.findByRole('group', { name: /Claude pool chart/i })
     await waitFor(() => expect(chart.querySelector('path[class*="recordedLine"]')).toBeTruthy())
-    fireEvent.keyDown(chart, { key: 'ArrowLeft', shiftKey: true })
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
     const tooltip = await screen.findByRole('status')
     expect(within(tooltip).getAllByText('50%').length).toBeGreaterThan(0)
     expect(within(tooltip).getByText('New seat').parentElement?.textContent).toBe('New seat0%')
@@ -112,7 +112,7 @@ it('omits aggregate history when one contributing provider has no recorded readi
   try {
     const mixed = accounts.map((a, i) => ({
       ...a,
-      meters: a.meters.map((m, index) => ({ ...m, remainingPct: index === 0 ? [22, 24][i] : 50 })),
+      meters: a.meters.map((m, index) => ({ ...m, remainingPct: index === 1 ? [22, 24][i] : 50 })),
     }))
     vi.mocked(getProxyHistory).mockResolvedValueOnce({ supported: true, samples: [{
       t: now - 2 * 3600_000, accountId: mixed[0].id, provider: 'claude', source: 'active',
@@ -139,7 +139,7 @@ it('omits aggregate history when one contributing provider has no recorded readi
     clock.mockRestore()
   }
 })
-it("draws Claude's Fable cap as its own line in the weekly view only", async () => {
+it("draws Claude's Fable cap as its own line in Weekly and Combined", async () => {
   const withFable = accounts.map((a) =>
     a.backend === 'claude'
       ? { ...a, meters: [...a.meters, { key: 'weekly_scoped:Fable', remainingPct: 28, resetsAt: now + 3 * 86400_000, windowMinutes: 10080 }] }
@@ -147,10 +147,10 @@ it("draws Claude's Fable cap as its own line in the weekly view only", async () 
   ) as ProxyAccount[]
   render(<QuotaGraphs accounts={withFable} onAuthError={() => {}} />)
   const claude = await screen.findByRole('article', { name: 'Claude pool' })
-  expect(within(claude).queryByText(/^Fable/)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Weekly' }))
   expect(within(claude).getByText('Fable 28%')).toBeTruthy()
   expect(within(screen.getByRole('article', { name: 'Codex pool' })).queryByText(/^Fable/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Combined' }))
+  expect(within(claude).getByText('Fable 28%')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Drain rate' }))
   expect(within(claude).queryByText(/^Fable/)).toBeNull()
 })
@@ -196,6 +196,6 @@ it('keeps the view picker when no seat has a 5-hour limit', async () => {
     { t: now - 3600_000, accountId: weeklyOnly[0].id, provider: 'claude', source: 'active', windows: { seven_day: { used: 50, resetAtMs: now + 3 * 86400_000, windowMinutes: 10080 } } },
   ] } as never)
   render(<QuotaGraphs accounts={weeklyOnly} onAuthError={() => {}} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Weekly' }))
+  expect((await screen.findByRole('button', { name: 'Weekly' })).getAttribute('aria-pressed')).toBe('true')
   expect(await screen.findByRole('article', { name: 'Claude pool' })).toBeTruthy()
 })

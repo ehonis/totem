@@ -3,6 +3,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { markdownToPlainText as plain } from './plainText.ts'
 
+// CPU time, not the clock, which a busy runner stretches.
+function cpuMs(run: () => void) {
+  const started = process.cpuUsage()
+  run()
+  return Math.round(process.cpuUsage(started).user / 1000)
+}
+
 test('emphasis, links and images read as their words', () => {
   assert.equal(plain('This is **bold**, *italic*, __also bold__ and ~~gone~~.'), 'This is bold, italic, also bold and gone.')
   assert.equal(plain('See [the docs](https://example.com/a_b) and ![a chart](/api/x.png).'), 'See the docs and a chart.')
@@ -65,15 +72,13 @@ test('long runs of spaces, pipes, dashes or backticks stay fast', () => {
     '- '.repeat(50000) + 'x',
     Array.from({ length: 400 }, (_, i) => '`'.repeat(i + 1)).join(' x '),
   ]) {
-    const start = performance.now()
-    plain(line)
-    assert.ok(performance.now() - start < 1000, `${JSON.stringify(line.slice(0, 12))}… took ${Math.round(performance.now() - start)} ms`)
+    const ms = cpuMs(() => plain(line))
+    assert.ok(ms < 1000, `${JSON.stringify(line.slice(0, 12))}… took ${ms} ms of CPU`)
   }
 })
 
 test('a long line with no closing markers stays fast', () => {
   const line = '**a *b _c [d `e ~~f '.repeat(5000)
-  const start = performance.now()
-  plain(line)
-  assert.ok(performance.now() - start < 1000, `took ${Math.round(performance.now() - start)} ms`)
+  const ms = cpuMs(() => plain(line))
+  assert.ok(ms < 1000, `took ${ms} ms of CPU`)
 })

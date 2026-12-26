@@ -9,23 +9,17 @@
 // its own empty data/), on its own port, with no scheduler, and is stopped at the end.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { createServer } from 'node:net'
 import { createServer as createHttpServer } from 'node:http'
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { openHistoryStore } from '../analytics/history/store.ts'
 import { startFakeHa, waitFor } from './testing/fake-ha.ts'
 import WebSocket from 'ws'
+import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'home-bridge-test-secret'
 
-const freePort = () => new Promise((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as import('node:net').AddressInfo; server.close(() => resolve(port)) })
-})
 
 const B: Record<string, any> = {}
 const headers = { authorization: `Bearer ${SECRET}`, 'content-type': 'application/json' }
@@ -51,7 +45,7 @@ const stub = (name) => ({
 /** The gateway's tool names, built fresh against the bridge as an agent CLI would start it. */
 async function gatewayTools() {
   const gateway = new B.Gateway({ servers: {} }, {
-    taskClient: stub('get_tasks'), goalClient: stub('get_goals'), listClient: stub('get_lists'), recClient: stub('list'),
+    taskClient: stub('list'), listClient: stub('list'),
   })
   try {
     await gateway.connectAll()
@@ -61,61 +55,18 @@ async function gatewayTools() {
   }
 }
 
-/** Start the bridge on `port`: 'listening' once it says it listens there, 'lost' if another process had the port. */
-async function startBridge(root, port) {
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.output = () => output
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-  const deadline = Date.now() + 30_000
-  while (!output.includes(`HTTP bridge listening on :${port} `)) {
-    if (child.exitCode !== null) {
-      if (output.includes('EADDRINUSE')) return 'lost'
-      throw new Error(`bridge exited early:\n${output}`)
-    }
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-  return 'listening'
-}
-
 before(async () => {
   B.fake = await startFakeHa()
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-home-bridge-')))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   mkdirSync(join(root, 'data'))
   mkdirSync(join(root, 'user-home'))
   writeFileSync(join(root, 'data', 'auth.json'), '{}')
-  // freePort() closes the port it found and the bridge binds it seconds later, so on a busy
-  // runner another test's server can take it in between; a bare connect then reached that
-  // server, and the first status read got its non-JSON answer (#433). So wait for this
-  // bridge's own "listening" line, which only its listen callback writes, and if it lost the
-  // port (it exits with EADDRINUSE), start it again on another.
-  let port
-  for (let attempt = 1; ; attempt += 1) {
-    port = await freePort()
-    if (await startBridge(root, port) === 'listening') break
-    if (attempt === 5) throw new Error(`bridge lost its port five times:\n${B.output()}`)
-  }
-  B.base = `http://127.0.0.1:${port}`
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root }))
   // The gateway, pointed at this bridge.
   process.env.BRIDGE_SECRET = SECRET
-  process.env.BRIDGE_PORT = String(port)
+  process.env.BRIDGE_PORT = String(B.port)
   process.env.GATEWAY_OAUTH_DIR = join(root, 'user-home', 'oauth')
   delete process.env.TOTEM_BROWSER_TOKEN
   B.Gateway = (await import('../mcp-gateway.ts')).Gateway
@@ -124,7 +75,7 @@ before(async () => {
 after(async () => {
   await B.stop?.()
   await B.fake?.close()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('off until Home Assistant is set up, then on, and the token never comes back', { timeout: 60_000 }, async () => {
@@ -164,14 +115,14 @@ test('off until Home Assistant is set up, then on, and the token never comes bac
 
   listed = (await mcp('tools/list')).tools.map((t) => t.name)
   assert.deepEqual(listed.filter((n) => n.startsWith('totem_home_')).sort(), [
-    'totem_home_brown_noise', 'totem_home_call_service', 'totem_home_delete_alarm', 'totem_home_get_state', 'totem_home_list_alarms', 'totem_home_list_automations',
-    'totem_home_list_entities', 'totem_home_set_alarm', 'totem_home_set_automation_enabled', 'totem_home_upsert_automation',
+    'totem_home_call_service', 'totem_home_delete_alarm', 'totem_home_dismiss_alarm', 'totem_home_get_state', 'totem_home_list_alarms', 'totem_home_list_automations',
+    'totem_home_list_entities', 'totem_home_play_noise', 'totem_home_save_automation', 'totem_home_set_alarm', 'totem_home_set_automation_enabled',
   ])
   const state = await mcp('tools/call', { name: 'totem_home_get_state', arguments: { entityId: 'light.desk_lamp' } })
   assert.equal(state.structuredContent.entity.state, 'on')
   assert.deepEqual((await gatewayTools()).filter((n) => n.startsWith('home__')).sort(), [
-    'home__brown_noise', 'home__call_service', 'home__delete_alarm', 'home__get_state', 'home__list_alarms', 'home__list_automations',
-    'home__list_entities', 'home__set_alarm', 'home__set_automation_enabled', 'home__upsert_automation',
+    'home__call_service', 'home__delete_alarm', 'home__dismiss_alarm', 'home__get_state', 'home__list_alarms', 'home__list_automations',
+    'home__list_entities', 'home__play_noise', 'home__save_automation', 'home__set_alarm', 'home__set_automation_enabled',
   ])
   // Alarms: the routes, compiled into HA, and the backup's tone answers only a signed URL, before the gate.
   const alarm = await api('/api/home/alarms', { method: 'POST', body: { id: 'bridge_test', time: '07:00', days: ['mon'] } })
@@ -182,6 +133,24 @@ test('off until Home Assistant is set up, then on, and the token never comes bac
   assert.equal((await api('/api/home/alarms', { method: 'POST', body: { id: 'bridge_test', time: '08:00', days: ['mon'] } })).status, 409)
   assert.equal((await api('/api/home/alarms/bridge_test', { method: 'PUT', body: { triggers: [] } })).status, 400)
   assert.equal((await api('/api/home/snapshot')).json.nextAlarm.id, 'bridge_test')
+  // Every ring is kept in the analytics history, not only the alarm's latest.
+  const rings = () => {
+    // Opened as the bridge makes it, a new file can refuse the bridge's write as locked; the -wal says it is made.
+    const file = join(B.root, 'data', 'analytics-history.db')
+    if (!existsSync(`${file}-wal`)) return []
+    const store = openHistoryStore({ file })
+    try { return store.alarmEvents().map((row) => `${row.alarm} ${row.state}`) } finally { store.close() }
+  }
+  const rang = ['ringing', 'dismissed', 'ringing', 'dismissed']
+  for (const [i, state] of rang.entries()) {
+    // Kept by the millisecond: two in the same one have no order (#598).
+    const last = Date.now()
+    await waitFor(() => Date.now() > last, { what: 'the next millisecond' })
+    B.fake.fireEvent(`totem_alarm_${state}`, { alarm_id: 'bridge_test', snoozes: 0 })
+    await waitFor(() => rings().length === i + 1, { timeoutMs: 10_000, what: `${state} kept` })
+  }
+  assert.deepEqual(rings(), rang.map((state) => `bridge_test ${state}`))
+
   // A settings save that changes what the compiled alarm names rewrites it in HA at once.
   const toneOf = () => B.fake.automationConfigs.get('totem_alarm_bridge_test').actions[0].data.variables.tone_media
   assert.equal((await api('/api/integrations', { method: 'PUT', body: { values: { HOME_ALARM_TONE_MEDIA: 'media-source://media_source/local/other/tone.flac' } } })).status, 200)
@@ -189,6 +158,11 @@ test('off until Home Assistant is set up, then on, and the token never comes bac
   assert.equal((await fetch(`${B.base}/api/home/alarms/ringer-tone.wav`)).status, 404, 'no signature: not found, not a sign-in page')
   assert.equal((await fetch(`${B.base}/api/home/alarms`)).status, 401, 'the alarm routes are behind the gate')
   assert.equal((await api('/api/home/alarms/bridge_test', { method: 'DELETE' })).status, 200)
+  // Stop every ring at once; a gone id with nothing ringing is still a 404.
+  const all = await api('/api/home/alarms/dismiss', { method: 'POST' })
+  assert.equal(all.status, 200, all.text)
+  assert.deepEqual(B.fake.firedEvents.at(-1), { eventType: 'totem_alarm_command', data: { action: 'dismiss', all: true, quiet: true } })
+  assert.equal((await api('/api/home/alarms/bridge_test/dismiss', { method: 'POST' })).status, 404, 'gone and nothing rings')
   assert.ok(!B.fake.automationConfigs.has('totem_alarm_bridge_test'))
 
   // ---- Where the token is, and is not --------------------------------------------------

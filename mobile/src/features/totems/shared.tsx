@@ -7,6 +7,7 @@ import { api, getJobs, getJobRuns, runJobNow, updateJob, AuthError } from '../..
 import { syncThreads, adoptThread } from '../../lib/chat/store'
 import { THREAD_ICONS } from '../../lib/chat/threadIcons.gen'
 import { pushError, pushToast } from '../../lib/toast'
+import { lastRunTrouble, runOutcome, runToast, type RunOutcome } from '../../lib/totems/outcome'
 import { IconPlayerPlay } from '../../lib/chat/icons'
 import { TI, vc } from '../chat/ui'
 import {
@@ -82,11 +83,8 @@ export async function startTotemRun(job: any) {
   try {
     const r: any = await runJobNow(job.id)
     replaceJob((r.jobs || []).find((j: any) => j.id === job.id))
-    const status = r.run?.status
-    pushToast(
-      status === 'error' ? `${job.name} failed: ${r.run?.error || 'no error text'}` : status === 'skipped' ? `${job.name} checked: nothing new` : `${job.name} ran. Its report is in its chat.`,
-      status === 'error' ? 'error' : 'info',
-    )
+    const said = runToast(job.name, r.run)
+    pushToast(said.text, said.kind)
     await syncThreads()
   } catch (e: any) { pushError(e.message) } finally {
     runningHere.delete(job.id)
@@ -164,19 +162,23 @@ export function relativeTime(ts: number | null | undefined): string {
   return ahead ? `in ${days}d` : `${days}d ago`
 }
 
+/** What a totem is doing, trouble first so a narrow row never cuts it off. */
 export function statusLine(job: any) {
   if (job.lastRun?.status === 'running') return 'Running now…'
   if (!job.enabled) return 'Paused'
+  const trouble = lastRunTrouble(job.lastRun)
   if (job.trigger) {
     const w = job.watch
     if (w?.error) return `Can’t check: ${w.error}`
     if (!w?.checkedAt) return 'First check within a minute'
-    return `Checked ${relativeTime(w.checkedAt)}${w.changedAt ? ` · last change ${relativeTime(w.changedAt)}` : ''}${job.lastRun?.status === 'error' ? ' · last run failed' : ''}`
+    if (trouble) return `${trouble} · Checked ${relativeTime(w.checkedAt)}`
+    return `Checked ${relativeTime(w.checkedAt)}${w.changedAt ? ` · last change ${relativeTime(w.changedAt)}` : ''}`
   }
   const next = job.nextRunAt ? `Next ${relativeTime(job.nextRunAt)}` : 'Not scheduled'
-  if (job.lastRun?.status === 'error') return `Last run failed · ${next}`
-  return next
+  return trouble ? `${trouble} · ${next}` : next
 }
+/** Whether its row and page should stand out: it can't check, or its last run went wrong. A paused one stays quiet. */
+export const needsLook = (job: any): boolean => !!job.enabled && job.lastRun?.status !== 'running' && !!(job.watch?.error || lastRunTrouble(job.lastRun))
 
 /** A totem's chat is `totem-<id>`; the bridge makes it on first open. */
 /** The totem's own chat, made the first time it is needed. Null (and a toast) if that failed. */
@@ -207,12 +209,12 @@ const STUDIO_ICONS: Record<string, any> = {
 }
 
 /** .tm-icon: the totem's glyph on a bg-3 tile. Tabler thread icons first, then Heroicons. */
-export function TotemIcon({ name, large, small }: { name?: string; large?: boolean; small?: boolean }) {
+export function TotemIcon({ name, large, small, bad }: { name?: string; large?: boolean; small?: boolean; bad?: boolean }) {
   const icon = (name && THREAD_ICONS[name]) || STUDIO_ICONS[name || ''] || SparklesIcon
   const box = large ? 48 : small ? 24 : 38
   return (
-    <View style={[st.icon, { width: box, height: box, borderRadius: large ? 12 : small ? 7 : 10 }]}>
-      <Hi icon={icon} size={large ? 24 : small ? 14 : 20} color={textAlpha(78)} />
+    <View style={[st.icon, { width: box, height: box, borderRadius: large ? 12 : small ? 7 : 10 }, bad && { backgroundColor: alpha(colors.red, 0.14), borderColor: alpha(colors.red, 0.34) }]}>
+      <Hi icon={icon} size={large ? 24 : small ? 14 : 20} color={bad ? colors.red : textAlpha(78)} />
     </View>
   )
 }
@@ -487,19 +489,12 @@ function dayAndTime(ts: number, tz?: string) {
   return `${day} ${clockTime}`
 }
 
-function RunPill({ status }: { status: string }) {
-  const c = status === 'ok' ? colors.green : status === 'error' ? colors.red : colors.amber
-  return (
-    <View style={{ paddingVertical: 2, paddingHorizontal: 8, borderRadius: 999, borderWidth: 1, borderColor: alpha(c, 0.38) }}>
-      <T size={11} weight={600} color={c}>{status}</T>
-    </View>
-  )
-}
+const RUN_WORDS: Record<RunOutcome, string> = { failed: 'Failed', problem: 'Hit a problem', done: 'Done', quiet: 'Nothing new', running: 'Running' }
 
 function RunTag({ label, late }: { label: string; late?: boolean }) {
   return (
     <View style={{ paddingVertical: 1, paddingHorizontal: 5, borderRadius: 999, borderWidth: 1, borderColor: late ? alpha(colors.amber, 0.38) : colors.line }}>
-      <T size={10} color={late ? colors.amber : colors.muted}>{label}</T>
+      <T size={11.5} color={late ? colors.amber : colors.muted}>{label}</T>
     </View>
   )
 }
@@ -531,21 +526,24 @@ export function RunHistory({ jobId }: { jobId: string }) {
   // On a phone each run is two lines: when and the tags, then what it said.
   return (
     <View>
-      {runs.map((r: any, i: number) => (
-        <View key={`${r.ts}-${i}`} style={[st.run, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <T size={12}>{dayAndTime(r.startedAt || r.ts, tz)}</T>
-            <RunPill status={r.status} />
-            {r.trigger === 'manual' ? <RunTag label="manual" /> : null}
-            {r.late ? <RunTag label="caught up" late /> : null}
-            {r.provider ? <RunTag label={r.provider} /> : null}
-            {r.ms != null ? <T size={12} muted>{formatMs(r.ms)}</T> : null}
+      {runs.map((r: any, i: number) => {
+        const outcome = runOutcome(r) ?? 'quiet'
+        const bad = outcome === 'failed' || outcome === 'problem'
+        return (
+          <View key={`${r.ts}-${i}`} style={[st.run, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <T size={13.5} weight={500}>{dayAndTime(r.startedAt || r.ts, tz)}</T>
+              <T size={13} color={bad ? colors.red : colors.muted}>{RUN_WORDS[outcome]}</T>
+              {r.trigger === 'manual' ? <RunTag label="Run by hand" /> : null}
+              {r.late ? <RunTag label="Caught up" late /> : null}
+              <T size={12} muted style={{ marginLeft: 'auto', fontVariant: ['tabular-nums'] }}>{[r.provider, formatMs(r.ms)].filter(Boolean).join(' · ')}</T>
+            </View>
+            {r.error || r.preview ? (
+              <T size={13} lineHeight={18} numberOfLines={3} color={bad ? colors.red : colors.muted}>{r.error || r.preview}</T>
+            ) : null}
           </View>
-          {r.error || r.preview ? (
-            <T size={12} lineHeight={17} numberOfLines={3} color={r.status === 'error' ? colors.red : colors.muted}>{r.error || r.preview}</T>
-          ) : null}
-        </View>
-      ))}
+        )
+      })}
     </View>
   )
 }

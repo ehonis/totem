@@ -7,6 +7,7 @@ import { Worker } from 'node:worker_threads';
 
 import { closeTodoDatabase, openTodoDatabase } from './db.ts';
 import { createTodoService } from './service.ts';
+import { canFold } from '../web/src/components/settings/activityLog.ts';
 import { seedVentureTags } from './test-support.ts';
 
 const NOW = '2026-09-11T12:00:00.000Z';
@@ -191,16 +192,6 @@ test('a retired connector\'s queued writes and state no longer colour a task\'s 
   outbox.run('o-3', issue.id, OWNER, 'k-3', 'pending', null, NOW, NOW);
   assert.equal(service.get(issue.id).syncState.status, 'pending');
   assert.equal(service.get(issue.id).syncState.pending, 1);
-});
-
-test('a link left by the retired sheet sync does not own completion', () => {
-  const { service } = fixture();
-  const task = linkedTask(service, 'sheet');
-  assert.equal(service.complete(task.id).status, 'done');
-  assert.equal(service.move(task.id, 'todo').status, 'todo');
-  // Nor does it block a link from a connector that does own completion.
-  service.attachExternalLink(task.id, { connector: OWNER, externalId: '777' });
-  assert.throws(() => service.complete(task.id), (error: any) => error.code === 'SOURCE_OWNS_COMPLETION');
 });
 
 test('external non-completion seeds once, completion forces done, and reopen resets to todo', () => {
@@ -1153,4 +1144,29 @@ test('a repeating task rolls to the same part of its next day, and due order goe
     service.list({ status: 'todo', sort: 'due' }).filter(item => item.dueDate === '2026-09-20').map(item => item.title),
     ['Morning', 'Midday', 'Night', 'Any'],
   );
+});
+
+test('housekeeping writes one log line when it changed something and none when it did not', () => {
+  const { entries, service } = fixture();
+  const logged = action => entries.filter(entry => entry.action === action).map(entry => entry.summary);
+  const cutoff = '2026-09-01T00:00:00.000Z';
+
+  assert.equal(service.archiveCompleted({ olderThan: cutoff }), 0);
+  assert.equal(service.purgeDeletedAfterBackup({ olderThan: cutoff }), 0);
+  assert.deepEqual(entries, []);
+
+  for (const externalId of ['a', 'b']) {
+    service.importRecord({ title: `Done ${externalId}`, area: 'Personal', status: 'done', completedAt: '2026-08-01T12:00:00.000Z' }, { source: 'fixture', externalId });
+  }
+  service.importRecord({ title: 'Binned', area: 'Personal', deletedAt: '2026-08-01T12:00:00.000Z' }, { source: 'fixture', externalId: 'c' });
+  entries.length = 0;
+  assert.equal(service.archiveCompleted({ olderThan: cutoff }), 2);
+  assert.equal(service.archiveCompleted({ olderThan: cutoff }), 0);
+  assert.equal(service.purgeDeletedAfterBackup({ olderThan: cutoff }), 1);
+  assert.equal(service.purgeDeletedAfterBackup({ olderThan: cutoff }), 0);
+  assert.equal(entries.length, 2);
+  assert.deepEqual(logged(entries[0].action), ['Archived 2 completed todos']);
+  assert.deepEqual(logged(entries[1].action), ['Purged 1 deleted todo after backup']);
+  // Activity folds repeats of the first by the name written here, and never a purge.
+  assert.deepEqual(entries.map(entry => canFold({ status: 'ok', ...entry })), [true, false]);
 });

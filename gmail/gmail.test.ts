@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createGmail, splitRef, GMAIL_SCOPE } from './index.ts'
 import { buildMessage, encodeHeader, parseAddressList, readPayload, htmlToText, replySubject } from './mime.ts'
 
@@ -195,6 +195,52 @@ test('completeAuth stores the account 0600 and rejects a grant without Gmail', a
   assert.equal(saved.side.refresh_token, 'r-new')
   assert.equal(statSync(tokensFile).mode & 0o777, 0o600)
   assert.equal((await gmail.completeAuth(new URLSearchParams({ state, code: 'c' }))).ok, false, 'a state is single-use')
+})
+
+test('a sign-in state is used up before the exchange, bound to its label, and good for 15 minutes', async () => {
+  let now = Date.now()
+  const { gmail, on, calls } = harness({ accounts: {}, now: () => now })
+  on('GET', /^\/profile$/, () => ({ emailAddress: 'new@example.com' }))
+  const start = (label) => new URL(gmail.startAuth({ label }).authUrl).searchParams.get('state')
+  const back = (query, from?) => gmail.completeAuth(new URLSearchParams(query), from)
+  const exchanges = () => calls.filter((c) => c.path === '/token').length
+
+  // Two at once: one exchange.
+  const state = start('side')
+  const both = await Promise.all([back({ state, code: 'c' }), back({ state, code: 'c' })])
+  assert.deepEqual(both.map((r) => r.ok), [true, false])
+  assert.equal(exchanges(), 1)
+
+  // Pasted into another label's box: refused, and still good for its own.
+  const other = start('other')
+  assert.match((await back({ state: other, code: 'c' }, { label: 'side' })).message, /different sign-in/)
+  assert.equal((await back({ state: other, code: 'c' }, { label: 'other' })).ok, true)
+
+  const late = start('late')
+  now += 15 * 60_000
+  assert.equal((await back({ state: late, code: 'c' })).ok, false)
+  assert.equal((await back({ state: 'forged', code: 'c' })).ok, false)
+  // A refusal uses it up too, and what came along is not repeated.
+  const denied = start('denied')
+  assert.doesNotMatch((await back({ state: denied, error: 'the-code <b>' })).message, /the-code/)
+  assert.equal((await back({ state: denied, code: 'c' })).ok, false)
+  assert.equal(exchanges(), 2)
+})
+
+test('the code is exchanged with the redirect its sign-in was sent with, and a failed save leaves no token behind', async () => {
+  let redirect = 'https://totem.example.com/gmail-oauth/callback'
+  const { gmail, on, calls, tokensFile } = harness({ accounts: {}, redirectUri: () => redirect })
+  on('GET', /^\/profile$/, () => ({ emailAddress: 'new@example.com' }))
+  const started = gmail.startAuth({ label: 'side' })
+  assert.equal(new URL(started.authUrl).searchParams.get('redirect_uri'), redirect)
+  assert.deepEqual([started.returns, started.redirectHost, started.redirectPort], [true, 'totem.example.com', '443'])
+  redirect = 'http://localhost:8787/gmail-oauth/callback'  // the setting changed meanwhile
+  rmSync(tokensFile)
+  mkdirSync(join(tokensFile, 'in-the-way'), { recursive: true })
+  await assert.rejects(gmail.completeAuth(new URLSearchParams({ state: new URL(started.authUrl).searchParams.get('state'), code: 'c' })))
+  assert.equal(new URLSearchParams(calls.find((c) => c.path === '/token').body).get('redirect_uri'), 'https://totem.example.com/gmail-oauth/callback')
+  assert.deepEqual(readdirSync(dirname(tokensFile)).filter((f) => f.endsWith('.tmp')), [])
+  assert.equal(gmail.startAuth({ label: 'side' }).returns, false)
 })
 
 test('one sign-in asks for the extra scopes, hands the grant on, and keeps a shared grant', async () => {

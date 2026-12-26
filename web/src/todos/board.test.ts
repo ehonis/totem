@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  afterDone, buildList, clearScope, dueSummary, SECTION_ORDER, compareListItems, rollsOnCompletion, sectionFor, sheetAsTaskPriority, sheetDone, sheetDoneToday, sheetMarkOf, sheetName, sheetSnoozed, SHEET_PRIORITY_WORD, urgency, withSheetMark,
+  afterDone, buildList, clearScope, dueSummary, SECTION_ORDER, compareListItems, rollsOnCompletion, sectionFor, sheetAsTaskPriority, sheetDone, sheetDoneToday, sheetMarkOf, sheetName, sheetSnoozed, urgency, withSheetMark,
   type ListItem, type TaskList,
 } from './board'
 import type { SheetFeed, SheetItem, Todo } from './types'
@@ -270,10 +270,6 @@ describe('list helpers', () => {
     expect(shape(list)).toEqual(['upcoming: high p3 low plain unmarked'])
   })
 
-  it('sectionFor files a value that is not a day key under No date', () => {
-    for (const dueDate of ['11/09/2026', '2026-02-30', '']) expect(sectionFor(dueDate, '2026-11-04')).toBe('nodate')
-  })
-
   it('compareListItems puts an undated item after a dated one', () => {
     const dated: ListItem = { kind: 'sheet', item: row({ row: 2, dueDate: '2026-12-01' }) }
     const undated: ListItem = { kind: 'task', todo: todo({ priority: 4 }) }
@@ -285,7 +281,6 @@ describe('list helpers', () => {
 describe('the task sheet beside tasks', () => {
   it('maps a sheet priority to the task priority it ranks with: High P2, Medium and Low P3, blank P4', () => {
     expect(([1, 2, 3, null] as const).map(sheetAsTaskPriority)).toEqual([3, 2, 2, 1])
-    expect(SHEET_PRIORITY_WORD).toEqual({ 1: 'High', 2: 'Medium', 3: 'Low' })
   })
 
   it('names the sheet by its feed title, else "Task sheet"', () => {

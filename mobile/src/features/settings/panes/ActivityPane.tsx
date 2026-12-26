@@ -1,8 +1,7 @@
 // Settings → Activity (web LogsView.tsx): what Totem is doing, what it did, and
-// who asked. Four sections, by how urgently they are needed: approval sessions
-// waiting on the owner, runs going now, every audited action, and the durable
-// output of finished commands. A run, an output or an entry opens in the log
-// sheet (activity/LogSheet.tsx). Approval sessions expire on a clock, so the pane
+// who asked: approval sessions and runs going now, every audited action (repeats
+// folded into one row by the web's own rule), and the saved output of finished
+// commands. A run, an output or an entry opens in the log sheet (activity/LogSheet.tsx). Approval sessions expire on a clock, so the pane
 // refreshes while it is on screen, faster while something runs.
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
@@ -12,43 +11,22 @@ import {
   getApprovals, getOutputs, getRuns, revokeApprovalSession,
 } from '../../../lib/api'
 import { partitionApprovalLeases } from '../../../lib/components/approvalLeases'
-import { Hi, CheckCircleIcon, ClockIcon, CommandLineIcon, SparklesIcon, XMarkIcon, ArrowPathIcon } from '../../../lib/icons'
+import { Hi, CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, CommandLineIcon, SparklesIcon, XMarkIcon, ArrowPathIcon } from '../../../lib/icons'
 import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors, fonts } from '../../../theme'
 import { T } from '../../../ui/Text'
 import { Btn, IconBtn, Segmented } from '../../../ui/kit'
 import { confirm } from '../../../ui/menu'
-import { Notice, Picker, Pill, Row, Section } from '../ui'
-import { agoText, clockTime, elapsed, holdEntry, minutesLeft, type LogEntry } from '../activity/format'
+import {
+  ACTION_FILTERS, STATUS_FILTERS, WINDOWS, actorWords, entryWords, exactTime, foldEntries, rowTime, statusTone, statusWord, windowWords,
+  type LogEntry, type LogRow,
+} from '../../../lib/components/settings/activityLog'
+import { useActivityLog } from '../../../lib/components/settings/useActivityLog'
+import { Fold, Notice, Picker, Pill, Row, Section } from '../ui'
+import { agoText, elapsed, holdEntry, listenForChain, minutesLeft } from '../activity/format'
 
 const REFRESH_MS = 15_000
 const LIVE_REFRESH_MS = 3_000
-
-const ACTION_FILTERS = [
-  { value: '', label: 'Everything' },
-  { value: 'inbox', label: 'Inbox' },
-  { value: 'command', label: 'Commands' },
-  { value: 'approval', label: 'Approvals' },
-  { value: 'task', label: 'Tasks' },
-  { value: 'event', label: 'Calendar' },
-  { value: 'note', label: 'Notes' },
-  { value: 'habit', label: 'Habits' },
-  { value: 'connection', label: 'Connections' },
-]
-
-const STATUS_FILTERS = [
-  { value: '', label: 'Any result' },
-  { value: 'ok', label: 'Worked' },
-  { value: 'error', label: 'Failed' },
-  { value: 'denied', label: 'Blocked' },
-]
-
-const WINDOWS = [
-  { value: '1', label: '1h' },
-  { value: '24', label: '24h' },
-  { value: '168', label: '7d' },
-  { value: '720', label: '30d' },
-] as const
 
 interface Grant {
   approvalSessionId: string
@@ -67,7 +45,7 @@ interface Grant {
   legacy?: boolean
 }
 
-const statusTone = (s: string) => (s === 'ok' ? 'ok' : s === 'error' ? 'error' : s === 'denied' ? 'warn' : undefined)
+const DECIDED: Record<string, string> = { denied: 'Denied', revoked: 'Revoked', expired: 'Expired', approved: 'Approved', pending: 'Waiting', consumed: 'Used' }
 
 // A refusal from the approval gate names what it needs (the approval code); say it as the bridge did.
 const refusal = (e: any, fallback: string) => (e instanceof ApiError || e instanceof Error ? e.message : '') || fallback
@@ -96,17 +74,17 @@ function GrantRow({ grant, onDecided }: { grant: Grant; onDecided: () => void })
   return (
     <Row
       stacked
-      title={`${grant.requestedBy} ${active ? 'has an active working session' : 'requests a working session'}`}
-      control={<Pill label={left > 0 ? `${left}m left` : 'expired'} tone={left <= 3 ? 'error' : active ? 'ok' : 'warn'} />}
+      title={`${grant.requestedBy} ${active ? 'has a working session' : 'asks for a working session'}`}
+      description={left <= 0 ? 'Expired.' : active ? `Ends after ${left} quiet minutes.` : `Waiting for you. ${left} minutes left.`}
     >
       {/* The explanation is the decision, so it is the row's content, not metadata. */}
       <View style={{ gap: 8 }}>
         <View style={{ gap: 2 }}>
-          <T size={12} weight={600} muted>WHAT IT DOES</T>
+          <T size={12} weight={600} muted>What it does</T>
           <T size={14} lineHeight={20}>{grant.explanation}</T>
         </View>
         <View style={{ gap: 2 }}>
-          <T size={12} weight={600} muted>WHY</T>
+          <T size={12} weight={600} muted>Why</T>
           <T size={14} lineHeight={20}>{grant.why}</T>
         </View>
         {active ? (
@@ -121,7 +99,7 @@ function GrantRow({ grant, onDecided }: { grant: Grant; onDecided: () => void })
             <Btn compact kind="primary" icon={CheckCircleIcon} title={busy === 'approve' ? 'Approving…' : 'Approve'} disabled={!!busy || left <= 0} onPress={() => void decide('approve')} />
             <Btn compact icon={XMarkIcon} title={busy === 'deny' ? 'Denying…' : 'Deny'} disabled={!!busy} onPress={() => void decide('deny')} />
             {/* Read to the assistant when no dashboard is at hand. */}
-            {grant.code ? <T size={12.5} muted selectable>code <T size={12.5} weight={700} style={{ fontFamily: fonts.mono }}>{grant.code}</T></T> : null}
+            {grant.code ? <T size={12.5} muted selectable>Code <T size={12.5} weight={700} style={{ fontFamily: fonts.mono }}>{grant.code}</T></T> : null}
           </View>
         )}
       </View>
@@ -131,50 +109,44 @@ function GrantRow({ grant, onDecided }: { grant: Grant; onDecided: () => void })
 
 export default function ActivityPane(_: { target?: string }) {
   const focused = useIsFocused()
-  const [entries, setEntries] = useState<LogEntry[]>([])
   const [summary, setSummary] = useState<any>(null)
-  const [grants, setGrants] = useState<Grant[]>([])
+  const [grants, setGrants] = useState<Grant[] | null>(null)
   const [outputs, setOutputs] = useState<any[]>([])
   const [runs, setRuns] = useState<any[]>([])
-  const [timezone, setTimezone] = useState<string | undefined>()
   const [action, setAction] = useState('')
   const [status, setStatus] = useState('')
-  const [hours, setHours] = useState(24)
-  const [loading, setLoading] = useState(true)
+  const [hours, setHours] = useState<number>(24)
+  const [chain, setChain] = useState('')
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [error, setError] = useState('')
-  const [showDecided, setShowDecided] = useState(false)
 
-  const load = useCallback(async () => {
+  const fail = useCallback((e: any) => (e instanceof AuthError ? '' : e?.message || 'Totem did not answer.'), [])
+  const query = useMemo(() => ({ action, status, hours, ...(chain ? { correlationId: chain } : {}) }), [action, status, hours, chain])
+  const { log, error: logError, loadingOlder, refresh, loadOlder } = useActivityLog(getActionLogs, query, focused, fail)
+  const rows = useMemo(() => foldEntries(log?.entries || []), [log])
+  useEffect(() => listenForChain(setChain), [])
+
+  const loadRest = useCallback(async () => {
     try {
-      const [logs, sum, appr, outs, live] = await Promise.all([
-        getActionLogs({ action, status, hours, limit: 200 }),
-        getActionLogSummary(hours),
-        getApprovals(),
-        getOutputs(50),
-        getRuns(),
-      ])
-      setEntries(logs.entries || [])
-      setTimezone(logs.timezone || undefined)
-      setSummary(sum)
+      const [sum, appr, outs, live] = await Promise.all([getActionLogSummary(hours), getApprovals(), getOutputs(50), getRuns()])
+      setSummary({ ...sum, hours })
       setGrants(appr.grants || [])
       setOutputs(outs.outputs || [])
       setRuns(live.runs || [])
       setError('')
-    } catch (e: any) {
-      if (e instanceof AuthError) return
-      setError(e?.message || 'Could not load the activity log.')
-    } finally {
-      setLoading(false)
+    } catch (e) {
+      setError(fail(e))
     }
-  }, [action, status, hours])
+  }, [hours, fail])
+  const reload = useCallback(() => { void refresh(); void loadRest() }, [refresh, loadRest])
 
-  const anyRunning = useMemo(() => runs.some((r) => r.status === 'running'), [runs])
+  const anyRunning = runs.some((r) => r.status === 'running')
   useEffect(() => {
     if (!focused) return
-    void load()
-    const t = setInterval(load, REFRESH_MS)
+    void loadRest()
+    const t = setInterval(loadRest, REFRESH_MS)
     return () => clearInterval(t)
-  }, [load, focused])
+  }, [loadRest, focused])
   // While something runs, only the run list is read fast; the log, approvals and
   // outputs keep the slow tick, and are read once more when the last run ends.
   useEffect(() => {
@@ -183,111 +155,149 @@ export default function ActivityPane(_: { target?: string }) {
       getRuns().then((live) => {
         const next = live.runs || []
         setRuns(next)
-        if (!next.some((r: any) => r.status === 'running')) void load()
+        if (!next.some((r: any) => r.status === 'running')) reload()
       }).catch(() => {})
     }, LIVE_REFRESH_MS)
     return () => clearInterval(t)
-  }, [focused, anyRunning, load])
+  }, [focused, anyRunning, reload])
+
+  // A fold is remembered by its entries, so one that grows at either end stays open.
+  const isOpen = (row: LogRow) => row.entries.some((e) => open.has(e.id))
+  const toggle = (row: LogRow) => setOpen((prev) => {
+    const next = new Set(prev)
+    if (row.entries.some((e) => next.has(e.id))) row.entries.forEach((e) => next.delete(e.id))
+    else next.add(row.entries[0].id)
+    return next
+  })
 
   const { pending, active, decided } = useMemo(() => {
-    const g = partitionApprovalLeases(grants)
+    const g = partitionApprovalLeases(grants || [])
     return { ...g, decided: g.decided.slice(0, 8) }
   }, [grants])
-  const failures = summary?.byStatus?.error || 0
-  const liveCount = runs.filter((r) => r.status === 'running').length
+  const counted = summary?.hours === hours ? summary : null
+  const failures = counted?.byStatus?.error || 0
+  const quiet = !pending.length && !active.length && !runs.length
+
+  const entryRow = (e: LogEntry, inFold: boolean) => {
+    const state = statusWord(e.status)
+    return (
+      <Row
+        key={e.id}
+        title={inFold ? <T size={13.5}>{exactTime(e.ts, log?.timezone)}</T> : <T size={14} weight={500} lineHeight={19} numberOfLines={2}>{entryWords(e)}</T>}
+        description={inFold ? undefined : `${actorWords(e.actor, log?.owner)} · ${rowTime({ key: e.id, entries: [e] }, log?.timezone)}`}
+        accessory={state ? <Pill label={state} tone={statusTone(e.status)} /> : undefined}
+        chevron
+        onPress={() => { holdEntry(e, log?.timezone, log?.owner); router.push({ pathname: '/settings/log', params: { kind: 'entry', id: e.id } }) }}
+      />
+    )
+  }
 
   return (
     <>
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error && !logError ? <Notice tone="error">{`Approvals and runs could not be read: ${error}`}</Notice> : null}
 
       <Section
-        id="logs"
-        title="Approvals"
-        action={
-          <>
-            {pending.length ? <Pill label={`${pending.length} waiting`} tone="warn" /> : null}
-            {active.length ? <Pill label={`${active.length} active`} tone="ok" /> : null}
-            <IconBtn icon={ArrowPathIcon} label="Refresh" size={16} box={30} onPress={() => void load()} />
-          </>
-        }
-        description="An assistant cannot activate a session itself. Once approved, a session stays active until an hour passes without an authorized action. Approving from the phone needs its approval code (Settings → Security)."
+        title="Right now"
+        description={pending.length ? 'Approving from the phone needs its approval code (Settings → Security).' : undefined}
       >
-        {!pending.length && !active.length ? <Row title="Nothing waiting" description="No approval sessions are waiting or active." /> : null}
-        {pending.map((g) => <GrantRow key={g.approvalSessionId} grant={g} onDecided={load} />)}
-        {active.map((g) => <GrantRow key={g.approvalSessionId} grant={g} onDecided={load} />)}
-        {decided.length ? (
-          <Row title={`Recently decided (${decided.length})`} onPress={() => setShowDecided((v) => !v)} value={showDecided ? 'Hide' : 'Show'} />
+        {!grants ? <Row title={<T size={14} muted>{error ? 'Not known' : 'Loading…'}</T>} /> : quiet ? (
+          <Row title="Nothing waiting or running" description="Assistants asking to work through your inbox, and commands and agent runs you accepted from it, show here." />
         ) : null}
-        {showDecided ? decided.map((g) => (
-          <Row
-            key={g.approvalSessionId}
-            title={g.explanation || g.approvalSessionId.slice(0, 8)}
-            description={[g.approvalSessionId.slice(0, 8), g.requestedBy, g.denyReason, g.revokeReason].filter(Boolean).join(' · ')}
-            control={<Pill label={g.status} />}
-          />
-        )) : null}
-      </Section>
-
-      <Section
-        title="Now running"
-        action={liveCount ? <Pill label={`${liveCount} live`} tone="warn" /> : <T size={12.5} muted>idle</T>}
-        description="Commands and agent runs accepted from the inbox, while they work and for half an hour after."
-      >
-        {!runs.length ? <Row title="Nothing running" /> : runs.map((r) => {
+        {pending.map((g) => <GrantRow key={g.approvalSessionId} grant={g} onDecided={reload} />)}
+        {active.map((g) => <GrantRow key={g.approvalSessionId} grant={g} onDecided={reload} />)}
+        {runs.map((r) => {
           const running = r.status === 'running'
           return (
             <Row
               key={`${r.id}-${r.startedAt}`}
               icon={<Hi icon={r.kind === 'agent' ? SparklesIcon : CommandLineIcon} size={14} color={colors.muted} />}
               title={r.label || r.id}
-              description={[r.id, r.provider ? `${r.provider}${r.model ? `/${r.model}` : ''}` : '', r.actor].filter(Boolean).join(' · ')}
-              accessory={running
-                ? <Pill label={`Running · ${elapsed(r.ms)}`} tone="warn" />
-                : <Pill label={r.status === 'ok' ? 'Done' : r.error || r.status} tone={r.status === 'ok' ? 'ok' : 'error'} />}
+              description={running ? `Running, ${elapsed(r.ms)}` : r.status === 'ok' ? `Finished in ${elapsed(r.ms)}` : undefined}
+              accessory={!running && r.status !== 'ok' ? <Pill label={r.error || 'Failed'} tone="error" /> : undefined}
               chevron
               onPress={() => router.push({ pathname: '/settings/log', params: { kind: 'run', id: r.id } })}
             />
           )
         })}
+        {decided.length ? (
+          <Fold title="Recently decided" description={`${decided.length} ${decided.length === 1 ? 'session' : 'sessions'}`}>
+            {decided.map((g) => (
+              <Row
+                key={g.approvalSessionId}
+                title={g.explanation || 'A working session'}
+                description={[DECIDED[g.status] || g.status, g.requestedBy, g.denyReason, g.revokeReason].filter(Boolean).join(' · ')}
+              />
+            ))}
+          </Fold>
+        ) : null}
       </Section>
 
       <Section
+        id="logs"
         title="Activity"
-        description={`Every action Totem takes, who asked for it, and whether it worked.${summary ? ` ${summary.count} in the last ${hours}h${failures ? `, ${failures} failed` : ''}.` : ''}`}
+        action={<IconBtn icon={ArrowPathIcon} label="Refresh" size={16} box={30} onPress={reload} />}
+        description={counted ? `${counted.count.toLocaleString()} ${counted.count === 1 ? 'action' : 'actions'} in ${windowWords(hours)}${failures ? `, ${failures.toLocaleString()} failed` : ''}.` : undefined}
       >
-        <Row
-          title="Window"
-          stacked
-          control={<Segmented options={WINDOWS.map((w) => ({ value: w.value, label: w.label }))} value={String(hours) as any} onChange={(v) => setHours(Number(v))} />}
-        />
-        <Row title="Kind" control={<Picker label="Kind" value={action} options={ACTION_FILTERS} onChange={setAction} />} />
-        <Row title="Result" control={<Picker label="Result" value={status} options={STATUS_FILTERS} onChange={setStatus} />} />
-        {loading ? <Row title="Loading…" /> : !entries.length ? (
-          <Row title={`Nothing matches in the last ${hours}h.`} />
-        ) : entries.map((e) => (
+        {chain ? (
+          <Row title="One chain of actions" control={<Btn compact title="Show everything" onPress={() => setChain('')} />} />
+        ) : (
+          <>
+            <Row
+              title="How far back"
+              stacked
+              control={<Segmented options={WINDOWS.map((w) => ({ value: String(w.value), label: w.label }))} value={String(hours)} onChange={(v) => setHours(Number(v))} />}
+            />
+            <Row title="Kind" control={<Picker label="Kind" value={action} options={[...ACTION_FILTERS]} onChange={setAction} />} />
+            <Row title="Result" control={<Picker label="Result" value={status} options={[...STATUS_FILTERS]} onChange={setStatus} />} />
+          </>
+        )}
+        {logError ? <Row title="The log could not be read" description={logError} control={<Btn compact title="Try again" onPress={reload} />} /> : null}
+        {!log ? (logError ? null : <Row title={<T size={14} muted>Loading the log…</T>} />) : !rows.length ? (
+          <Row title={chain ? 'Nothing is left of this chain in the log' : action || status ? `Nothing like that in ${windowWords(hours)}` : `Totem did nothing in ${windowWords(hours)}`} />
+        ) : rows.map((row) => {
+          const e = row.entries[0]
+          if (row.entries.length === 1) return entryRow(e, false)
+          const shown = isOpen(row)
+          return (
+            <React.Fragment key={row.entries[row.entries.length - 1].id}>
+              <Row
+                title={<T size={14} weight={500} lineHeight={19} numberOfLines={2}>{entryWords(e)}</T>}
+                description={`${actorWords(e.actor, log.owner)} · ${rowTime(row, log.timezone)}`}
+                accessibilityLabel={`${entryWords(e)}, ${row.entries.length} times, ${rowTime(row, log.timezone)}. ${shown ? 'Hide' : 'Show'} each one`}
+                accessory={
+                  <>
+                    <T size={13.5} muted style={{ fontVariant: ['tabular-nums'] }}>×{row.entries.length}</T>
+                    <Hi icon={shown ? ChevronDownIcon : ChevronRightIcon} size={15} color={colors.muted} strokeWidth={2} />
+                  </>
+                }
+                onPress={() => toggle(row)}
+              />
+              {shown ? row.entries.map((x) => entryRow(x, true)) : null}
+            </React.Fragment>
+          )
+        })}
+        {log && log.entries.length < log.total ? (
           <Row
-            key={e.id}
-            title={<T size={13.5} weight={500} style={{ fontFamily: fonts.mono }} numberOfLines={1}>{e.action}</T>}
-            description={`${clockTime(e.iso, timezone)} · ${e.actor}${e.summary || e.target ? ` · ${e.summary || e.target}` : ''}${e.ms != null ? ` · ${e.ms}ms` : ''}`}
-            accessory={<Pill label={e.status} tone={statusTone(e.status)} />}
-            onPress={() => { holdEntry(e, timezone); router.push({ pathname: '/settings/log', params: { kind: 'entry', id: e.id } }) }}
+            title={`Newest ${log.entries.length.toLocaleString()} of ${log.total.toLocaleString()}`}
+            control={<Btn compact title={loadingOlder ? 'Loading…' : 'Load older'} disabled={loadingOlder} onPress={() => void loadOlder()} />}
           />
-        ))}
+        ) : null}
       </Section>
 
-      <Section title="Command outputs" action={<T size={12.5} muted>{outputs.length}</T>}>
-        {!outputs.length ? <Row title="No commands have run from the inbox yet." /> : outputs.map((o) => (
-          <Row
-            key={o.id}
-            icon={<Hi icon={ClockIcon} size={13} color={colors.muted} />}
-            title={<T size={13.5} style={{ fontFamily: fonts.mono }} numberOfLines={1}>{o.label || o.id}</T>}
-            description={[o.ms != null ? `${o.ms}ms` : '', o.finishedAt ? agoText(o.finishedAt) : ''].filter(Boolean).join(' · ') || undefined}
-            accessory={<Pill label={`exit ${o.exitCode ?? '—'}`} tone={o.ok ? 'ok' : 'error'} />}
-            chevron
-            onPress={() => router.push({ pathname: '/settings/log', params: { kind: 'output', id: o.id } })}
-          />
-        ))}
-      </Section>
+      {outputs.length ? (
+        <Section title="Command outputs" description="What commands you accepted from the inbox printed.">
+          {outputs.map((o) => (
+            <Row
+              key={o.id}
+              title={<T size={13.5} style={{ fontFamily: fonts.mono }} numberOfLines={1}>{o.label || o.id}</T>}
+              description={[o.ms != null ? elapsed(o.ms) : '', o.finishedAt ? agoText(o.finishedAt) : ''].filter(Boolean).join(' · ') || undefined}
+              accessory={o.ok ? undefined : <Pill label={`Exit ${o.exitCode ?? 'unknown'}`} tone="error" />}
+              chevron
+              onPress={() => router.push({ pathname: '/settings/log', params: { kind: 'output', id: o.id } })}
+            />
+          ))}
+        </Section>
+      ) : null}
     </>
   )
 }

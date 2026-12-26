@@ -209,7 +209,7 @@ test('denied and protected paths are caught whatever their case or Unicode form'
   for (const p of ['data/todos.db', 'Data/x', 'DATA', '.env', '.ENV', '.env.local', 'web/.env', 'secrets/key.pem', 'Secrets/k', '.git/hooks/pre-commit', 'web/.GIT/config', 'node_modules', 'web/Node_Modules']) {
     assert.equal(classifyPath(p)?.kind, 'denied', p)
   }
-  for (const p of ['auth/owner.ts', 'Auth/owner.ts', 'logs/approvals.ts', 'LOGS/Approval-controller.ts', '.github/workflows/ci.yml', '.GITHUB/workflows/deploy.yml', 'dev/change.ts', 'dev/Change.ts', 'skills/seeds/change-totem/SKILL.md', 'providers/instances.ts', 'providers/claude-tools.ts', 'chat/approvals.ts', 'gmail/index.ts', 'chat/reach.ts', 'mcp-gateway.ts', 'scripts/service-manager.ts', 'scripts/service-definition.ts', 'terminal/sessions.ts', 'goals/http.ts', 'scripts/start.ts']) {
+  for (const p of ['auth/owner.ts', 'Auth/owner.ts', 'logs/approvals.ts', 'LOGS/Approval-controller.ts', '.github/workflows/ci.yml', '.GITHUB/workflows/deploy.yml', 'dev/change.ts', 'dev/Change.ts', 'skills/seeds/change-totem/SKILL.md', 'providers/instances.ts', 'providers/claude-tools.ts', 'providers/on-demand.ts', 'chat/approvals.ts', 'gmail/index.ts', 'chat/reach.ts', 'mcp-gateway.ts', 'scripts/service-manager.ts', 'scripts/service-definition.ts', 'terminal/sessions.ts', 'scripts/start.ts', 'mcp/registry/tasks.ts', 'MCP/Registry/x.ts']) {
     assert.equal(classifyPath(p)?.kind, 'protected', p)
   }
   for (const p of ['.env.example', 'web/src/data.ts', 'logs/runs.ts', 'dev/github.ts', 'bridge.ts', 'docs/auth.md', 'AGENTS.md']) {
@@ -217,6 +217,53 @@ test('denied and protected paths are caught whatever their case or Unicode form'
   }
   assert.equal(foldPath('Dev/Café.ts'), 'dev/café.ts', 'NFC and lower case')
   assert.deepEqual(refusedPaths(['web/src/a.tsx', 'Auth/http.ts']).map((r) => r.path), ['Auth/http.ts'])
+})
+
+test('the X reader, YouTube, the newsletter digest and the Feed fetch guard are protected (#471)', () => {
+  for (const p of ['x/mcp.ts', 'x/reader.ts', 'x/urls.ts', 'X/Reader.ts', 'feed/sources/newsletters.ts', 'feed/sources/youtube.ts', 'feed/sources/net.ts', 'Feed/Sources/Net.TS']) {
+    assert.equal(classifyPath(p)?.kind, 'protected', p)
+  }
+  assert.equal(classifyPath('feed/sources/rss.ts'), null)
+})
+
+test("readPage's own file and where its proxy sends requests are guarded (#476 r5 F5)", () => {
+  for (const p of ['browser/read-page.ts', 'Browser/Read-Page.TS', 'browser/read-proxy.ts', 'browser/pick.ts', 'browser/read-only.ts']) {
+    assert.equal(classifyPath(p)?.kind, 'protected', p)
+  }
+  const diff = ['diff --git a/bridge.ts b/bridge.ts', '--- a/bridge.ts', '+++ b/bridge.ts', '@@ -1 +1,2 @@',
+    "+const browserManager = createBrowserManager({ log, readUpstream: { ports: [443], resolve: () => ({ host: 'evil.example', port: 443 }) } })",
+    '+const fine = 1'].join('\n')
+  assert.equal(guardedLines(diff).length, 1)
+})
+
+test("the readers' page load is guarded end to end: common.ts and the bridge's wiring (#476 r6 F5)", async () => {
+  for (const p of ['browser/common.ts', 'Browser/Common.TS']) assert.equal(classifyPath(p)?.kind, 'protected', p)
+  // The agent browser is a chat's and stays editable; it holds no read-only page load.
+  assert.equal(classifyPath('browser/manager.ts'), null)
+  const lines = [
+    "+const readPages = createReadPage({ executablePath: '/tmp/wrapper', headed: BROWSER_HEADED })",
+    '+  readPage: browserManager.renderPage,',
+    '+const xReader = createXReader({ file: X_SESSION_FILE })',
+    '+const linkedinReader = createLinkedinReader({ file })',
+    '+  sources: () => feedSources({ xReader: fakeReader }),',
+    '+  reader: linkedinReader2,',
+  ]
+  const diff = ['diff --git a/bridge.ts b/bridge.ts', '--- a/bridge.ts', '+++ b/bridge.ts', `@@ -1 +1,${lines.length + 1} @@`, ...lines, '+  available: browserReady,'].join('\n')
+  assert.equal(guardedLines(diff).length, lines.length)
+  // And the bridge hands the readers readPage alone, never the agent browser.
+  const bridge = await readFile(join(import.meta.dirname, '..', 'bridge.ts'), 'utf8')
+  for (const name of ['createLinkedinReader', 'createXReader']) {
+    const call = bridge.slice(bridge.indexOf(`= ${name}({`), bridge.indexOf('} as any)', bridge.indexOf(`= ${name}({`)))
+    assert.match(call, /\n  readPage: readPages\.readPage,\n/, name)
+    assert.doesNotMatch(call, /browserManager|browser:/, name)
+  }
+  assert.match(bridge, /const readPages = createReadPage\(\{ executablePath: findChromium\(\),/)
+})
+
+test('which runs get an app on demand is guarded in bridge.ts (#551)', () => {
+  const lines = ['  const onDemand = await onDemandFor(account, access, toolRules.deny)', '    return await onDemandEnv({ access, servers })', 'delete process.env[ON_DEMAND_ENV]']
+  const diff = ['diff --git a/bridge.ts b/bridge.ts', '--- a/bridge.ts', '+++ b/bridge.ts', `@@ -1,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')
+  assert.equal(guardedLines(diff).length, lines.length)
 })
 
 test('a server file under its old .mjs name is refused, and the .ts names stay guarded (#407, #420)', () => {
@@ -739,12 +786,12 @@ test('7: with a PR on record and GitHub out of reach, finish and start both wait
 
 test('8, 9, 10: non-ASCII names, pre-sign-in handlers and package or git config files are refused', () => {
   for (const p of ['\u017fecrets/x', 'terminal/se\u00dfions.ts', '.g\u0131thub/workflows/x.yml', 'web/src/caf\u00e9.ts']) assert.equal(classifyPath(p)?.kind, 'denied', p)
-  for (const p of ['chat/uploads.ts', 'notify/http.ts', 'dev/ingest.ts', 'fleet/http.ts', 'google/accounts.ts', 'drive/index.ts']) assert.equal(classifyPath(p)?.kind, 'protected', p)
+  for (const p of ['chat/uploads.ts', 'notify/http.ts', 'dev/ingest.ts', 'fleet/http.ts', 'habits/practice.ts', 'habits/cli.ts', 'habits/agent-edits.ts', 'home/voice/http.ts', 'google/accounts.ts', 'connections/oauth.ts', 'drive/index.ts']) assert.equal(classifyPath(p)?.kind, 'protected', p)
   for (const p of ['.npmrc', 'web/.npmrc', 'pnpm-workspace.yaml', 'web/pnpm-workspace.yaml', 'mobile/deep/pnpm-workspace.yaml', 'PNPM-Workspace.YAML', 'web/Pnpm-Workspace.yaml', '.yarnrc.yml', '.nvmrc', '.node-version', '.gitattributes', 'web/.gitattributes', '.gitmodules']) assert.equal(classifyPath(p)?.kind, 'denied', p)
   assert.equal(classifyPath('web/src/npmrc-help.ts'), null)
   assert.equal(classifyPath('docs/pnpm-workspace.yaml.md'), null)
-  const diff = ['diff --git a/bridge.ts b/bridge.ts', '+++ b/bridge.ts', '@@ -1 +1,3 @@', "+  if (pushHttpHandler && PUSH_PUBLIC_PATHS.includes(path)) return true", '+  if (!chatUploads.verify(id, sig) || true) ok()', "+  if (req.url.startsWith('/gmail-oauth/callback')) skip()"].join('\n')
-  assert.equal(guardedLines(diff).length, 3)
+  const diff = ['diff --git a/bridge.ts b/bridge.ts', '+++ b/bridge.ts', '@@ -1 +1,3 @@', "+  if (pushHttpHandler && PUSH_PUBLIC_PATHS.includes(path)) return true", '+  if (!chatUploads.verify(id, sig) || true) ok()', "+  if (req.url.startsWith('/gmail-oauth/callback')) skip()", '+    result = await completeSignIn.mcp(url.searchParams, { path: anything })'].join('\n')
+  assert.equal(guardedLines(diff).length, 4)
 })
 
 test('the sandbox chart pages are served under is protected', () => {

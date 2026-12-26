@@ -157,6 +157,18 @@ export function createUploadStore({ dir, secret, maxBytes = 25 * 1024 * 1024, lo
   return { save, meta, read, remove, verify, sign, urlFor, publicMeta, sweepOrphans, maxBytes }
 }
 
+/** A file holding one JSON object: {} when there is none, an error naming it when it cannot be read. */
+export async function readJsonMap(file: string): Promise<Record<string, any>> {
+  try {
+    const raw = JSON.parse(await readFile(file, 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('it does not hold a JSON object')
+    return raw
+  } catch (e) {
+    if (e?.code === 'ENOENT') return {}
+    throw new Error(`${file} could not be read and was left as it is: ${e?.message || e}`)
+  }
+}
+
 /** How long a draft's hold keeps an unsent upload after the last time a client renewed it. */
 export const UPLOAD_HOLD_MS = 30 * 24 * 60 * 60_000
 
@@ -173,12 +185,14 @@ export function createUploadHolds({ file, now = () => Date.now(), keepMs = UPLOA
   let queue = Promise.resolve()
 
   async function read() {
-    let raw = {}
-    try { raw = JSON.parse(await readFile(file, 'utf8')) } catch {}
+    // Only a missing file is no holds: the sweep deletes what no hold names.
+    const raw = await readJsonMap(file)
     const out = {}
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      const since = now() - keepMs
-      for (const [id, at] of Object.entries(raw)) if (validUploadId(id) && Number.isFinite(at) && at >= since) out[id] = at
+    const since = now() - keepMs
+    for (const [id, at] of Object.entries<any>(raw)) {
+      if (!validUploadId(id)) continue
+      if (!Number.isFinite(at)) throw new Error(`${file} was left as it is: the time it gives for ${id} is not a number`)
+      if (at >= since) out[id] = at
     }
     return out
   }

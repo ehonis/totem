@@ -23,7 +23,7 @@ The assistant reads/writes `data/brain` via the `MEMORY_ROOT` env var, which def
 |------|-------|
 | `AGENTS.md` | Rules + schema the agent follows when reading/writing memory. |
 | `index.md` | Map of the vault and high-value current facts — the agent reads this first. |
-| `inbox.md` | Confirm-only proposals staged by the nightly journal ingest. |
+| `inbox.md` | Confirm-only proposals staged for the owner's yes or no. |
 | `events/YYYY-MM.md` | Chronological log of completed actions and observations. |
 | `profile/*.md` | Durable personal facts, preferences, routines, defaults. |
 | `people/*.md` | People-related memory (relationships, context). |

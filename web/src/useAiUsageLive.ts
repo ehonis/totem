@@ -228,16 +228,20 @@ export function useAiUsageLive({
     void getAiUsage().then(takeSnapshot).catch(() => {})
   }, [enabled, reloadKey])
 
-  const forceRefresh = useCallback(async () => {
+  const forceRefresh = useCallback(async (): Promise<AiUsageSnapshot | undefined> => {
     setBusy(true)
     try {
-      takeSnapshot(await getAiUsage(true))
+      const snapshot = await getAiUsage(true)
+      takeSnapshot(snapshot)
+      return snapshot
     } catch (e: any) {
       if (e instanceof AuthError) {
         onAuthError?.()
         return
       }
-      setErr(e?.message || String(e))
+      const error = e?.message || String(e)
+      setErr(error)
+      return { ok: false, error }
     } finally {
       setBusy(false)
     }

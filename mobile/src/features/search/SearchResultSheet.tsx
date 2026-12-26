@@ -4,9 +4,10 @@ import React, { useEffect, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { AuthError, getSearchDoc, type SearchHit } from '../../lib/api'
+import { AuthError, getNote, getSearchDoc, type SearchHit } from '../../lib/api'
 import { ArrowTopRightOnSquareIcon, XMarkIcon } from '../../lib/icons'
 import { pushError } from '../../lib/toast'
+import { dayWords } from '../../lib/search/day'
 import Markdown from '../../ui/Markdown'
 import { colors, fonts } from '../../theme'
 import { T } from '../../ui/Text'
@@ -24,7 +25,13 @@ export default function SearchResultSheet() {
   useEffect(() => {
     if (!id) return
     let alive = true
+    const path = recallHit(id)?.target?.path
     getSearchDoc(id)
+      // The index can be half a minute behind an edit, and has nothing for an empty note: then the note itself.
+      .catch(async (e) => {
+        if (e?.status !== 404 || typeof path !== 'string') throw e
+        return { ...recallHit(id)!, body: (await getNote(path)).markdown, location: path }
+      })
       .then((d) => { if (alive) setDoc(d) })
       .catch((e) => {
         if (!alive || e instanceof AuthError) return
@@ -44,7 +51,7 @@ export default function SearchResultSheet() {
           <T size={19} weight={700} lineHeight={25} numberOfLines={4} style={{ marginTop: 6 }} selectable>
             {hit ? <Marked text={hit.titleMarked || hit.title} /> : ''}
           </T>
-          {hit?.date ? <T size={12} muted style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>{hit.date}</T> : null}
+          {hit?.date ? <T size={13} muted style={{ marginTop: 4 }}>{dayWords(hit.date)}</T> : null}
         </View>
         <IconBtn icon={XMarkIcon} size={20} box={44} label="Close" onPress={() => router.back()} style={{ marginTop: -8, marginRight: -10 }} />
       </View>
@@ -59,7 +66,7 @@ export default function SearchResultSheet() {
         {doc ? (
           <View style={st.full}>
             <T size={12} muted style={{ fontFamily: fonts.mono, marginBottom: 8 }} selectable>{doc.location}</T>
-            <Markdown text={doc.body} size={14} />
+            {doc.body.trim() ? <Markdown text={doc.body} size={14} /> : <T muted>This note is empty.</T>}
           </View>
         ) : failed ? (
           <T muted style={{ marginTop: 16 }}>{failed}</T>

@@ -150,15 +150,24 @@ test('the owner can click and type into the page from the panel, and the passwor
   const manager = createBrowserManager({ onFrame: (key, f) => frames.push(f) })
   try {
     await manager.open('t', { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` })
+    assert.match((await manager.snapshot('t')).accessibilityTree, /textbox/)
     await manager.click('t', { x: 150, y: 115 })
-    await manager.type('t', { text: 'hunter22' })
+    await manager.type('t', { text: 'original' })
+    const origin = new URL((await manager.status('t')).url).origin
+    const args = { selector: '#pw', secretRef: 'one-use' }
+    const consume = () => ({ origin, value: 'hunter22' })
+    assert.equal(await manager.fillPassword('t', args, { ...consume(), origin: 'https://example.org' }), false)
+    assert.equal(await manager.fillPassword('t', { selector: '#out' }, consume()), false)
+    const result = await callBrowserTool(manager, 'preview_type', args, { key: 't', consume })
+    assert.equal(result.isError, undefined)
+    assert.doesNotMatch(JSON.stringify(result), /hunter22/)
     await manager.press('t', { key: 'Enter' })
     const before = frames.length
     await manager.look('t')
     assert.equal(frames.length, before + 1)
     const snap = await manager.snapshot('t', {})
     assert.match(snap.visibleText, /signed in as 8/)
-    assert.doesNotMatch(JSON.stringify(snap.actionTimeline), /hunter22/)
+    assert.doesNotMatch(JSON.stringify({ ...snap, screenshot: undefined }), /hunter22/)
   } finally {
     await manager.closeAll()
     server.close()

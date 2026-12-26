@@ -15,7 +15,6 @@ export {
   UserIcon,
   ArchiveBoxIcon,
   ArrowDownIcon,
-  ArrowRightIcon,
   ArrowRightOnRectangleIcon,
   ArrowTopRightOnSquareIcon,
   ArrowsRightLeftIcon,
@@ -34,7 +33,6 @@ export {
   LockClosedIcon,
   Bars3Icon,
   BarsArrowDownIcon,
-  BanknotesIcon,
   BeakerIcon,
   BellAlertIcon,
   BookOpenIcon,
@@ -107,7 +105,6 @@ export {
   PlusIcon,
   PuzzlePieceIcon,
   RadioIcon,
-  AcademicCapIcon,
   RocketLaunchIcon,
   ServerStackIcon,
   ShoppingCartIcon,
@@ -138,7 +135,6 @@ export {
   ExclamationTriangleIcon as ExclamationTriangleSolidIcon,
   StarIcon as StarSolidIcon,
   StopIcon as StopSolidIcon,
-  TrophyIcon as TrophySolidIcon,
 } from '@heroicons/react/24/solid'
 
 interface HiProps {

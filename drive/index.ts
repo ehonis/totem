@@ -70,15 +70,15 @@ function grid(values) {
 // A tool's arguments, as the gateway or a route passes them.
 type Args = Record<string, any>
 
-export function createDrive({ tokensFile, loadClient, redirectUri, cacheDir = null, fetchImpl = fetch, now = Date.now, runs = null }: GoogleAccountsOptions = {}) {
+export function createDrive({ tokensFile, loadClient, redirectUri, cacheDir = null, fetchImpl = fetch, now = Date.now, runs = null, grantInUse = () => false }: GoogleAccountsOptions = {}) {
   const accounts = createGoogleAccounts({
-    name: 'Google Drive', scope: DRIVE_SCOPE, tokensFile, loadClient, redirectUri, fetchImpl, now,
+    name: 'Google Drive', scope: DRIVE_SCOPE, tokensFile, loadClient, redirectUri, fetchImpl, now, grantInUse,
     describe: async (label) => {
       const a = await api(label, `${DRIVE}/about`, { query: { fields: 'user(emailAddress,displayName),storageQuota(limit,usage)' } })
       return { email: a.user?.emailAddress || '', name: a.user?.displayName || '', storage: a.storageQuota || null }
     },
   })
-  const { configured, accountLabels, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount } = accounts
+  const { configured, accountLabels, accountEmails, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount } = accounts
 
   // Each operation on an account is one run of `drive:<account>` in the source-run
   // log (sources/track.ts). A call made inside an operation (readFile's metadata,
@@ -246,7 +246,7 @@ export function createDrive({ tokensFile, loadClient, redirectUri, cacheDir = nu
       const first = info.tabs[0]
       const rows = Math.max(1, Math.min(2000, Number(maxRows) || 200))
       const preview = first ? await sheetRead({ id: file.id, ranges: [`${tabRef(first.title)}!1:${rows}`] }) : { ranges: [] }
-      return { file, format: 'sheet', tabs: info.tabs, ...(preview.ranges[0] ? { preview: preview.ranges[0] } : {}), nextStep: 'Read other tabs or ranges with sheet_read; edit with sheet_write, sheet_append or sheet_batch_update.' }
+      return { file, format: 'sheet', tabs: info.tabs, ...(preview.ranges[0] ? { preview: preview.ranges[0] } : {}), nextStep: 'Read other tabs or ranges with read_sheet; edit with write_sheet, append_sheet or batch_update_sheet.' }
     }
     if (mime === TYPES.folder) {
       const out = await search({ folderId: file.id, max: 100 })
@@ -337,7 +337,7 @@ export function createDrive({ tokensFile, loadClient, redirectUri, cacheDir = nu
     }
     if (content != null) {
       const meta = await getMeta(a, raw)
-      if ((meta.mimeType || '').startsWith(G)) throw new DriveError('content replaces only plain files. Edit a Google Doc with doc_edit and a Sheet with sheet_write.')
+      if ((meta.mimeType || '').startsWith(G)) throw new DriveError('content replaces only plain files. Edit a Google Doc with edit_doc and a Sheet with write_sheet.')
       const { body: mp, contentType } = multipart(body, String(content), meta.mimeType || 'text/plain')
       const f = await api(a, `${UPLOAD}/files/${encodeURIComponent(raw)}`, { method: 'PATCH', query: { ...query, uploadType: 'multipart' }, body: mp, headers: { 'content-type': contentType } })
       return { ok: true, file: summarize(a, f) }
@@ -480,7 +480,7 @@ export function createDrive({ tokensFile, loadClient, redirectUri, cacheDir = nu
   }
 
   return {
-    configured, accountLabels, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount,
+    configured, accountLabels, accountEmails, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount,
     search, readFile, createFile, copyFile, updateFile, trash,
     sheetInfo, sheetRead, sheetWrite, sheetAppend, sheetClear, sheetBatchUpdate, docEdit,
   }

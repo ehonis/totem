@@ -3,6 +3,7 @@
   // scripts as they are, stripping the types (precompress.ts is also imported by
   // the bridge's tests), so only syntax Node can erase. Loose, like the server.
   "compilerOptions": {
+    "incremental": true,
     "target": "ES2022",
     "lib": ["ES2022"],
     "module": "ESNext",

@@ -11,6 +11,7 @@
 //   * Every Sunday, after the daily pass, one weekly rollup of checks + finds.
 
 import { googleNewsUrl, parseFeed, stripOutletSuffix } from './feed.ts'
+import { counted } from '../jobs/words.ts'
 
 const DAY = 86_400_000
 
@@ -205,10 +206,10 @@ export async function scanTimexCollabs({
         .filter((i) => i.at && i.at > now - 8 * DAY)
         .slice(0, 5)
         .map((i) => i.partner || i.title.split(/[-–—:]/)[0].trim())
-      let body = `Timex collab watch: ${weekChecks.length} check(s) this week`
-      body += totalNew ? `, ${totalNew} new headline(s)` : ', nothing new'
+      let body = `Timex collab watch: ${counted(weekChecks.length, 'check')} this week`
+      body += totalNew ? `, ${counted(totalNew, 'new headline')}` : ', nothing new'
       if (names.length) body += `. Recent: ${names.join('; ')}`
-      if (errorDays) body += `. ${errorDays} day(s) had fetch errors`
+      if (errorDays) body += `. ${counted(errorDays, 'day')} had fetch errors`
       weekly = {
         category: 'news.timex',
         factKind: 'timex.collab.weekly',

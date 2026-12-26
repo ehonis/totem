@@ -1,7 +1,7 @@
 // notify/revalidate.ts — is this still true, seconds before it is sent?
 //
 // A plan is built in the morning and fires through the day. Between the two, the
-// task gets done, the ride happens, the goal is finished. Sending the nudge
+// task gets done, the ride happens, the trend turns. Sending the nudge
 // anyway is the single most obvious way for Totem to look broken, so every
 // planned entry is re-checked at the moment of delivery.
 //
@@ -11,7 +11,7 @@
 //   changed  — the same fact, different numbers. Send the *current* sentence.
 //   stale    — it no longer holds, and there is nothing nice to say. Silence.
 //   resolved — it no longer holds *because he did the thing*. Send the other copy,
-//              once: a goal nudge becomes "Finished."
+//              once: the board's nudge becomes "Everything due today is done."
 //
 // `changed` exists because of a real notification: "50 Miles Biked — at 73%,
 // 3 days left", planned at 07:15 for 18:00, after a ride that had already taken it
@@ -109,17 +109,6 @@ const RESOLVERS = {
         ? { state: 'resolved', body: 'Everything due today is done.' }
         : { state: 'stale' }
     }
-    return { state: 'stale' }
-  },
-
-  goals(entry, { goals = null }) {
-    if (!goals) return { state: 'stale' }
-    // No subject, no way to check — and "I could not check" must never become
-    // "finished". An entry queued before the store persisted subjects lands here.
-    if (!entry.subject) return { state: 'stale' }
-    const goal = goals.find((g) => g.id === entry.subject)
-    // Gone from this week's list, or explicitly complete: either way it is done.
-    if (!goal || goal.complete) return { state: 'resolved', body: 'Finished.' }
     return { state: 'stale' }
   },
 

@@ -11,13 +11,14 @@ import { TONE_PATH, alarmToneWav, createToneHandler, createToneSigner } from './
 // A 32-byte key in base64, as ESPHome expects; built here so it never reads as a real one.
 const KEY = Buffer.from('satellite-encryption-key-32-byte').toString('base64')
 
-function fakeSatellite({ players = [{ key: 41, name: 'Totem Voice', objectId: 'totem_voice' }], fail = null } = {}) {
+function fakeSatellite({ players = [{ key: 41, name: 'Totem Voice', objectId: 'totem_voice' }], fail = null, volume = undefined } = {}) {
   const sat: Record<string, any> = { opened: [], commands: [], closed: 0 }
   sat.connect = async (opts) => {
     sat.opened.push(opts)
     if (fail) throw new Error(fail)
     return {
       listMediaPlayers: async () => players,
+      readVolume: async (key) => key === 41 ? volume : undefined,
       mediaCommand: (cmd) => sat.commands.push(cmd),
       close: () => { sat.closed += 1 },
     }
@@ -35,8 +36,8 @@ function manualTimers() {
   }
 }
 
-test('a backup ring plays the URL as an announcement at full volume, replays, and stops', async () => {
-  const sat = fakeSatellite()
+test('a backup ring replays at full volume, restores the original volume and stops only the announcement', async () => {
+  const sat = fakeSatellite({ volume: 0.35 })
   const clock = manualTimers()
   const ringer = createSatelliteRinger({ host: () => 'totem-voice.local', key: () => KEY, connect: sat.connect, ...clock })
   assert.equal(ringer.configured(), true)
@@ -54,20 +55,39 @@ test('a backup ring plays the URL as an announcement at full volume, replays, an
   assert.equal(sat.commands.length, 4, 'played again on the timer')
   assert.equal(ringer.ringing(), true)
   assert.equal(ringer.stop(), true)
-  assert.deepEqual(sat.commands.at(-1), { key: 41, command: MEDIA_COMMAND.stop })
+  assert.deepEqual(sat.commands.slice(4), [
+    { key: 41, volume: 0.35 },
+    { key: 41, command: MEDIA_COMMAND.stop, announcement: true },
+  ])
   assert.equal(sat.closed, 1)
   assert.equal(ringer.ringing(), false)
   assert.equal(ringer.stop(), false)
 })
 
-test('the ringer gives up after maxMs on its own', async () => {
-  const sat = fakeSatellite()
+test('the ringer restores even zero volume when it gives up after maxMs', async () => {
+  const sat = fakeSatellite({ volume: 0 })
   const clock = manualTimers()
   const ringer = createSatelliteRinger({ host: () => 'h', key: () => KEY, connect: sat.connect, maxMs: -1, ...clock })
   await ringer.ring({ url: 'u' })
   clock.fire()
+  assert.deepEqual(sat.commands.slice(2), [
+    { key: 41, volume: 0 },
+    { key: 41, command: MEDIA_COMMAND.stop, announcement: true },
+  ])
   assert.equal(ringer.ringing(), false)
   assert.equal(sat.closed, 1)
+})
+
+test('missing volume does not prevent a backup ring or cause a guessed volume restore', async () => {
+  const sat = fakeSatellite()
+  const ringer = createSatelliteRinger({ host: () => 'h', connect: sat.connect })
+  await ringer.ring({ url: 'u' })
+  ringer.stop()
+  assert.deepEqual(sat.commands, [
+    { key: 41, volume: 1 },
+    { key: 41, mediaUrl: 'u', announcement: true },
+    { key: 41, command: MEDIA_COMMAND.stop, announcement: true },
+  ])
 })
 
 test('the encryption key never appears in an error, and a satellite with no player is an error', async () => {

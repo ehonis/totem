@@ -1,0 +1,122 @@
+/* Weekly Wrapped (Wrapped.tsx): the banner, the chips, the refusal line and the
+   full-screen slides. Totem's own look: palette variables only, so every Background
+   in Settings recolours it, each slide a pair of the palette's accents over the page
+   colour. The iPhone app mirrors this (mobile/src/features/feed/wrapped/). */
+
+.feed-wrap-banner {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  font: inherit; color: var(--text); cursor: pointer;
+  padding: 12px 14px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent-2) 40%, var(--line));
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-2) 22%, var(--surface)), color-mix(in srgb, var(--accent) 16%, var(--surface)));
+}
+.feed-wrap-banner:hover { border-color: var(--accent-2); }
+.feed-wrap-banner-icon {
+  width: 36px; height: 36px; border-radius: 12px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: var(--bg);
+}
+.feed-wrap-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.feed-wrap-banner-text span { font-size: 12px; color: var(--muted); }
+
+/* One strip that scrolls sideways, as the app draws it: seven chips on three rows
+   pushed the cards below the fold on a phone. Qualified, so `.feed-chips` never wins a tie. */
+.feed-chips.feed-wrap-chips {
+  margin-top: -2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  margin-inline: -2px; padding: 0 2px 2px; scroll-padding-inline: 2px;
+}
+.feed-chips.feed-wrap-chips::-webkit-scrollbar { display: none; }
+.feed-chips.feed-wrap-chips .feed-chip { flex: none; }
+.feed-chip.feed-wrap-chip { display: inline-flex; align-items: center; gap: 5px; border-color: color-mix(in srgb, var(--accent-2) 45%, var(--line)); }
+.feed-wrap-refused {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 4px; padding: 8px 8px 8px 12px;
+  border-radius: 12px; background: var(--surface); border: 1px dashed var(--line-strong);
+  font-size: 13px; color: var(--muted);
+}
+.feed-wrap-refused span { flex: 1; }
+
+/* The deck. */
+.wrap-deck {
+  --wrap-a: var(--accent-2); --wrap-b: var(--accent);
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center;
+  color: var(--text); overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none;
+  background:
+    radial-gradient(120% 80% at 10% 0%, color-mix(in srgb, var(--wrap-a) 55%, transparent), transparent 60%),
+    radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--wrap-b) 50%, transparent), transparent 65%),
+    var(--bg);
+  padding: max(14px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+  animation: wrap-in .25s ease-out;
+}
+.wrap-deck.tone-b { --wrap-a: var(--accent); --wrap-b: var(--away); }
+.wrap-deck.tone-c { --wrap-a: var(--red); --wrap-b: var(--accent-2); }
+.wrap-deck.tone-d { --wrap-a: var(--green); --wrap-b: var(--accent); }
+@keyframes wrap-in { from { opacity: 0; transform: scale(.98); } }
+
+.wrap-bars { display: flex; gap: 4px; width: 100%; max-width: 560px; }
+.wrap-bars i { flex: 1; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--text) 22%, transparent); }
+.wrap-bars i.done, .wrap-bars i.now { background: var(--text); }
+.wrap-close {
+  position: absolute; top: max(24px, calc(env(safe-area-inset-top) + 10px)); right: 16px;
+  width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+  background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+.wrap-slide {
+  /* `safe center`: centred when it fits, top-aligned when it does not, so a tall slide
+     (three suggestions on a short screen) scrolls from its top instead of clipping it. */
+  flex: 1; min-height: 0; width: 100%; max-width: 560px; display: flex; flex-direction: column; justify-content: safe center; gap: 14px;
+  padding: 56px 6px 16px; overflow-y: auto; animation: wrap-slide .35s ease-out;
+}
+@keyframes wrap-slide { from { opacity: 0; transform: translateY(14px); } }
+.wrap-kicker { font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 75%, var(--wrap-a)); }
+.wrap-big { font-size: clamp(56px, 16vw, 104px); line-height: .95; font-weight: 800; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.wrap-unit { display: block; font-size: clamp(18px, 4.5vw, 26px); font-weight: 650; letter-spacing: 0; margin-top: 8px; color: color-mix(in srgb, var(--text) 80%, var(--wrap-b)); }
+.wrap-line { font-size: 18px; line-height: 1.45; margin: 0; max-width: 34em; }
+.wrap-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 4px 0 0; }
+.wrap-facts div { padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.wrap-facts dt { font-size: 12px; color: var(--muted); }
+.wrap-facts dd { margin: 2px 0 0; font-size: 17px; font-weight: 700; }
+.wrap-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
+.wrap-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--line);
+}
+.wrap-card b { font-size: 17px; line-height: 1.3; }
+.wrap-card span { font-size: 13px; color: var(--muted); }
+.wrap-card a { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--accent-2); text-decoration: none; }
+.wrap-card a:hover { text-decoration: underline; }
+
+.wrap-sugs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; cursor: auto; }
+.wrap-sugs li {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--line);
+}
+.wrap-sugs b { font-size: 15.5px; }
+.wrap-sugs span { font-size: 13.5px; line-height: 1.45; }
+.wrap-sugs small { font-size: 12px; color: var(--muted); }
+.wrap-sug-acts { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.wrap-sug-acts em { flex: 1; min-width: 140px; font-style: normal; font-size: 12px; color: var(--muted); }
+.wrap-sug-acts button {
+  font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: transparent; color: var(--text);
+}
+.wrap-sug-acts button.yes { background: var(--text); color: var(--bg); border-color: var(--text); }
+.wrap-sug-acts button:disabled { opacity: .6; cursor: default; }
+
+.wrap-nav { display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wrap-nav button {
+  width: 36px; height: 36px; border-radius: 50%; cursor: pointer; border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.wrap-nav button:disabled { opacity: .35; cursor: default; }
+
+/* Thumb-sized on a phone. */
+@media (max-width: 720px) {
+  .wrap-nav button, .wrap-close { width: 44px; height: 44px; }
+  .wrap-sug-acts button { min-height: 40px; padding: 8px 14px; }
+  /* The status takes its own line, so the two answers stay side by side under it. */
+  .wrap-sug-acts em { flex-basis: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) { .wrap-deck, .wrap-slide { animation: none; } }

@@ -1,4 +1,4 @@
-// Reduce Motion for the Habits and Goals pages (#180): the system switch, or the
+// Reduce Motion for the Habits page (#180): the system switch, or the
 // app's own (Settings → Appearance), either one. Reanimated only reads the system's.
 import { useReducedMotion } from 'react-native-reanimated'
 import { useSettings } from '../../lib/settings'

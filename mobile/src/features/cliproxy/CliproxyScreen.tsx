@@ -14,7 +14,7 @@ import { useIsFocused } from 'expo-router'
 import { AuthError, isAccountChanged } from '../../lib/api'
 import { getProxy, type ProxyAccount, type ProxyOverview } from '../../lib/cliproxy/api'
 import { useAiUsageLive } from '../../lib/useAiUsageLive'
-import { isScopedMeter, poolSentence, providerGroups, stateLabel, whenLabel, type ProviderGroup } from '../../lib/usagePools'
+import { isScopedMeter, poolSentence, providerGroups, RECENT_USE, stateLabel, whenLabel, type ProviderGroup } from '../../lib/usagePools'
 import { Screen, FAB_CLEARANCE } from '../../shell/Screen'
 import { navigateTo } from '../../shell/nav'
 import { colors } from '../../theme'
@@ -67,14 +67,14 @@ function Meter({ m }: { m: any }) {
 /** One login: its state, every window it reports, and why it is held back. Read only. */
 function LoginCard({ account }: { account: ProxyAccount }) {
   const who = account.email || account.name
-  const state = account.servingRecently && account.state !== 'disabled' ? 'In use' : stateLabel(account) || (account.state === 'low' ? 'Low' : 'Ready')
+  const state = stateLabel(account) || (account.state === 'low' ? 'Low' : 'Ready')
   const meters = (account.meters || []).filter((m: any) => typeof m.remainingPct === 'number')
   const cooldowns = account.cooldowns || []
   const cooldown = cooldowns.filter((c) => c.scope === 'credential').reduce((m, c) => Math.max(m, c.until), 0)
   const modelCooldowns = cooldowns.filter((c) => c.scope === 'model' && c.until > Date.now())
   const fileName = account.displayName !== account.email ? account.email : null
   const dot = STATE_COLOR[account.state || 'ok'] || colors.green
-  const stateColor = account.state === 'limited' || account.state === 'error' ? colors.red : account.servingRecently ? colors.green : colors.muted
+  const stateColor = account.state === 'limited' || account.state === 'error' ? colors.red : state === RECENT_USE ? colors.green : colors.muted
   return (
     <View style={[st.login, account.stale && { borderStyle: 'dashed', borderColor: colors.muted }]}>
       <View style={st.loginHead}>

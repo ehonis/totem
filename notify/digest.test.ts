@@ -70,7 +70,7 @@ test('the AI rewrites the wording and nothing else', async () => {
     writeCopy: async () => [{ title: 'One more and Help the Business is done', body: '3 of 4, 2 days left.' }],
   })
   const result = await digest({ now: NOW, tz: TZ })
-  assert.match(result.output, /in Totem's voice/)
+  assert.equal(result.voiced, 1)
   const [entry] = await store.listQueue()
   assert.equal(entry.title, 'One more and Help the Business is done')
 })
@@ -100,7 +100,8 @@ test('an AI that times out or throws still ships the digest', async () => {
     const { digest, store } = await harness({ facts: [fact({ title: 'Marion turns 65 today' })], writeCopy })
     const result = await digest({ now: NOW, tz: TZ })
     assert.equal(result.status, 'ok')
-    assert.match(result.output, /template wording/)
+    assert.equal(result.output, '1 notification planned.')
+    assert.equal(result.voiced, 0)
     assert.equal((await store.listQueue())[0].title, 'Marion turns 65 today')
   }
 })
@@ -111,15 +112,37 @@ test('a reply with the wrong number of lines is rejected wholesale', async () =>
     writeCopy: async () => [{ title: 'only one line', body: '' }],
   })
   const result = await digest({ now: NOW, tz: TZ })
-  assert.match(result.output, /template wording/)
+  assert.equal(result.output, '2 notifications planned.')
+  assert.equal(result.voiced, 0)
   assert.deepEqual((await store.listQueue()).map((e) => e.title), ['one', 'two'])
+})
+
+test('the report says how many were planned and left out, whoever wrote the words', async () => {
+  const { digest } = await harness({
+    facts: [fact({ title: 'one' }), fact({ title: 'two', slot: 'evening' })],
+    settings: () => ({ cap: 1 }),
+    writeCopy: async (entries) => entries.map((e) => ({ title: `${e.title}, warmly`, body: '' })),
+  })
+  const result = await digest({ now: NOW, tz: TZ })
+  assert.equal(result.output, '1 notification planned, 1 left out.')
+  assert.equal(result.voiced, 1)
 })
 
 test('a cap of zero plans nothing and says why', async () => {
   const { digest } = await harness({ facts: [fact({})], settings: () => ({ cap: 0 }) })
   const result = await digest({ now: NOW, tz: TZ })
   assert.equal(result.status, 'skipped')
-  assert.match(result.output, /1 fact/)
+  assert.equal(result.output, 'Nothing planned. 1 update left out: over the daily limit of 0 (0 went out today).')
+})
+
+test('the limit is blamed only when what went out today used it up', async () => {
+  // Five updates, a limit of four, nothing sent: one is over the limit, but quiet hours stopped the rest.
+  const facts = Array.from({ length: 5 }, (_, i) => fact({ kind: `usage.${i}`, category: 'usage.idle', subject: `s${i}`, dedupeKey: `k${i}`, title: `Update ${i}` }))
+  const quiet = () => ({ cap: 4, quietHours: { start: '00:00', end: '23:59' } })
+  const run = async (over) => (await (await harness({ settings: quiet, ...over })).digest({ now: NOW, tz: TZ })).output
+  assert.equal(await run({ facts }), 'Nothing planned. 5 updates left out: due in quiet hours.')
+  assert.equal(await run({ facts: facts.slice(0, 2), sentKeys: () => ['k0'] }), 'Nothing planned. 2 updates left out: already sent, or due in quiet hours.')
+  assert.equal(await run({ facts: facts.slice(0, 2), sentKeys: () => ['k0', 'k1'] }), 'Nothing planned. 2 updates left out: already sent.')
 })
 
 test('keepsFacts catches a lost number or name, and allows a genuine rewrite', () => {
@@ -170,17 +193,16 @@ test('the cap is a budget for the day, not for each run', async () => {
 })
 
 test('a day already at its cap plans nothing and says why', async () => {
-  const { digest, store } = await harness({
-    facts: [fact({ subject: 'a', title: 'first' })],
-    settings: () => ({ cap: 1 }),
-  })
+  const facts = [fact({ subject: 'a', title: 'first' })]
+  const { digest, store } = await harness({ facts, settings: () => ({ cap: 1 }) })
   await digest({ now: NOW, tz: TZ })
+  facts[0] = fact({ subject: 'b', title: 'second' })
   const { claimed } = await store.claimDue({ at: NOW })
   await store.finish(claimed[0].id, { outcome: 'delivered' })
 
   const second = await digest({ now: NOW, tz: TZ, source: 'evening-digest' })
   assert.equal(second.status, 'skipped')
-  assert.match(second.output, /already sent today, at the cap of 1/)
+  assert.match(second.output, /1 update left out: over the daily limit of 1 \(1 went out today\)\.$/)
 })
 
 test('a later run replaces what an earlier one left undelivered', async () => {
@@ -222,7 +244,7 @@ test('a fact the dedupe gate already sent is not planned, so it costs no slot of
   const { digest, store } = await harness({
     facts: [
       fact({ kind: 'usage.spent', category: 'usage.blocked', subject: 'cursor:spent', dedupeKey: 'usage:cursor:spent:2026-10-03T14', title: 'Quota spent' }),
-      fact({ kind: 'goal.near-complete', category: 'goal.nearcomplete', subject: 'g1', title: 'nearly there' }),
+      fact({ kind: 'metric.off-goal', category: 'goal.slipping', subject: 'g1', title: 'nearly there' }),
     ],
     sentKeys: async (at) => { asked.push(at); return new Set(['usage:cursor:spent:2026-10-03T14']) },
   })

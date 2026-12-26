@@ -2,12 +2,22 @@
 // data the app already holds (a tool's in-memory store once its page has loaded,
 // else the GET cache's peek*), never a bridge call of its own. The rules are
 // Overview's (OverviewScreen.tsx), so given the same data the two count alike. A
-// habits or goals answer from an earlier day or week says nothing rather than
+// habits answer from an earlier day says nothing rather than
 // passing yesterday off as today. Known limits, both needing code outside the hub:
 // a write made on Overview reaches a tool's store only when that page next loads,
 // and a calendar answer carries no date range, so a days-old one can't be told apart.
 // Pure, so glance.test.ts can run it.
 import { habitTree, rowDone } from '../../lib/habits/groups'
+
+/**
+ * The hub's tiles, two by two. An odd one out goes first, across the whole row, so no
+ * tile ever sits beside an empty place however many tools there are.
+ */
+export function hubRows<T>(tools: readonly T[]): T[][] {
+  const rows: T[][] = tools.length % 2 ? [[tools[0]]] : []
+  for (let i = tools.length % 2; i < tools.length; i += 2) rows.push([tools[i], tools[i + 1]])
+  return rows
+}
 
 /** Local "YYYY-MM-DD" for a moment. */
 export function dayKeyOf(d: Date): string {
@@ -103,27 +113,6 @@ export function habitsGlance(payload: any, now: Date): RatioGlance | null {
   // The Habits page's rule (rowDone): a daily habit at its target, a group with every sub-habit done.
   const done = rows.filter((row) => rowDone(all, row, entries, day)).length
   return { done, total: rows.length }
-}
-
-/** This week's goals done, of those still in play; nothing if the answer is for another week. */
-export function goalsGlance(payload: any, now: Date): RatioGlance | null {
-  if (!Array.isArray(payload?.goals)) return null
-  const period = payload.period
-  const today = dayKeyOf(now)
-  if (period?.start && period?.end && (today < period.start || today > period.end)) return null
-  const live = payload.goals.filter((g: any) => g && !g.abandoned)
-  return { done: live.filter((g: any) => g.complete).length, total: live.length }
-}
-
-/**
- * The Goals page's store as a this-week answer, or null when it is showing
- * something else (the overview, another period, a week stepped back to).
- */
-export function liveWeekGoals(state: any): { goals: any[]; period: any } | null {
-  if (!state || state.tab !== 'this_week' || state.anchor || state.window?.type !== 'week') return null
-  // Switching tabs empties the list before the week's answer lands; a refresh keeps it.
-  if (state.loading && !state.goals?.length) return null
-  return { goals: state.goals, period: state.window }
 }
 
 export interface ListsGlance { lists: number; open: number }

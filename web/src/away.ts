@@ -58,14 +58,14 @@ export function awayRange(span: Pick<AwaySpan, 'start' | 'end'>, today?: string)
   return span.start === span.end ? short(span.start, withYear) : `${short(span.start, withYear)} – ${short(span.end, withYear)}`
 }
 
-/** One line for a band: where the owner is now, or when the next span starts. */
+/** One line for a band: where the owner is now, or when the next span starts. No year: a band is at most a month ahead. */
 export function awayStatus(span: AwaySpan, today: string): string {
   if (span.start <= today) {
     const left = daysBetween(today, span.end)
     return left === 0 ? 'last day' : `until ${short(span.end)}`
   }
   const inDays = daysBetween(today, span.start)
-  return `${inDays === 1 ? 'tomorrow' : `in ${inDays} days`} · ${awayRange(span, today)}`
+  return `${inDays === 1 ? 'tomorrow' : `in ${inDays} days`} · ${awayRange(span)}`
 }
 
 /** The away days in [from, to), as local Dates: for lists that show a day only when it has something. */

@@ -9,7 +9,7 @@
 // height reports and the full-screen view are this card's.
 import React, { useCallback, useState } from 'react'
 import { Modal, StyleSheet, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useWindowInsets } from '../../ui/windowInsets'
 import type { VisualPart } from '../../lib/chat/types'
 import { getBaseUrl } from '../../lib/connection'
 import { T } from '../../ui/Text'
@@ -71,7 +71,7 @@ function ChartNote({ title, line, onPress }: { title: string; line: string; onPr
 
 // Its own page load, scrolling inside, under the same rules; a page that leaves closes the view.
 function FullScreen({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
-  const insets = useSafeAreaInsets()
+  const insets = useWindowInsets()
   const [state, setState] = useState<State>('loading')
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} statusBarTranslucent>

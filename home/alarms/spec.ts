@@ -7,10 +7,10 @@
 // template (a label is spoken, and HA renders templates in a service's data).
 //
 // Times are local wall-clock times in the owner's time zone. Days are day keys
-// (goals/periods.ts): the next ring is found by stepping day keys and resolving each
+// (dates/day-keys.ts): the next ring is found by stepping day keys and resolving each
 // day's wall-clock time once, never by adding 24 hours to an instant, so a DST night
 // neither skips nor doubles a ring (docs/home.md § Alarms).
-import { addDays, isDayKey, todayKey, weekdayOf } from '../../goals/periods.ts'
+import { addDays, isDayKey, todayKey, weekdayOf } from '../../dates/day-keys.ts'
 import { zonedToUtc } from '../../jobs/schedule.ts'
 
 export const WEEKDAYS = Object.freeze(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'])
@@ -28,7 +28,7 @@ export class AlarmError extends Error {
 }
 const bad = (message) => { throw new AlarmError(message) }
 
-const ID = /^[a-z0-9][a-z0-9_]{0,39}$/
+export const ID = /^[a-z0-9][a-z0-9_]{0,39}$/
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/
 // Spoken and shown: letters, digits, spaces and ordinary punctuation. No braces, %, #
 // or backslashes, so nothing in it can be a template wherever HA reads it.
@@ -75,7 +75,7 @@ export function newAlarmId(time, rand = Math.random) {
  * Checks and fills in an alarm spec. Throws AlarmError (400) naming the first problem.
  * `previous` is the stored alarm an edit replaces (fields not given keep their value).
  */
-export function normalizeAlarm(input, { previous = null, now = new Date(), tz }: { previous?: any; now?: Date; tz?: string } = {}) {
+export function normalizeAlarm(input, { previous = null, now = new Date(), tz, voice }: { previous?: any; now?: Date; tz?: string; voice?: { satellite: string; speaker: string; at?: number } } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) bad('an alarm must be an object')
   for (const k of Object.keys(input)) if (!KEYS.has(k)) bad(`an alarm has no field ${JSON.stringify(k).slice(0, 40)}`)
   const src = { ...(previous || {}), ...input }
@@ -163,10 +163,15 @@ export function normalizeAlarm(input, { previous = null, now = new Date(), tz }:
   }
 
   const enabled = bool(src.enabled, 'enabled', true)
-  // A one-off already past would never ring: say so rather than arm it.
-  if (enabled && date && tz && instantOn(date, time, tz) <= now.getTime()) bad(`${date} ${time} has already passed`)
+  voice ??= previous?.voice
+  const rescheduled = previous && (date !== previous.date || time !== previous.time)
+  if (voice?.at && rescheduled) {
+    voice = { satellite: voice.satellite, speaker: voice.speaker }
+  }
+  if (enabled && date && tz && (voice?.at ?? instantOn(date, time, tz)) <= now.getTime()) bad(`${date} ${time} has already passed`)
 
   return {
+    ...(voice ? { voice } : {}),
     id,
     label,
     enabled,
@@ -183,6 +188,69 @@ export function normalizeAlarm(input, { previous = null, now = new Date(), tz }:
     phoneAlert: bool(src.phoneAlert, 'phoneAlert', false),
     skipNext,
   }
+}
+
+export function normalizeVoiceAlarm(item, targets, now, tz) {
+  if (!item || typeof item !== 'object') bad('What time should the alarm ring?')
+  let { minutes, time, date, days, label } = item
+  if (date === '') date = null
+  if (time === '') time = null
+  if (Array.isArray(days)) days = days.length ? days.map((d) => String(d).toLowerCase()) : null
+  const voice = { ...targets }
+  if (minutes != null) {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440 || time != null || date != null || days != null) {
+      throw new AlarmError('Give a duration of one minute to one day, or a clock time.')
+    }
+    voice.minutes = minutes
+    voice.at = Math.ceil(now / 1000) * 1000 + minutes * 60_000
+    time = new Date(voice.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz })
+    date = todayKey(voice.at, tz)
+  }
+  if (typeof time === 'string' && /^\d:\d\d$/.test(time)) time = '0' + time
+  if (typeof time !== 'string' || !TIME.test(time)) throw new AlarmError('What time should the alarm ring?')
+  if (date == null && days == null) {
+    const today = todayKey(now, tz)
+    date = instantOn(today, time, tz) > now ? today : addDays(today, 1)
+  }
+  try {
+    return normalizeAlarm({ label, time, date, days, skipAway: days != null }, { now: new Date(now), tz, voice })
+  } catch (e) {
+    if (!(e instanceof AlarmError)) throw e
+    if (e.message.startsWith('label')) bad('What short name should I use for the alarm?')
+    if (e.message.endsWith('already passed')) bad('That time has passed. When should I wake you?')
+    bad('Which day should the alarm ring?')
+  }
+}
+
+export const voiceKey = (a) => JSON.stringify([a.time, a.date, a.days, a.voice?.at, a.voice?.satellite, a.label])
+
+/** An immediate retry after an uncertain answer keeps the original wake instant. */
+export function planVoiceAlarms(checked, stored, now, tz) {
+  const existing = stored.filter((a) => a.enabled && a.voice && !a.voice.edited && !a.skipNext)
+  const selected = new Map()
+  const fresh = []
+  const ids = new Set(stored.map((a) => a.id))
+  for (const alarm of checked) {
+    if (alarm.date && (alarm.voice.at ?? instantOn(alarm.date, alarm.time, tz)) <= now) {
+      throw new AlarmError('That time just passed. What time should the alarm ring?')
+    }
+    const key = voiceKey(alarm)
+    if (selected.has(key)) continue
+    const prior = existing.find((a) => voiceKey(a) === key || (
+      alarm.voice.at && a.voice.minutes === alarm.voice.minutes && Math.abs(a.voice.at - alarm.voice.at) <= 15_000
+      && a.voice.satellite === alarm.voice.satellite && a.label === alarm.label
+    ))
+    selected.set(key, prior || alarm)
+    if (prior) continue
+    if (ids.has(alarm.id)) throw new AlarmError('Alarm id already in use.', { code: 'exists' })
+    ids.add(alarm.id)
+    fresh.push(alarm)
+  }
+  const needed = Math.max(0, ids.size - MAX_ALARMS)
+  const spent = stored.filter((a) => !a.enabled && a.date && a.voice?.spentAt && !a.voice.edited && a.voice.spentAt < now - 86_400_000)
+    .sort((a, b) => a.voice.spentAt - b.voice.spentAt).slice(0, needed)
+  if (spent.length < needed) throw new AlarmError('The alarm list is full. Remove old alarms in Totem and try again.')
+  return { alarms: [...selected.values()], fresh, spent }
 }
 
 /** A short description: "Weekdays 06:30", "Once on 2026-12-01 07:00". */
@@ -225,7 +293,7 @@ export function ringsBetween(alarm, from, to, tz, { awayDays = [] } = {}) {
   const last = addDays(todayKey(new Date(to), tz), 1)
   for (; key <= last; key = addDays(key, 1)) {
     if (!ringsOn(alarm, key, { awayDays })) continue
-    const at = instantOn(key, alarm.time, tz)
+    const at = alarm.voice?.at ?? instantOn(key, alarm.time, tz)
     if (at >= from && at <= to) out.push({ alarmId: alarm.id, dayKey: key, at })
   }
   return out

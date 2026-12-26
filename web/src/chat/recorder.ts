@@ -1,7 +1,7 @@
 // Microphone capture for dictation and voice mode.
 //
 // One Blob per utterance, recorded with no `timeslice` — Safari's fragmented MP4
-// chunks are not reliably concatenable (see the journal gotcha in AGENTS.md), and
+// chunks are not reliably concatenable (AGENTS.md → Gotchas), and
 // a single blob on stop is a file every decoder agrees on.
 //
 // Voice mode needs to know when the owner has stopped talking. That is a level
@@ -32,6 +32,7 @@ function pickMime(): string {
 // released after MIC_KEEP_MS of disuse.
 const MIC_KEEP_MS = 10 * 60_000
 let shared: MediaStream | null = null
+let opening: Promise<MediaStream> | null = null // one request at a time: a second would replace the first and leave it open
 let users = 0
 let releaseTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -40,9 +41,10 @@ const live = (s: MediaStream | null) => !!s && s.getAudioTracks().some((t) => t.
 export async function openMic(): Promise<MediaStream> {
   if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null }
   if (!live(shared)) {
-    shared = await navigator.mediaDevices.getUserMedia({
+    opening ||= navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-    })
+    }).finally(() => { opening = null })
+    shared = await opening
   }
   shared!.getAudioTracks().forEach((t) => { t.enabled = true })
   users++

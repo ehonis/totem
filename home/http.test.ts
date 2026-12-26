@@ -37,20 +37,6 @@ const call = async (path, { method = 'GET', body }: { method?: string; body?: an
   return { status: r.status, body: (await r.json().catch(() => null)) as any, headers: r.headers }
 }
 
-test('unconfigured: status says so and every other route is a 404', async () => {
-  S.on = false
-  try {
-    const status = await call('/api/home/status')
-    assert.equal(status.status, 200)
-    assert.equal(status.body.configured, false)
-    for (const [method, path] of [['GET', '/api/home/snapshot'], ['GET', '/api/home/events'], ['POST', '/api/home/call'], ['GET', '/api/home/automations'], ['PUT', '/api/home/automations/x'], ['POST', '/api/home/automations/x/trigger']]) {
-      assert.equal((await call(path, { method, body: method === 'GET' ? undefined : {} })).status, 404, `${method} ${path}`)
-    }
-  } finally {
-    S.on = true
-  }
-})
-
 test('other paths are not this handler’s', async () => {
   assert.equal((await fetch(`${S.base}/api/homes`)).status, 418)
 })

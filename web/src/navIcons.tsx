@@ -20,8 +20,13 @@ import CodeXml from 'lucide-react/icons/code-xml'
 import Server from 'lucide-react/icons/server'
 import MessageCircle from 'lucide-react/icons/message-circle'
 import Monitor from 'lucide-react/icons/monitor'
+import ChartNoAxesColumn from 'lucide-react/icons/chart-no-axes-column'
 import KeyRound from 'lucide-react/icons/key-round'
 import House from 'lucide-react/icons/house'
+import Newspaper from 'lucide-react/icons/newspaper'
+import Wallet from 'lucide-react/icons/wallet'
+import Brain from 'lucide-react/icons/brain'
+import Ellipsis from 'lucide-react/icons/ellipsis'
 import Settings from 'lucide-react/icons/settings'
 
 type NavIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>
@@ -58,6 +63,11 @@ export const NAV_ICONS = {
   messages: nav(MessageCircle, 'Messages'),
   screen: nav(Monitor, 'Screen'),
   home: nav(House, 'Home'),
+  feed: nav(Newspaper, 'Feed'),
+  money: nav(Wallet, 'Money'),
+  analytics: nav(ChartNoAxesColumn, 'Analytics'),
   cliproxy: nav(KeyRound, 'CLIProxy'),
+  brain: nav(Brain, 'Brain'),
+  more: nav(Ellipsis, 'More'),
   settings: nav(Settings, 'Settings'),
 } satisfies Record<string, NavIcon>

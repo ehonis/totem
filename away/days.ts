@@ -1,13 +1,13 @@
 /**
  * Away spans as plain day keys: which days the owner is away, and which spans matter now.
  *
- * Pure, like goals/periods.ts, whose helpers this builds on. A span is two inclusive
+ * Pure, like dates/day-keys.ts, whose helpers this builds on. A span is two inclusive
  * `YYYY-MM-DD` keys in the owner's own time zone; once "today" has been resolved to a day
  * key (`todayKey`, the one place a clock and a zone meet), everything below is calendar
  * arithmetic that no time zone or DST change can move.
  */
 
-import { addDays, isDayKey, todayKey } from '../goals/periods.ts';
+import { addDays, isDayKey, todayKey } from '../dates/day-keys.ts';
 
 export const AWAY_KINDS = ['trip', 'off', 'other'];
 export const AWAY_KIND_LABELS = { trip: 'Trip', off: 'Day off', other: 'Away' };

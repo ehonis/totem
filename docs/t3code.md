@@ -53,7 +53,8 @@ that machine).
 ## Signing in
 
 Each connection signs in once, from Settings → Connections (or
-`POST /api/mcp/gateway/oauth/start {"id":"<server id>"}`). A linked-environment sign-in is
+`POST /api/mcp/gateway/oauth/start {"id":"<server id>"}`); docs/connections.md says how it
+comes back. A linked-environment sign-in is
 approved on the machine's own approval page with a plain pairing code
 (`t3 auth pairing create --ttl 5m --json` on that machine), at **full access**: a lower level
 fences the session to threads it started. T3 Code issues no refresh token, so the grant lapses

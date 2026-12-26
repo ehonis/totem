@@ -1,4 +1,4 @@
-// The request policy of a read-only page load (readPage in manager.ts). Kept on
+// The request policy of a read-only page load (readPage in read-page.ts). Kept on
 // its own so the change flow can protect it (dev/change.ts PROTECTED_FILES): the
 // LinkedIn connector's promise never to act on LinkedIn rests on it.
 

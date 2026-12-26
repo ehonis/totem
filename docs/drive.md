@@ -23,13 +23,16 @@ Gmail), the "Google Drive" blocks in `bridge.ts` (tools, routes, the prompt rule
    Calendar and Gmail. Published but unverified, Google shows an "unverified app" warning at
    sign-in, which the owner can click through.
 4. Settings → Connections › Accounts › Google Drive: type a label (`personal`, `work`) and click
-   Add account. Finish Google's sign-in in the new tab and tick the Drive box. The callback is
-   `http://localhost:<BRIDGE_PORT>/drive-oauth/callback`. From a phone, swap `localhost` for a
-   host the phone can reach, as with Calendar.
+   Add account. Finish Google's sign-in in the new tab and tick the Drive box. It ends on
+   `http://localhost:<BRIDGE_PORT>/drive-oauth/callback`: in a browser elsewhere, copy the
+   address of the page that didn't open and paste it below the label. It can finish by itself
+   ([Google sign-ins](connections.md#google-sign-ins)).
 
 Accounts are stored in `data/drive-tokens.json` (0600, override with `DRIVE_TOKENS_FILE`),
 apart from Gmail's and Calendar's: each service has its own sign-in, so removing one never
-breaks another. Removing an account also asks Google to revoke the grant. Downloads (PDFs,
+breaks another. Removing an account asks Google to revoke the grant only when no other Google
+sign-in (Calendar, Gmail, the Feed's YouTube, another Drive account) is connected, since Google's
+revoke ends every grant of the shared OAuth client. Downloads (PDFs,
 `.xlsx`, images) are saved under `data/drive-cache/`.
 
 ## Tools
@@ -46,13 +49,13 @@ job and totem run gets them with nothing to configure per totem.
 | `copy_file` | Copy, rename, put in another folder; `convert: true` turns an uploaded `.xlsx`/`.docx`/`.pptx`/`.csv` into a Google file |
 | `update_file` | Rename, describe, star, move; replace a plain file's contents |
 | `trash` | Move to Trash, or restore. There is no permanent delete |
-| `sheet_info` | A Sheet's tabs (`sheetId`, size, frozen rows) and named ranges |
-| `sheet_read` | Cells from A1 ranges, as shown, raw, or as formulas |
-| `sheet_write` | Cells in one or more A1 ranges, entered as if typed (formulas and dates parse) |
-| `sheet_append` | Rows after the last row of a table |
-| `sheet_clear` | Empty ranges, keeping formatting |
-| `sheet_batch_update` | The Sheets API's own `batchUpdate`: tabs, rows and columns, formatting, sort, filters, validation |
-| `doc_edit` | Find-and-replace, insert at the top, append at the end, in one atomic batch |
+| `get_sheet` | A Sheet's tabs (`sheetId`, size, frozen rows) and named ranges |
+| `read_sheet` | Cells from A1 ranges, as shown, raw, or as formulas |
+| `write_sheet` | Cells in one or more A1 ranges, entered as if typed (formulas and dates parse) |
+| `append_sheet` | Rows after the last row of a table |
+| `clear_sheet` | Empty ranges, keeping formatting |
+| `batch_update_sheet` | The Sheets API's own `batchUpdate`: tabs, rows and columns, formatting, sort, filters, validation |
+| `edit_doc` | Find-and-replace, insert at the top, append at the end, in one atomic batch |
 
 Every id is `account:id`. A bare id (the long one in a `docs.google.com` URL) works with one
 account connected.

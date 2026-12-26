@@ -2,7 +2,9 @@
 // The alarm spec, when it rings (day keys, DST), and the HA config it compiles to.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addDays, todayKey } from '../../goals/periods.ts'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { addDays, todayKey } from '../../dates/day-keys.ts'
 import { instantOn, nextRing, normalizeAlarm, ringsBetween, ringsOn } from './spec.ts'
 import { AWAY_ENTITY, RING_SCRIPT_ENTITY, compileAlarm, compileAll, compileSunrise, ringScript, stableJson } from './compile.ts'
 
@@ -106,6 +108,7 @@ test('compile is deterministic, and HA keeps what it is given, so a re-sync comp
   // The ring automation has only the ring trigger: its last_triggered is HA's record of the ring.
   assert.deepEqual(ring.triggers.map((t) => t.id), ['ring'])
   assert.deepEqual(sunrise.triggers.map((t) => t.id), ['sunrise'])
+  assert.ok('value_template' in sunrise.triggers[0])
   assert.match(sunrise.triggers[0].value_template, /as_timestamp\(today_at\('06:30'\)\) - 1200 /)
   assert.ok(!JSON.stringify(sunrise).includes('script.turn_on'), 'the ramp never rings')
   const text = JSON.stringify(ring)
@@ -220,7 +223,41 @@ test('the ring script falls back to a local file and then the satellite’s anno
   assert.ok(escalation.indexOf('escalate_media if') < escalation.indexOf('"media_content_id":"{{ tone_media }}"'))
   assert.match(escalation, /"\{\{ playing_on == '' \}\}"[^]*\{\{ tone_media \}\}/)
   // A player paused from outside is told to play again, not just handed the media.
-  assert.equal(text.split('media_player.media_play').length - 1, 2)
+  const ringing = (ringScript().sequence[1] as any).repeat.sequence.find((x) => x.repeat).repeat.sequence
+  assert.equal(JSON.stringify(ringing).split('media_player.media_play').length - 1, 2)
   // One ring round outlasts the longest escalation.
   assert.match(text, /> 3600 \}\}/)
+})
+
+test('each round saves playback before changing volume, then restores once beside the snooze listener', () => {
+  const spec = daily('07:00')
+  spec.voice = { satellite: 'assist_satellite.second', speaker: 'media_player.second' }
+  const vars = compileAlarm(spec, CTX).actions[0].data.variables
+  assert.equal(vars.speaker, 'media_player.second')
+  assert.equal(vars.default_speaker, CTX.speaker)
+  const round = (ringScript().sequence[1] as any).repeat.sequence
+  const snapshot = round.findIndex((step) => step.variables?.native_before)
+  assert.ok(snapshot > 0 && snapshot < round.findIndex((step) => JSON.stringify(step).includes('media_player.volume_set')))
+  assert.match(round[snapshot].variables.ma_before, /is_state\(p, 'playing'\)/)
+  assert.match(round.at(-2).variables.restore_audio, /dismiss_playlist == ''/)
+  const [listener, restore] = round.at(-1).parallel
+  assert.match(JSON.stringify(listener), /totem_alarm_snoozed/)
+  assert.match(JSON.stringify(listener), /totem_alarm_dismissed/)
+  assert.doesNotMatch(JSON.stringify(listener), /media_player\./)
+  const actions = JSON.stringify(restore)
+  assert.ok(actions.indexOf('media_player.volume_set') < actions.indexOf('media_player.media_play'))
+  assert.match(actions, /media_player\.play_media/)
+  assert.match(actions, /media_player\.repeat_set/)
+  assert.match(actions, /media_player\.media_seek/)
+})
+
+// Set TEST_HA_IMAGE=ghcr.io/home-assistant/home-assistant:2026.11.3 to exercise the
+// real script runner and Jinja against fake media players in an offline container.
+test('Home Assistant runs the compiled snooze and dismiss playback fixtures', { skip: !process.env.TEST_HA_IMAGE }, () => {
+  const fixture = fileURLToPath(new URL('./playback.fixture.py', import.meta.url))
+  const vars = compileAlarm(daily('07:00'), { ...CTX, speaker: CTX.maPlayer + '_media_player' }).actions[0].data.variables
+  execFileSync('docker', ['run', '--rm', '-i', '--pull=never', '--network=none', '-v', `${fixture}:/fixture.py:ro`,
+    '--entrypoint', 'python', process.env.TEST_HA_IMAGE, '/fixture.py'], {
+    input: JSON.stringify([ringScript(), vars]),
+  })
 })

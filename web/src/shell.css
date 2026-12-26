@@ -95,7 +95,9 @@
 .sh-rail-logo { width: 32px; height: 32px; }
 /* "Show chats" sits right under the logo while the panel is hidden. */
 .sh-rail-brand + .sh-rail-btn { margin: -2px 0 6px; }
-.sh-rail-tabs { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+/* The pages take all the height the rest leaves, which is the room railFit.ts measures:
+   what does not fit goes into More, so this never scrolls and never cuts a page off. */
+.sh-rail-tabs { display: flex; flex-direction: column; gap: 6px; flex: 1 1 0; min-height: 44px; }
 .sh-rail-btn {
   position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px;
   flex: none; background: none; border: 0; color: color-mix(in srgb, var(--text) 72%, transparent);
@@ -107,35 +109,37 @@
 .sh-drawer-item.on::before {
   content: ''; position: absolute; left: 0; width: 3px; height: 20px; border-radius: 2px; background: var(--accent);
 }
-:is(.sh-rail-btn, .sh-rail-brand, .sh-icon, .sh-new, .sh-search, .sh-drawer-item, .sb-panel button):focus-visible {
+:is(.sh-rail-btn, .sh-rail-brand, .sh-icon, .sh-new, .sh-search, .sh-drawer-item, .sh-version, .sb-panel button):focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px;
 }
-.sh-rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.sh-rail-foot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 /* The running version under Settings; inline at the foot of the phone drawer. */
 .sh-version {
-  display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: default;
-  color: var(--muted); font-size: 11px; line-height: 1.3; font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 40px;
+  background: none; border: 0; border-radius: 8px; padding: 2px; cursor: pointer;
+  color: var(--muted); font-size: 10px; line-height: 1.4; font-variant-numeric: tabular-nums;
 }
-.sh-version.inline { flex-direction: row; gap: 6px; margin-right: auto; padding-left: 10px; align-self: center; font-size: 13px; }
+.sh-version-stamp { display: flex; flex-direction: column; white-space: nowrap; }
+.sh-version:hover { background: var(--rail-hover); color: var(--text); }
+.sh-version:disabled { cursor: progress; }
+.sh-version.inline { gap: 8px; margin-right: auto; padding: 0 10px; font-size: 13px; }
+.sh-version.inline .sh-version-stamp { flex-direction: row; gap: 6px; }
 .sh-badge {
   position: absolute; top: 4px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
   background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* Labels on the scrolling part of the rail use the grid's vertical centering
-   and a fixed box so overflow-y: auto cannot clip them on the right. */
 .sh-tip {
   position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
   padding: 5px 9px; border-radius: 8px; background: var(--bg-hover); color: var(--text);
   font-size: 13px; font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0;
   z-index: 60; box-shadow: 0 6px 18px #0008;
 }
-.sh-rail-tabs .sh-tip {
-  position: fixed; left: calc(var(--sh-rail-w) + env(safe-area-inset-left, 0px));
-  top: auto; transform: translateY(var(--tip-shift, 0px));
-}
 .sh-rail button:hover .sh-tip { opacity: 1; transition: opacity .1s .25s; }
 .sh-rail button:focus-visible .sh-tip { opacity: 1; transition: none; }
+/* The open menu stands where the label would. */
+.sh-rail button[aria-expanded="true"] .sh-tip { opacity: 0; transition: none; }
+.sh-rail .sh-dot { top: 10px; right: 9px; box-shadow: 0 0 0 2px var(--rail); }
 
 /* --- chats panel ------------------------------------------------------------ */
 .sh-panel {
@@ -262,14 +266,11 @@
   /* Mid-drag: no easing, and the page sits wherever the finger is. */
   html.sh-dragging .app.shell > .main { transition: none; transform: translateX(var(--sh-drag)); border-radius: 22px 0 0 22px; overflow: hidden; }
   html.sh-dragging .sh-drawer { transition: none; transform: translateX(calc((var(--sh-drag) / 330px - 1) * 24%)); opacity: 1; }
-  /* Things pinned to the viewport would otherwise stay put while the page moves. */
-  .app.shell.drawer-open .action-launcher { opacity: 0; pointer-events: none; }
 }
 
 /* --- phone: the "new chat" button ------------------------------------------------ */
 .sh-fab { display: none; }
 @media (max-width: 720px) {
-  .app.shell .action-launcher { display: none; }
   .sh-fab {
     position: fixed; z-index: 44; right: 16px; bottom: calc(var(--dock-clear) + 8px);
     display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;

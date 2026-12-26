@@ -14,20 +14,23 @@
 //
 // Nothing here is taken from outside as config: the engine compiles specs that
 // spec.ts checked, whose text fields cannot hold a template.
-import { addDays } from '../../goals/periods.ts'
+import { addDays } from '../../dates/day-keys.ts'
 import { WEEKDAYS } from './spec.ts'
 
 export const ALARM_PREFIX = 'totem_alarm_'
 export const RING_SCRIPT_ID = 'totem_alarm_ring'
 export const RING_SCRIPT_ENTITY = `script.${RING_SCRIPT_ID}`
 export const AWAY_ENTITY = 'input_text.totem_away_days'
-export const RING_SCRIPT_VERSION = 1
+export const RING_SCRIPT_VERSION = 4
 export const EVENTS = Object.freeze({
   ringing: 'totem_alarm_ringing',
   snoozed: 'totem_alarm_snoozed',
   dismissed: 'totem_alarm_dismissed',
   // What snooze and dismiss send, from Totem, a voice intent or HA's own UI:
   // { action: 'snooze' | 'dismiss', alarm_id? } (no id: whichever is ringing).
+  // A dismiss may add `quiet: true` (the alarm was deleted or turned off: end it without the
+  // dismiss actions) and, with no id, `all: true` (a snoozed run takes it beside others too).
+  // An older ring script ignores both: a quiet dismiss is then an ordinary one.
   command: 'totem_alarm_command',
 })
 // The local media the ring script falls back to when Music Assistant or Spotify does
@@ -101,9 +104,11 @@ export function timeTrigger(time, id, { days = 0, minutesBefore = 0 } = {}) {
 const ringVariables = (alarm, ctx) => ({
   alarm_id: alarm.id,
   label: alarm.label || 'Alarm',
-  speaker: ctx.speaker || '',
+  speaker: alarm.voice?.speaker ?? (ctx.speaker || ''),
+  // A voice alarm can ring on a different satellite from the configured pair.
+  default_speaker: ctx.speaker || '',
   ma_player: ctx.maPlayer || '',
-  satellite: ctx.satellite || '',
+  satellite: alarm.voice?.satellite || ctx.satellite || '',
   kind: alarm.sound.kind,
   playlist: alarm.sound.playlist || '',
   tone_media: ctx.toneMedia || DEFAULT_TONE_MEDIA,
@@ -131,6 +136,10 @@ const describe = (alarm) => `${alarm.label ? `${alarm.label}, ` : ''}${alarm.dat
  * backup reads it); the sunrise ramp is a second automation (compileSunrise).
  */
 export function compileAlarm(alarm, ctx = {}) {
+  const at = alarm.voice?.at
+  const conditions = dayConditions(alarm, 'ring', 0)
+  // Relative wakes retain seconds. On a repeated hour only the requested instant matches.
+  if (at) conditions.push(tmpl(`{{ -5 <= as_timestamp(now()) - ${at / 1000} < 60 }}`))
   const actions: Record<string, any>[] = [{ action: 'script.turn_on', target: { entity_id: RING_SCRIPT_ENTITY }, data: { variables: ringVariables(alarm, ctx) } }]
   // A one-off alarm turns its own automation off once it has fired: HA alone disarms it.
   if (alarm.date) actions.push({ action: 'automation.turn_off', target: { entity_id: '{{ this.entity_id }}' }, data: { stop_actions: false } })
@@ -143,8 +152,8 @@ export function compileAlarm(alarm, ctx = {}) {
     // On whenever HA loads it: HA otherwise restores the last on/off by entity id, so an
     // alarm re-created under the id of a one-off that turned itself off would stay off.
     initial_state: true,
-    triggers: [timeTrigger(alarm.time, 'ring')],
-    conditions: dayConditions(alarm, 'ring', 0),
+    triggers: [at ? { trigger: 'time', at: `${alarm.time}:${new Date(at).toISOString().slice(17, 19)}`, id: 'ring' } : timeTrigger(alarm.time, 'ring')],
+    conditions,
     actions,
   }
 }
@@ -182,11 +191,132 @@ const LOCAL_MEDIA = `{{ ${ESCALATE} if escalated else (brown_media if kind == 'b
 
 const playing = (entity) => `{{ is_state(${entity}, 'playing') }}`
 
+// Read HA's cache only. The player may report a position anchored some time ago.
+// A native speaker can report the MA stream URL, so keep the queue's URI instead.
+const snapshot = (player) => `
+  {% set p = ${player} %}
+  {% set active = p and is_state(p, 'playing') %}
+  {% set media = state_attr(p, 'media_content_id') if active else none %}
+  {% set alarm_tone = media in [tone_media, ${ESCALATE}] or '/totem/alarm-tone' in media | string %}
+  {% if alarm_tone %}{% set media = none %}{% endif %}
+  {% set position = state_attr(p, 'media_position') if media else none %}
+  {% set duration = state_attr(p, 'media_duration') if position is number else none %}
+  {% if duration is number %}
+    {% set updated = as_timestamp(state_attr(p, 'media_position_updated_at'), ring_started) %}
+    {% set position = position + [0, ring_started - updated] | max %}
+    {% if position >= duration %}{% set position = none %}{% endif %}
+  {% endif %}
+  {{ dict(player=p, queue=state_attr(p, 'active_queue') if active and not alarm_tone else none,
+          volume=state_attr(p, 'volume_level') if p and not alarm_tone else none,
+          media=media, type=state_attr(p, 'media_content_type') if media else none,
+          mode=state_attr(p, 'repeat') if p else none, position=position) }}`
+
+const rememberPlayback = {
+  variables: {
+    used_speaker: false,
+    use_ma: "{{ kind == 'spotify' and ma_player != '' and states(ma_player) not in ['unavailable', 'unknown'] }}",
+    // Voice PE exposes <device>_media_player, while Music Assistant can expose
+    // the same speaker as <device>. This fallback is for resuming audio only.
+    queue_player: `{% set alias = speaker | regex_replace('_media_player$', '') %}
+      {% set local_queue = alias and alias != speaker and state_attr(alias, 'mass_player_type') %}
+      {{ alias if local_queue and not use_ma and (not ma_player or speaker != default_speaker | default('')) else ma_player }}`,
+    native_before: snapshot('speaker'),
+    ma_before: snapshot('queue_player'),
+  },
+}
+
+const restoreCall = (service, data = {}) => ({
+  action: `media_player.${service}`, target: { entity_id: '{{ prior.player }}' }, data, continue_on_error: true,
+})
+
+const restoreVolume = (used, before) => ({
+  if: [tmpl(`{{ ${used} and ${before}.volume is number }}`)],
+  then: [{ action: 'media_player.volume_set', target: { entity_id: `{{ ${before}.player }}` }, data: { volume_level: `{{ ${before}.volume }}` }, continue_on_error: true }],
+})
+
+// Both the alarm stop and the native speaker taking over from MA can arrive
+// after the service returns. A late stop would silence the restored track.
+const waitForInterruption = {
+  wait_template: `{{ not restore_audio or (
+    (not playing_on or not is_state(playing_on, 'playing')) and
+    (not used_speaker or use_ma or not (ma_before.media or ma_before.queue)
+      or queue_player == speaker or not is_state(queue_player, 'playing'))) }}`,
+  timeout: { seconds: 2 }, continue_on_timeout: true,
+}
+
+// A tone on the native speaker leaves MA's queue intact. Give it a chance
+// to resume before falling back to the captured item. A playlist alarm (or
+// local file played on MA itself) replaced the queue, so never press Play there.
+const restorePlayback = {
+  repeat: {
+    // An HA-backed queue can name its physical player. For opaque queue ids,
+    // require a matching alias or the default speaker and an interruption.
+    for_each: `{% set queue = ma_before.queue %}
+      {% set named = queue is string and queue.startswith('media_player.') and queue != queue_player %}
+      {% set paired = speaker == queue if named else queue_player != ma_player or speaker == default_speaker | default('') %}
+      {% if paired and not use_ma and speaker != queue_player and (ma_before.media or ma_before.queue) and is_state(queue_player, 'playing') %}
+        {{ [] }}
+      {% elif speaker == queue_player or (paired and (ma_before.media or ma_before.queue)) %}
+        {{ [ma_before] }}
+      {% else %}
+        {% set interrupted = use_ma and paired and native_before.media and not is_state(speaker, 'playing') %}
+        {{ ([ma_before] if use_ma else []) + ([native_before] if used_speaker or interrupted else []) }}
+      {% endif %}`,
+    sequence: [
+      { variables: {
+        prior: '{{ repeat.item }}',
+        // Some players mirror the native alarm as their current item. In
+        // that case Play could restart the tone, even after media_stop.
+        intact_queue: `{% set current = state_attr(prior.player, 'media_content_id') %}
+          {{ prior.player == queue_player and speaker != queue_player and not use_ma
+             and (not current or current == prior.media) }}`,
+      } },
+      {
+        if: [tmpl("{{ restore_audio and (prior.media or (intact_queue and prior.queue)) and prior.media != playlist }}")],
+        then: [
+          {
+            if: [tmpl('{{ intact_queue }}')],
+            then: [
+              restoreCall('media_play'),
+              { wait_template: playing('prior.player'), timeout: { seconds: MA_START }, continue_on_timeout: true },
+            ],
+          },
+          {
+            if: [tmpl("{{ prior.media and (not intact_queue or not is_state(prior.player, 'playing')) }}")],
+            then: [
+              restoreCall('play_media', {
+                media_content_id: '{{ prior.media }}', media_content_type: "{{ prior.type or 'music' }}", enqueue: 'replace',
+              }),
+              { wait_template: `{{ is_state(prior.player, 'playing') and state_attr(prior.player, 'media_content_id') in [none, prior.media] }}`,
+                timeout: { seconds: LOCAL_START }, continue_on_timeout: true },
+            ],
+          },
+        ],
+      },
+      {
+        // Someone may have started something else while the queue was resuming.
+        if: [tmpl(`{{ restore_audio and (prior.media or prior.queue or use_ma)
+          and (not is_state(prior.player, 'playing') or state_attr(prior.player, 'media_content_id') in [none, prior.media]) }}`)],
+        then: [
+          {
+            if: [tmpl("{{ prior.position is number and prior.position > 0 and is_state(prior.player, 'playing') and state_attr(prior.player, 'supported_features') | int(0) | bitwise_and(2) != 0 }}")],
+            then: [restoreCall('media_seek', { seek_position: '{{ prior.position }}' })],
+          },
+          {
+            if: [tmpl("{{ prior.mode in ['one', 'all', 'off'] }}")],
+            then: [restoreCall('repeat_set', { repeat: '{{ prior.mode }}' })],
+          },
+        ],
+      },
+    ],
+  },
+}
+
 /** Start the sound: Music Assistant for Spotify, else (or when it fails) a local file on the speaker. */
 const startSound = (media) => [
   { variables: { playing_on: '' } },
   {
-    if: [tmpl("{{ kind == 'spotify' and ma_player != '' and states(ma_player) not in ['unavailable', 'unknown'] }}")],
+    if: [tmpl('{{ use_ma }}')],
     then: [
       { action: 'media_player.volume_set', target: { entity_id: '{{ ma_player }}' }, data: { volume_level: '{{ start_volume }}' }, continue_on_error: true },
       { action: 'music_assistant.play_media', target: { entity_id: '{{ ma_player }}' }, data: { media_id: '{{ playlist }}', enqueue: 'replace' }, continue_on_error: true },
@@ -200,6 +330,7 @@ const startSound = (media) => [
   {
     if: [tmpl("{{ playing_on == '' and speaker != '' }}")],
     then: [
+      { variables: { used_speaker: true } },
       { action: 'media_player.volume_set', target: { entity_id: '{{ speaker }}' }, data: { volume_level: '{{ start_volume }}' }, continue_on_error: true },
       { action: 'media_player.play_media', target: { entity_id: '{{ speaker }}' }, data: { media_content_id: media, media_content_type: 'music' }, continue_on_error: true },
       { wait_template: playing('speaker'), timeout: { seconds: LOCAL_START }, continue_on_timeout: true },
@@ -218,14 +349,49 @@ const announce = (message) => ({
   then: [{ action: 'assist_satellite.announce', target: { entity_id: '{{ satellite }}' }, data: { message, preannounce: true }, continue_on_error: true }],
 })
 
+// Whether the command just heard asks for a quiet dismiss (no dismiss actions).
+const QUIET = "{{ wait.trigger.event.data.get('quiet', false) | bool(false) }}"
 // A command for this alarm (or for whichever rings: no id), naming one of `actions`.
 const commandFor = (actions) => `{{ wait.trigger is not none and wait.trigger.event.data.get('alarm_id') in [alarm_id, none, ''] and wait.trigger.event.data.get('action') in ${JSON.stringify(actions).replaceAll('"', "'").replaceAll(',', ', ')} }}`
 
 /** The script every alarm calls. Its config is compared whole on each sync, so a hand edit in HA is put back. */
 export function ringScript() {
+  const finishRound = [
+    {
+      if: [tmpl("{{ command == 'snooze' }}")],
+      then: [
+        { variables: { snoozes: '{{ snoozes + 1 }}', snooze_until: '{{ now().timestamp() + snooze_seconds }}' } },
+        { event: EVENTS.snoozed, event_data: { alarm_id: '{{ alarm_id }}', snoozes: '{{ snoozes }}', minutes: '{{ (snooze_seconds / 60) | round(0) }}', seconds: '{{ snooze_seconds }}' } },
+        // A dismiss during the snooze ends it; anything else waits out the rest.
+        {
+          repeat: {
+            until: "{{ command == 'dismiss' or now().timestamp() >= snooze_until }}",
+            sequence: [
+              { wait_for_trigger: [{ trigger: 'event', event_type: EVENTS.command }], timeout: '{{ [1, snooze_until - now().timestamp()] | max | int }}', continue_on_timeout: true },
+              // An unnamed dismiss is for the sounding alarm when another run is active.
+              { if: [
+                tmpl(commandFor(['dismiss'])),
+                tmpl(`{{ wait.trigger.event.data.get('alarm_id') == alarm_id or state_attr('${RING_SCRIPT_ENTITY}', 'current') | int(0) <= 1 or wait.trigger.event.data.get('all', false) | bool(false) }}`),
+              ], then: [{ variables: { command: 'dismiss', quiet: QUIET } }] },
+            ],
+          },
+        },
+      ],
+      else: [{ variables: { done: true } }],
+    },
+    { if: [tmpl("{{ command == 'dismiss' }}")], then: [{ variables: { done: true } }] },
+    {
+      if: [tmpl('{{ done }}')],
+      then: [
+        { event: EVENTS.dismissed, event_data: { alarm_id: '{{ alarm_id }}', by: "{{ ('cancelled' if quiet else 'owner') if command == 'dismiss' else 'timeout' }}", snoozes: '{{ snoozes }}' } },
+      ],
+    },
+  ]
+
   const ringRound = [
     { variables: { ring_started: '{{ now().timestamp() }}', command: '', escalated: false } },
     { event: EVENTS.ringing, event_data: { alarm_id: '{{ alarm_id }}', snoozes: '{{ snoozes }}' } },
+    rememberPlayback,
     ...startSound("{{ brown_media if kind == 'brown' else tone_media }}"),
     {
       repeat: {
@@ -242,6 +408,7 @@ export function ringScript() {
               {
                 if: [tmpl("{{ speaker != '' }}")],
                 then: [
+                  { variables: { used_speaker: true } },
                   { action: 'media_player.play_media', target: { entity_id: '{{ speaker }}' }, data: { media_content_id: `{{ ${ESCALATE} }}`, media_content_type: 'music' }, continue_on_error: true },
                   { wait_template: playing('speaker'), timeout: { seconds: LOCAL_START }, continue_on_timeout: true },
                   { variables: { playing_on: "{{ speaker if wait.completed else '' }}" } },
@@ -277,6 +444,7 @@ export function ringScript() {
                 then: [{
                   if: [tmpl("{{ playing_on == ma_player and speaker != '' and speaker != ma_player }}")],
                   then: [
+                    { variables: { used_speaker: true } },
                     { action: 'media_player.play_media', target: { entity_id: '{{ speaker }}' }, data: { media_content_id: LOCAL_MEDIA, media_content_type: 'music' }, continue_on_error: true },
                     { wait_template: playing('speaker'), timeout: { seconds: LOCAL_START }, continue_on_timeout: true },
                     { variables: { playing_on: "{{ speaker if wait.completed else '' }}" } },
@@ -291,6 +459,7 @@ export function ringScript() {
           {
             if: [tmpl("{{ playing_on == '' and speaker != '' }}")],
             then: [
+              { variables: { used_speaker: true } },
               { action: 'media_player.play_media', target: { entity_id: '{{ speaker }}' }, data: { media_content_id: LOCAL_MEDIA, media_content_type: 'music' }, continue_on_error: true },
               { action: 'media_player.media_play', target: { entity_id: '{{ speaker }}' }, continue_on_error: true },
               { wait_template: playing('speaker'), timeout: { seconds: LOCAL_START }, continue_on_timeout: true },
@@ -309,32 +478,20 @@ export function ringScript() {
             else: [announce("{{ label }}. It's time to get up.")],
           },
           { wait_for_trigger: [{ trigger: 'event', event_type: EVENTS.command }], timeout: { seconds: STEP }, continue_on_timeout: true },
-          { if: [tmpl(commandFor(['snooze', 'dismiss']))], then: [{ variables: { command: '{{ wait.trigger.event.data.action }}' } }] },
+          { if: [tmpl(commandFor(['snooze', 'dismiss']))], then: [{ variables: { command: '{{ wait.trigger.event.data.action }}', quiet: QUIET } }] },
           // Past the snooze limit a snooze is ignored: it keeps ringing until dismissed.
           { if: [tmpl("{{ command == 'snooze' and snoozes >= snooze_max }}")], then: [{ variables: { command: '' } }] },
         ],
       },
     },
     ...stopSound,
-    {
-      if: [tmpl("{{ command == 'snooze' }}")],
-      then: [
-        { variables: { snoozes: '{{ snoozes + 1 }}', snooze_until: '{{ now().timestamp() + snooze_seconds }}' } },
-        { event: EVENTS.snoozed, event_data: { alarm_id: '{{ alarm_id }}', snoozes: '{{ snoozes }}', minutes: '{{ (snooze_seconds / 60) | round(0) }}', seconds: '{{ snooze_seconds }}' } },
-        // A dismiss during the snooze ends it; anything else waits out the rest.
-        {
-          repeat: {
-            until: "{{ command == 'dismiss' or now().timestamp() >= snooze_until }}",
-            sequence: [
-              { wait_for_trigger: [{ trigger: 'event', event_type: EVENTS.command }], timeout: '{{ [1, snooze_until - now().timestamp()] | max | int }}', continue_on_timeout: true },
-              { if: [tmpl(commandFor(['dismiss']))], then: [{ variables: { command: 'dismiss' } }] },
-            ],
-          },
-        },
-      ],
-      else: [{ variables: { done: true } }],
-    },
-    { if: [tmpl("{{ command == 'dismiss' }}")], then: [{ variables: { done: true } }] },
+    // Report the outcome and listen for a dismiss during snooze immediately,
+    // even if a player is slow to resume. The next round waits for both.
+    { variables: { restore_audio: "{{ command != 'dismiss' or dismiss_playlist == '' or quiet }}" } },
+    { parallel: [
+      { sequence: finishRound },
+      { sequence: [restoreVolume('use_ma', 'ma_before'), restoreVolume('used_speaker', 'native_before'), waitForInterruption, restorePlayback] },
+    ] },
   ]
 
   const dismissActions = [
@@ -381,10 +538,9 @@ export function ringScript() {
       kind: field('tone, spotify or brown', 'tone'),
     },
     sequence: [
-      { variables: { snoozes: 0, done: false, command: '', playing_on: '' } },
+      { variables: { snoozes: 0, done: false, command: '', quiet: false, playing_on: '' } },
       { repeat: { until: '{{ done }}', sequence: ringRound } },
-      { event: EVENTS.dismissed, event_data: { alarm_id: '{{ alarm_id }}', by: "{{ 'owner' if command == 'dismiss' else 'timeout' }}", snoozes: '{{ snoozes }}' } },
-      { if: [tmpl("{{ command == 'dismiss' }}")], then: dismissActions },
+      { if: [tmpl("{{ command == 'dismiss' and not quiet }}")], then: dismissActions },
     ],
   }
 }

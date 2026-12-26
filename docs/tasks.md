@@ -124,7 +124,7 @@ night", "nov 5 in the evening", "today at lunch"), before one ("at noon tomorrow
 on fri"), and on its own as today's ("tonight", "this morning", "this evening", "at lunch",
 "at noon"); a bare "lunch" stays in the title, and a dismissed chip keeps all its words as
 text.
-Agents set it with `dueWhen` on `totem_create_task`/`totem_update_task` (`tasks__*`).
+Agents set it with `dueWhen` on `totem_tasks_create`/`totem_tasks_update` (`tasks__*`).
 
 ## Sub-tasks
 
@@ -171,10 +171,10 @@ counted as `{ total, done }` (null with none; binned ones are not counted).
 - **From a chat**: `$sub` (also `$follow`, `$next`) or the strip's Follow-up button turns
   the composer into a follow-up's line, in a started chat or a new one for the task (which
   then starts on the follow-up; docs/chat.md → Follow-ups with `$sub`).
-- **Agents** set `parentId` on `totem_create_task`/`totem_update_task` (`tasks__*`); null
+- **Agents** set `parentId` on `totem_tasks_create`/`totem_tasks_update` (`tasks__*`); null
   takes a task out. A chat linked to a sub-task or a parent is told the family in its
   `LINKED TASK.` block, with the chats and T3 Code threads on the parent and on each part, so its agent can read the earlier chat
-  (`totem_threads_read`).
+  (`totem_chats_read`).
 - The iPhone app reads the shared files, so its list keeps a sub-task next to its parent;
   it does not draw the indent, the count or the follow-up line yet.
 - **Rolling back** to a release before migration 015 opens the database and ignores
@@ -209,12 +209,13 @@ Tasks used to be Personal or Ventures with a venture tag. Migration 013 adds `fo
 `data/task-folders.json` takes that folder, and a Ventures task takes the top-level project
 named like its venture tag (`folderAdoption` in `todos/folders.ts`); everything else is
 Personal. `area` and `venture_tag` stay in the database and the API for older clients and
-exports, and nothing draws them. The bridge refuses a `folderId` that is not an existing
+exports, and nothing draws them; the agent tools neither show nor take them, and refuse one
+that is sent (`RETIRED_FIELD`), as they do the status `doing`. The bridge refuses a `folderId` that is not an existing
 chat project in use (`UNKNOWN_FOLDER`; an archived one counts as gone). A task filed in a
 project or folder that is archived later keeps its `folderId` and reads as Personal until
 Settings → Archive restores it (projects are never deleted; `refileFolder` is left for a
 caller that needs it). Agents read and set the folder by
-name (`totem_get_tasks`, `totem_create_task`, `totem_update_task`; `totem_get_projects`
+name (`totem_tasks_list`, `totem_tasks_create`, `totem_tasks_update`; `totem_tasks_list_folders`
 lists the folders), and a task an agent creates from a chat in a project lands in that
 project and is linked to the chat (`docs/chat.md` → Linked tasks).
 

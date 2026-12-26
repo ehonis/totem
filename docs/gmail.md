@@ -19,17 +19,19 @@ the `email` inbox kind), `web/src/components/McpSettingsView.tsx` (Settings → 
    While the app is in **Testing**, add each Gmail address as a test user. Refresh tokens in
    Testing expire after 7 days, the same as Calendar's.
 4. Settings → Connections › Accounts › Gmail: type a label (`personal`, `side`) and click Add
-   account. Finish Google's sign-in in the new tab. The callback is
-   `http://localhost:<BRIDGE_PORT>/gmail-oauth/callback`. From a phone, swap `localhost` for
-   a host the phone can reach, as with Calendar.
+   account. Finish Google's sign-in in the new tab. It ends on
+   `http://localhost:<BRIDGE_PORT>/gmail-oauth/callback`: in a browser elsewhere, copy the
+   address of the page that didn't open and paste it below the label. It can finish by itself
+   ([Google sign-ins](connections.md#google-sign-ins)).
 
 The same sign-in asks for Calendar too, and the account's calendar is added under the same
 label (Settings → Connections › MCP servers › Google Calendar), unless that address already has a calendar
-connected. Removing the Gmail account leaves the calendar working: the grant is revoked at
-Google only when no calendar still uses it.
+connected. Removing the Gmail account leaves the calendar working: Google's revoke ends every
+grant the user gave Totem's OAuth client, so it is asked only when no other Google sign-in
+(Calendar, Drive, the Feed's YouTube, or another Gmail account) is still connected.
 
 Accounts are stored in `data/gmail-tokens.json` (0600, override with `GMAIL_TOKENS_FILE`),
-kept apart from Calendar's tokens. Removing an account also asks Google to revoke the grant.
+kept apart from Calendar's tokens. Removing the last Google sign-in also asks Google to revoke the grant.
 
 ## Tools
 

@@ -11,12 +11,15 @@ export interface DateFieldProps {
   /** 'date' for all-day events, 'datetime' for timed ones. */
   mode: 'date' | 'datetime'
   onChange: (d: Date) => void
+  /** What VoiceOver calls it; nothing is drawn. */
+  label?: string
 }
 
-export default function DateField({ value, mode, onChange }: DateFieldProps) {
+export default function DateField({ value, mode, onChange, label }: DateFieldProps) {
   return (
     <Host matchContents colorScheme="dark" seedColor={colors.accent} style={{ alignSelf: 'flex-start' }}>
       <DatePicker
+        title={label}
         selection={value}
         displayedComponents={mode === 'date' ? ['date'] : ['date', 'hourAndMinute']}
         onDateChange={onChange}

@@ -1,26 +1,29 @@
 // One connection's own screen, pushed from Settings → Connections: an MCP server
 // (`?server=<id>`, the web's expanded server row) or an account (`?account=gmail|
 // drive|calendar|whoop|strava`, the web's Accounts rows).
-import React, { useCallback, useEffect, useState } from 'react'
-import { View } from 'react-native'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, View } from 'react-native'
 import { Stack, router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import {
-  AuthError, getGatewayStatus, getMcpCatalog, getMcpSettings, getStravaGear, getStravaStats, getStravaStatus, getWhoopStatus,
-  removeMcpConnection, resetGatewayOAuth, startGatewayOAuth, syncStrava, toggleMcpConnection,
+  AuthError, getGatewayStatus, getMcpCatalog, getMcpSettings, getSignInStatus, getStravaGear, getStravaStats, getStravaStatus, getWhoopStatus,
+  removeMcpConnection, resetGatewayOAuth, setMcpOnDemand, startGatewayOAuth, syncStrava, toggleMcpConnection,
 } from '../../../lib/api'
+import { displayName } from '../../../lib/connections/names'
+import { hostOf } from '../../../lib/connections/search'
+import { SIGN_IN_MS, afterPoll, afterSignIn, finishesAlone, pollSignIn, signInCopy, type SignInFailure, type SignInPhase } from '../../../lib/connections/signin'
 import { isRemote, serverState } from '../../../lib/connections/state'
 import { plainError } from '../../../lib/sources/plainError'
-import { Hi, CheckCircleIcon, PlusIcon } from '../../../lib/icons'
+import { Hi, PlusIcon } from '../../../lib/icons'
 import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors, fonts } from '../../../theme'
 import { T } from '../../../ui/Text'
 import { Btn, Press } from '../../../ui/kit'
 import { confirm, prompt, showMenu } from '../../../ui/menu'
-import { tap } from '../../../ui/haptics'
-import { Code, Field, Loading, Note, Notice, PaneScroll, Pill, Row, Section, Switch } from '../ui'
+import { success, tap } from '../../../ui/haptics'
+import { Code, Field, Loading, Note, Notice, PaneScroll, Pill, Row, Section, Switch, copy } from '../ui'
 import {
-  ConnectionIcon, GOOGLE, GRANT_LABEL, GRANT_TONE, STATE_CHIP, SignInHelper, SourceRuns, errorText, grantState, hostOf, splitCatalog,
+  ConnectionIcon, GOOGLE, GRANT_LABEL, GRANT_TONE, STATE_CHIP, SignInCard, SignInHelper, SourceRuns, errorText, grantState, splitCatalog,
   type GoogleAccountsApi,
 } from './shared'
 
@@ -40,9 +43,8 @@ export default function ConnectionDetail() {
 // An MCP server
 // ---------------------------------------------------------------------------
 
-type Session =
-  | { authUrl: string; redirect: string | null; done?: boolean }
-  | { needsCreds: true; message?: string; redirectUri?: string }
+/** The open sign-in's step (lib/connections/signin.ts says what each one means). */
+interface Step { phase: SignInPhase; again: boolean; failure?: SignInFailure; message?: string; authUrl?: string; alone?: boolean; ownClient?: boolean; redirectUri?: string }
 
 function ServerDetail({ id }: { id: string }) {
   const [app, setApp] = useState<any>(null)
@@ -50,11 +52,12 @@ function ServerDetail({ id }: { id: string }) {
   const [gateway, setGateway] = useState<any>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [session, setSession] = useState<Session | null>(null)
+  const [step, setStep] = useState<Step | null>(null)
   const [raw, setRaw] = useState(false)
   const [cid, setCid] = useState('')
   const [csec, setCsec] = useState('')
 
+  const name = displayName(app?.name, id)
   const fail = (e: unknown) => { if (!(e instanceof AuthError)) setError(errorText(e)) }
 
   const load = useCallback(async (force = false) => {
@@ -64,49 +67,70 @@ function ServerDetail({ id }: { id: string }) {
       setApp(found || false)
       setMcpOn(settings?.mcpMode === 'gateway')
       setGateway(await getGatewayStatus({ force }))
-    } catch (e) { fail(e) }
+    } catch (e) {
+      fail(e)
+      setGateway((g: any) => g || { ok: false, servers: [] })
+    }
   }, [id])
   useEffect(() => { void load() }, [load])
 
-  // While a sign-in is open, re-check until the gateway holds a live token (the
-  // callback lands on the server, out of band). Capped at three minutes.
-  const waiting = !!session && 'authUrl' in session && !session.done
+  // The sign-in landed: say so at once, then read the server again for its tools.
+  const signedIn = useCallback(() => {
+    success()
+    setStep((s) => (s ? { ...s, phase: 'done' } : s))
+    setGateway(null)
+    void load(true)
+  }, [load])
+
+  // The bridge knows how the sign-in went even when it was finished elsewhere. One
+  // without that route (an older Totem) never says; pasting the address still does.
+  const waiting = step?.phase === 'waiting'
   useEffect(() => {
     if (!waiting) return
     let alive = true
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const tick = async () => {
-      try {
-        const g = await getGatewayStatus({ force: true })
-        if (!alive) return
-        setGateway(g)
-        if ((g.servers || []).find((s: any) => s.id === id)?.ok) {
-          setSession((s) => (s && 'authUrl' in s ? { ...s, done: true } : s))
-          pushSuccess(`Signed in to ${app?.name || id}`)
-          return
-        }
-      } catch { /* keep trying */ }
-      if (alive) timer = setTimeout(tick, 5000)
-    }
-    timer = setTimeout(tick, 4000)
-    const stop = setTimeout(() => { alive = false; if (timer) clearTimeout(timer) }, 180_000)
-    return () => { alive = false; if (timer) clearTimeout(timer); clearTimeout(stop) }
-  }, [waiting, id]) // eslint-disable-line react-hooks/exhaustive-deps
+    const since = Date.now()
+    const poll = pollSignIn({
+      ms: 3000,
+      visible: () => AppState.currentState === 'active',
+      ask: async () => {
+        const next = await getSignInStatus(id).then(afterPoll, () => (Date.now() - since < SIGN_IN_MS ? afterPoll({ state: 'waiting' }) : afterPoll({ state: 'none' })))
+        if (!alive) return 'stop'
+        if (next.phase === 'waiting') return 'again'
+        if (next.phase === 'done') signedIn()
+        else setStep((s) => (s ? { ...s, ...next } : s))
+        return 'stop'
+      },
+    })
+    const back = AppState.addEventListener('change', poll.wake)
+    return () => { alive = false; poll.stop(); back.remove() }
+  }, [waiting, id, signedIn])
 
-  async function startAuth(clientId?: string, clientSecret?: string) {
+  // Cancelling moves the attempt on, so its late answer opens nothing.
+  const attempt = useRef(0)
+  const byHand = useRef(false)  // the service refused the public address on its own page
+  const closeSignIn = () => { attempt.current++; setBusy(false); setStep(null) }
+
+  async function startAuth(again: boolean, clientId?: string, clientSecret?: string) {
+    const mine = ++attempt.current
     setBusy(true); setError('')
+    if (!clientId) setStep({ phase: 'starting', again })
     try {
-      const r: any = await startGatewayOAuth(id, clientId ? { clientId, clientSecret } : {})
-      if (r.ok) setSession({ authUrl: r.authUrl, redirect: r.redirectHost ? `${r.redirectHost}:${r.redirectPort}` : null })
-      else if (r.code === 'needs-client-credentials') setSession({ needsCreds: true, message: r.message, redirectUri: r.redirectUri })
-      else setError(r.message || 'Could not start sign-in')
-    } catch (e) { fail(e) } finally { setBusy(false) }
+      const r: any = await startGatewayOAuth(id, { ...(clientId ? { clientId, clientSecret } : {}), ...(byHand.current ? { redirect: 'localhost' } : {}) })
+      if (mine !== attempt.current) return
+      if (r.ok) setStep({ phase: 'waiting', again, authUrl: r.authUrl, alone: finishesAlone(r), ownClient: r.ownClient })
+      else if (r.code === 'needs-client-credentials') setStep({ phase: 'credentials', again, redirectUri: r.redirectUri })
+      else setStep({ phase: 'failed', again, failure: 'start', message: r.message })
+    } catch (e) {
+      if (mine !== attempt.current) return
+      if (e instanceof AuthError) setStep(null)
+      else setStep({ phase: 'failed', again, failure: 'start', message: errorText(e) })
+    } finally { if (mine === attempt.current) setBusy(false) }
   }
 
   async function signOut() {
-    if (!(await confirm(`Sign ${app?.name || id} out?`, { message: 'Models lose access until you sign in again.', confirmLabel: 'Sign out' }))) return
+    if (!(await confirm(`Sign out of ${name}?`, { message: 'Your agents can’t use it until you sign in again.', confirmLabel: 'Sign out' }))) return
     setBusy(true)
-    try { await resetGatewayOAuth(id); setSession(null); await load(true) } catch (e) { fail(e) } finally { setBusy(false) }
+    try { await resetGatewayOAuth(id); setStep(null); await load(true) } catch (e) { fail(e) } finally { setBusy(false) }
   }
 
   async function toggle(enabled: boolean) {
@@ -114,32 +138,68 @@ function ServerDetail({ id }: { id: string }) {
     try { await toggleMcpConnection(id, enabled); await load(true) } catch (e) { fail(e) } finally { setBusy(false) }
   }
 
+  async function changeOnDemand(onDemand: boolean) {
+    setBusy(true); setError('')
+    try { await setMcpOnDemand(id, onDemand); await load() } catch (e) { fail(e) } finally { setBusy(false) }
+  }
+
   async function remove() {
-    if (!(await confirm(`Remove ${app?.name || id}?`, { message: 'Every agent loses it. You can add it again from the catalog.', confirmLabel: 'Remove' }))) return
+    if (!(await confirm(`Remove ${name}?`, { message: 'Your agents can’t use it any more. You can add it again later.', confirmLabel: 'Remove' }))) return
     setBusy(true)
-    try { await removeMcpConnection(id); pushSuccess(`Removed ${app?.name || id}`); router.back() } catch (e) { fail(e); setBusy(false) }
+    try { await removeMcpConnection(id); pushSuccess(`Removed ${name}`); router.back() } catch (e) { fail(e); setBusy(false) }
   }
 
   if (app === null) return <Loading error={error || undefined} />
-  if (app === false) return <Loading error="This server is not in the manifest any more." />
+  if (app === false) return <Loading error="This server has been removed." />
 
   const health = (gateway?.servers || []).find((s: any) => s.id === id)
   const state = serverState(app, health)
   const remote = isRemote(app)
   const chip = STATE_CHIP[state]
+  const pill = state === 'checking' && !gateway ? 'Checking…' : chip.label
+  const words = step && signInCopy({
+    ...step, name, phone: true, mcpOff: !mcpOn, ...afterSignIn(id, gateway),
+  })
   return (
     <>
-      <Stack.Screen options={{ title: app.name }} />
+      <Stack.Screen options={{ title: name }} />
+      {step?.phase === 'waiting' && step.authUrl ? (
+        <SignInHelper
+          key={step.authUrl} id={id} name={name} kind="mcp" target={id} authUrl={step.authUrl} alone={!!step.alone} onDone={signedIn} onCancel={closeSignIn}
+          onWithout={step.alone && !step.ownClient ? () => { byHand.current = true; void startAuth(step.again) } : undefined}
+        />
+      ) : step && words ? (
+        <SignInCard id={id} name={name} phase={step.phase} {...words}>
+          {step.phase === 'credentials' ? (
+            <View style={{ alignSelf: 'stretch', gap: 10 }}>
+              {step.redirectUri ? (
+                <View style={{ gap: 5 }}>
+                  <T size={13} muted>Redirect address to give {name}</T>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1 }}><Code>{step.redirectUri}</Code></View>
+                    <Btn compact title="Copy" onPress={() => void copy(step.redirectUri!, 'Address copied')} />
+                  </View>
+                </View>
+              ) : null}
+              <Field value={cid} onChangeText={setCid} placeholder="Client ID" accessibilityLabel="Client ID" />
+              <Field value={csec} onChangeText={setCsec} secureTextEntry placeholder="Client secret, if it gave you one" accessibilityLabel="Client secret, if it gave you one" />
+              <Btn kind="primary" title="Continue" disabled={!cid.trim()} loading={busy} onPress={() => void startAuth(step.again, cid.trim(), csec.trim())} />
+            </View>
+          ) : null}
+          {step.phase === 'failed' ? <Btn kind="primary" title="Try again" onPress={() => void startAuth(step.again)} /> : null}
+          {step.phase === 'done' ? <Btn kind="primary" title="Done" onPress={closeSignIn} />
+            : <Btn compact kind="ghost" title="Cancel" onPress={closeSignIn} />}
+        </SignInCard>
+      ) : null}
       <Section
-        title="Status"
         footer={error ? <Note text={error} error /> : undefined}
-        description={!mcpOn ? 'MCP is off, so no agent reaches this server until it is switched on in Connections.' : undefined}
+        description={!mcpOn ? 'MCP is off, so no agent can use this server. Switch it on in Connections.' : undefined}
       >
         <Row
-          title={app.name}
-          icon={<ConnectionIcon id={app.id} name={app.name} size={26} />}
+          title={name}
+          icon={<ConnectionIcon id={app.id} name={name} size={26} />}
           description={state === 'live' ? `${health.toolCount} tool${health.toolCount === 1 ? '' : 's'} · ${hostOf(app)}` : hostOf(app)}
-          control={<Pill label={state === 'checking' && !gateway ? 'Checking…' : chip.label} tone={chip.tone} />}
+          control={pill ? <Pill label={pill} tone={chip.tone} /> : undefined}
         />
         {state === 'error' && health?.error ? (
           <Row title={plainError(health.error)} tone="danger">
@@ -154,51 +214,30 @@ function ServerDetail({ id }: { id: string }) {
         {app.headerKeys?.length ? <Row title="Headers" stacked control={<Code>{app.headerKeys.join(', ')}</Code>} /> : null}
       </Section>
 
-      {remote && state !== 'off' ? (
-        <Section
-          title="Sign-in"
-          description="The gateway holds the token, so every agent uses this one sign-in."
-          footer={session && 'authUrl' in session && !session.done ? <T size={12.5} muted>Waiting for you to finish; this updates on its own.</T> : undefined}
-        >
-          {session && 'authUrl' in session && session.done ? (
-            <Row title="Signed in" icon={<Hi icon={CheckCircleIcon} size={15} color={colors.green} />} description="The gateway holds the token now." />
-          ) : null}
-          {state === 'live' ? (
-            <>
-              <Row title="Sign in again" onPress={() => void startAuth()} disabled={busy} tone="accent" />
-              <Row title="Sign out" onPress={() => void signOut()} disabled={busy} tone="danger" />
-            </>
-          ) : (
-            <Row title={state === 'error' ? 'Sign in again' : 'Sign in'} onPress={() => void startAuth()} disabled={busy} tone="accent" />
-          )}
-          {session && 'needsCreds' in session ? (
-            <Row
-              title="OAuth app credentials"
-              stacked
-              description={`${session.message ? `${session.message} ` : ''}This service cannot register itself. Create an app in its developer console${session.redirectUri ? ` with the redirect URI ${session.redirectUri}` : ''}, then paste its credentials.`}
-            >
-              <View style={{ gap: 8 }}>
-                <Field value={cid} onChangeText={setCid} placeholder="Client ID" accessibilityLabel="Client ID" />
-                <Field value={csec} onChangeText={setCsec} secureTextEntry placeholder="Client secret (blank if none)" accessibilityLabel="Client secret" />
-                <Btn kind="primary" title="Start sign-in" disabled={!cid.trim()} loading={busy} style={{ alignSelf: 'flex-start' }} onPress={() => void startAuth(cid.trim(), csec.trim())} />
-              </View>
-            </Row>
-          ) : null}
+      {/* While the card above is up it has the sign-in's controls. */}
+      {remote && state !== 'off' && !step ? (
+        <Section description="Every agent uses this one sign-in.">
+          <Row title={state === 'signin' || state === 'checking' ? `Sign in to ${name}` : 'Sign in again'} onPress={() => void startAuth(state === 'live')} disabled={busy} tone="accent" />
+          {state === 'live' ? <Row title="Sign out" onPress={() => void signOut()} disabled={busy} tone="danger" /> : null}
         </Section>
-      ) : null}
-      {session && 'authUrl' in session && !session.done ? (
-        <SignInHelper authUrl={session.authUrl} redirect={session.redirect} onDone={() => void load(true)} onCancel={() => setSession(null)} />
       ) : null}
 
       {app.id === 'google-calendar' ? <GoogleAccounts g={GOOGLE.calendar} /> : null}
 
       {state !== 'off' ? (
-        <Section title="Recent checks">
-          <Row title="Gateway checks" stacked><SourceRuns source={`mcp:${app.id}`} /></Row>
+        <Section>
+          <Row title="Recent checks" stacked><SourceRuns source={`mcp:${app.id}`} /></Row>
         </Section>
       ) : null}
 
-      <Section description="Off keeps the server in the manifest but hides it from every agent.">
+      {/* An older bridge says nothing of it. */}
+      {typeof app.onDemand === 'boolean' && state !== 'off' ? (
+        <Section description={`Agents search ${name}’s tools instead of listing them all, so chats start lighter. For Claude Code on Full access.`}>
+          <Row title="Load tools on demand" control={<Switch label="Load tools on demand" value={app.onDemand} disabled={busy} onChange={(v) => void changeOnDemand(v)} />} />
+        </Section>
+      ) : null}
+
+      <Section description="Off keeps it here but hides it from every agent.">
         <Row title="On for every agent" control={<Switch label="On for every agent" value={!!app.enabled} disabled={busy} onChange={(v) => void toggle(v)} />} />
         <Row title="Remove this server" tone="danger" disabled={busy} onPress={() => void remove()} />
       </Section>
@@ -225,12 +264,23 @@ function GoogleAccounts({ g }: { g: GoogleAccountsApi }) {
   const [info, setInfo] = useState<any>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [auth, setAuth] = useState<{ label: string; authUrl: string; redirect: string | null } | null>(null)
+  const [auth, setAuth] = useState<{ label: string; authUrl: string; alone: boolean } | null>(null)
 
   const load = useCallback(async () => {
     try { setInfo(await g.list()); setError('') } catch (e) { if (!(e instanceof AuthError)) setError(errorText(e)) }
   }, [g])
   useEffect(() => { void load() }, [load])
+
+  // Back from Safari: take the account in once it is there.
+  useEffect(() => {
+    if (!auth) return
+    const back = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active') return
+      const next = await g.list().catch(() => null)
+      if (next?.accounts?.some((a: any) => a.label === auth.label)) { success(); setInfo(next); setAuth(null) }
+    })
+    return () => back.remove()
+  }, [auth, g])
 
   async function run(label: string, fn: () => Promise<any>) {
     setBusy(label); setError('')
@@ -251,7 +301,7 @@ function GoogleAccounts({ g }: { g: GoogleAccountsApi }) {
     setBusy(busyKey); setError('')
     try {
       const r: any = await g.start(label)
-      setAuth({ label, authUrl: r.authUrl, redirect: r.redirectHost ? `${r.redirectHost}:${r.redirectPort}` : null })
+      setAuth({ label, authUrl: r.authUrl, alone: finishesAlone(r) })
     } catch (e) { if (!(e instanceof AuthError)) setError(errorText(e)) } finally { setBusy('') }
   }
 
@@ -318,7 +368,7 @@ function GoogleAccounts({ g }: { g: GoogleAccountsApi }) {
         />
       </Section>
       {auth ? (
-        <SignInHelper authUrl={auth.authUrl} redirect={auth.redirect} onDone={() => { setAuth(null); void load() }} onCancel={() => setAuth(null)} />
+        <SignInHelper key={auth.authUrl} id={g.id} name={g.name} kind={g.kind} target={auth.label} authUrl={auth.authUrl} alone={auth.alone} onDone={() => { setAuth(null); void load() }} onCancel={() => setAuth(null)} />
       ) : null}
     </>
   )
@@ -370,12 +420,12 @@ function BushidoDetail({ which }: { which: 'whoop' | 'strava' }) {
         title="Status"
         description={which === 'whoop'
           ? 'Fills the sleep habit each morning with last night’s sleep and recovery. Bushido holds the grant: connect, reconnect or disconnect it there (docs/whoop-sleep-ingest.md).'
-          : 'Every ride, run and walk, plus each bike’s odometer, for agents (strava__*) and goals. Bushido holds the grant: connect, reconnect or disconnect it there (docs/strava.md).'}
+          : 'Every ride, run and walk, plus each bike’s odometer, for agents (strava__*). Bushido holds the grant: connect, reconnect or disconnect it there (docs/strava.md).'}
       >
         <Row
           title={name}
           description={status.athlete?.name || undefined}
-          control={<Pill label={GRANT_LABEL[state]} tone={state === 'unconfigured' ? undefined : GRANT_TONE[state]} />}
+          control={state === 'ready' ? undefined : <Pill label={GRANT_LABEL[state]} tone={state === 'unconfigured' ? undefined : GRANT_TONE[state]} />}
         />
         {state !== 'ready' ? (
           <Row

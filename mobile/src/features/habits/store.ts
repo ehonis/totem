@@ -3,7 +3,7 @@
 // their own routes, so the payload lives in a tiny external store instead. Every
 // bridge mutation answers with the whole payload, so a write is "send, swap in".
 import { useSyncExternalStore } from 'react'
-import { AuthError, clearSecret, getHabitShares, getHabits, isAccountChanged, peekHabits } from '../../lib/api'
+import { AuthError, clearSecret, dayEditors, getHabitShares, getHabits, isAccountChanged, peekHabits } from '../../lib/api'
 import type { SharesPayload } from '../../lib/habits/shares'
 import { pushToast } from '../../lib/toast'
 import type { HabitsPayload } from './logic'
@@ -71,8 +71,12 @@ export async function loadHabits(): Promise<void> {
   if (cached) setHabits(cached)
   loading = true
   emit()
+  // An answer that arrives after the owner signed out or switched bridge is dropped.
+  const owner = dayEditors.generation()
   try {
-    setHabits(await getHabits())
+    const next = await getHabits()
+    if (owner !== dayEditors.generation()) return
+    setHabits(next)
     error = ''
   } catch (e) {
     if (isAccountChanged(e)) return
@@ -90,9 +94,12 @@ export async function loadHabits(): Promise<void> {
 export async function mutate(run: () => Promise<HabitsPayload>, settles?: Settle | Settle[]): Promise<void> {
   const list = settles ? (Array.isArray(settles) ? settles : [settles]) : []
   const settle = () => { for (const p of list) shift(p.key, -p.delta) }
+  const owner = dayEditors.generation()
   try {
     const next = await run()
     settle()
+    // The account it was for has gone: its answer is not the next one's.
+    if (owner !== dayEditors.generation()) { emit(); return }
     setHabits(next)
   } catch (e) {
     if (list.length) { settle(); emit() }

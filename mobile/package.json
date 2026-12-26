@@ -7,7 +7,7 @@
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@expo/ui": "~57.0.22",
-    "@legendapp/list": "^3.6.0",
+    "@legendapp/list": "^3.9.0",
     "@react-native-menu/menu": "^2.0.0",
     "@tabler/icons-react-native": "^3.49.0",
     "expo": "~57.0.27",
@@ -46,12 +46,11 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
+    "react-native-enriched-markdown": "file:deps/react-native-enriched-markdown-1.2.0-t3.21-cc403e25.tgz",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-heroicons": "^4.0.0",
     "react-native-incall-manager": "^4.3.0",
     "react-native-keyboard-controller": "1.21.9",
-    "react-native-nitro-markdown": "^0.14.0",
-    "react-native-nitro-modules": "^0.37.1",
     "react-native-pager-view": "8.0.2",
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
@@ -64,11 +63,16 @@
     "saxes": "^6.0.0",
     "tweetnacl": "^1.0.3"
   },
+  "enriched-markdown": {
+    "enableMath": false,
+    "enableVideo": false
+  },
   "devDependencies": {
     "@types/react": "~19.2.2",
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "postinstall": "sh ./scripts/check-markdown-sources.sh",
     "start": "expo start",
     "start:tailscale": "sh ./scripts/start-tailscale.sh",
     "ios": "expo start --ios",

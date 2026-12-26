@@ -4,7 +4,9 @@
 // since a route can't carry a function or a whole habit in its params.
 import React, { useState } from 'react'
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
-import { router } from 'expo-router'
+import { router, useNavigation } from 'expo-router'
+import { AuthError, dayEditors } from '../../lib/api'
+import type { HabitsPayload } from '../habits/logic'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, fonts } from '../../theme'
 import { T } from '../../ui/Text'
@@ -15,23 +17,17 @@ import { success } from '../../ui/haptics'
 import { pushError } from '../../lib/toast'
 import { LinkedDaySummary } from '../habits/LinkedApp'
 
-export interface DaySave {
-  count: number
-  note: string
-  value?: number | null
-  parts?: Record<string, number | null>
-}
-
 interface Pending {
   habit: any
   date: string
   entry: any
-  onSave: (fields: DaySave) => Promise<void>
+  onData: (data: HabitsPayload) => void
+  onAuthError: () => void
 }
 
 let pending: Pending | null = null
 
-/** Open the day sheet for one habit. `onSave` throws to keep the sheet open. */
+/** Open the day sheet for one habit. */
 export function openHabitDay(p: Pending) {
   pending = p
   router.push('/overview/habit-day')
@@ -41,18 +37,20 @@ const CADENCE_NOUN: Record<string, string> = { daily: 'day', weekly: 'week', mon
 const dayLabel = (iso: string) => isoToDate(iso).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
 
 export default function HabitDaySheet() {
+  const navigation = useNavigation()
   const [p] = useState(() => pending)
   const insets = useSafeAreaInsets()
   const habit = p?.habit
   const entry = p?.entry
-  const [count, setCount] = useState<number>(entry?.count || 0)
-  const [note, setNote] = useState<string>(entry?.note || '')
-  const [value, setValue] = useState(entry?.value != null ? String(entry.value) : '')
-  const [parts, setParts] = useState<Record<string, string>>(() =>
-    Object.fromEntries((habit?.metric?.parts || []).map((x: any) => [x.key, entry?.parts?.[x.key] != null ? String(entry.parts[x.key]) : ''])))
+  const [editor] = useState(() => p && dayEditors.open(p.habit.id, p.date, p.entry, p.habit.createdAt))
+  const initial = editor?.draft ?? { count: 0, note: '', value: '', parts: {} }
+  const [count, setCount] = useState(initial.count)
+  const [note, setNote] = useState(initial.note)
+  const [value, setValue] = useState(initial.value)
+  const [parts, setParts] = useState<Record<string, string>>(initial.parts)
   const [busy, setBusy] = useState(false)
 
-  if (!p || !habit) {
+  if (!p || !habit || !editor) {
     // Reached without a habit (a cold deep link): nothing to edit.
     return <View style={{ flex: 1, backgroundColor: colors.bg2 }} />
   }
@@ -74,24 +72,15 @@ export default function HabitDaySheet() {
   }
 
   const save = async () => {
-    const fields: DaySave = { count, note: note.trim() }
-    if (habit.metric) {
-      const trimmed = value.trim()
-      if (trimmed && !Number.isFinite(Number(trimmed))) { pushError(`${habit.metric.label} must be a number.`); return }
-      fields.value = trimmed ? Number(trimmed) : null
-      fields.parts = Object.fromEntries(habit.metric.parts.map((x: any) => {
-        const raw = (parts[x.key] || '').trim()
-        return [x.key, raw ? Number(raw) : null]
-      }))
-      if (Object.values(fields.parts!).some((n) => n != null && !Number.isFinite(n))) { pushError('Breakdown values must be numbers.'); return }
-    }
     setBusy(true)
     try {
-      await p.onSave(fields)
+      await editor.save({ count, note, value, parts }, habit.metric, p.onData)
+      if (!navigation.isFocused()) return
       success()
       router.back()
     } catch (e: any) {
-      pushError(e?.message || 'Could not save that day')
+      if (e instanceof AuthError) p.onAuthError()
+      else pushError(e?.message || 'Could not save that day')
       setBusy(false)
     }
   }

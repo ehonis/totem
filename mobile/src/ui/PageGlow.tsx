@@ -12,9 +12,9 @@ import { useIsFocused } from 'expo-router'
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 
 export type GlowPage =
-  | 'overview' | 'productivity' | 'inbox' | 'search' | 'settings' | 'fleet'
+  | 'overview' | 'productivity' | 'inbox' | 'search' | 'settings' | 'fleet' | 'feed'
   // Each Productivity tool's own page, coloured after its icon.
-  | 'todos' | 'calendar' | 'habits' | 'goals' | 'lists' | 'recs' | 'journal'
+  | 'todos' | 'calendar' | 'habits' | 'lists'
 
 const GLOWS: Record<GlowPage, { a: string; b: string; speed: number }> = {
   overview: { a: '#6633ee', b: '#4f46e5', speed: 28 },
@@ -22,14 +22,12 @@ const GLOWS: Record<GlowPage, { a: string; b: string; speed: number }> = {
   todos: { a: '#3b6fe0', b: '#6366f1', speed: 32 },
   calendar: { a: '#2563eb', b: '#16a34a', speed: 34 },
   habits: { a: '#16a34a', b: '#10b981', speed: 30 },
-  goals: { a: '#7c3aed', b: '#d97706', speed: 33 },
   lists: { a: '#475569', b: '#3b82f6', speed: 35 },
-  recs: { a: '#d97706', b: '#ca8a04', speed: 31 },
-  journal: { a: '#e11d48', b: '#db2777', speed: 29 },
   inbox: { a: '#f59e0b', b: '#f43f5e', speed: 26 },
   search: { a: '#06b6d4', b: '#6366f1', speed: 30 },
   settings: { a: '#ec4899', b: '#8b5cf6', speed: 36 },
   fleet: { a: '#14b8a6', b: '#6366f1', speed: 34 },
+  feed: { a: '#7c5cff', b: '#00b4c8', speed: 30 },
 }
 
 // An eased falloff; a straight one shows a band where the slope changes.

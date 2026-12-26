@@ -132,8 +132,8 @@ every request it makes to Google is a GET to the Sheets API. Nothing in the task
 snoozing, editing, sharing) changes a sheet row: done and snooze on a row are kept in Totem (above).
 
 **The Drive tools are a separate feature and can still edit the sheet.** An agent asked to add a
-note to a row, or to fill in a cell, does it with the `drive__sheet_*` tools (`docs/drive.md`), as
-for any other Sheet the Drive account can open. That is unchanged and deliberate; the feed then
+note to a row, or to fill in a cell, does it with the Drive tools (`drive__write_sheet`,
+`drive__append_sheet`; `docs/drive.md`), as for any other Sheet the Drive account can open. That is unchanged and deliberate; the feed then
 shows the edit on its next read.
 
 ## Retired: the two-way sync

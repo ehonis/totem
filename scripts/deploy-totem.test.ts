@@ -12,13 +12,13 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bridgePort, untilListening } from './test-bridge.ts'
+import { bridgePort, FAST_SQLITE, removeTree, untilListening } from './test-bridge.ts'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'deploy-totem-test-secret'
-const SKIP = new Set(['node_modules', '.git', 'data', 'secrets', 'mobile', 'desktop', '.env', 'AGENTS.local.md'])
+const SKIP = new Set(['node_modules', '.git', 'data', 'secrets', 'mobile', 'desktop', 'docs', '.env', 'AGENTS.local.md'])
 
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.fsync=none', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 
 // How the stand-in systemctl answers: the bridge is its parent, so it reports the
 // bridge as the unit's main process, and it reads the unit file for ExecStart.
@@ -52,7 +52,7 @@ async function startBridge() {
     verbatimSymlinks: true,
     filter: (src) => {
       const rel = relative(REPO, src)
-      return !SKIP.has(rel.split('/')[0]) && !rel.startsWith('web/node_modules') && !rel.startsWith('web/dist') && basename(src) !== '.DS_Store'
+      return !SKIP.has(rel.split('/')[0]) && !rel.startsWith('web/node_modules') && !rel.startsWith('web/dist') && !/\.test\.tsx?$|^\.DS_Store$/.test(basename(src))
     },
   })
   // The tree as it was before #420: bridge.mjs a link to bridge.ts.
@@ -68,10 +68,13 @@ async function startBridge() {
   writeFileSync(join(app, 'web', 'dist', 'index.html'), '<!doctype html><title>test</title>')
   mkdirSync(join(app, 'data'))
 
-  // Upstream deletes bridge.mjs (what #420 did).
+  // Upstream deletes bridge.mjs (what #420 did). Pushed from a clone of its own, so the app
+  // has to fetch it, and with no files checked out: a second copy of the tree took this
+  // setup past its limit on a busy disk.
   const work = join(dir, 'work')
-  git(dir, 'clone', '-q', origin, work)
-  git(work, 'rm', '-q', 'bridge.mjs')
+  git(dir, 'clone', '-q', '--no-checkout', origin, work)
+  git(work, 'read-tree', 'HEAD')
+  git(work, 'rm', '-q', '--cached', 'bridge.mjs')
   git(work, 'commit', '-q', '-m', 'retire bridge.mjs')
   git(work, 'push', '-q', 'origin', 'main')
 
@@ -98,7 +101,7 @@ async function startBridge() {
     }
     // Folders a test made read-only are made writable again before the cleanup.
     for (const p of [dirname(unit), state]) { try { chmodSync(p, 0o755) } catch { /* gone */ } }
-    rmSync(dir, { recursive: true, force: true })
+    await removeTree(dir)
   }
   // Its own bridge on a port no other test file was handed (scripts/test-bridge.ts).
   let port = 0
@@ -106,7 +109,7 @@ async function startBridge() {
     for (let tries = 0; ; tries++) {
       port = await bridgePort()
       output = ''
-      child = spawn(process.execPath, ['bridge.mjs'], {
+      child = spawn(process.execPath, [...FAST_SQLITE, 'bridge.mjs'], {
         cwd: app,
         env: {
           PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET,
@@ -139,8 +142,17 @@ async function startBridge() {
   return { app, unit, state, runJob, systemctlCalls, reset, flag, stop, log: () => output, head: () => git(app, 'rev-parse', 'HEAD'), originHead: () => git(origin, 'rev-parse', 'main') }
 }
 
-before(async () => { B = await startBridge() }, { timeout: 120_000 })
-after(() => B?.stop())
+// A hook timeout doesn't cancel startBridge. The copy can still be in progress
+// when teardown runs, so wait for the pending bridge even if B isn't set yet.
+let starting: ReturnType<typeof startBridge>
+before(async () => {
+  starting = startBridge()
+  B = await starting
+}, { timeout: 120_000 })
+after(async () => {
+  const bridge = await starting?.catch(() => undefined) // startBridge cleans up a failed launch
+  await bridge?.stop()
+})
 
 test('Deploy Totem refuses to pull a commit that deletes the file the service runs', { timeout: 120_000 }, async () => {
   // Two ExecStart lines: the checked edit refuses, so the service stays on bridge.mjs.

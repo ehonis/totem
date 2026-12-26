@@ -29,7 +29,7 @@ export const ASK_TOOL_DESCRIPTOR = {
   description:
     'Ask the owner one or more questions and wait for the answers. Use it when you need the owner to choose between ' +
     'options or tell you something you cannot find out yourself, instead of writing the questions in your reply. Ask ' +
-    'everything you need in one call: there is no limit on how many questions or options. The owner sees one question ' +
+    'only for non-sensitive information. Never request passwords, codes, keys or other secrets here. Ask everything else in one call: there is no limit on how many questions or options. The owner sees one question ' +
     'at a time with your options and can always type their own answer instead, so never add an "Other" option. Put the ' +
     'option you recommend first and end its label with " (Recommended)". The owner may answer with an image or file, ' +
     'which comes back as a path to open with your file tools. The call returns the answers; carry on with them.',
@@ -156,7 +156,7 @@ export const QUESTIONS_LATER_FOR_AGENT =
 export const QUESTION_RULES =
   `QUESTIONS: When you need the owner to choose or decide something before you can go on well, call ${ASK_TOOL} ` +
   '(in the totem-browser server, or browser__ask_questions through totem-gateway) rather than writing the questions in your reply. ' +
-  'Put every question you have in that one call, with concrete options where there are any; there is no limit on how many. ' +
+  'Never ask for a password, code, key or other secret here or in chat. Put every other question you have in that one call, with concrete options where there are any; there is no limit on how many. ' +
   'It waits for the answers. Do not use it for things you can find out yourself, and never write a multiple-choice question as plain text.'
 
 /**

@@ -149,6 +149,7 @@ export const failingNoticeKey = (health) => `source:${health.source}:failing:${h
 // Display names for source ids. An id is `<kind>` or `<kind>:<instance>`, where the
 // instance is an account label, a feed id or an MCP server id.
 const KINDS = {
+  finance: { label: 'Money', via: 'read through Plaid' },
   strava: { label: 'Strava', via: 'read through Bushido' },
   whoop: { label: 'WHOOP', via: 'read through Bushido' },
   calendar: { label: 'Google Calendar' },
@@ -156,6 +157,7 @@ const KINDS = {
   drive: { label: 'Google Drive' },
   'task-sheet': { label: 'Task sheet', via: 'read through Google Drive' },
   linkedin: { label: 'LinkedIn', via: "read through Totem's browser" },
+  x: { label: 'X', via: "read through Totem's browser, for the Feed" },
   // The two-way sync's id, retired with it; an old health row keeps a name until pruned.
   'sheet-tasks': { label: 'Task sheet sync (retired)' },
   feed: { label: 'Feed' },

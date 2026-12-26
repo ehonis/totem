@@ -52,6 +52,15 @@ test('a hand-edited file loses only its bad rows', async () => {
   const { store, file } = await fresh()
   await writeFile(file, JSON.stringify({ ok: { icon: 'server' }, '../bad': { icon: 'server' }, junk: { icon: 'nope' }, arr: [] }))
   assert.deepEqual(await store.all(), { ok: { icon: 'server' } })
+})
+
+test('an icons file that cannot be read is refused and left as it is', async () => {
+  const { store, file } = await fresh()
   await writeFile(file, 'not json')
-  assert.deepEqual(await store.all(), {})
+  await assert.rejects(store.all())
+  await assert.rejects(store.set('github', { icon: 'server' }))
+  assert.equal(await readFile(file, 'utf8'), 'not json')
+  await writeFile(file, '[]')
+  await assert.rejects(store.set('github', { icon: 'server' }))
+  assert.equal(await readFile(file, 'utf8'), '[]')
 })

@@ -1,26 +1,33 @@
-// The Overview's "Recent chats": the chats to get back into. First the ones with
-// words or files still in their composer (an unsent draft, drafts.ts), then the
-// ones most recently opened here or written in (settle.ts placedAt: a reply streaming
-// in never reorders them). Totems' own chats and temporary chats stay out. Pure.
 import type { ChatThread } from './types'
-import { placedAt } from './settle'
+import { placedAt, shelfOf } from './settle.ts'
 
 export const OPENED_KEY = 'totem.chat.opened.v1'
 const OPENED_MAX = 200
 
 export interface RecentChat { thread: ChatThread; draft: string | null; at: number }
 
+interface RecentOptions {
+  drafts?: Record<string, string>
+  opened?: Record<string, number>
+  limit?: number
+  now?: number
+  autoDays?: number
+  live?: (id: string) => boolean
+  needsYou?: (thread: ChatThread) => boolean
+}
+
 const hasContent = (t: ChatThread) => t.messages.length > 0 || (t.messageCount || 0) > 0
 
 export function recentChats(
   threads: readonly ChatThread[],
-  { drafts = {}, opened = {}, limit = 4, now = Date.now() }: { drafts?: Record<string, string>; opened?: Record<string, number>; limit?: number; now?: number } = {},
+  { drafts = {}, opened = {}, limit = 4, now = Date.now(), autoDays = 3, live, needsYou }: RecentOptions = {},
 ): RecentChat[] {
   const rows: RecentChat[] = []
   for (const t of threads) {
     if (t.totemId || t.kind === 'temporary' || !hasContent(t)) continue
     if (t.expiresAt && t.expiresAt <= now) continue
     const draft = (drafts[t.id] || '').trim() || null
+    if (draft && shelfOf(t, now, autoDays, live?.(t.id), false, needsYou?.(t)) === 'settled') continue
     rows.push({ thread: t, draft, at: Math.max(opened[t.id] || 0, placedAt(t, now)) })
   }
   return rows

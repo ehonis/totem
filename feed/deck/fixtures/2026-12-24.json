@@ -1,0 +1,1630 @@
+{
+ "_license": "Text from Wikipedia (https://en.wikipedia.org), CC BY-SA 4.0, shortened. Each page's address is in content_urls.",
+ "tfa": {
+  "type": "standard",
+  "titles": {
+   "normalized": "Nativity (Christus)"
+  },
+  "description": "Oil on wood panel painting by Petrus Christus",
+  "extract": "The Nativity is a devotional mid-1450s oil-on-wood panel painting by the Early Netherlandish painter Petrus Christus. It shows a nativity scene with grisaille archways and trompe-l'œil sculptured reliefs. Christus was influenced by the first generation of Netherlandish artists, especially Jan van Eyck and Rogier van der Weyden, and the panel is characteristic of the simplicity and naturalism of art of that period. Placing archways as a framing device is a typical van der Weyden device, and here likely borrowed",
+  "content_urls": {
+   "desktop": {
+    "page": "https://en.wikipedia.org/wiki/Nativity_(Christus)"
+   }
+  },
+  "originalimage": {
+   "source": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Petrus_Christus_Nativit%C3%A9_Haute_r%C3%A9solution.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+   "width": 2234,
+   "height": 3000
+  },
+  "thumbnail": {
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/Petrus_Christus_Nativit%C3%A9_Haute_r%C3%A9solution.jpg/960px-Petrus_Christus_Nativit%C3%A9_Haute_r%C3%A9solution.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "width": 960,
+   "height": 1289
+  }
+ },
+ "mostread": {
+  "articles": [
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Clint Eastwood"
+    },
+    "description": "American actor and filmmaker (1930–2026)",
+    "extract": "Clinton Eastwood Jr. was an American actor and filmmaker. After achieving success in the Western television series Rawhide (1959–1965), Eastwood rose to international fame with his role as the \"Man with No Name\" in Sergio Leone's Dollars Trilogy of spaghetti Westerns during the mid-1960s, and as antihero cop Harry Callahan in the five Dirty Harry films throughout the 1970s and 1980s. These roles, among others, made Eastwood an enduring cultural icon of masculinity. Eastwood also served as the mayor of",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Clint_Eastwood"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/9/9d/Clint_Eastwood_visits_MCB_Camp_Pendleton_%281%29_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 748,
+     "height": 1122
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Clint_Eastwood_visits_MCB_Camp_Pendleton_%281%29_%28cropped%29.jpg/330px-Clint_Eastwood_visits_MCB_Camp_Pendleton_%281%29_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 495
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Clint Eastwood filmography"
+    },
+    "description": "",
+    "extract": "Clint Eastwood (1930–2026) was an American actor, director, producer, singer, composer, and lyricist. He appeared in over 60 films over a 72-year career that began with small, uncredited film roles and television appearances, including the eight-season series Rawhide (1959–1965). His breakout film role was as the Man with No Name in the Sergio Leone–directed Dollars Trilogy: A Fistful of Dollars (1964), For a Few Dollars More (1965), and The Good, the Bad and the Ugly (1966). In 1971, Eastwood made his directorial",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Clint_Eastwood_filmography"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/3/35/Clint_Eastwood_1976_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 442,
+     "height": 589
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Clint_Eastwood_1976_%28cropped%29.jpg/330px-Clint_Eastwood_1976_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 440
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Avengers: Doomsday"
+    },
+    "description": "2026 Marvel Studios film",
+    "extract": "Avengers: Doomsday is a 2026 American superhero film based on Marvel Comics featuring the superhero team the Avengers. Produced by Marvel Studios and AGBO, and distributed by Walt Disney Studios Motion Pictures, it is the sequel to Avengers: Endgame (2019) and the 39th film in the Marvel Cinematic Universe (MCU). Directed by Anthony and Joe Russo, and written by Stephen McFeely and Michael Waldron, the film features an ensemble cast led by Robert Downey Jr. as Victor von Doom / Doctor Doom. In the film, after Doom",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Avengers%3A_Doomsday"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/en/e/ee/Avengers_Doomsday_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 250,
+     "height": 371
+    },
+    "thumbnail": {
+     "source": "https://upload.wikimedia.org/wikipedia/en/e/ee/Avengers_Doomsday_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 250,
+     "height": 371
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Scott Eastwood"
+    },
+    "description": "American actor and producer (born 1986)",
+    "extract": "Scott Eastwood is an American actor. The son of the late Hollywood actor Clint Eastwood, he has starred in several of his father's films, including Flags of Our Fathers (2006), Gran Torino (2008), Invictus (2009), and Trouble with the Curve (2012). He also starred in Fury (2014), The Longest Ride (2015), Suicide Squad (2016), Snowden (2016), The Fate of the Furious (2017), Pacific Rim Uprising (2018), The Outpost (2020), Wrath of Man (2021), Fast X (2023), 1992 (2024), and Lucky Strike (2026).",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Scott_Eastwood"
+     }
+    },
+    "originalimage": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Scott_Eastwood_2025.jpg/3840px-Scott_Eastwood_2025.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 4781,
+     "height": 4642
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Scott_Eastwood_2025.jpg/330px-Scott_Eastwood_2025.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 320
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Sondra Locke"
+    },
+    "description": "American actress (1944–2018)",
+    "extract": "Sandra Louise Anderson, professionally known as Sondra Locke, was an American actress and director.",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Sondra_Locke"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Sondra_Locke_1969.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 771,
+     "height": 960
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c4/Sondra_Locke_1969.jpg/330px-Sondra_Locke_1969.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 411
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Personal life of Clint Eastwood"
+    },
+    "description": "Personal life of Clint Eastwood",
+    "extract": "Clint Eastwood had numerous casual and serious relationships of varying length and intensity over his life, many of which overlapped. He had eight known children by six women, only half of whom were contemporaneously acknowledged. Eastwood refused to confirm his exact number of offspring, and there have been wide discrepancies in the media regarding the number. His biographer, Patrick McGilligan, has stated on camera that Eastwood's total number of children is indeterminate and that \"one was when he was still in",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Personal_life_of_Clint_Eastwood"
+     }
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Francesca Eastwood"
+    },
+    "description": "American television personality",
+    "extract": "Francesca Ruth Fisher-Eastwood is an American actress, socialite, and television personality. The daughter of Clint Eastwood and Frances Fisher, she garnered attention starring with her family on the E! reality series Mrs. Eastwood & Company (2012). She is best known for her roles in films such as Jersey Boys (2014), Final Girl (2015), Outlaws and Angels (2016), M.F.A., The Vault, and Old (2021). Eastwood also made several guest appearances on television shows such as Heroes Reborn (2015), Fargo, and Twin Peaks:",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Francesca_Eastwood"
+     }
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/d/d1/Francesca-eastwood-m.f.a.-screening-in-los-angeles-10-02-2017-8.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 1280,
+     "height": 1563
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d1/Francesca-eastwood-m.f.a.-screening-in-los-angeles-10-02-2017-8.jpg/330px-Francesca-eastwood-m.f.a.-screening-in-los-angeles-10-02-2017-8.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 403
+    }
+   },
+   {
+    "type": "standard",
+    "titles": {
+     "normalized": "Frances Fisher"
+    },
+    "description": "American actress (born 1952)",
+    "extract": "Frances Louise Fisher is an American actress. She began her career in theater and later starred as Detective Deborah Saxon in the ABC daytime soap opera The Edge of Night (1976–1981). In film, she is known for her roles in Unforgiven (1992), Titanic (1997), True Crime (1999), House of Sand and Fog (2003), Laws of Attraction (2004), The Kingdom (2007), In the Valley of Elah (2007), Jolene (2008), The Lincoln Lawyer (2011), and The Host (2013). From 2014 to 2015, Fisher starred in the ABC drama series Resurrection.",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Frances_Fisher"
+     }
+    },
+    "originalimage": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/FrancesFisher-byPhilipRomano.jpg/3840px-FrancesFisher-byPhilipRomano.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 4024,
+     "height": 6048
+    },
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/FrancesFisher-byPhilipRomano.jpg/330px-FrancesFisher-byPhilipRomano.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 496
+    }
+   }
+  ]
+ },
+ "onthisday": [
+  {
+   "text": "Burmese military forces killed at least 40 civilians during the Mo So massacre in Kayah State, Myanmar.",
+   "year": 2021,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Tatmadaw"
+     },
+     "description": "Combined military forces of Myanmar",
+     "extract": "Tatmadaw, officially the Defence Services, is the combined military of Myanmar, comprising the three main branches of Army, Navy and Air Force. The 2008 Constitution requires all the armed forces of Myanmar to be under the command of the Defence Services. Auxiliary services include the Myanmar Police Force, the Border Guard Forces, the Myanmar Coast Guard, and the People's Militia Units. From 1960s to 1990s, the full official name was the Pyithu Tatmadaw or People's Defence Services. The neutral term for military",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Tatmadaw"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Full_Emblem_of_the_Myanmar_Armed_Forces.svg/960px-Full_Emblem_of_the_Myanmar_Armed_Forces.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 576,
+      "height": 659
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Full_Emblem_of_the_Myanmar_Armed_Forces.svg/330px-Full_Emblem_of_the_Myanmar_Armed_Forces.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 378
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Mo So massacre"
+     },
+     "description": "2021 massacre in Myanmar",
+     "extract": "The Mo So Massacre, also known as the Christmas Eve Massacre, was a mass killing of civilians that occurred on the afternoon of 24 December 2021, in Hpruso Township in Kayah State, Myanmar. During the massacre, Myanmar Army troops killed and burned over forty people.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Mo_So_massacre"
+      }
+     },
+     "coordinates": {
+      "lat": 19.42487778,
+      "lon": 97.10081389
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Kayah State"
+     },
+     "description": "State of Myanmar",
+     "extract": "Kayah State, or Karenni State, is a state of Myanmar. Situated in eastern Myanmar, it is bounded on the north by Shan State, on the east by Thailand's Mae Hong Son Province, and on the south and west by Kayin State. It lies approximately between 18° 30′ and 19° 55′ north latitude and between 96° 50′ and 97° 50′ east longitude. The area is 11,670 km2 (4,510 sq mi). Its capital is Loikaw. The estimated population in the 2014 Myanmar Census was 286,738, the smallest among Myanmar's seven states. It is inhabited",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Kayah_State"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/c/c6/Htee_Zai_Kha_Waterfall_border_of_Shan_and_Kayar_State_%284%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1000,
+      "height": 562
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Htee_Zai_Kha_Waterfall_border_of_Shan_and_Kayar_State_%284%29.jpg/330px-Htee_Zai_Kha_Waterfall_border_of_Shan_and_Kayar_State_%284%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 185
+     },
+     "coordinates": {
+      "lat": 19.25,
+      "lon": 97.33333333
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Myanmar"
+     },
+     "description": "Country in Southeast Asia",
+     "extract": "Myanmar, officially the Republic of the Union of Myanmar and also referred to as Burma, is a country in northwest Southeast Asia. It is the largest country by area in Mainland Southeast Asia and had a population of about 51 million at the time of 2024 census. It is bordered by India and Bangladesh to the northwest, China to the northeast, Laos and Thailand to the east and southeast, and the Andaman Sea and the Bay of Bengal to the south and southwest. The country's capital city is Naypyidaw, while its largest city",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Myanmar"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Flag_of_Myanmar.svg/1280px-Flag_of_Myanmar.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1200,
+      "height": 800
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Flag_of_Myanmar.svg/330px-Flag_of_Myanmar.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     },
+     "coordinates": {
+      "lat": 22,
+      "lon": 96
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Lord's Resistance Army, a Ugandan rebel group, began attacks on several villages in the north of the Democratic Republic of the Congo, killing hundreds and committing numerous atrocities.",
+   "year": 2008,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Lord's Resistance Army"
+     },
+     "description": "Christian extremist organization in Africa",
+     "extract": "The Lord's Resistance Army (LRA) is a Christian extremist and Acholi nationalist organization operating in Central and East Africa. Its origins were in the Ugandan insurgency (1986–1994) against Yoweri Museveni, during which Joseph Kony founded the LRA in 1987. The group relied heavily on the abduction of pre-teens to fill its ranks, utilizing child soldiers as both frontline combatants and forced porters.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Lord's_Resistance_Army"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/5/52/Lord%27s_Resistance_Army_logo_%28Vincent_Otti%29.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 238,
+      "height": 419
+     },
+     "thumbnail": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/5/52/Lord%27s_Resistance_Army_logo_%28Vincent_Otti%29.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 238,
+      "height": 419
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "2008 Christmas massacres"
+     },
+     "description": "2008 attacks in the Democratic Republic of the Congo",
+     "extract": "The 2008 Christmas massacres were a series of attacks in several villages in Haut-Uele District, Democratic Republic of the Congo by the Lord's Resistance Army (LRA) on 24–27 December 2008.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/2008_Christmas_massacres"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Ugandan_districts_affected_by_Lords_Resistance_Army.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 596,
+      "height": 735
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Ugandan_districts_affected_by_Lords_Resistance_Army.png/330px-Ugandan_districts_affected_by_Lords_Resistance_Army.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 407
+     }
+    }
+   ]
+  },
+  {
+   "text": "Jihadists linked to al-Qaeda hijacked Indian Airlines Flight 814 to force the release of Islamist figures held in prison in India.",
+   "year": 1999,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Jihadism"
+     },
+     "description": "Islamist movements for jihad",
+     "extract": "Jihadism is the ideology of modern, armed militant Islamic movements that seek to establish states based on Islamic principles. In a narrower sense, it refers to the idea that armed confrontation is an efficient and theologically legitimate method of sociopolitical change towards an Islamic system of governance. The term \"jihadism\" has been applied to various Islamic extremist and/or Islamist individuals and organizations with militant ideologies based on the classical Islamic notion of lesser jihad.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Jihadism"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Shahada_green.svg/1920px-Shahada_green.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1322,
+      "height": 493
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Shahada_green.svg/330px-Shahada_green.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 123
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Al-Qaeda"
+     },
+     "description": "Pan-Islamist militant organization",
+     "extract": "Al-Qaeda is a transnational pan-Islamist militant organization led by Sunni Islamist jihadists who self-identify as a vanguard spearheading a global Islamist revolution to unite the Muslim world under a supra-national Islamic caliphate. Its core membership is primarily composed of Arabs, with additional representation from other ethnic groups. Al-Qaeda has mounted attacks on civilian and military targets of the U.S. and its allies; such as the 1998 U.S. embassy bombings, the USS Cole bombing, and the September 11",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Al-Qaeda"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/Flag_of_Jihad.svg/1280px-Flag_of_Jihad.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1000,
+      "height": 500
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/Flag_of_Jihad.svg/330px-Flag_of_Jihad.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 165
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Indian Airlines Flight 814"
+     },
+     "description": "1999 Indian aircraft hijacking",
+     "extract": "Indian Airlines Flight 814, commonly known as IC 814, was an Indian Airlines Airbus A300 that was hijacked on 24 December 1999 by five members of Harkat-ul-Mujahideen. The passenger flight, en route from Kathmandu to Delhi, was taken over shortly after it entered Indian airspace at about 16:53 IST. The aircraft had 190 occupants: 179 passengers and 11 crew members including Captain Devi Sharan, First Officer Rajinder Kumar, and Flight Engineer Anil Kumar Jaggia.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Indian_Airlines_Flight_814"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/d/de/KandaharHijacking.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 382,
+      "height": 261
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/en/thumb/d/de/KandaharHijacking.jpg/330px-KandaharHijacking.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 225
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Soviet government deployed troops in Afghanistan, starting the Soviet–Afghan War.",
+   "year": 1979,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Soviet–Afghan War"
+     },
+     "description": "1979–1989 armed conflict in South Asia",
+     "extract": "The Soviet–Afghan War took place in Afghanistan from December 1979 to February 1989. Marking the beginning of the ongoing Afghan conflict, it saw the Soviet Union and the Afghan Armed Forces fight against the rebelling Afghan mujahideen. While backed by various countries and organizations, the majority of the mujahideen's external support came from Pakistan, the United States, the United Kingdom, China, Iran, and the Arab states of the Persian Gulf, in addition to a large influx of foreign fighters who came to be",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Soviet%E2%80%93Afghan_War"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/6c/Mortar_attack_on_Shigal_Tarna_garrison%2C_Kunar_Province%2C_87.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1578,
+      "height": 1024
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6c/Mortar_attack_on_Shigal_Tarna_garrison%2C_Kunar_Province%2C_87.jpg/330px-Mortar_attack_on_Shigal_Tarna_garrison%2C_Kunar_Province%2C_87.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 214
+     }
+    }
+   ]
+  },
+  {
+   "text": "The U.S. Congress granted home rule to Washington, D.C., allowing the residents to elect their own mayor and a city council.",
+   "year": 1973,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "United States Congress"
+     },
+     "description": "Bicameral legislature",
+     "extract": "The United States Congress is the legislative branch of the federal government of the United States. It is a bicameral legislature, including a lower body, the U.S. House of Representatives, and an upper body, the U.S. Senate. They both meet in the United States Capitol in Washington, D.C.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/United_States_Congress"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Greater_coat_of_arms_of_the_United_States.svg/500px-Greater_coat_of_arms_of_the_United_States.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 451,
+      "height": 476
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Greater_coat_of_arms_of_the_United_States.svg/330px-Greater_coat_of_arms_of_the_United_States.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 348
+     },
+     "coordinates": {
+      "lat": 38.88972222,
+      "lon": -77.00888889
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "District of Columbia home rule"
+     },
+     "description": "Autonomous rule in the District of Columbia, in the United States",
+     "extract": "District of Columbia home rule is the District of Columbia residents' ability to govern their local affairs. The District is a federal district; as such, the Constitution grants the United States Congress exclusive jurisdiction over the District in \"all cases whatsoever\".",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/District_of_Columbia_home_rule"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Seal_of_the_District_of_Columbia.svg/960px-Seal_of_the_District_of_Columbia.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 900,
+      "height": 900
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Seal_of_the_District_of_Columbia.svg/330px-Seal_of_the_District_of_Columbia.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Washington, D.C."
+     },
+     "description": "Capital city of the United States",
+     "extract": "Washington, D.C., officially the District of Columbia and commonly shortened to Washington or DC, is the capital city of the United States, and its only federal district. The city stands on the northeast bank of the Potomac River, across from the state of Virginia, surrounded by Maryland to its north, east, and south. The district was named for Columbia, the female personification of the American nation, through which human form and attributes are applied to the United States. \"Washington\" is a more recent",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Washington%2C_D.C."
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/e4/12-07-13-washington-by-RalfR-08.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2848,
+      "height": 4288
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/12-07-13-washington-by-RalfR-08.jpg/330px-12-07-13-washington-by-RalfR-08.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 497
+     },
+     "coordinates": {
+      "lat": 38.90472222,
+      "lon": -77.01638889
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "List of mayors of Washington, D.C."
+     },
+     "description": "",
+     "extract": "Below is a list of mayors of Washington, D.C., and associated political entities.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/List_of_mayors_of_Washington%2C_D.C."
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Seal_of_the_District_of_Columbia.svg/960px-Seal_of_the_District_of_Columbia.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 900,
+      "height": 900
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Seal_of_the_District_of_Columbia.svg/330px-Seal_of_the_District_of_Columbia.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    }
+   ]
+  },
+  {
+   "text": "Apollo 8, with the astronauts Jim Lovell, William Anders and Frank Borman on board, became the first human spaceflight to reach and orbit the Moon (Earthrise pictured).",
+   "year": 1968,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Apollo 8"
+     },
+     "description": "First crewed space mission to orbit the Moon",
+     "extract": "Apollo 8 was the first crewed spacecraft to leave Earth's gravitational sphere of influence, and the first human spaceflight to reach the Moon. The crew orbited the Moon ten times without landing and then returned to Earth. The three astronauts—Frank Borman, Jim Lovell, and William Anders—were the first humans to see and photograph the far side of the Moon and an Earthrise.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Apollo_8"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/a8/NASA-Apollo8-Dec24-Earthrise.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2400,
+      "height": 2400
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/NASA-Apollo8-Dec24-Earthrise.jpg/330px-NASA-Apollo8-Dec24-Earthrise.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Jim Lovell"
+     },
+     "description": "American astronaut (1928–2025)",
+     "extract": "James Arthur Lovell Jr. was an American astronaut, naval aviator, test pilot, and mechanical engineer. In 1968, as command module pilot of Apollo 8, he, along with Frank Borman and William Anders, became one of the first three astronauts to fly to and orbit the Moon. He then commanded in 1970 the Apollo 13 lunar mission, which, after a critical failure en route, looped around the Moon and returned safely to Earth.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Jim_Lovell"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/James_Lovell.jpg/3840px-James_Lovell.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 6548,
+      "height": 8185
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/James_Lovell.jpg/330px-James_Lovell.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 413
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "William Anders"
+     },
+     "description": "American astronaut (1933–2024)",
+     "extract": "William Alison Anders was an American Air Force (USAF) major general, electrical engineer, nuclear engineer, NASA astronaut, and businessman. In December 1968, he was a member of the crew of Apollo 8, the first three people to leave low Earth orbit and travel to the Moon. Along with fellow astronauts Frank Borman and Jim Lovell, he circled the Moon ten times, and broadcast live images and commentary back to Earth, including the Christmas Eve Genesis reading. During one of the mission's lunar orbits, he took the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/William_Anders"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/William_Anders.jpg/3840px-William_Anders.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 5520,
+      "height": 6900
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/William_Anders.jpg/330px-William_Anders.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 413
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Frank Borman"
+     },
+     "description": "American astronaut (1928–2023)",
+     "extract": "Frank Frederick Borman II was an American Air Force (USAF) colonel, aeronautical engineer, NASA astronaut, test pilot, and businessman. He was the commander of Apollo 8, the first mission to fly around the Moon, and together with crewmates Jim Lovell and William Anders, became the first of 28 humans to do so, for which he was awarded the Congressional Space Medal of Honor.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Frank_Borman"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/60/Frank_Borman_NASA_Portrait_%28S64-31455%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3636,
+      "height": 4541
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/60/Frank_Borman_NASA_Portrait_%28S64-31455%29.jpg/330px-Frank_Borman_NASA_Portrait_%28S64-31455%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 412
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Viet Cong bombed the Brinks Hotel in Saigon, killing two U.S. Army officers and raising fears of an escalation of the Vietnam War.",
+   "year": 1964,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Viet Cong"
+     },
+     "description": "Revolutionary organization active in South Vietnam and Cambodia from 1960 to 1977",
+     "extract": "The Viet Cong (VC) was an epithet and umbrella term to refer to the communist-led armed movement and united front organization in South Vietnam. In 1960, it was formally organized as the National Liberation Front of South Vietnam, and conducted military operations under the name of the Liberation Army of South Vietnam (LASV). The movement fought under the direction of North Vietnam against the South Vietnamese and United States governments during the Vietnam War. The organization had guerrilla and regular army",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Viet_Cong"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Flag_of_the_National_Liberation_Front_of_South_Vietnam%2C_Flag_of_South_Vietnam_%281975%E2%80%931976%29.svg/960px-Flag_of_the_National_Liberation_Front_of_South_Vietnam%2C_Flag_of_South_Vietnam_%281975%E2%80%931976%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 900,
+      "height": 600
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Flag_of_the_National_Liberation_Front_of_South_Vietnam%2C_Flag_of_South_Vietnam_%281975%E2%80%931976%29.svg/330px-Flag_of_the_National_Liberation_Front_of_South_Vietnam%2C_Flag_of_South_Vietnam_%281975%E2%80%931976%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "1964 Brinks Hotel bombing"
+     },
+     "description": "Vietcong bombing in Saigon, South Vietnam",
+     "extract": "The Brinks Hotel in Saigon, also known as the Brink Bachelor Officers Quarters (BOQ), was bombed by the Vietcong on the evening of 24 December 1964, during the Vietnam War. Two Vietcong operatives detonated a car bomb underneath the hotel, which housed United States Army officers. The explosion killed two Americans, an officer and an NCO, and injured approximately 60, including military personnel and Vietnamese civilians.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/1964_Brinks_Hotel_bombing"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/c/c5/1964_Brinks_Hotel_bombing.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2930,
+      "height": 2275
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c5/1964_Brinks_Hotel_bombing.JPG/330px-1964_Brinks_Hotel_bombing.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 256
+     },
+     "coordinates": {
+      "lat": 10.76944444,
+      "lon": 106.68194444
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Ho Chi Minh City"
+     },
+     "description": "Largest city in Vietnam",
+     "extract": "Ho Chi Minh City, formerly officially known as Saigon, and still commonly referred to by that name in everyday usage, is the most populous city of Vietnam, with a population of more than 14 million in 2025. Its geography is defined by rivers and canals, of which the largest is the Saigon River.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Ho_Chi_Minh_City"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/8/86/Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3699,
+      "height": 2839
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg/330px-Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 253
+     },
+     "coordinates": {
+      "lat": 10.77555556,
+      "lon": 106.70194444
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "United States Army"
+     },
+     "description": "Land service branch of the U.S. military",
+     "extract": "The United States Army is the land service branch of the United States Armed Forces. It is designated as the army of the United States in the United States Constitution. As a part of the United States Department of Defense, it is one of the six armed forces of the United States and one of the eight uniformed services of the United States. Founded in 1784, it succeeded the Continental Army that had been formed in 1775 during the American Revolutionary War.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/United_States_Army"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/Mark_of_the_United_States_Army.svg/960px-Mark_of_the_United_States_Army.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 512,
+      "height": 512
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/Mark_of_the_United_States_Army.svg/330px-Mark_of_the_United_States_Army.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    }
+   ]
+  },
+  {
+   "text": "According to legend, the NORAD Tracks Santa program began after children began calling the Continental Air Defense Command Center to inquire about Santa Claus's whereabouts due to a misprinted phone number in an advertisement.",
+   "year": 1955,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "NORAD Tracks Santa"
+     },
+     "description": "Annual tracking program around Christmas",
+     "extract": "NORAD Tracks Santa, also called NORAD Santa Tracker, is an annual program in which the North American Aerospace Defense Command (NORAD) purports to track Santa Claus as he leaves the North Pole and travels around the world on his mission to deliver presents to children on Christmas Eve. The program starts on December 1, but the actual Santa-tracking starts at midnight annually on December 24. It is a community outreach function of NORAD and has been held annually since 1955. Although NORAD claims to use radar and",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/NORAD_Tracks_Santa"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/c/c7/NORAD_Tracks_Santa_Logo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3203,
+      "height": 1380
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/NORAD_Tracks_Santa_Logo.png/330px-NORAD_Tracks_Santa_Logo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 142
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "NORAD"
+     },
+     "description": "Bi-national military alliance",
+     "extract": "The North American Aerospace Defense Command is a bi-national mutual defense organization in Canada and the United States. Established 12 September 1957 as the North American Air Defense Command, NORAD is headquartered at Peterson Space Force Base in Colorado, which also serves as the headquarters of United States Northern Command (USNORTHCOM).",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/NORAD"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/North_American_Aerospace_Defense_Command_logo.svg/500px-North_American_Aerospace_Defense_Command_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 347,
+      "height": 317
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/North_American_Aerospace_Defense_Command_logo.svg/330px-North_American_Aerospace_Defense_Command_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 301
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Santa Claus"
+     },
+     "description": "Legendary Christmas figure",
+     "extract": "Santa Claus is a legendary figure originating in Western Christian culture who is said to bring gifts during the late evening and overnight hours on Christmas Eve. Christmas elves are said to make the gifts in Santa's workshop, while flying reindeer are said to pull his sleigh through the air.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Santa_Claus"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/b9/Merry_Old_Santa_Claus_by_Thomas_Nast.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1283,
+      "height": 1600
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/Merry_Old_Santa_Claus_by_Thomas_Nast.jpg/330px-Merry_Old_Santa_Claus_by_Thomas_Nast.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 412
+     }
+    }
+   ]
+  },
+  {
+   "text": "A railway bridge at Tangiwai on New Zealand's North Island was damaged by a lahar and collapsed beneath a passenger train (wreckage pictured), killing 151 people.",
+   "year": 1953,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "North Island"
+     },
+     "description": "One of the two main New Zealand islands",
+     "extract": "The North Island is one of the two main islands of New Zealand, separated from the larger but less populous South Island by Cook Strait. With an area of 113,729 km2 (43,911 sq mi), it is the world's 14th-largest island, constituting 43% of New Zealand's land area. It has a population of 4,095,100, which is 76% of New Zealand's residents, making it the most populous island in Polynesia and the 28th-most-populous island in the world.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/North_Island"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/7/73/NewZealand.A2002296.2220.250m_North_Island_crop.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2380,
+      "height": 3368
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/73/NewZealand.A2002296.2220.250m_North_Island_crop.jpg/330px-NewZealand.A2002296.2220.250m_North_Island_crop.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 467
+     },
+     "coordinates": {
+      "lat": -39,
+      "lon": 176
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Lahar"
+     },
+     "description": "Volcanic mudslide",
+     "extract": "A lahar is a violent type of mudflow or debris flow composed of a slurry of pyroclastic material, rocky debris and water. The material flows down from a volcano, typically along a river valley.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Lahar"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Hot_lahar_at_Santiaguito.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 800,
+      "height": 500
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/Hot_lahar_at_Santiaguito.jpg/330px-Hot_lahar_at_Santiaguito.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 206
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Tangiwai disaster"
+     },
+     "description": "1953 railway accident in New Zealand",
+     "extract": "The Tangiwai disaster was a railway accident that occurred at 10:21 p.m. on 24 December 1953, when a railway bridge over the Whangaehu River collapsed beneath an express passenger train at Tangiwai, North Island, New Zealand. The locomotive and the first six carriages derailed into the river, killing 151 people. The subsequent board of inquiry found that the accident was caused by the failure of the tephra dam holding back nearby Mount Ruapehu's Crater Lake, creating a rapid mudflow (lahar) in the Whangaehu River",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Tangiwai_disaster"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/af/In_remembrance_of_the_Tangiwai_disaster%2C_60_years_ago_on_24_December_1953._%2811440436645%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3692,
+      "height": 3672
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/af/In_remembrance_of_the_Tangiwai_disaster%2C_60_years_ago_on_24_December_1953._%2811440436645%29.jpg/330px-In_remembrance_of_the_Tangiwai_disaster%2C_60_years_ago_on_24_December_1953._%2811440436645%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 328
+     },
+     "coordinates": {
+      "lat": -39.46416667,
+      "lon": 175.57666667
+     }
+    }
+   ]
+  },
+  {
+   "text": "Winnie-the-Pooh first appeared by name in a children's story in the London Evening News.",
+   "year": 1925,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Winnie-the-Pooh"
+     },
+     "description": "Fictional character by A. A. Milne",
+     "extract": "Winnie-the-Pooh is a fictional anthropomorphic teddy bear created by the English author A. A. Milne and the English illustrator E. H. Shepard. Winnie-the-Pooh first appeared by name in a children's story commissioned by London's Evening News for Christmas Eve 1925. The character is inspired by a stuffed toy that Milne had bought for his son Christopher Robin in Harrods department store, and a bear named Winnie they had viewed at London Zoo.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Winnie-the-Pooh"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/3/3e/Pooh_Shepard1928.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1400,
+      "height": 1527
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Pooh_Shepard1928.jpg/330px-Pooh_Shepard1928.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 360
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "The Evening News (London newspaper)"
+     },
+     "description": "English newspaper (1881–1980)",
+     "extract": "The Evening News, earlier styled as The Evening News, and from 1889 to 1894 The Evening News and Post, was an evening newspaper published in London from 1881 to 1980, reappearing briefly in 1987. It became highly popular under the control of the Harmsworth brothers. For a long time it maintained the largest daily sale of any evening newspaper in London. After financial struggles and falling sales, it was eventually merged with its long-time rival the Evening Standard in 1980. The newspaper was revived for an",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/The_Evening_News_(London_newspaper)"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/2/2f/EveningNews_July26_1881.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 786,
+      "height": 1000
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/EveningNews_July26_1881.jpg/330px-EveningNews_July26_1881.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 420
+     }
+    }
+   ]
+  },
+  {
+   "text": "Forces united in the Kingdom of Serbs, Croats and Slovenes defeated Hungarian forces to end the occupation of Međimurje.",
+   "year": 1918,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Kingdom of Yugoslavia"
+     },
+     "description": "Yugoslavia from 1918 to 1941",
+     "extract": "The Kingdom of Yugoslavia was a country in Southeast and Central Europe that existed from 1918 until 1941. From 1918 to 1929, it was officially called the Kingdom of Serbs, Croats, and Slovenes and was colloquially known as Yugoslavia due to its origins.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Kingdom_of_Yugoslavia"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Flag_of_Yugoslavia_%281918%E2%80%931941%29.svg/960px-Flag_of_Yugoslavia_%281918%E2%80%931941%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 512,
+      "height": 341
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Flag_of_Yugoslavia_%281918%E2%80%931941%29.svg/330px-Flag_of_Yugoslavia_%281918%E2%80%931941%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     },
+     "coordinates": {
+      "lat": 44.80972222,
+      "lon": 20.46305556
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "1918 occupation of Međimurje"
+     },
+     "description": "Post-World War I conflict in Hungary",
+     "extract": "In the immediate aftermath of World War I, the region of Međimurje was occupied by forces loyal to the National Council of the State of Slovenes, Croats and Serbs, one of the predecessor states to the Kingdom of Yugoslavia, in November and December 1918. Predominantly inhabited by Croats, this territory was a part of the Kingdom of Hungary until it was captured by Yugoslav forces. The Paris Peace Conference (1919–1920) awarded the region to Yugoslavia, which annexed the territory.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/1918_occupation_of_Me%C4%91imurje"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Predaja_Cakovec.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 521,
+      "height": 369
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9c/Predaja_Cakovec.png/330px-Predaja_Cakovec.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 234
+     },
+     "coordinates": {
+      "lat": 46.38333333,
+      "lon": 16.43333333
+     }
+    }
+   ]
+  },
+  {
+   "text": "World War I: British and German soldiers interrupted fighting to celebrate Christmas, beginning the Christmas truce.",
+   "year": 1914,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "World War I"
+     },
+     "description": "Global conflict from 1914 to 1918",
+     "extract": "World War I, or the First World War, also known as the Great War, was a global conflict between two coalitions: the Allies and the Central Powers. One of the deadliest conflicts in history, World War I caused 15 to 22 million deaths, including those resulting from war crimes and genocides. The war also contributed to the spread of the Spanish flu pandemic. The conflict saw important developments in weaponry, including machine guns, artillery, aircraft, chemical weapons and tanks.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/World_War_I"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Bataille_de_Verdun_1916.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1875,
+      "height": 1402
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Bataille_de_Verdun_1916.jpg/330px-Bataille_de_Verdun_1916.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 247
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Christmas truce"
+     },
+     "description": "Unofficial WWI ceasefires",
+     "extract": "The Christmas truce was a series of widespread unofficial ceasefires mainly along the Western Front of the First World War around Christmas in 1914.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Christmas_truce"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/4/42/Illustrated_London_News_-_Christmas_Truce_1914.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2560,
+      "height": 1536
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/en/thumb/4/42/Illustrated_London_News_-_Christmas_Truce_1914.jpg/330px-Illustrated_London_News_-_Christmas_Truce_1914.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 198
+     }
+    }
+   ]
+  },
+  {
+   "text": "Seventy-three people were crushed to death in a stampede after someone falsely yelled \"fire\" at a crowded Christmas party in Calumet, Michigan, U.S.",
+   "year": 1913,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Italian Hall disaster"
+     },
+     "description": "1913 human crush in Calumet, Michigan, US",
+     "extract": "The Italian Hall disaster was a tragedy that occurred on Wednesday, December 24, 1913, at Italian Hall in Calumet, Michigan, United States. Seventy-three people—mostly striking mine workers and their families—were crushed to death in a stampede when someone falsely shouted \"fire\" at a crowded Christmas party.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Italian_Hall_disaster"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Italian_Hall_Disaster_in_Pictures_-_Italian_Hall_%28crop%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 370,
+      "height": 447
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Italian_Hall_Disaster_in_Pictures_-_Italian_Hall_%28crop%29.jpg/330px-Italian_Hall_Disaster_in_Pictures_-_Italian_Hall_%28crop%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 399
+     },
+     "coordinates": {
+      "lat": 47.2484,
+      "lon": -88.4553
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Stampede"
+     },
+     "description": "Panicked running of a large group of animals",
+     "extract": "A stampede is a situation in which a group of large animals start suddenly running in the same direction, mainly because they are excited or frightened. Although the term is most often applied to animals, there have been cases of people stampeding from danger too.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Stampede"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Merfeld%2C_Wildpferdefang_--_2014_--_0685.jpg/3840px-Merfeld%2C_Wildpferdefang_--_2014_--_0685.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 5471,
+      "height": 3095
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Merfeld%2C_Wildpferdefang_--_2014_--_0685.jpg/330px-Merfeld%2C_Wildpferdefang_--_2014_--_0685.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 187
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Shouting fire in a crowded theater"
+     },
+     "description": "Metaphor for speech made with the primary result of creating panic",
+     "extract": "\n\"Shouting fire in a crowded theater\" is a popular analogy for speech or actions whose principal purpose is to create panic, and in particular for speech or actions which may for that reason be thought to be outside the scope of free speech protections. The phrase is a paraphrasing of a dictum, or non-binding statement, from Justice Oliver Wendell Holmes Jr.'s opinion in the United States Supreme Court case Schenck v. United States in 1919, which held that the defendant's speech in opposition to the draft during",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Shouting_fire_in_a_crowded_theater"
+      }
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Calumet, Michigan"
+     },
+     "description": "Village in Michigan, United States",
+     "extract": "Calumet is a village in the Upper Peninsula of the U.S. state of Michigan. The village is located within Calumet Township, Houghton County, and had a population of 621 at the 2020 census.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Calumet%2C_Michigan"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/1/1e/Calumet_MI_Downtown_5th_St_C_2009.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3400,
+      "height": 2308
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/Calumet_MI_Downtown_5th_St_C_2009.jpg/330px-Calumet_MI_Downtown_5th_St_C_2009.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 224
+     },
+     "coordinates": {
+      "lat": 47.24722222,
+      "lon": -88.45444444
+     }
+    }
+   ]
+  },
+  {
+   "text": "Aida, an opera by Giuseppe Verdi, made its debut in Cairo, Egypt.",
+   "year": 1871,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Aida"
+     },
+     "description": "1871 tragic opera by Giuseppe Verdi",
+     "extract": "Aida is a tragic opera in four acts by Giuseppe Verdi to an Italian libretto by Antonio Ghislanzoni. Set in the Old Kingdom of Egypt, it was commissioned by Cairo's Khedivial Opera House and had its première there on 24 December 1871, in a performance conducted by Giovanni Bottesini. Today the work holds a central place in the operatic canon, receiving performances every year around the world. At New York's Metropolitan Opera alone, Aida has been sung more than 1,100 times since 1886. Ghislanzoni's scheme follows",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Aida"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/f/f7/Giuseppe_Verdi%2C_c._1872_Aida_vocal_score_cover_-_Restoration.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2336,
+      "height": 3358
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/en/thumb/f/f7/Giuseppe_Verdi%2C_c._1872_Aida_vocal_score_cover_-_Restoration.jpg/330px-Giuseppe_Verdi%2C_c._1872_Aida_vocal_score_cover_-_Restoration.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 474
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Giuseppe Verdi"
+     },
+     "description": "Italian composer (1813–1901)",
+     "extract": "Giuseppe Fortunino Francesco Verdi was an Italian composer best known for his operas. He was born near Busseto, a small town in the modern province of Parma, to a family of moderate means, receiving a musical education with the help of a local patron named Antonio Barezzi.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Giuseppe_Verdi"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Giuseppe_Verdi_by_Ferdinand_Mulnier_BW.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1429,
+      "height": 1756
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Giuseppe_Verdi_by_Ferdinand_Mulnier_BW.jpg/330px-Giuseppe_Verdi_by_Ferdinand_Mulnier_BW.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 406
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Cairo"
+     },
+     "description": "Capital and largest city of Egypt",
+     "extract": "Cairo is the capital and largest city of Egypt and the Cairo Governorate. It is home to more than 9.8 million people. The city is also part of the largest urban agglomeration in Africa, the Arab world, and the Middle East. The Greater Cairo metropolitan area is one of the largest in the world by population with over 22 million people. Areas of what would become Cairo were inhabited from pre-dynastic and early-dynastic ancient Egypt c. 6000 years ago, as the Giza pyramid complex and the ancient cities of Memphis",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Cairo"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/d/db/Cairo_From_Tower_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1890,
+      "height": 913
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Cairo_From_Tower_%28cropped%29.jpg/330px-Cairo_From_Tower_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 159
+     },
+     "coordinates": {
+      "lat": 30.04444444,
+      "lon": 31.23583333
+     }
+    }
+   ]
+  },
+  {
+   "text": "Six Confederate veterans of the American Civil War founded a social club they named the Ku Klux Klan, which later became a white supremacist group.",
+   "year": 1865,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Confederate States Army"
+     },
+     "description": "Land warfare force of the Confederate States",
+     "extract": "The Confederate States Army (CSA), also called the Confederate army or the Southern army, was the military land force of the Confederate States of America during the American Civil War (1861–1865), fighting against the United States forces to support the rebellion of the Southern states. On February 28, 1861, the Provisional Confederate Congress established a provisional volunteer army and gave control over military operations and authority for mustering state forces and volunteers to the newly chosen Confederate",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Confederate_States_Army"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Battle_flag_of_the_Confederate_States_of_America_%28With_White_Border%29.svg/960px-Battle_flag_of_the_Confederate_States_of_America_%28With_White_Border%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 660,
+      "height": 660
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Battle_flag_of_the_Confederate_States_of_America_%28With_White_Border%29.svg/330px-Battle_flag_of_the_Confederate_States_of_America_%28With_White_Border%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "American Civil War"
+     },
+     "description": "1861–1865 conflict in the United States",
+     "extract": "The American Civil War was fought in the United States between the Union and the Confederacy, which was formed in 1861 by Southern states that had seceded from the Union to preserve the institution of slavery. The South saw slavery as threatened because of the election of Abraham Lincoln as president in 1860, the abolitionist movement, and the growing electoral power of the North. The war ended with a Union victory, dissolution of the Confederacy and the national abolition of slavery, freeing four million African",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/American_Civil_War"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/69/Battle_of_Gettysburg%2C_by_Currier_and_Ives.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1231,
+      "height": 787
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/Battle_of_Gettysburg%2C_by_Currier_and_Ives.png/330px-Battle_of_Gettysburg%2C_by_Currier_and_Ives.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 211
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Ku Klux Klan"
+     },
+     "description": "American white supremacist hate group",
+     "extract": "The Ku Klux Klan (KKK), also known as \"The Klan\", is an American hate group. It has emerged in three major waves throughout its history. The ideologies of various Klan offshoots have differed, but mostly share beliefs of White supremacy, anti-Black racism, and racial segregation. Its tactics have included intimidation, violence, and bombings to achieve specific aims such as suppressing black voters, weakening emerging civil rights movements, and maintaining a racial hierarchy with White Protestants at the top. The",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Ku_Klux_Klan"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Emblem_of_the_Ku_Klux_Klan.svg/500px-Emblem_of_the_Ku_Klux_Klan.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 445,
+      "height": 445
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Emblem_of_the_Ku_Klux_Klan.svg/330px-Emblem_of_the_Ku_Klux_Klan.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 330
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "White supremacy"
+     },
+     "description": "Belief in the superiority of white people",
+     "extract": "\n\n\nWhite supremacy is the belief that white people are superior to those of other races. The belief favors the maintenance and defense of any power and privilege held by white people. White supremacy has roots in the now-discredited doctrine of scientific racism and was a key justification for European colonialism.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/White_supremacy"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Sultanate of Brunei ceded the island of Labuan to the British Empire.",
+   "year": 1846,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Sultanate of Brunei (1368–1888)"
+     },
+     "description": "Malay sultanate centred in Brunei",
+     "extract": "The Sultanate of Brunei or simply Brunei, also known as the Bruneian Empire, was a Malay sultanate centred around Brunei on the northern coast of Borneo in Southeast Asia. Brunei became a sovereign state around the 15th century, when it substantially expanded after the fall of Malacca to the Portuguese, extending throughout coastal areas of Borneo and the Philippines, before it declined in the 17th and 18th centuries. It became a British protectorate in the 19th century.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Sultanate_of_Brunei_(1368%E2%80%931888)"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Old_Flag_of_Brunei.svg/1280px-Old_Flag_of_Brunei.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1000,
+      "height": 500
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Old_Flag_of_Brunei.svg/330px-Old_Flag_of_Brunei.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 165
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Crown Colony of Labuan"
+     },
+     "description": "British colony in Asia from 1848 to 1946",
+     "extract": "The Crown Colony of Labuan was a British Crown colony on the island of Labuan – just off the northwestern shore of Borneo – established in 1848 after its acquisition from the Sultanate of Brunei in 1846. Apart from the main island, Labuan consists of six smaller islands: Burung, Daat, Kuraman, Papan, Rusukan Kecil, and Rusukan Besar.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Crown_Colony_of_Labuan"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Flag_of_Labuan_%281912%E2%80%931946%29.svg/1280px-Flag_of_Labuan_%281912%E2%80%931946%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 1200,
+      "height": 600
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Flag_of_Labuan_%281912%E2%80%931946%29.svg/330px-Flag_of_Labuan_%281912%E2%80%931946%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 165
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Labuan"
+     },
+     "description": "Island federal territory of Malaysia",
+     "extract": "Labuan, officially the Federal Territory of Labuan, is an island federal territory of Malaysia. It includes Labuan Island and six smaller islands off the coast of the state of Sabah in East Malaysia. Labuan's capital is Victoria, which is best known as an offshore financial centre offering international financial and business services via Labuan IBFC since 1990, as well as being an offshore support hub for deepwater oil and gas activities in the region. It is also a tourist destination for people travelling",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Labuan"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/61/Labuan_Financial_Park_-_01.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2896,
+      "height": 1936
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Labuan_Financial_Park_-_01.JPG/330px-Labuan_Financial_Park_-_01.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 221
+     },
+     "coordinates": {
+      "lat": 5.3,
+      "lon": 115.22
+     }
+    }
+   ]
+  },
+  {
+   "text": "U.S. Military Academy cadets in West Point, New York, rioted after consuming eggnog with whiskey during a Christmas party.",
+   "year": 1826,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "United States Military Academy"
+     },
+     "description": "U.S. Army federal service academy in West Point, New York",
+     "extract": "The United States Military Academy (USMA), commonly known as West Point, is a United States service academy in West Point, New York, that educates cadets for service as commissioned officers in the United States Army. The academy was founded in 1802, and it is the oldest of the five American service academies. The Army has occupied the site since establishing a fort there in 1780 during the American Revolutionary War, as it sits on strategic high ground overlooking the Hudson River 50 miles (80 km) north of New",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/United_States_Military_Academy"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2e/U.S._Military_Academy_Coat_of_Arms.svg/250px-U.S._Military_Academy_Coat_of_Arms.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 219,
+      "height": 191
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2e/U.S._Military_Academy_Coat_of_Arms.svg/330px-U.S._Military_Academy_Coat_of_Arms.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 288
+     },
+     "coordinates": {
+      "lat": 41.3925,
+      "lon": -73.9575
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "West Point, New York"
+     },
+     "description": "CDP in New York, United States",
+     "extract": "West Point is a census-designated place in Orange County, New York, United States. It is the oldest continuously occupied military post in the United States.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/West_Point%2C_New_York"
+      }
+     },
+     "originalimage": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d4/Aerial_view_of_West_Point_and_Hudson_River_02_-_white_balanced_%289614194870%29.jpg/3840px-Aerial_view_of_West_Point_and_Hudson_River_02_-_white_balanced_%289614194870%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 4288,
+      "height": 2848
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d4/Aerial_view_of_West_Point_and_Hudson_River_02_-_white_balanced_%289614194870%29.jpg/330px-Aerial_view_of_West_Point_and_Hudson_River_02_-_white_balanced_%289614194870%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 219
+     },
+     "coordinates": {
+      "lat": 41.395,
+      "lon": -73.955
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Eggnog riot"
+     },
+     "description": "1826 cadet riot at the United States Military Academy",
+     "extract": "\nThe eggnog riot, sometimes known as the grog mutiny or the Christmas 1826 cadet mutiny, was a riot that took place at the United States Military Academy in West Point, New York, on December 24–25, 1826. It was caused by a drunken Christmas party in the North Barracks of the academy. Two days prior to the incident, a large quantity of whiskey was smuggled into the academy to make eggnog for the party, giving the riot its name. As described by Albert E. Church, who was absent on Christmas leave and missed the",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Eggnog_riot"
+      }
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Eggnog"
+     },
+     "description": "Creamy dairy-based beverage",
+     "extract": "Eggnog, historically also known as milk punch or egg milk punch, is a rich, chilled, sweetened, creamy dairy-based beverage traditionally made with milk or cream, sugar, whipped eggs and, in some contexts, distilled spirits such as brandy, rum or bourbon.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Eggnog"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/a/a7/Eggnog2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 667,
+      "height": 1000
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a7/Eggnog2.jpg/330px-Eggnog2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 495
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Christmas carol \"Silent Night\" (audio featured) by Joseph Mohr and Franz Gruber was first performed in a church in Oberndorf bei Salzburg, Austria.",
+   "year": 1818,
+   "pages": [
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Christmas carol"
+     },
+     "description": "Song or hymn on the theme of Christmas",
+     "extract": "A Christmas carol is a carol (a song or hymn) on the theme of Christmas, traditionally sung at Christmas itself or during the surrounding Christmas and holiday season. The term noel has sometimes been used, especially for carols of French origin. Christmas carols may be regarded as a subset of the broader category of Christmas music.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Christmas_carol"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/6/67/Christmas_carol_group_BNC.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 2699,
+      "height": 1800
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Christmas_carol_group_BNC.jpg/330px-Christmas_carol_group_BNC.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 220
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Silent Night"
+     },
+     "description": "1818 Christmas carol",
+     "extract": "\"Silent Night\" is a Christmas carol composed in 1818 by Austrian schoolteacher Franz Xaver Gruber to lyrics by Austrian Catholic priest Joseph Mohr. It is one of the most popular Christmas carols, with more than 137,000 known recordings. First recorded in 1905, the song has appeared in films and been quoted in other musical compositions. In 2011, it was declared a national intangible cultural heritage in Austria.",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Silent_Night"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Stille_nacht.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 901,
+      "height": 644
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Stille_nacht.jpg/330px-Stille_nacht.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 236
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Joseph Mohr"
+     },
+     "description": "Austrian priest and composer (1792–1848)",
+     "extract": "Josephus Franciscus Mohr, sometimes spelled Josef, was an Austrian Catholic priest and writer who wrote the words to the Christmas carol \"Silent Night.\"",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Joseph_Mohr"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/7/7d/Stille_Nacht_Kapelle_Glasfenster_Josef_Mohr.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 3008,
+      "height": 2000
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Stille_Nacht_Kapelle_Glasfenster_Josef_Mohr.JPG/330px-Stille_Nacht_Kapelle_Glasfenster_Josef_Mohr.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 219
+     }
+    },
+    {
+     "type": "standard",
+     "titles": {
+      "normalized": "Franz Xaver Gruber"
+     },
+     "description": "Austrian composer (1787–1863)",
+     "extract": "Franz Xaver Gruber was an Austrian primary school teacher, church organist and composer in the village of Arnsdorf, who is best known for composing the music to \"Stille Nacht\".",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Franz_Xaver_Gruber"
+      }
+     },
+     "originalimage": {
+      "source": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Franz_Xaver_Gruber_%281787-1863%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 1578,
+      "height": 1888
+     },
+     "thumbnail": {
+      "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Franz_Xaver_Gruber_%281787-1863%29.jpg/330px-Franz_Xaver_Gruber_%281787-1863%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "width": 330,
+      "height": 395
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -47,7 +47,7 @@ import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, tim
 import { readFile, writeFile, rename, mkdir, chmod } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { promisify } from 'node:util'
-import { clientKey } from './owner.ts'
+import { AuthError, clientKey } from './owner.ts'
 
 const scrypt = promisify(scryptCb) as (password: string | Buffer, salt: string | Buffer, keylen: number, options?: { N?: number; r?: number; p?: number }) => Promise<Buffer>
 
@@ -163,6 +163,8 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
   if (!file) throw new Error('createApprovalCode needs a file')
   if (!policy?.read || !policy?.write) throw new Error('createApprovalCode needs a policy store')
   let ready = false
+  let starting = null       // an init() in progress
+  let stuck = false         // the last init() failed (a file it could not read); state() tries again
   let install = null
   let decidedAt = null
   let trusted = null        // the record Totem set or loaded at boot; the file must match it
@@ -185,10 +187,13 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
     tell('tampered', reason)
   }
 
-  /** { value } for a JSON object; `emptied`/`unreadable` say why there is none. */
-  async function readDisk() {
+  /**
+   * { value } for a JSON object; `emptied`/`unreadable` say why there is none, and
+   * `failed` that the file is there but could not be read at all.
+   */
+  async function readDisk(): Promise<{ value: any; emptied?: boolean; unreadable?: boolean; failed?: string }> {
     let raw
-    try { raw = await readFile(file, 'utf8') } catch { return { value: null } }
+    try { raw = await readFile(file, 'utf8') } catch (e) { return e?.code === 'ENOENT' ? { value: null } : { value: null, failed: e.message } }
     if (!raw.trim()) return { value: null, emptied: true }
     try {
       const value = JSON.parse(raw)
@@ -210,10 +215,21 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
    * Load both copies and decide, once, what this install is. Each copy keeps the
    * install decision and the armed fact, and a disagreement takes the stricter
    * side and is reported: editing one file cannot downgrade the install.
+   *
+   * Throws, and writes nothing, when either copy is there but cannot be read: what
+   * this install is stays undecided, and high-risk approvals refused, until it can be.
    */
-  async function init() {
-    const { value: disk, unreadable, emptied } = await readDisk()
-    const pol = policy.read() || {}
+  function init() {
+    starting ||= settle()
+      .then(() => { stuck = false }, (e) => { stuck = true; throw e })
+      .finally(() => { starting = null })
+    return starting
+  }
+
+  async function settle() {
+    const { value: disk, unreadable, emptied, failed } = await readDisk()
+    if (failed) throw new AuthError('APPROVAL_CODE_UNREADABLE', `The approval code file is there but could not be read (${failed}). Nothing was changed.`, 503)
+    const pol = await policy.read() || {}
     const seen = [disk?.install, pol.install].filter((x) => INSTALLS.has(x))
     install = seen.length ? (seen.includes('fresh') ? 'fresh' : 'existing') : (existingInstall ? 'existing' : 'fresh')
     decidedAt = disk?.decidedAt || pol.decidedAt || new Date(now()).toISOString()
@@ -238,27 +254,28 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
       ...(armedAt && !pol.armedAt ? { armedAt } : {}),
     }
     if (Object.keys(patch).length) await policy.write(patch)
-    ready = true
     if (install === 'existing' && !latched && !pol.legacyNoticeAt) {
       tell('legacy', 'this install predates the approval code and has none set: a signed-in session alone still approves sends, commands and prompts')
       await policy.write({ legacyNoticeAt: new Date(now()).toISOString() })
     }
+    ready = true
     await state()
   }
 
   /** The current state. Compares the file with the record held in memory every time. */
   async function state() {
-    if (!ready) return { state: 'unset', setAt: null }
+    if (!ready && stuck) await init().catch(() => {})
+    if (!ready) return { state: stuck ? 'missing' : 'unset', setAt: null }
     if (upgrading) await upgrading.catch(() => {})
     if (tamper) return { state: 'tampered', setAt: null, reason: tamper.reason }
-    const { value: disk } = await readDisk()
+    const { value: disk, failed } = await readDisk()
     if (trusted) {
       if (!hasHash(disk)) return { state: 'missing', setAt: null }
       if (approvalRecordId(disk) !== approvalRecordId(trusted) || disk.install !== trusted.install) {
         flag('the approval code file changed outside Totem')
         return { state: 'tampered', setAt: null, reason: tamper.reason }
       }
-      const pol = policy.read() || {}
+      const pol = await policy.read() || {}
       if (pol.recordId !== approvalRecordId(trusted) || !pol.armedAt || pol.install !== install) {
         // The running bridge does not read this copy, so the edit changed nothing; put it back and say so.
         tell('drift', 'the approval code record in data/auth.json was edited outside Totem')
@@ -270,7 +287,7 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
       flag('an approval code file appeared that Totem did not write')
       return { state: 'tampered', setAt: null, reason: tamper.reason }
     }
-    if (latched) return { state: 'missing', setAt: null }
+    if (latched || failed) return { state: 'missing', setAt: null }
     if (disk && disk.install !== install) tell('drift', 'the install decision in data/approval-code.json was edited outside Totem')
     return { state: install === 'existing' ? 'legacy' : 'unset', setAt: null }
   }
@@ -286,8 +303,10 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
     if (!ready) await init()
     const code = newApprovalCode()
     const at = new Date(now()).toISOString()
-    const armedAt = trusted?.armedAt || policy.read()?.armedAt || at
+    const armedAt = trusted?.armedAt || (await policy.read())?.armedAt || at
     const record = { version: 3, install, decidedAt, armedAt, setAt: at, ...approvalCodeHash(code) }
+    // Fails when auth.json cannot be saved, before the code file is touched: both change or neither does.
+    await policy.write({ install, decidedAt })
     await writeDisk(record)
     trusted = record
     latched = true
@@ -351,6 +370,7 @@ export function createApprovalCode({ file, policy, existingInstall = false, auth
   }
 
   function refusal(s) {
+    if (!ready && stuck) return new ApprovalRefused('APPROVAL_CODE_UNREADABLE', 'This Totem could not read its sign-in or approval code file, so approvals are refused. The server log says why.')
     if (s === 'missing') return new ApprovalRefused('APPROVAL_CODE_MISSING', 'This Totem\'s approval code file is missing, so approvals are refused. Set a new code in Settings → Security.')
     if (s === 'tampered') return new ApprovalRefused('APPROVAL_CODE_TAMPERED', 'This Totem\'s approval code changed outside Totem, so approvals are refused. Set a new code in Settings → Security (or restart Totem if you just ran npm run approval-code).')
     if (s === 'armed') return new ApprovalRefused('APPROVAL_CODE_REQUIRED', 'This needs the approval code. Enter it on this device (Settings → Security), then try again.')

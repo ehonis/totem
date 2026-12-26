@@ -66,12 +66,16 @@ export class RealtimeVoice {
     this.startAudio()
     const [minted, mic] = await Promise.all([
       post('/api/voice/session', { threadId: this.threadId }),
-      mediaDevices.getUserMedia({ audio: true, video: false }).catch((e: any) => {
+      mediaDevices.getUserMedia({ audio: true, video: false }).then((m) => {
+        // Kept as soon as it opens, so it is let go even when the bridge refuses the call.
+        this.mic = m
+        if (this.closed) this.release()
+        return m
+      }, (e: any) => {
         throw new MicError(e?.message || 'The microphone could not be opened.')
       }),
     ])
-    this.mic = mic
-    if (this.closed) return this.release()
+    if (this.closed) return
     this.model = minted.model
     if (!minted.value) throw new Error('The bridge did not return a voice key')
 
@@ -110,19 +114,25 @@ export class RealtimeVoice {
     }
 
     const offer = await pc.createOffer({})
+    if (this.closed) return
     await pc.setLocalDescription(offer)
+    if (this.closed) return
     const r = await fetch('https://api.openai.com/v1/realtime/calls', {
       method: 'POST',
       headers: { authorization: `Bearer ${minted.value}`, 'content-type': 'application/sdp' },
       body: offer.sdp,
     })
+    if (this.closed) return
     if (!r.ok) {
       const body = await r.text()
+      if (this.closed) return
       if (/insufficient_quota|credit/i.test(body)) { this.h.onFatal?.('The OpenAI API account is out of credit. Add some at platform.openai.com → Billing.'); return }
       throw new Error(`OpenAI refused the call (${r.status}): ${body.slice(0, 200)}`)
     }
+    const sdp = await r.text()
     if (this.closed) return
-    await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() })
+    await pc.setRemoteDescription({ type: 'answer', sdp })
+    if (this.closed) return
     this.statsTimer = setInterval(() => this.sampleStats(), 4000)
   }
 
@@ -291,17 +301,18 @@ export class RealtimeVoice {
 
   async stop() {
     if (this.closed) return
+    // The mic and the call end now, not once the last exchange is saved.
     this.closed = true
-    await this.flush()
     if (this.statsTimer) clearInterval(this.statsTimer)
     this.dc?.close()
     this.pc?.close()
     this.release()
+    await this.flush()
     this.h.onPhase('closed')
   }
 
-  // Let go of the mic and the call's audio session, so the next recording (dictation,
-  // the journal) and other apps' audio get a normal session back.
+  // Let go of the mic and the call's audio session, so the next recording (dictation)
+  // and other apps' audio get a normal session back.
   private release() {
     this.mic?.getTracks().forEach((t) => t.stop())
     this.mic?.release?.()

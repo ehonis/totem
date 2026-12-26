@@ -152,17 +152,6 @@ test('a sync counts only the remote client\'s errors, and a local failure record
 
 // ---- telling the owner -----------------------------------------------------------
 
-test('the owner is told once per outage, and only after the queue took the notice', async () => {
-  const c = clock()
-  const told = []
-  const runs = createSourceRuns({ file: ':memory:', now: c.now, onFailing: async (h) => { told.push(h) } })
-  for (let i = 0; i < 8; i += 1) { runs.record({ source: 'whoop', ok: false, error: 'Bushido answered HTTP 502' }); c.advance(5 * MIN); await settle() }
-  assert.equal(told.length, 1)
-  assert.equal(told[0].state, 'failing')
-  assert.ok(runs.get('whoop').notifiedAt)
-  runs.close()
-})
-
 test('a notice that fails to queue is tried again on the next failure', async () => {
   const c = clock()
   const told = []
@@ -292,32 +281,27 @@ test('a source that has not run within retention is forgotten', () => {
 
 // ---- the API ----------------------------------------------------------------
 
-test('the payload groups sources under the goals they feed and lists a goal\'s unread source as unknown', () => {
+test('the payload lists every source, with the empty goal links an older app still reads', () => {
   const c = clock()
   const runs = createSourceRuns({ file: ':memory:', now: c.now })
   for (let i = 0; i < 3; i += 1) { runs.record({ source: 'strava', ok: false, error: 'down' }); c.advance(10 * MIN) }
   runs.record({ source: 'gmail:home', ok: true })
-  const goals = () => [
-    { id: 'g1', title: 'Ride 40 miles', periodType: 'week', sources: ['strava'] },
-    { id: 'g2', title: 'Sleep', periodType: 'week', sources: ['whoop'] },
-  ]
-  const payload = sourceHealthPayload({ runs, goals, metricSources: { strava_distance: 'strava' }, now: () => T0 })
+  const payload = sourceHealthPayload({ runs, now: () => T0 })
   const byId = Object.fromEntries(payload.sources.map((s) => [s.source, s]))
   assert.equal(payload.disabled, null)
+  assert.deepEqual(Object.keys(byId).sort(), ['gmail:home', 'strava'])
   assert.equal(byId.strava.state, 'failing')
-  assert.deepEqual(byId.strava.goals, [{ id: 'g1', title: 'Ride 40 miles' }])
-  assert.equal(byId.whoop.state, 'unknown')
   assert.ok(!('notifiedAt' in byId.strava))
-  assert.deepEqual(payload.goals.map((g) => [g.id, g.failing]), [['g1', ['strava']], ['g2', []]])
-  // A goal list that throws leaves the sources ungrouped rather than failing the page.
-  assert.equal(sourceHealthPayload({ runs, goals: () => { throw new Error('db locked') } }).sources.length, 2)
+  // An iPhone app from before #555 reads `source.goals.length`.
+  assert.deepEqual(byId.strava.goals, [])
+  assert.deepEqual(payload.goals, [])
   runs.close()
 })
 
 test('the route answers health and a source\'s runs, and only GET', async () => {
   const runs = createSourceRuns({ file: ':memory:' })
   runs.record({ source: 'mcp:plaud', ok: true, rows: 5 })
-  const handler = createSourceHttpHandler({ runs, goals: () => [], metricSources: {} })
+  const handler = createSourceHttpHandler({ runs })
   const call = async (method, path) => {
     const res = { status: 0, body: '', writeHead(s) { this.status = s }, end(b) { this.body = b } }
     const handled = await handler({ method }, res, new URL(path, 'http://x'))

@@ -24,7 +24,7 @@
  * `dedupeKey`). Two different goal nudges, two usage warnings or two stories all arrive.
  */
 
-import { addDays, todayKey } from '../goals/periods.ts';
+import { addDays, todayKey } from '../dates/day-keys.ts';
 import { zonedToUtc } from '../jobs/schedule.ts';
 import { categoryDef } from '../notify/categories.ts';
 import { awayOn } from './days.ts';

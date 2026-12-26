@@ -154,7 +154,6 @@ export default function InboxCardRow({ part, messageId }: { part: InboxPart; mes
       )}
       <div className="vc-approval-actions">
         <span className="vc-approval-waiting"><TI icon={IconShield} size={13} />Waiting for your approval</span>
-        {item && <span className="vc-approval-dot" aria-hidden>·</span>}
         {item?.held ? (
           <button type="button" className="vc-approval-btn" disabled={busy} onClick={() => void release()}>Show anyway</button>
         ) : item && (

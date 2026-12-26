@@ -20,9 +20,9 @@
 //
 // The generic Home paths (home/allowlist.ts) refuse all of this machinery by design;
 // agents reach alarms only through list/set/delete with a spec this module checks.
-import { todayKey, addDays } from '../../goals/periods.ts'
+import { todayKey, addDays } from '../../dates/day-keys.ts'
 import { HomeError } from '../client.ts'
-import { AlarmError, MAX_ALARMS, describeAlarm, instantOn, nextRing, normalizeAlarm, ringsBetween } from './spec.ts'
+import { AlarmError, ID as ALARM_ID, MAX_ALARMS, describeAlarm, instantOn, nextRing, normalizeAlarm, normalizeVoiceAlarm, planVoiceAlarms, ringsBetween, voiceKey } from './spec.ts'
 import {
   ALARM_PREFIX, AWAY_ENTITY, EVENTS, RING_SCRIPT_ID, automationId, compileAll, ringScript, stableJson, sunriseId,
 } from './compile.ts'
@@ -60,6 +60,8 @@ export interface AlarmEngineOptions {
   now?: () => number
   backupDelayMs?: number
   testRingMs?: number
+  dismissConfirmMs?: number
+  dismissResendMs?: number
 }
 
 export function createAlarmEngine({
@@ -80,6 +82,11 @@ export function createAlarmEngine({
   now = () => Date.now(),
   backupDelayMs = MINUTE,
   testRingMs = 15_000,
+  // A ring script run hears a command only while it waits for one: not while its sound
+  // starts (Music Assistant 8 s, then the local file 5 s) or restarts. So a dismiss sent
+  // before a delete is repeated until HA reports that run dismissed, for this long.
+  dismissConfirmMs = 30_000,
+  dismissResendMs = 3_000,
 }: AlarmEngineOptions = {}) {
   const setting = (name) => String(settings[name]?.() ?? '').trim()
   let following = false
@@ -102,6 +109,23 @@ export function createAlarmEngine({
   // Each alarm's last ring event, so a page opened mid-ring (the phone alert) knows it
   // rings: the list's `ring` within the hour the ring script rings at most. In memory only.
   const lastRing = new Map()
+  // Rings HA reports for an alarm Totem no longer has (deleted while it rang or slept on a
+  // snooze, or deleted by an older Totem that did not stop it): id -> { state, at }. They
+  // are still stoppable by id (`dismiss`) and by `dismissAll`. In memory only.
+  const strays = new Map()
+  const LIVE = new Set(['ringing', 'snoozed'])
+  // Who waits to hear an alarm's `totem_alarm_dismissed`: id -> callbacks.
+  const dismissWaiters = new Map<string, Set<() => void>>()
+  // Alarms deleted or turned off mid-ring while HA was out of reach: dismissed on reconnect.
+  // Dismisses owed to HA once it is back, each repeated until HA confirms. An entry is its own
+  // identity: a drain stops as soon as its entry is dropped or replaced.
+  const pendingDismiss = new Map<string, { at: number }>()
+  const draining = new Set<{ at: number }>()
+  const noteStray = (id, state) => {
+    if (!ALARM_ID.test(id)) return
+    for (const [k, r] of strays) if (now() - r.at > HOUR) strays.delete(k)
+    strays.set(id, { state, at: now() })
+  }
   const emit = (event) => {
     if (event?.type === 'alarm' && event.alarm?.id) lastRing.set(event.alarm.id, event.alarm)
     for (const fn of listeners) { try { fn(event) } catch {} }
@@ -271,15 +295,22 @@ export function createAlarmEngine({
     return changed
   }
 
+  function disarmAfterRing(alarm, rang = true) {
+    const current = store.get(alarm.id)
+    if (!current?.enabled || current.date !== alarm.date || current.time !== alarm.time) return
+    if (rang && current.voice && !current.voice.edited) current.voice.spentAt = now()
+    store.put({ ...current, enabled: false })
+  }
+
   /** A one-off whose automation HA has already fired for its date has rung: the mirror disarms it. */
   async function disarmRungOneOffs() {
     for (const alarm of store.list()) {
       if (!alarm.enabled || !alarm.date) continue
-      const ringAt = instantOn(alarm.date, alarm.time, zone())
+      const ringAt = alarm.voice?.at ?? instantOn(alarm.date, alarm.time, zone())
       // Not yet due, or the stream was up and the ringing event already disarmed it (onRinging).
       if (ringAt > now() || heardSince(ringAt - SKEW)) continue
       if (await firedBetween(alarm.id, ringAt - SKEW, ringAt + TRIGGER_WINDOW).catch(() => false)) {
-        store.put({ ...alarm, enabled: false })
+        disarmAfterRing(alarm)
         log(`home alarm ${alarm.id}: rang while Totem was away; disarmed`)
       }
     }
@@ -356,7 +387,10 @@ export function createAlarmEngine({
   function onRinging(event) {
     const id = String(event?.data?.alarm_id || '')
     const alarm = store.get(id)
-    if (!alarm) return
+    if (!alarm) {
+      noteStray(id, 'ringing')
+      return
+    }
     const at = now()
     store.setRings(id, { haRangAt: at })
     const first = !Number(event?.data?.snoozes)
@@ -367,7 +401,7 @@ export function createAlarmEngine({
     }
     // A one-off has rung: HA already turned its automation off; the mirror agrees.
     if (first && alarm.date && alarm.enabled) {
-      store.put({ ...alarm, enabled: false })
+      disarmAfterRing(alarm)
       syncQuietly()
     }
   }
@@ -375,8 +409,17 @@ export function createAlarmEngine({
   function onStatus(state) {
     return (event) => {
       const id = String(event?.data?.alarm_id || '')
-      if (state === 'dismissed') stopBackupFor(id)
-      if (!store.get(id)) return
+      if (state === 'dismissed') {
+        stopBackupFor(id)
+        const waiting = dismissWaiters.get(id)
+        dismissWaiters.delete(id)
+        for (const fn of waiting || []) fn()
+      }
+      if (!store.get(id)) {
+        if (state === 'dismissed') strays.delete(id)
+        else noteStray(id, state)
+        return
+      }
       if (state === 'dismissed') store.setRings(id, { dismissedAt: now() })
       // When the snooze ends: an HA restart during it owes the ring then, not at once.
       // HA's `seconds` is the snooze as set; `minutes` (rounded) is all an older ring script sends.
@@ -446,6 +489,7 @@ export function createAlarmEngine({
         streamSince = now()
         resetRunningStreak() // HA may have restarted: RUNNING is counted afresh
         syncQuietly()
+        drainPending()
       } else if (ev.type === 'disconnected') {
         streamSince = null
         resetRunningStreak()
@@ -683,7 +727,7 @@ export function createAlarmEngine({
       tag: `home-alarm-missed:${alarm.id}:${occ.dayKey}`,
     }).catch((e) => log(`home alarm push failed: ${e?.message || e}`))
     if (alarm.date) {
-      store.put({ ...alarm, enabled: false })
+      disarmAfterRing(alarm, outcome.ok)
       syncQuietly()
     }
   }
@@ -843,6 +887,7 @@ export function createAlarmEngine({
     if (changed) syncQuietly()
     // A sync that failed (HA refused a write) is tried again while HA is there.
     if (client.status().connected && lastSync.ok === false) syncQuietly()
+    if (client.status().connected) drainPending(at)
     try { await midRingCheck(at) } catch (e) { log(`home alarms: mid-ring check failed: ${e?.message || e}`) }
     if (client.status().connected) await awayNow()
     try { await integrityCheck(at) } catch (e) { log(`home alarms: integrity check failed: ${e?.message || e}`) }
@@ -853,7 +898,8 @@ export function createAlarmEngine({
 
   const view = (alarm, at = now()) => {
     const next = alarm.enabled ? nextRing([alarm], at, zone(), { awayDays: awayDaysWritten() }) : null
-    return { ...alarm, summary: describeAlarm(alarm), nextAt: next ? new Date(next.at).toISOString() : null, backupRinging: backupAlarm === alarm.id && Boolean(ringer?.ringing()), ring: ringOf(alarm.id, at) }
+    const { voice, ...spec } = alarm
+    return { ...spec, summary: describeAlarm(alarm), nextAt: next ? new Date(next.at).toISOString() : null, backupRinging: backupAlarm === alarm.id && Boolean(ringer?.ringing()), ring: ringOf(alarm.id, at) }
   }
 
   function list() {
@@ -864,6 +910,8 @@ export function createAlarmEngine({
       away: lastAway,
       timeZone: { ha: haTz, totem: tz, note: tzNote() },
       backup: { configured: Boolean(ringer?.configured()), ringing: Boolean(ringer?.ringing()) ? backupAlarm : null },
+      // Rings HA reported for alarms Totem no longer has, still going: `dismiss` stops them.
+      orphans: [...strays].filter(([id]) => !store.get(id) && liveRing(id)).map(([id, r]) => ({ id, state: r.state, at: new Date(r.at).toISOString() })),
     }
   }
 
@@ -905,36 +953,220 @@ export function createAlarmEngine({
     }
   }
 
+  /**
+   * Whether HA's ring script has a run going now (any alarm's: HA does not say whose), or
+   * null when Totem cannot tell (HA out of reach, or its state unreadable).
+   */
+  async function ringScriptRunning(): Promise<boolean | null> {
+    if (!client.status().connected) return null
+    const state = await client.rest('GET', `/api/states/${RING_ENTITY}`).catch(() => null)
+    // HA's script entity is on exactly while a run is going; anything else (unavailable,
+    // unknown, no answer) says nothing.
+    return state?.state === 'on' ? true : state?.state === 'off' ? false : null
+  }
+
+  /**
+   * Whether HA rang this alarm within the hour and Totem has not heard the ring end: this
+   * process's events, else the ring record kept on disk (so a restart mid-snooze still knows).
+   */
+  const liveRing = (id, at = now()) => {
+    const known = ringOf(id, at)
+    if (known) return LIVE.has(known.state)
+    const stray = strays.get(id)
+    if (stray) return LIVE.has(stray.state) && at - stray.at <= HOUR
+    const r = store.get(id) ? store.rings(id) : null
+    return Boolean(r?.haRangAt && at - r.haRangAt <= HOUR && !(r.dismissedAt >= r.haRangAt) && r.ringEnded !== r.haRangAt)
+  }
+
+  // Every dismiss Totem sends for an alarm being deleted or turned off, a gone alarm, or
+  // "stop every ring" is quiet: it ends the run without the morning's dismiss actions.
+  const sendDismiss = (id?) => client.rest('POST', `/api/events/${EVENTS.command}`, { json: id ? { action: 'dismiss', alarm_id: id, quiet: true } : { action: 'dismiss', all: true, quiet: true } })
+
+  /**
+   * Dismiss `id` by name until HA reports that run dismissed, or `dismissConfirmMs` passes.
+   * Throws when HA refuses the first send (nothing reached it); `heard` says HA confirmed.
+   * Stops early once the ring script is seen idle, or `owed()` says the dismiss is no longer wanted.
+   */
+  async function dismissUntilHeard(id, { owed = (): boolean => true }: { owed?: () => boolean } = {}) {
+    let heard = false
+    let wake = () => {}
+    const onDismissed = () => { heard = true; wake() }
+    const waiting = dismissWaiters.get(id) ?? new Set()
+    waiting.add(onDismissed)
+    dismissWaiters.set(id, waiting)
+    try {
+      await sendDismiss(id)
+      const deadline = Date.now() + dismissConfirmMs
+      while (!heard && Date.now() < deadline) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(dismissResendMs, Math.max(0, deadline - Date.now())))
+          timer.unref?.()
+          wake = () => { clearTimeout(timer); resolve() }
+        })
+        if (heard || Date.now() >= deadline || !owed()) break
+        // Nothing running at all: the record was stale (the run already ended unheard).
+        if (await ringScriptRunning() === false || !owed()) break
+        await sendDismiss(id).catch((e) => log(`home alarm ${id}: dismiss resend failed: ${scrub(e)}`))
+      }
+    } finally {
+      dismissWaiters.get(id)?.delete(onDismissed)
+      if (!dismissWaiters.get(id)?.size) dismissWaiters.delete(id)
+    }
+    return { heard }
+  }
+
+  /**
+   * Send the dismisses owed since HA was out of reach. One for a ring Totem heard repeats
+   * until HA confirms it or the ring script is seen idle, and is tried again on each tick
+   * until then, for at most an hour (a ring loop's length).
+   */
+  function drainPending(at = now()) {
+    for (const [id, entry] of pendingDismiss) {
+      if (at - entry.at > HOUR) { pendingDismiss.delete(id); continue }
+      // Keyed by entry: a drain for a replaced entry winds down on its own and never
+      // holds back the new one's.
+      if (draining.has(entry)) continue
+      draining.add(entry)
+      const owed = () => pendingDismiss.get(id) === entry
+      dismissUntilHeard(id, { owed })
+        .then(async ({ heard }) => { if ((heard || await ringScriptRunning() === false) && owed()) pendingDismiss.delete(id) })
+        .catch((e) => log(`home alarm ${id}: dismiss on reconnect failed: ${scrub(e)}`))
+        .finally(() => draining.delete(entry))
+    }
+  }
+
+  /**
+   * Before an alarm is deleted or turned off: end its ring, so HA's ring script never wakes
+   * from a snooze to ring an alarm Totem no longer has (a run keeps its own state; nothing
+   * Totem removes from HA reaches it). A backup ring is stopped here. A ring Totem heard is
+   * dismissed by name until HA confirms it; the delete or turn-off is refused when HA does
+   * not take the dismiss, or never confirms it while the ring script runs or its state cannot
+   * be read. HA out of reach, before or during that, the change goes ahead and the dismiss
+   * is owed until HA is back and confirms it (`drainPending`). With no ring on record, a
+   * delete sends one dismiss whenever the ring script runs (HA does not say whose run: one
+   * for an alarm with no run is a no-op), and is refused only if HA does not take it.
+   */
+  async function endRingBefore(id, verb, { evenIfUnheard = false } = {}): Promise<{ dismissed: boolean; confirmed?: boolean; pending?: boolean; stoppedBackup: boolean }> {
+    const stopBackup = () => {
+      if (backupAlarm !== id) return false
+      const stopped = Boolean(ringer?.ringing()) && ringer.stop()
+      backupAlarm = null
+      return stopped
+    }
+    const refuse = (why) => new HomeError(`It is still ringing and ${why}, so it was not ${verb}. Dismiss it first.`, { status: 502, code: 'not_sent' })
+    // HA out of reach (restarting kills its runs anyway): the change goes ahead and the
+    // dismiss is owed once Totem is back. The caller queues it (`owe`) only once its change
+    // is committed, so a refused change leaves nothing behind.
+    const later = () => ({ dismissed: false, pending: true, stoppedBackup: stopBackup() })
+    const live = liveRing(id)
+    if (live && !client.status().connected) return later()
+    if (live) {
+      const { heard } = await dismissUntilHeard(id).catch((e) => { throw refuse(`Home Assistant did not take the dismiss (${scrub(e)})`) })
+      if (!heard) {
+        const running = await ringScriptRunning()
+        if (running === null && !client.status().connected) return later()
+        if (running !== false) throw refuse('Home Assistant has not confirmed the dismiss')
+      }
+      strays.delete(id)
+      return { dismissed: true, confirmed: heard, stoppedBackup: stopBackup() }
+    }
+    if (!evenIfUnheard || await ringScriptRunning() !== true) return { dismissed: false, stoppedBackup: stopBackup() }
+    try { await sendDismiss(id) } catch (e) { throw refuse(`Home Assistant did not take the dismiss (${scrub(e)})`) }
+    return { dismissed: true, confirmed: false, stoppedBackup: stopBackup() }
+  }
+
+  const owe = (id) => { pendingDismiss.set(id, { at: now() }) }
+
   /** Create (no id, or an id not stored) or edit an alarm. */
   async function set(input, ctx = {}) {
     const id = typeof input?.id === 'string' ? input.id : null
     const previous = id ? store.get(id) : null
     let alarm
     try {
-      if (!previous && store.list().length >= MAX_ALARMS) throw new AlarmError(`at most ${MAX_ALARMS} alarms`)
       alarm = normalizeAlarm(input, { previous, now: new Date(now()), tz: zone() })
       if (!previous) await refuseForeignId(alarm.id)
+      if (!previous && store.list().length >= MAX_ALARMS) throw new AlarmError(`at most ${MAX_ALARMS} alarms`)
     } catch (e) {
       if (e instanceof AlarmError) record('home.alarm.set', String(id || 'new').slice(0, 60), { refused: e.code }, ctx, { status: 'denied', error: e.message })
       throw e
     }
+    if (alarm.voice) alarm.voice = { ...alarm.voice, edited: true, spentAt: undefined }
+    // Turned off while it rings or sleeps on a snooze: that ring ends too.
+    const ended = previous?.enabled && !alarm.enabled ? await endRingBefore(alarm.id, 'turned off') : null
+    if (ended && JSON.stringify(store.get(alarm.id)) !== JSON.stringify(previous)) {
+      throw new AlarmError('the alarm changed while its ring was being dismissed; try again', { status: 409, code: 'changed' })
+    }
     store.put(alarm)
+    // An alarm on again (or made again under the id) is owed no dismiss: its next ring is real.
+    if (alarm.enabled) pendingDismiss.delete(alarm.id)
+    else if (ended?.pending) owe(alarm.id)
+    if (ended?.dismissed || ended?.stoppedBackup || ended?.pending) {
+      // Recorded here too: a backup ring or a pending dismiss has no HA event to report it,
+      // and the mid-ring check must not ring an alarm the owner turned off.
+      store.setRings(alarm.id, { dismissedAt: now() })
+      emit({ type: 'alarm', alarm: { id: alarm.id, state: 'dismissed', at: new Date(now()).toISOString(), snoozes: 0 } })
+    }
     // Rings before this moment were never owed: the backup does not make them up. Only an
     // edit that changes when it rings re-arms it; a new label does not.
     const timing = (x) => JSON.stringify([x?.time, x?.days, x?.date, x?.enabled, x?.skipNext, x?.skipAway])
     if (!previous || timing(previous) !== timing(alarm)) store.setRings(alarm.id, { armedAt: now() })
-    record('home.alarm.set', alarm.id, { created: !previous, summary: describeAlarm(alarm), enabled: alarm.enabled }, ctx)
+    record('home.alarm.set', alarm.id, { created: !previous, summary: describeAlarm(alarm), enabled: alarm.enabled, ...(ended?.dismissed || ended?.stoppedBackup || ended?.pending ? { endedRing: ended } : {}) }, ctx)
     return { alarm: view(alarm), created: !previous, ...(await afterWrite()) }
+  }
+
+  function commitVoiceAlarms(checked, began, ctx) {
+    const { alarms, fresh, spent } = planVoiceAlarms(checked, store.list(), now(), zone())
+    began('set_alarm')
+    if (fresh.length) store.addMany(fresh, now(), spent.map((a) => a.id))
+    for (const alarm of spent) {
+      lastRing.delete(alarm.id)
+      record('home.alarm.delete', alarm.id, { summary: describeAlarm(alarm), reason: 'spent' }, ctx)
+    }
+    for (const alarm of fresh) {
+      record('home.alarm.set', alarm.id, { created: true, summary: describeAlarm(alarm), enabled: true }, ctx)
+    }
+    return alarms
+  }
+
+  /** A voice turn can name several times or retry the same request. */
+  async function setVoice(requests, { satellite, signal, began }, ctx) {
+    let alarms
+    try {
+      const start = now()
+      if (!haTz) await readHaZone()
+      const targets = await service.alarmTargets(satellite)
+      if (!haTz || !targets?.satellite || !client.status().connected) throw new AlarmError('The voice speaker is unavailable.')
+      const checked = requests.map((item) => normalizeVoiceAlarm(item, targets, start, haTz))
+      await Promise.all(checked.map((a) => refuseForeignId(a.id)))
+      signal?.throwIfAborted()
+      alarms = commitVoiceAlarms(checked, began, ctx)
+    } catch (e) {
+      if (e instanceof AlarmError) record('home.alarm.set', 'new', { refused: e.code }, ctx, { status: 'denied', error: e.message })
+      throw e
+    }
+    const { synced } = await afterWrite()
+    const ready = synced && alarms.every((a) => {
+      const current = store.get(a.id)
+      return current?.enabled && voiceKey(current) === voiceKey(a) && (!a.date || (a.voice.at ?? instantOn(a.date, a.time, zone())) > now())
+        && !lastSync.conflicts?.includes(automationId(a.id))
+    })
+    return { alarms: alarms.map((a) => view(a)), synced: ready, timeZone: zone() }
   }
 
   async function remove(id, ctx = {}) {
     const alarm = store.get(String(id))
     if (!alarm) throw new AlarmError(`No alarm ${String(id).slice(0, 60)}`, { status: 404, code: 'not_found' })
-    if (backupAlarm === alarm.id) { ringer?.stop(); backupAlarm = null }
+    const ended = await endRingBefore(alarm.id, 'deleted', { evenIfUnheard: true })
+    if (!store.get(alarm.id)) {
+      // A concurrent delete got there first; a dismiss this one owes is still owed.
+      if (ended.pending) owe(alarm.id)
+      return { ok: true, id: alarm.id, ringDismissed: ended.dismissed, synced: lastSync.ok === true }
+    }
     store.remove(alarm.id)
     lastRing.delete(alarm.id)
-    record('home.alarm.delete', alarm.id, { summary: describeAlarm(alarm) }, ctx)
-    return { ok: true, id: alarm.id, ...(await afterWrite()) }
+    if (ended.pending) owe(alarm.id)
+    record('home.alarm.delete', alarm.id, { summary: describeAlarm(alarm), ...(ended.dismissed || ended.stoppedBackup || ended.pending ? { endedRing: ended } : {}) }, ctx)
+    return { ok: true, id: alarm.id, ringDismissed: ended.dismissed, ...(await afterWrite()) }
   }
 
   /** Skip (or un-skip) the next ring only. */
@@ -944,16 +1176,23 @@ export function createAlarmEngine({
     const day = skip ? nextRing([{ ...alarm, skipNext: null }], now(), zone(), { awayDays: awayDaysWritten() })?.dayKey ?? null : null
     if (skip && !day) throw new AlarmError('this alarm has no ring coming up to skip')
     const next = { ...alarm, skipNext: day }
+    if (next.voice) next.voice = { ...next.voice, edited: true, spentAt: undefined }
     store.put(next)
     store.setRings(alarm.id, { armedAt: now() })
     record('home.alarm.skip_next', alarm.id, { day }, ctx)
     return { alarm: view(next), ...(await afterWrite()) }
   }
 
-  /** Snooze or dismiss: sent to HA's ring script as an event; a backup ring is stopped here. */
+  /**
+   * Snooze or dismiss: sent to HA's ring script as an event; a backup ring is stopped here.
+   * A dismiss also takes the id of an alarm that is gone while HA still rings it (a stray
+   * Totem heard, or any run of the ring script going), so such a ring can always be stopped.
+   */
   async function command(id, action, ctx = {}) {
-    const alarm = store.get(String(id))
-    if (!alarm) throw new AlarmError(`No alarm ${String(id).slice(0, 60)}`, { status: 404, code: 'not_found' })
+    const key = String(id ?? '')
+    const heard = !store.get(key) && (liveRing(key) || backupAlarm === key)
+    const alarm = store.get(key) || (action === 'dismiss' && ALARM_ID.test(key) && (heard || await ringScriptRunning() === true) ? { id: key, gone: true } : null)
+    if (!alarm) throw new AlarmError(`No alarm ${key.slice(0, 60)}`, { status: 404, code: 'not_found' })
     let stoppedBackup = false
     if (backupAlarm === alarm.id && ringer?.ringing()) {
       // The backup has no snooze of its own: either stops it.
@@ -963,21 +1202,58 @@ export function createAlarmEngine({
     let sent = false
     let error = null
     try {
-      await client.rest('POST', `/api/events/${EVENTS.command}`, { json: { action, alarm_id: alarm.id } })
+      await client.rest('POST', `/api/events/${EVENTS.command}`, { json: alarm.gone ? { action, alarm_id: alarm.id, quiet: true } : { action, alarm_id: alarm.id } })
       sent = true
     } catch (e) {
       error = scrub(e)
     }
     if (!sent && !stoppedBackup) throw new HomeError(`Home Assistant did not take the ${action}: ${error}`, { status: 502, code: 'not_sent' })
+    if (alarm.gone) {
+      if (sent) strays.delete(alarm.id)
+      record(`home.alarm.${action}`, alarm.id, { sentToHa: sent, stoppedBackup, deleted: true, heard }, ctx)
+      return { ok: true, id: alarm.id, action, sentToHa: sent, stoppedBackup, deleted: true, heard }
+    }
     record(`home.alarm.${action}`, alarm.id, { sentToHa: sent, stoppedBackup }, ctx)
     emit({ type: 'alarm', alarm: { id: alarm.id, state: action === 'snooze' ? 'snoozed' : 'dismissed', at: new Date(now()).toISOString(), snoozes: 0 } })
     return { ok: true, id: alarm.id, action, sentToHa: sent, stoppedBackup }
   }
 
+  /**
+   * Stop every ring: the backup, each alarm Totem heard ringing or snoozed within the hour
+   * (deleted ones included) by name until HA confirms it, then one unnamed dismiss, which the
+   * ring script takes for whatever is sounding and, when it is the only run, for one asleep
+   * on a snooze. `ok` is false while a ring Totem heard is not confirmed dismissed.
+   */
+  async function dismissAll(ctx = {}) {
+    const at = now()
+    let stoppedBackup = false
+    if (ringer?.ringing()) { stoppedBackup = ringer.stop(); backupAlarm = null }
+    // A stored alarm's ring is read from disk too, so one heard before a restart is confirmed.
+    const ids = [...new Set([...lastRing.keys(), ...strays.keys(), ...store.list().map((a) => a.id)])].filter((id) => liveRing(id, at))
+    let error = null
+    const outcomes = await Promise.all(ids.map((id) => dismissUntilHeard(id).then(({ heard }) => heard, (e) => { error = scrub(e); return null })))
+    const dismissed = ids.filter((_, i) => outcomes[i] === true)
+    const unconfirmed = ids.filter((_, i) => outcomes[i] !== true)
+    for (const id of dismissed) strays.delete(id)
+    // A run Totem never heard (it restarted) may be asleep on a snooze beside another run,
+    // where an unnamed dismiss does not reach it: each stored alarm is named once too.
+    // Skipped with HA out of reach: each send would only wait out its own timeout.
+    if (client.status().connected && await ringScriptRunning() !== false) {
+      await Promise.all(store.list().filter((a) => !ids.includes(a.id)).map((a) => sendDismiss(a.id).catch((e) => { error = scrub(e) })))
+    }
+    const unnamed = await sendDismiss().then(() => true, (e) => { error = scrub(e); return false })
+    const sent = unnamed || outcomes.some((o) => o !== null)
+    if (!sent && !stoppedBackup) throw new HomeError(`Home Assistant did not take the dismiss: ${error}`, { status: 502, code: 'not_sent' })
+    record('home.alarm.dismiss_all', 'all', { dismissed, unconfirmed, unnamed, stoppedBackup }, ctx)
+    for (const id of dismissed) if (store.get(id)) emit({ type: 'alarm', alarm: { id, state: 'dismissed', at: new Date(at).toISOString(), snoozes: 0 } })
+    return { ok: unconfirmed.length === 0, dismissed, unconfirmed, sentToHa: sent, stoppedBackup }
+  }
+
   return {
-    start, stop, sync, tick, list, get, set, remove, skipNext, nextAlarm, testBackup,
+    start, stop, sync, tick, list, get, set, setVoice, remove, skipNext, nextAlarm, testBackup,
     snooze: (id, ctx) => command(id, 'snooze', ctx),
     dismiss: (id, ctx) => command(id, 'dismiss', ctx),
+    dismissAll,
     bedtimeCheck, integrityCheck, awayValue,
     onEvent: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
     status: () => ({ sync: lastSync, timeZone: zone(), following: following && client.status().connected }),

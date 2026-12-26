@@ -13,10 +13,10 @@ export function withHomeApp<T extends { id: string }>(apps: T[], configured: boo
   return at < 0 ? [...apps, home] : [...apps.slice(0, at + 1), home, ...apps.slice(at + 1)]
 }
 
-export type ConnWord = 'Live' | 'Reconnecting' | 'Offline'
-/** The room head's pill: HA away first, then a dropped stream. */
-export const connectionWord = (connected: boolean, streamDown: boolean): ConnWord =>
-  (!connected ? 'Offline' : streamDown ? 'Reconnecting' : 'Live')
+export type ConnWord = 'Reconnecting' | 'Offline'
+/** The room head's pill: HA away first, then a dropped stream; none while both work. */
+export const connectionWord = (connected: boolean, streamDown: boolean): ConnWord | null =>
+  (!connected ? 'Offline' : streamDown ? 'Reconnecting' : null)
 
 /** The room head's line: "1 of 3 lights on · 21.5 °C · 40 %". */
 export function roomSummary(view: RoomView): string {

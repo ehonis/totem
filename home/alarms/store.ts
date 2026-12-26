@@ -48,6 +48,18 @@ export function createAlarmStore({ file, log = () => {} }: { file: string; log?:
     unreadable: () => unreadable,
     list: () => clone(data.alarms),
     get: (id) => clone(data.alarms.find((a) => a.id === id) || null),
+    /** Commit a spoken list and arm all its backups in the same file replacement. */
+    addMany(alarms, armedAt, spentIds) {
+      const before = data
+      data = clone(data)
+      data.alarms = data.alarms.filter((a) => !spentIds.includes(a.id))
+      for (const id of spentIds) delete data.rings[id]
+      for (const alarm of alarms) {
+        data.alarms.push(clone(alarm))
+        data.rings[alarm.id] = { armedAt }
+      }
+      try { save() } catch (e) { data = before; throw e }
+    },
     /** Insert or replace by id. */
     put(alarm) {
       const i = data.alarms.findIndex((a) => a.id === alarm.id)

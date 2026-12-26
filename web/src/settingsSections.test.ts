@@ -36,6 +36,7 @@ describe('settings search', () => {
   it('finds a row by its words and by its keywords', () => {
     expect(searchSettings('api key')[0]).toMatchObject({ section: 'providers', id: 'api-keys' })
     expect(searchSettings('dark')[0]).toMatchObject({ section: 'appearance', id: 'background' })
+    expect(searchSettings('colour glow')[0]).toMatchObject({ section: 'appearance', id: 'chat-glow' })
     expect(searchSettings('   ')).toEqual([])
     expect(searchSettings('zzzz-nothing')).toEqual([])
   })
@@ -57,10 +58,11 @@ describe('settings search', () => {
       notifications: ['components/NotificationsSettings.tsx'],
       shortcuts: ['components/ShortcutsSettings.tsx'],
       providers: ['components/ProvidersView.tsx', 'components/settings/ProviderDefaults.tsx', 'components/settings/ApiKeysSection.tsx', 'hosts/HostsSection.tsx'],
-      usage: ['components/UsageView.tsx'],
+      usage: ['components/UsageView.tsx', 'components/AiUsagePanel.tsx'],
       skills: ['components/SkillsView.tsx'],
       connections: ['components/McpSettingsView.tsx', 'components/ClaudeToolsPanel.tsx', 'components/DataConnectionsPanel.tsx', 'sources/SourceHealthPanel.tsx'],
       tasks: ['components/TaskSettings.tsx'],
+      feed: ['components/settings/FeedPane.tsx', 'components/settings/FeedSourcesSection.tsx'],
       archive: ['components/settings/ArchivePane.tsx'],
       security: ['components/settings/SecurityPane.tsx'],
       logs: ['components/LogsView.tsx'],

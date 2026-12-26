@@ -1,7 +1,7 @@
 /**
  * The `/api/push*` adapter.
  *
- * Mounted in `bridge.ts` beside the todo and goal handlers. Same contract they
+ * Mounted in `bridge.ts` beside the todo handler. Same contract they
  * offer: a thin parse of the request into a store or notifier call, structured
  * errors, and no business logic of its own.
  *
@@ -13,6 +13,8 @@
  * another they control, because the ledger and the settings page both show the
  * device list. `PUSH_PUBLIC_PATHS` is exported so the bridge cannot forget.
  */
+import { createHash } from 'node:crypto'
+import { describeDevice, isDropped } from './device-name.ts'
 import { generateVapidKeys } from './push.ts'
 import { deriveWeights } from './weights.ts'
 import { CATEGORIES } from './categories.ts'
@@ -49,7 +51,11 @@ async function readJson(req) {
 const deviceDto = (sub) => ({
   id: sub.id,
   label: sub.label,
+  ...describeDevice(sub),
+  // Lets the browser asking find itself in the list, without the endpoint going out.
+  fingerprint: createHash('sha256').update(String(sub.endpoint)).digest('hex').slice(0, 16),
   state: sub.state,
+  dropped: isDropped(sub),
   createdAt: sub.createdAt,
   updatedAt: sub.updatedAt,
   lastDeliveredAt: sub.lastDeliveredAt,
@@ -60,6 +66,8 @@ const deviceDto = (sub) => ({
   host: sub.transport === 'apns' ? 'APNs' : safeHost(sub.endpoint),
   transport: sub.transport || 'webpush',
 })
+
+const textOrNull = (value) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 60) : null)
 
 // An APNs device token is 32 bytes as hex today; allow for Apple lengthening it.
 const APNS_TOKEN = /^[0-9a-f]{64,200}$/i
@@ -133,6 +141,8 @@ export function createPushHttpHandler({ store, notifier, vapidPublicKey = null, 
           transport: 'apns',
           token,
           environment,
+          model: textOrNull(body.model),
+          appVersion: textOrNull(body.appVersion),
         })
         send(res, 200, { device: deviceDto(saved), native: Boolean(notifier.nativeConfigured?.()) })
         return true
@@ -148,6 +158,18 @@ export function createPushHttpHandler({ store, notifier, vapidPublicKey = null, 
         return true
       }
 
+      // Clears the devices the push services have dropped, of the ones the owner saw.
+      if (req.method === 'POST' && path === '/api/push/devices/remove-dropped') {
+        const body = await readJson(req)
+        if (!Array.isArray(body.ids) || !body.ids.length) {
+          send(res, 400, { error: 'ids is required' })
+          return true
+        }
+        const { removed } = await store.removeDropped(body.ids.map(String))
+        send(res, 200, { removed, devices: (await store.listSubscriptions()).map(deviceDto) })
+        return true
+      }
+
       // Unauthenticated by necessity — see the module header.
       if (req.method === 'POST' && path === '/api/push/rotate') {
         const body = await readJson(req)
@@ -156,13 +178,16 @@ export function createPushHttpHandler({ store, notifier, vapidPublicKey = null, 
           send(res, 400, { error: 'oldEndpoint and subscription are required' })
           return true
         }
-        const known = (await store.listSubscriptions()).some((s) => s.endpoint === body.oldEndpoint)
-        if (!known) {
+        const old = (await store.listSubscriptions()).find((s) => s.endpoint === body.oldEndpoint)
+        if (!old) {
           // An endpoint this server has never seen is not a rotation.
           send(res, 404, { error: 'unknown subscription' })
           return true
         }
-        const saved = await store.saveSubscription({ subscription, label: body.label || null })
+        // The same device under a new endpoint: it keeps its name and the day it was added.
+        const saved = await store.saveSubscription({
+          subscription, label: body.label || old.label, userAgent: old.userAgent, createdAt: old.createdAt,
+        })
         if (body.oldEndpoint !== subscription.endpoint) await store.removeSubscription(body.oldEndpoint)
         send(res, 200, { device: deviceDto(saved) })
         return true
@@ -186,7 +211,7 @@ export function createPushHttpHandler({ store, notifier, vapidPublicKey = null, 
           reason: result.reason,
           delivered: result.delivered || 0,
           results: (result.results || []).map((r) => ({
-            label: r.label, ok: r.ok, status: r.status, gone: r.gone, error: r.error || null,
+            id: r.id, label: r.label, ok: r.ok, status: r.status, gone: r.gone, error: r.error || null,
           })),
         })
         return true

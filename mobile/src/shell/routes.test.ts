@@ -3,14 +3,7 @@
 // preference) reaches it. Run with `node --test mobile/src/shell/*.test.ts`.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PRODUCTIVITY_APPS, TOOL_LABELS, productivityPage, productivityPath, resolveNav } from './routes.ts'
-
-test('a tool id opens that tool’s own page', () => {
-  for (const app of PRODUCTIVITY_APPS) {
-    assert.deepEqual(resolveNav(app), { pathname: `/productivity/${app}` }, app)
-    assert.deepEqual(resolveNav({ tab: app }), { pathname: `/productivity/${app}` }, app)
-  }
-})
+import { PRODUCTIVITY_APPS, TOOL_LABELS, currentPath, productivityPath, resolveNav } from './routes.ts'
 
 test('{ tab: productivity, app } opens the tool; no app or an unknown one opens the hub', () => {
   assert.deepEqual(resolveNav({ tab: 'productivity', app: 'calendar' }), { pathname: '/productivity/calendar' })
@@ -25,7 +18,9 @@ test('every stored landing-tab value lands somewhere real', () => {
   const expected = {
     overview: '/', productivity: '/productivity', inbox: '/inbox', chat: '/chat', totems: '/totems',
     todos: '/productivity/todos', calendar: '/productivity/calendar', habits: '/productivity/habits',
-    lists: '/productivity/lists', goals: '/productivity/goals', recs: '/productivity/recs', journal: '/productivity/journal',
+    lists: '/productivity/lists',
+    // Tools that have gone, still saved on a phone.
+    goals: '/productivity', recs: '/productivity', journal: '/productivity',
   }
   for (const [value, path] of Object.entries(expected)) assert.equal(resolveNav(value).pathname, path, value)
   // Home's page: the Overview's app row, and a notification's /home link (destination.ts).
@@ -52,22 +47,52 @@ test('settings keeps its pane and row, and retired panes land where they went', 
   assert.deepEqual(resolveNav({ tab: 'settings', sub: 'no-such-pane' }), { pathname: '/settings', params: {} })
 })
 
-test('productivityPath and productivityPage agree, and only on real pages', () => {
+test('productivityPath opens each tool, and the hub for anything else', () => {
   for (const app of PRODUCTIVITY_APPS) {
-    assert.equal(productivityPage(productivityPath(app)), app)
+    assert.equal(productivityPath(app), `/productivity/${app}`)
     assert.ok(TOOL_LABELS[app], app)
   }
   assert.equal(TOOL_LABELS.todos, 'Tasks')
   assert.equal(productivityPath('nope'), '/productivity')
-  assert.equal(productivityPage('/productivity'), 'hub')
-  assert.equal(productivityPage('/productivity?app=todos'), 'hub')
-  assert.equal(productivityPage('/productivity/todos/extra'), null)
-  assert.equal(productivityPage('/productivity/brain'), null)
-  assert.equal(productivityPage('/'), null)
-  assert.equal(productivityPage('/todo/abc'), null)
 })
 
 test('the CLIProxy page has its own drawer page, as on the web', () => {
   assert.deepEqual(resolveNav('cliproxy'), { pathname: '/cliproxy' })
+  // The Feed's page: the Overview's app row while the Feed is on.
+  assert.deepEqual(resolveNav('feed'), { pathname: '/feed' })
   assert.deepEqual(resolveNav({ tab: 'cliproxy' }), { pathname: '/cliproxy' })
+})
+
+test('a tool that has gone opens the hub, and is offered nowhere', () => {
+  assert.deepEqual([...PRODUCTIVITY_APPS], ['todos', 'calendar', 'habits', 'lists'])
+  for (const app of ['goals', 'recs', 'journal']) {
+    assert.deepEqual(resolveNav(app), { pathname: '/productivity' }, app)
+    assert.deepEqual(resolveNav({ tab: app }), { pathname: '/productivity' }, app)
+    assert.deepEqual(resolveNav({ tab: 'productivity', app }), { pathname: '/productivity' }, app)
+  }
+})
+
+test('a link iOS opens the app with: a page or sheet that has gone opens Productivity', () => {
+  for (const path of [
+    'totem://productivity/goals', 'totem:///productivity/journal', '/productivity/recs?x=1', 'productivity/goals#g1',
+    'totem://goals', '/journal', 'totem://goal/new?period=this_week', '/goal/edit', 'totem://journal/j1', '/journal/settings',
+  ]) assert.equal(currentPath(path), '/productivity', path)
+  for (const path of [
+    'totem://productivity/habits', '/productivity', 'totem://todo/new', '/', '', 'totem://', '/chat?thread=goals', '/inbox#journal', '/goalkeeper',
+  ]) assert.equal(currentPath(path), path, path)
+})
+
+test('a link iOS opens the app with keeps the page of Analytics and the dates it names', () => {
+  for (const [path, opens] of [
+    ['totem://analytics', 'totem://analytics'],
+    ['totem://analytics/sleep', '/analytics?section=sleep'],
+    ['/analytics/spending?range=month&on=2026-05-31&compare=off', '/analytics?section=spending&range=month&on=2026-05-31&compare=off'],
+    ['totem://analytics/cliproxy', '/analytics?section=cliproxy'],
+    ['totem://analytics/cliproxy?range=week#live', '/cliproxy'],
+  ]) assert.equal(currentPath(path), opens, path)
+})
+
+test('Brain has its own page, as a start page and from a search hit or a link', () => {
+  assert.deepEqual(resolveNav('brain'), { pathname: '/brain' })
+  assert.deepEqual(resolveNav({ tab: 'brain' }), { pathname: '/brain' })
 })

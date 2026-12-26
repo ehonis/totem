@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  contextFileName, contextMarkdown, devRepoContext, fleetDeviceContext, goalContext, habitContext,
+  contextFileName, contextMarkdown, devRepoContext, feedCardContext, fleetDeviceContext, habitContext,
   habitsContext, redact, scheduleContext, settingsContext, shippedContext, systemContext, taskLine, tasksContext, todoContext,
 } from './context'
 
@@ -8,14 +8,14 @@ const AT = new Date(2026, 9, 30, 9, 5)
 
 describe('contextMarkdown', () => {
   it('says what the card showed, where it lives and which files draw it', () => {
-    const md = contextMarkdown({ place: 'goals', title: 'Goal: Run 30 miles', lines: ['- Distance: 12 of 30 mi'] }, AT)
-    expect(md).toContain('# Goal: Run 30 miles')
+    const md = contextMarkdown({ place: 'habits', title: 'Habit: Run 30 miles', lines: ['- Distance: 12 of 30 mi'] }, AT)
+    expect(md).toContain('# Habit: Run 30 miles')
     expect(md).toContain('at 2026-10-30 09:05')
     expect(md).toContain('- Distance: 12 of 30 mi')
-    expect(md).toContain('- Page: Goals, /productivity/goals')
-    expect(md).toContain('`web/src/goals/GoalCard.tsx`')
-    expect(md).toContain('- In the iPhone app: `mobile/src/features/productivity/GoalsView.tsx`')
-    expect(md).toContain('- Data: `goals/service.ts`')
+    expect(md).toContain('- Page: Habits, /productivity/habits')
+    expect(md).toContain('`web/src/components/HabitsView.tsx`')
+    expect(md).toContain('- In the iPhone app: `mobile/src/features/productivity/HabitsView.tsx`, `mobile/src/features/habits/HabitGrid.tsx`')
+    expect(md).toContain('- Data: `bridge.ts`')
   })
 
   it('uses a more exact route when the card gives one', () => {
@@ -30,17 +30,17 @@ describe('contextMarkdown', () => {
   })
 
   it('quotes what the owner selected above the card\'s facts, redacted and capped', () => {
-    const md = contextMarkdown({ place: 'goals', title: 'Goal: Run', lines: ['- Distance: 12 of 30 mi'], selection: 'Distance\n\n12  of 30 mi\nghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' }, AT)
+    const md = contextMarkdown({ place: 'habits', title: 'Habit: Run', lines: ['- Distance: 12 of 30 mi'], selection: 'Distance\n\n12  of 30 mi\nghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' }, AT)
     expect(md).toContain('The owner selected this on the card:\n\n> Distance\n> 12 of 30 mi\n')
     expect(md.indexOf('> Distance')).toBeLessThan(md.indexOf('- Distance: 12 of 30 mi'))
     expect(md).not.toContain('ABCDEFGHIJ')
-    const long = contextMarkdown({ place: 'goals', title: 'x', lines: [], selection: 'y'.repeat(50_000) }, AT)
+    const long = contextMarkdown({ place: 'habits', title: 'x', lines: [], selection: 'y'.repeat(50_000) }, AT)
     expect(long.length).toBeLessThan(3000)
-    expect(contextMarkdown({ place: 'goals', title: 'x', lines: [], selection: '  \n ' }, AT)).not.toContain('selected')
+    expect(contextMarkdown({ place: 'habits', title: 'x', lines: [], selection: '  \n ' }, AT)).not.toContain('selected')
   })
 
   it('names the file after the card', () => {
-    expect(contextFileName({ place: 'goals', title: 'Goal: Run 30 miles!', lines: [] })).toBe('goal-run-30-miles.md')
+    expect(contextFileName({ place: 'habits', title: 'Habit: Run 30 miles!', lines: [] })).toBe('habit-run-30-miles.md')
     expect(contextFileName({ place: 'dev.repo', title: '…', lines: [] })).toBe('dev-repo.md')
   })
 })
@@ -66,27 +66,6 @@ describe('serializers', () => {
     expect(c.lines.join('\n')).not.toContain('old')
     expect(c.lines).toContain('Note (2026-04-01): n4')
     expect(c.lines).toContain('Linked: github https://github.com/o/r/issues/1')
-  })
-
-  it('a goal: progress, steps and an unreadable number that is not zero', () => {
-    const c = goalContext({
-      id: 'g1', title: 'Run 30 miles', period: { label: 'Week of Oct 26' }, periodState: 'active', daysLeft: 3, postponedCount: 2,
-      progress: { percent: 40 },
-      metrics: [
-        { label: 'Distance', unit: 'mi', targetValue: 30, value: 12 },
-        { label: 'Rides', unit: null, targetValue: 3, value: null, available: false, unavailableReason: 'Strava is not connected' },
-      ],
-      subGoals: [{ title: 'Long run', complete: true }, { title: 'Hills', complete: false, abandoned: true }],
-    })
-    expect(c.title).toBe('Goal: Run 30 miles')
-    expect(c.lines).toEqual([
-      'Goal id g1. Week of Oct 26, 40%, 3 days left.',
-      'Postponed 2 times.',
-      '- Distance: 12 of 30 mi',
-      '- Rides: unreadable (Strava is not connected), target 3',
-      '- [x] Long run',
-      '- [-] Hills',
-    ])
   })
 
   it('habits: today on the Overview, two weeks on the card', () => {
@@ -206,6 +185,44 @@ describe('serializers', () => {
       'Next job: Sync at 2026-10-30 12:00.',
       'AI requests today: 7.',
     ])
+  })
+})
+
+describe('feed cards', () => {
+  const base = { title: null, summary: null, reason: null, url: null, author: null, source: { label: 'Example' } }
+  it('carries the post a wildcard wraps, and a roundup\'s headlines', () => {
+    const wild = feedCardContext({ ...base, type: 'wildcard', data: { inner: 'post', text: 'Moss grows on the north side.' } })
+    expect(wild.lines).toContain('Text: Moss grows on the north side.')
+    const round = feedCardContext({ ...base, title: 'World', type: 'roundup', data: { lines: [{ title: 'Rain in Lima', outlet: 'Wire' }, { title: 'Bridge reopens', outlet: null }] } })
+    expect(round.lines).toEqual(expect.arrayContaining(['Headlines:', '- Rain in Lima (Wire)', '- Bridge reopens']))
+    // Bundled cards have no title of their own: the label names them, and their lines go along (#476 r5 F19).
+    const trend = feedCardContext({ ...base, title: null, type: 'trending', data: { label: 'Trending on GitHub', lines: [{ name: 'acme/fast', language: 'Rust', description: 'A faster linker', url: 'https://github.com/acme/fast' }] } })
+    expect(trend.title).toBe('Feed card: Trending on GitHub')
+    expect(trend.lines).toEqual(expect.arrayContaining(['Repositories:', '- acme/fast (Rust): A faster linker https://github.com/acme/fast']))
+    const digest = feedCardContext({ ...base, title: null, type: 'digest', data: { label: 'Your newsletters', lines: [{ from: 'Stratechery', subject: 'The week in AI', snippet: 'Three things' }] } })
+    expect(digest.title).toBe('Feed card: Your newsletters')
+    expect(digest.lines).toEqual(expect.arrayContaining(['Newsletters:', '- Stratechery: The week in AI (Three things)']))
+  })
+})
+
+describe('deck cards', () => {
+  const base = { title: null, summary: null, reason: null, url: null, author: null, source: { label: 'Wikipedia' } }
+  const quiz = { question: 'Which city is it?', prompt: 'The opera opened in _____.', options: ['Lima', 'Cairo'], source: { label: 'Wikipedia', url: null } }
+
+  it('carries a fact with its story and where it is from', () => {
+    const fact = feedCardContext({ ...base, title: 'A day on Venus is longer than its year.', type: 'fact', data: { story: 'It turns once in 243 days.', source: { url: 'https://example.org/venus' } } })
+    expect(fact.lines).toEqual(expect.arrayContaining(['More: It turns once in 243 days.', 'Source: https://example.org/venus']))
+  })
+
+  it('carries a game before and after the answer, and never an answer he has not given', () => {
+    const open = feedCardContext({ ...base, type: 'quiz', data: quiz })
+    expect(open.title).toBe('Feed card: Which city is it?')
+    expect(open.lines).toEqual(expect.arrayContaining(['Question: Which city is it?', 'Answers to pick from: Lima; Cairo', 'Not answered yet: do not give the answer away unless asked for it.']))
+    expect(open.lines.join('\n')).not.toMatch(/The answer:|The owner answered/)
+    const done = feedCardContext({ ...base, type: 'quiz', data: { ...quiz, result: { answer: { choice: 0 }, truth: { choice: 1 }, right: false, why: 'Cairo has the opera house.' } } })
+    expect(done.lines).toEqual(expect.arrayContaining(['The owner answered: Lima (not right)', 'The answer: Cairo', 'Why: Cairo has the opera house.']))
+    const guess = feedCardContext({ ...base, type: 'guess', data: { question: 'How high?', unit: 'm', result: { answer: { value: 4000 }, truth: { value: 4478 }, right: false, why: null } } })
+    expect(guess.lines).toEqual(expect.arrayContaining(['The owner answered: 4,000 m (not right)', 'The answer: 4,478 m']))
   })
 })
 

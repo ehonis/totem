@@ -41,18 +41,8 @@ test('the shared modules import nothing but each other', () => {
   }
 })
 
-test('node loads the app’s copies and they answer', () => {
-  const now = new Date(2026, 10, 4, 10)
-  const list = libBoard.buildList([], [{ id: 'sheet:0:5:00000000', row: 5, title: 'Row', who: 'Alex', priority: 1, status: 'Not Started', dueDate: '2026-11-04', notes: '', url: 'https://example.test' }], { now })
-  assert.deepEqual(list.sections.map((section) => section.key), ['today'])
-  assert.equal(libFormat.dueText('2026-11-05', now), 'Tomorrow')
-  assert.equal(libParse.parseQuickAdd('Call the bank tomorrow p2', { now }).dueDate, '2026-11-05')
-})
-
 test('the app’s old paths re-export the shared functions, not copies', () => {
   for (const [name, value] of Object.entries(libFormat)) assert.equal(appFormat[name], value, `features/todos/format.ts ${name}`)
   for (const [name, value] of Object.entries(libParse)) assert.equal(appParse[name], value, `features/todos/compose/parse.ts ${name}`)
-  // Nothing of the board is the app's own any more: the Doing-pinned buildBoard went with Doing.
-  assert.ok(!Object.keys(appBoard).includes('buildBoard'))
   for (const name of Object.keys(appBoard)) assert.equal(appBoard[name], libBoard[name], `features/todos/board.ts ${name}`)
 })

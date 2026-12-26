@@ -26,7 +26,7 @@ export function QuotaGraphs({
   const [settings, setSettings] = useState<PoolSettings>(() => ({
     ...FORECAST_DEFAULTS,
     mode: 'remaining',
-    window: 'five-hour',
+    window: 'weekly',
     quiet: readQuietHours(),
     offDays: readOffDays(),
     providers: 'separate',
@@ -113,8 +113,7 @@ export function QuotaGraphs({
         providerCount={providerCards.length}
       />
       <p className="cp-note">
-        Forecasts use the selected routing and recent burn rate. Weekly-exhausted accounts add no usable
-        5-hour capacity until their weekly reset. Drag across a chart to zoom in, or pinch on a phone;
+        History shows quota readings across accounts. Forecasts use the routing selected here and ignore live account priorities. Drag across a chart to zoom in, or pinch on a phone;
         double-click zooms back out.
       </p>
     </div>

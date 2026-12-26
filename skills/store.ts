@@ -1,7 +1,7 @@
 // skills/store.ts — every prompt Totem runs, as an editable file on disk.
 //
 // The rule this module exists to enforce: **nothing Totem does is locked in
-// code.** The daily brief, the journal ingest, the Plaud action-item ingest —
+// code.** The daily brief, the Plaud action-item ingest —
 // each used to be a 60-line template literal buried in bridge.ts, unreachable
 // from the UI and unreachable from a text editor. Changing what the Plaud ingest
 // asked for meant editing the bridge and restarting the service.
@@ -30,37 +30,27 @@
 import { randomUUID } from 'node:crypto'
 import { join, dirname } from 'node:path'
 import { mkdir, readFile, writeFile, rename, readdir, rm, stat } from 'node:fs/promises'
-import { parseSkillFile, serializeSkillFile, renderSkillBody, skillVariables } from './format.ts'
+import { normalizeCommand, parseSkillFile, serializeSkillFile, skillVariables, slugify } from './format.ts'
+import { descriptionFingerprint, skillFingerprint } from './shipped.ts'
+import type { ShippedVersions } from './shipped.ts'
+
+export { slugify }
 
 const SKILL_FILE = 'SKILL.md'
 const LEDGER_FILE = '.seeded.json'
 const MAX_BODY = 40_000
 
-/** A skill id: lowercase, dash-separated, safe as a directory name. */
-export function slugify(value, fallback = '') {
-  const slug = String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48)
-  return slug || fallback
-}
-
 function cleanText(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
-/** Normalize a chat command to a single leading `/` or `$`, or null. */
-function normalizeCommand(value) {
-  const raw = String(value ?? '').trim()
-  if (!raw) return null
-  const prefix = raw[0] === '$' ? '$' : '/'
-  const slug = slugify(raw.replace(/^[/$]+/, ''))
-  return slug ? `${prefix}${slug}` : null
-}
-
-export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: string) => void }: { dir: string, seedDir: string, log?: (msg: string) => void }) {
+/**
+ * `retiredIds` are shipped skills Totem no longer has. The copy an install already holds
+ * (maybe edited) stays on disk, but nothing lists, reads, runs or writes over it.
+ * `shipped` holds the fingerprints of every version of a seed (skills/shipped.ts).
+ */
+export function createSkillStore({ dir, seedDir, retiredIds = [], shipped = {}, log = (() => {}) as (msg: string) => void }: { dir: string, seedDir: string, retiredIds?: string[], shipped?: ShippedVersions, log?: (msg: string) => void }) {
+  const retired = new Set(retiredIds)
   let queue = Promise.resolve()
 
   // Serialize writes. Two browser tabs saving different skills is fine, but two
@@ -82,8 +72,10 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
   }
 
   // --- seed ledger ------------------------------------------------------------
-  // { [id]: { installedAt } } for every seed ever copied in. Its only job is to
-  // stop a deleted built-in from being resurrected by the next backfill.
+  // { [id]: { installedAt, baseline? } } for every seed ever copied in. It stops a
+  // deleted built-in from being resurrected by the next backfill, and `baseline` is the
+  // fingerprint of the copy before the owner touched it, so an edit is a fact. A copy
+  // installed before baselines gets one here only while it still is a shipped version.
 
   async function readLedger() {
     try { return JSON.parse(await readFile(join(dir, LEDGER_FILE), 'utf8')) }
@@ -92,6 +84,18 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
 
   async function writeLedger(ledger) {
     await writeAtomic(join(dir, LEDGER_FILE), JSON.stringify(ledger, null, 2))
+  }
+
+  const isShipped = (id, text) => !!shipped[id]?.versions.includes(skillFingerprint(text))
+
+  /**
+   * Did the owner change this copy? `null` when that cannot be known: it is no version
+   * Totem has a record of, and nothing recorded what was copied in.
+   */
+  function editedSince(id, text, seedText, entry) {
+    const now = skillFingerprint(text)
+    if (now === skillFingerprint(seedText) || now === entry?.baseline || isShipped(id, text)) return false
+    return entry?.baseline ? true : null
   }
 
   async function readSeed(id) {
@@ -119,16 +123,25 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
       await mkdir(dir, { recursive: true })
       const ledger = await readLedger()
       const installed = []
+      let learned = false
       for (const id of await listSeedIds()) {
-        if (ledger[id]) continue
+        if (retired.has(id)) continue
         const text = await readSeed(id)
         if (text == null) continue
+        if (ledger[id]) {
+          if (ledger[id].baseline) continue
+          const copy = await readFile(skillPath(id), 'utf8').catch(() => null)
+          if (copy == null || editedSince(id, copy, text, ledger[id]) !== false) continue
+          ledger[id] = { ...ledger[id], baseline: skillFingerprint(copy) }
+          learned = true
+          continue
+        }
         await writeAtomic(skillPath(id), text)
-        ledger[id] = { installedAt: new Date().toISOString() }
+        ledger[id] = { installedAt: new Date().toISOString(), baseline: skillFingerprint(text) }
         installed.push(id)
       }
+      if (installed.length || learned) await writeLedger(ledger)
       if (installed.length) {
-        await writeLedger(ledger)
         log(`skills: installed ${installed.length} default skill(s) — ${installed.join(', ')}`)
       }
       return installed
@@ -137,12 +150,16 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
 
   // --- reads ------------------------------------------------------------------
 
-  function hydrate(id, text, { seedText = null, mtime = null } = {}) {
+  function hydrate(id, text, { seedText = null, mtime = null, entry = null } = {}) {
     const { meta, body } = parseSkillFile(text)
+    // A description he never changed reads as Totem words it today: an old copy can
+    // name the app or a feature as it was then. The file keeps its own words.
+    const description = meta.description || ''
+    const asShipped = seedText != null && shipped[id]?.descriptions.includes(descriptionFingerprint(description))
     return {
       id,
       name: meta.name || id,
-      description: meta.description || '',
+      description: asShipped ? parseSkillFile(seedText).meta.description || '' : description,
       iconName: meta.icon || meta.iconName || 'sparkles',
       command: normalizeCommand(meta.command),
       // 'fill' puts the text in the composer for you to finish; 'send' runs it.
@@ -154,15 +171,18 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
       // Provenance only — it grants no privilege. A seeded skill is exactly as
       // editable and deletable as one you wrote.
       kind: seedText == null ? 'user' : 'seeded',
-      // Whether it still matches what shipped, which is what decides if the UI
-      // offers "Reset to default".
+      // Whether it differs from what ships today, which is what decides if the UI
+      // offers "Reset to default". An old copy he never touched differs too.
       modified: seedText != null && text.trim() !== seedText.trim(),
+      // Whether he changed it: true, false, or null when nothing can tell.
+      edited: seedText == null ? false : editedSince(id, text, seedText, entry),
       path: skillPath(id),
       updatedAt: mtime ? new Date(mtime).toISOString() : null,
     }
   }
 
   async function readOne(id) {
+    if (retired.has(id)) return null
     let text
     let mtime = null
     try {
@@ -170,7 +190,7 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
       text = await readFile(path, 'utf8')
       mtime = (await stat(path)).mtimeMs
     } catch { return null }
-    return hydrate(id, text, { seedText: await readSeed(id), mtime })
+    return hydrate(id, text, { seedText: await readSeed(id), mtime, entry: (await readLedger())[id] })
   }
 
   async function list() {
@@ -217,7 +237,7 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
       const base = slugify(input.id || name, 'skill')
       // Never clobber an existing skill by name collision.
       let id = base
-      for (let n = 2; await readOne(id); n += 1) id = `${base}-${n}`
+      for (let n = 2; retired.has(id) || await readOne(id); n += 1) id = `${base}-${n}`
       const skill = {
         name,
         description: cleanText(input.description, 300),
@@ -243,9 +263,12 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
     return withLock(async () => {
       const current = await readOne(id)
       if (!current) return null
-      const next = { ...current }
+      const before = await readFile(skillPath(id), 'utf8')
+      const own = parseSkillFile(before).meta.description || ''
+      const next = { ...current, description: own }
       if (patch.name !== undefined) next.name = cleanText(patch.name, 80) || current.name
-      if (patch.description !== undefined) next.description = cleanText(patch.description, 300)
+      // The editor sends back every field, so the shown description is not a new one.
+      if (patch.description !== undefined && patch.description !== current.description) next.description = cleanText(patch.description, 300)
       if (patch.iconName !== undefined) next.iconName = slugify(patch.iconName, 'sparkles')
       if (patch.command !== undefined) next.command = normalizeCommand(patch.command)
       if (patch.mode !== undefined) next.mode = patch.mode === 'fill' ? 'fill' : 'send'
@@ -254,7 +277,16 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
       }
       if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled
       const body = patch.body !== undefined ? String(patch.body).slice(0, MAX_BODY) : current.body
-      await writeAtomic(skillPath(id), serializeSkillFile(metaOf(next), body))
+      const after = serializeSkillFile(metaOf(next), body)
+      // From here on it is known that he edited this one.
+      if (current.kind === 'seeded' && skillFingerprint(after) !== skillFingerprint(before)) {
+        const ledger = await readLedger()
+        if (ledger[id] && !ledger[id].baseline) {
+          ledger[id] = { ...ledger[id], baseline: skillFingerprint(before) }
+          await writeLedger(ledger)
+        }
+      }
+      await writeAtomic(skillPath(id), after)
       return readOne(id)
     })
   }
@@ -278,28 +310,12 @@ export function createSkillStore({ dir, seedDir, log = (() => {}) as (msg: strin
       if (text == null) return { ok: false, error: 'this skill has no shipped default to reset to' }
       await writeAtomic(skillPath(id), text)
       const ledger = await readLedger()
-      if (!ledger[id]) { ledger[id] = { installedAt: new Date().toISOString() }; await writeLedger(ledger) }
+      ledger[id] = { installedAt: new Date().toISOString(), ...ledger[id], baseline: skillFingerprint(text) }
+      await writeLedger(ledger)
       log(`skill reset to default: ${id}`)
       return { ok: true, skill: await readOne(id) }
     })
   }
 
-  // --- rendering ---------------------------------------------------------------
-
-  /**
-   * The prompt this skill produces right now, with `vars` filled in.
-   *
-   * `missing` lists placeholders the body asks for that the caller didn't supply.
-   * It is not an error — a prompt with a typo'd variable still runs, just without
-   * that value — but the bridge logs it and the editor shows it, so a broken edit
-   * surfaces as a warning rather than as an agent quietly doing the wrong thing.
-   */
-  async function render(id, vars = {}) {
-    const skill = await readOne(id)
-    if (!skill) return null
-    const { text, missing } = renderSkillBody(skill.body, vars)
-    return { skill, text, missing }
-  }
-
-  return { seed, list, get, commandMap, create, update, remove, reset, render, slugify }
+  return { seed, list, get, commandMap, create, update, remove, reset, slugify }
 }

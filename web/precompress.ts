@@ -8,7 +8,9 @@
 // 2. Write a brotli (.br) and a gzip (.gz) copy beside every text file, which the
 //    bridge sends to a client that takes it (http/static.ts). Done once here, at
 //    full strength, rather than on every request; a file whose copies are already
-//    newer than it (a kept file from an earlier build) is skipped.
+//    newer than it (a kept file from an earlier build) is skipped. Only for a build
+//    someone will be served (`wantsCopies`): it is most of the build's CPU time.
+import { statSync } from 'node:fs'
 import { readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -103,8 +105,19 @@ export async function precompressDir(dir: string): Promise<number> {
   return jobs.length
 }
 
+/**
+ * Whether this build gets compressed copies. Not in a linked git worktree (there `.git` is a
+ * file): that is where a change is worked on and checked, and the bridge sends the plain
+ * files just as well. An install, a clone or a Docker image gets them. TOTEM_PRECOMPRESS=1
+ * or 0 decides it outright; CI's build job sets 0.
+ */
+export function wantsCopies(repoRoot: string, setting = process.env.TOTEM_PRECOMPRESS): boolean {
+  if (setting === '1' || setting === '0') return setting === '1'
+  try { return !statSync(join(repoRoot, '.git')).isFile() } catch { return true }
+}
+
 /** The Vite plugin: prunes old assets, then precompresses, once the build is written. */
-export function precompress() {
+export function precompress(repoRoot: string) {
   let outDir = 'dist'
   const written = new Set<string>()
   return {
@@ -116,7 +129,8 @@ export function precompress() {
       // A failed build wrote nothing new: prune against nothing would take the live files.
       if (error || !written.size) return
       await pruneOldAssets(outDir, written)
-      await precompressDir(outDir)
+      if (wantsCopies(repoRoot)) await precompressDir(outDir)
+      else console.log('No .br/.gz copies: this build is not for serving (TOTEM_PRECOMPRESS=1 makes them)')
     },
   }
 }

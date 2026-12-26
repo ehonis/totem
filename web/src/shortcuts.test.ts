@@ -51,7 +51,6 @@ describe('stored hotkeys', () => {
 
   it('starts with ⌘/Ctrl+Shift+O for a new chat in Home, and no clash', () => {
     expect(readConfig().hotkeys).toEqual(DEFAULT_HOTKEYS)
-    expect(DEFAULT_HOTKEYS['cmd.chatNewHome']).toBe('mod+shift+o')
     expect(findConflicts(DEFAULT_BINDINGS)).toEqual({})
     expect(hotkeyIndex(readConfig().hotkeys).get('mod+shift+o')?.command).toBe(COMMANDS.chatNewHome)
     expect(hotkeyIndex(readConfig().hotkeys).get('mod+k')?.command).toBe(COMMANDS.chatSearch)

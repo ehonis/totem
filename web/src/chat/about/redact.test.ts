@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { ORDINARY, fill, shapes } from '../../../../chat/redact.corpus.ts'
 import {
-  contextFileName, contextMarkdown, devRepoContext, fleetDeviceContext, goalContext, settingsContext,
+  contextFileName, contextMarkdown, devRepoContext, fleetDeviceContext, settingsContext,
   tasksContext, todoContext, type ChatContext,
 } from './context'
 import { PLACES, type PlaceId } from './places'
@@ -27,7 +27,6 @@ const repo = (name: string, pr: Partial<{ title: string; sha: string }> = {}) =>
 const CARRIERS: [string, (t: string) => ChatContext][] = [
   ['task title', (t) => tasksContext([{ content: `Rotate ${t}` }], { open: 1, overdue: 0 })],
   ['task note', (t) => todoContext({ id: 't1', title: 'Rotate keys', notes: [{ body: `new one is ${t}`, createdAt: '2026-10-01' }] })],
-  ['goal note', (t) => goalContext({ title: 'Ship', notes: `deploy with ${t} tonight` })],
   ['fleet id', (t) => fleet(`box ${t}`)],
   ['repo name', (t) => repo(`o/${t}`)],
   ['pull request title', (t) => repo('o/r', { title: `Use ${t}` })],

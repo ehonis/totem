@@ -15,9 +15,8 @@ import { readFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { localParts, zonedToUtc } from '../jobs/schedule.ts'
-import { parsePeople, birthdayFacts, metricFacts, goalFacts, taskFacts } from './signals.ts'
+import { parsePeople, birthdayFacts, metricFacts, taskFacts } from './signals.ts'
 import { closeTodoDatabase, openTodoDatabase } from '../todos/db.ts'
-import { createGoalService } from '../goals/service.ts'
 import { createTodoService } from '../todos/service.ts'
 import { planDay } from './plan.ts'
 import { generateVapidKeys } from './push.ts'
@@ -37,32 +36,19 @@ const readText = async (path) => {
 
 // Collect every fact from real state. Deliberately the same call the digest runner
 // will make, so what this prints is what would actually be planned.
-// This week's goals, or null when the database cannot be opened. Null rather than an
-// empty array on purpose: `goalFacts` treats null as "nothing was read" and stays
-// silent, where an empty array would mean "he set no goals" — and quietly telling him
-// he has no goals because a file was locked is worse than saying nothing.
-//
-// Strava is deliberately not passed. A preview run must not spend an API read, and a
-// metric it cannot resolve reports unavailable, which `goalFacts` already skips.
-// Goals and todos share data/todos.db, so they are read in one open/close rather
-// than opening it twice. Both return null on failure for the same reason: null is
-// "nothing was read", where an empty array is the claim that he has nothing, and
-// quietly telling him his board is clear because a file was locked is worse than
-// saying nothing.
-async function readDatabase() {
+// The task board, or null when the database cannot be opened. Null rather than an empty
+// array on purpose: null is "nothing was read", where an empty array is the claim that
+// he has nothing, and quietly telling him his board is clear because a file was locked
+// is worse than saying nothing.
+async function readTasks() {
   let db = null
   try {
     db = openTodoDatabase({ file: TODO_DATABASE_FILE })
     const actionLog = { record() {} }
-    // `as any` until goals/ and todos/ are typed (#421): their inferred parameter types lack `db` and `actionLog`.
-    const goalService = createGoalService({ db, actionLog, strava: null, timeZone: TZ } as any)
-    const todoService = createTodoService({ db, actionLog } as any)
-    return {
-      goals: await goalService.listGoals({ period: 'this_week', includeCompleted: false }),
-      tasks: todoService.list({}),
-    }
+    // `as any` until todos/ is typed (#421): its inferred parameter types lack `db` and `actionLog`.
+    return createTodoService({ db, actionLog } as any).list({})
   } catch {
-    return { goals: null, tasks: null }
+    return null
   } finally {
     if (db) { try { closeTodoDatabase(db) } catch { /* already gone */ } }
   }
@@ -72,17 +58,16 @@ async function readDatabase() {
 // last snapshot, which lives in the bridge process; collecting them here would
 // mean this command hitting Anthropic, OpenAI and Grok Build to print a preview.
 export async function collectFacts({ now, tz }) {
-  const [habitsState, peopleMd, { goals, tasks }] = await Promise.all([
+  const [habitsState, peopleMd, tasks] = await Promise.all([
     readJson(HABITS_FILE, { habits: [], entries: {} }),
     readText(join(MEMORY_ROOT, 'people', 'people.md')),
-    readDatabase(),
+    readTasks(),
   ])
   const habits = habitsState.habits || []
   const entries = habitsState.entries || {}
   return [
     ...birthdayFacts({ people: parsePeople(peopleMd), now, tz }),
     ...metricFacts({ habits, entries, now, tz }),
-    ...goalFacts({ goals, now, tz }),
     ...taskFacts({ tasks, now, tz }),
   ]
 }

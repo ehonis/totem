@@ -58,7 +58,7 @@ interface HudProps {
 /**
  * "You pressed G — here's what's next."
  *
- * Docked bottom-left because the quick-launch FAB and the terminal both own the
+ * Docked bottom-left because the running chats, the quick panels and the terminal own the
  * bottom-right. Non-interactive: it's a prompt, not a menu, so it never steals
  * the focus that the next keystroke depends on.
  */

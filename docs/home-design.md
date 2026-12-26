@@ -190,10 +190,10 @@ type HomeSnapshot = {
 
 ### Agent tools
 
-Gateway built-in `home` (`home__*`) and `/mcp` (`totem_home_*`), with full `MCP_TOOL_META`:
+Gateway built-in `home` (`home__*`) and `/mcp` (`totem_home_*`), described in `mcp/registry/home.ts`:
 `get_state`, `list_entities`, `call_service` (the allowlist), `list_automations`,
 `upsert_automation`, `set_automation_enabled`, and from §4 `list_alarms`, `set_alarm`,
-`delete_alarm`. No admin tools (invariant 6).
+`delete_alarm`, `dismiss_alarm`. No admin tools (invariant 6).
 
 ## 4. Alarms (`home/alarms/`)
 

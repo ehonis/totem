@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import {
-  getHabits, createHabit, reorderHabits, updateHabit, deleteHabit, logHabit,
+  dayEditors, getHabits, createHabit, reorderHabits, updateHabit, deleteHabit, logHabit,
   syncSleep, AuthError, getHabitShares, shareHabit, unshareHabit, updateSharePerson,
 } from '../api'
 import { friendMarks, friendProgress, sharedWith, shareLink, type FriendProgress, type SharesPayload } from '../habits/shares'
@@ -98,7 +98,7 @@ const addDays = (iso: string, n: number): string => {
 const dayLabel = (iso: string): string =>
   toDate(iso).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
 
-// Cadence periods: weeks run Monday–Sunday (matching the grid, goals and Bushido),
+// Cadence periods: weeks run Monday–Sunday (matching the grid and Bushido),
 // months are calendar months. Completions always live on the day they happened;
 // these just sum a habit's counts over the period containing `date`.
 const dayOfWeek = (iso: string): number => (toDate(iso).getDay() + 6) % 7 // 0 = Monday … 6 = Sunday
@@ -673,24 +673,17 @@ export interface DayModalProps {
   date: string
   entry: Entry | undefined
   onClose: () => void
-  onSave: (fields: DaySave) => Promise<void>
+  onData: (data: HabitsPayload) => void
+  onAuthError: () => void
 }
 
-export interface DaySave {
-  count: number
-  note: string
-  /** null clears the day's number; undefined leaves it alone. */
-  value?: number | null
-  parts?: Record<string, number | null>
-}
-
-export function DayModal({ habit, date, entry, onClose, onSave }: DayModalProps) {
-  const [count, setCount] = useState(entry?.count || 0)
-  const [note, setNote] = useState(entry?.note || '')
-  // Metric fields stay strings while being typed; '' means "cleared".
-  const [value, setValue] = useState(entry?.value != null ? String(entry.value) : '')
-  const [parts, setParts] = useState<Record<string, string>>(() =>
-    Object.fromEntries((habit.metric?.parts || []).map((p) => [p.key, entry?.parts?.[p.key] != null ? String(entry.parts[p.key]) : ''])))
+export function DayModal({ habit, date, entry, onClose, onData, onAuthError }: DayModalProps) {
+  const [editor] = useState(() => dayEditors.open(habit.id, date, entry, habit.createdAt))
+  const initial = editor.draft
+  const [count, setCount] = useState(initial.count)
+  const [note, setNote] = useState(initial.note)
+  const [value, setValue] = useState(initial.value)
+  const [parts, setParts] = useState<Record<string, string>>(initial.parts)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useErrorToast(error)
@@ -705,20 +698,14 @@ export function DayModal({ habit, date, entry, onClose, onSave }: DayModalProps)
     e.preventDefault()
     setBusy(true)
     setError(null)
-    const fields: DaySave = { count, note: note.trim() }
-    if (habit.metric) {
-      const trimmed = value.trim()
-      if (trimmed && !Number.isFinite(Number(trimmed))) { setError(`${habit.metric.label} must be a number.`); setBusy(false); return }
-      fields.value = trimmed ? Number(trimmed) : null
-      fields.parts = Object.fromEntries(habit.metric.parts.map((p) => {
-        const raw = (parts[p.key] || '').trim()
-        return [p.key, raw ? Number(raw) : null]
-      }))
-      if (Object.values(fields.parts).some((n) => n != null && !Number.isFinite(n))) {
-        setError('Breakdown values must be numbers.'); setBusy(false); return
-      }
+    try {
+      await editor.save({ count, note, value, parts }, habit.metric, onData)
+      onClose()
+    } catch (err: any) {
+      if (err instanceof AuthError) onAuthError()
+      else setError(err.message)
+      setBusy(false)
     }
-    try { await onSave(fields) } catch (err: any) { setError(err.message); setBusy(false) }
   }
 
   return (
@@ -2259,11 +2246,9 @@ export default function HabitsView({ onAuthError }: HabitsViewProps) {
             habit={modal.habit}
             date={modal.date}
             entry={data.entries[modal.date]?.[modal.habit.id]}
-            onClose={() => setModal(null)}
-            onSave={async ({ count, note, value, parts }) => {
-              setData(await guard(logHabit({ id: modal.habit.id, date: modal.date, count, note, value, parts })))
-              setModal(null)
-            }}
+            onClose={() => setModal(current => current === modal ? null : current)}
+            onData={setData}
+            onAuthError={onAuthError}
           />
         )}
 

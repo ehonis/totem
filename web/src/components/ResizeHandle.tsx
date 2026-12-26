@@ -455,8 +455,8 @@ export default function ResizeHandle({ role, storageKey, cssVar, label, classNam
 
 /**
  * Publishes a panel's real width on the root as `cssVar`, for fixed-position
- * things that must clear it (the terminal's `--term-width`: the utilities
- * launcher, the running-chats panel). Setting it on the root restyles the whole
+ * things that must clear it (the terminal's `--term-width`: the quick
+ * panels, the running-chats panel). Setting it on the root restyles the whole
  * page, so not on every frame of any panel's drag: once when the drag ends.
  */
 export function usePublishedWidth(ref: React.RefObject<HTMLElement | null>, active: boolean, cssVar: string) {

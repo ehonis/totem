@@ -602,3 +602,25 @@ export async function scanFeeds({
 
   return { facts, state: nextState }
 }
+
+/**
+ * The news that becomes Feed cards instead of pushes while the Feed is on (#471):
+ * world and good news, the creators, and both Hacker News lists. The Feed reads the
+ * same sources itself (feed/sources.ts), so nothing is lost by not pushing them.
+ * Releases stay pushes: an update proposal is something to act on, not to read.
+ */
+export const NEWS_TO_FEED_CATEGORIES = new Set(['news.world', 'news.good', 'news.creator', 'news.model', 'news.big'])
+
+/**
+ * Split a scan's facts into the ones still pushed and the ones the Feed now carries.
+ * With `toFeed` false (the Feed off, or an install that kept its pushes) every fact
+ * is pushed, exactly as before. The scan's watermarks advance either way, so turning
+ * the Feed off later never pushes a backlog of old stories.
+ */
+export function routeFeedFacts<T extends { category?: string; release?: unknown }>(facts: T[], { toFeed = false } = {}) {
+  if (!toFeed) return { push: facts, moved: [] as T[] }
+  const push: T[] = []
+  const moved: T[] = []
+  for (const fact of facts) (!fact.release && NEWS_TO_FEED_CATEGORIES.has(String(fact.category)) ? moved : push).push(fact)
+  return { push, moved }
+}

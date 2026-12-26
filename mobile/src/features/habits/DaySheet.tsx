@@ -2,16 +2,16 @@
 // breakdown, and a note. Opened from a grid dot or a check-in row's note button.
 import React, { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams, useNavigation } from 'expo-router'
 import { T } from '../../ui/Text'
 import { Btn, Empty } from '../../ui/kit'
 import { success } from '../../ui/haptics'
-import { logHabit } from '../../lib/api'
+import { dayEditors } from '../../lib/api'
 import { pushToast } from '../../lib/toast'
 import { Field, FieldInput, Sheet, closeSheet } from './form'
 import { Stepper } from './parts'
 import { CADENCE_NOUN, dayLabel, type Entry, type Habit } from './logic'
-import { mutate, useHabits } from './store'
+import { failed, setHabits, useHabits } from './store'
 import { LinkedDaySummary } from './LinkedApp'
 
 export default function DaySheet() {
@@ -39,34 +39,23 @@ export function HabitKicker({ habit }: { habit: Habit }) {
 }
 
 function DayForm({ habit, date, entry }: { habit: Habit; date: string; entry: Entry | undefined }) {
-  const [count, setCount] = useState(entry?.count || 0)
-  const [note, setNote] = useState(entry?.note || '')
-  // Metric fields stay strings while typed; '' means "cleared".
-  const [value, setValue] = useState(entry?.value != null ? String(entry.value) : '')
-  const [parts, setParts] = useState<Record<string, string>>(() =>
-    Object.fromEntries((habit.metric?.parts || []).map((p) => [p.key, entry?.parts?.[p.key] != null ? String(entry.parts[p.key]) : ''])))
+  const navigation = useNavigation()
+  const [editor] = useState(() => dayEditors.open(habit.id, date, entry, habit.createdAt))
+  const initial = editor.draft
+  const [count, setCount] = useState(initial.count)
+  const [note, setNote] = useState(initial.note)
+  const [value, setValue] = useState(initial.value)
+  const [parts, setParts] = useState<Record<string, string>>(initial.parts)
   const [busy, setBusy] = useState(false)
 
   const save = async () => {
-    const fields: any = { id: habit.id, date, count, note: note.trim() }
-    if (habit.metric) {
-      const trimmed = value.trim()
-      if (trimmed && !Number.isFinite(Number(trimmed))) { pushToast(`${habit.metric.label} must be a number.`); return }
-      fields.value = trimmed ? Number(trimmed) : null
-      fields.parts = Object.fromEntries(habit.metric.parts.map((p) => {
-        const raw = (parts[p.key] || '').trim()
-        return [p.key, raw ? Number(raw) : null]
-      }))
-      if (Object.values(fields.parts as Record<string, number | null>).some((n) => n != null && !Number.isFinite(n))) {
-        pushToast('Breakdown values must be numbers.'); return
-      }
-    }
     setBusy(true)
     try {
-      await mutate(() => logHabit(fields))
-      if (count > (entry?.count || 0)) success()
+      const fields = await editor.save({ count, note, value, parts }, habit.metric, setHabits)
+      if (!navigation.isFocused()) return
+      if ((fields.delta ?? 0) > 0) success()
       closeSheet()
-    } catch (e: any) { pushToast(e.message); setBusy(false) }
+    } catch (e: any) { pushToast(failed(e)); setBusy(false) }
   }
 
   const unit = habit.metric?.unit ? ` (${habit.metric.unit})` : ''

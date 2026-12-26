@@ -14,28 +14,16 @@
 
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { connect, createServer } from 'node:net'
-import { chmodSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, symlinkSync, rmSync, realpathSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { createRunner, writeConfig } from '../runner/totem-runner.ts'
+import { removeTree, setupToken, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'hosts-bridge-test-secret'
 const PASSWORD = 'correct horse battery staple'
 
-const freePort = () => new Promise((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as import('node:net').AddressInfo; server.close(() => resolve(port)) })
-})
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
 const until = async (fn, ms = 10_000) => {
   const end = Date.now() + ms
   for (;;) {
@@ -97,10 +85,7 @@ const done = (text) => events(text).find((e) => e.type === 'done')?.message
 
 before(async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-hosts-bridge-')))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   B.data = join(root, 'data')
   mkdirSync(B.data, { recursive: true })
@@ -123,33 +108,11 @@ before(async () => {
   chmodSync(join(B.laptop, 'bin', 'claude'), 0o755)
   writeFileSync(join(B.laptop, 'bin', 'package.json'), '{"type":"commonjs"}')
 
-  const port = await freePort()
-  B.base = `http://127.0.0.1:${port}`
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'server-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root, CHAT_TIMEOUT_MS: '15000', CHAT_TASK_TIMEOUT_MS: '15000' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.log = () => output
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-  const deadline = Date.now() + 30_000
-  while (!(await canConnect(port))) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await wait(20)
-  }
-  while (!/setup\?token=/.test(output) && Date.now() < deadline) await wait(50)
-  const token = output.match(/setup\?token=([A-Za-z0-9_-]+)/)?.[1]
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'server-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root, CHAT_TIMEOUT_MS: '15000', CHAT_TASK_TIMEOUT_MS: '15000' }))
+  B.log = B.output
+  const token = await setupToken(B.output)
   const r = await fetch(`${B.base}/api/auth/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, password: PASSWORD }) })
-  assert.equal(r.status, 200, output)
+  assert.equal(r.status, 200, B.output())
   cookie = r.headers.get('set-cookie').split(';')[0]
   const c = await call('/api/auth/approval-code', { session: true, body: { password: PASSWORD } })
   assert.equal(c.status, 200, c.text)
@@ -159,7 +122,7 @@ before(async () => {
 after(async () => {
   B.runner?.stop()
   await B.stop?.()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('pairing a computer takes the approval code; the claim takes only the code it got', async () => {
@@ -220,6 +183,7 @@ test('the chat stays there: the bearer cannot send, queue or steer into it', asy
   // The owner with the code gets past the gate (to the route's own answer: no such questions).
   assert.equal((await call('/api/chat/questions', { session: true, withCode: true, body: { threadId: 'host-chat-1', messageId: 'm', partId: 'p', answers: {} } })).status, 404)
   assert.equal((await call('/api/chat/approvals', { session: true, body: { threadId: 'host-chat-1', messageId: 'm', partId: 'p', decision: 'accept' } })).code, 'APPROVAL_CODE_REQUIRED')
+  assert.equal((await call('/api/chat/secrets', { session: true, body: { threadId: 'host-chat-1', messageId: 'm', partId: 'p', action: 'decline' } })).code, 'APPROVAL_CODE_REQUIRED')
   // A client cannot set where a chat runs by writing the thread itself.
   await call('/api/threads/planted', { method: 'PUT', bearer: true, body: { id: 'planted', host: B.hostId, messages: [] } })
   const planted = (await call('/api/threads/planted', { method: 'GET', bearer: true })).json

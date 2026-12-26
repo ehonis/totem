@@ -1,82 +1,35 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  Hi, ShieldCheckIcon, ShieldExclamationIcon, CommandLineIcon, ArrowPathIcon,
-  CheckCircleIcon, XMarkIcon, ExclamationTriangleIcon, ChevronRightIcon, ChevronDownIcon,
-  ClockIcon, DocumentTextIcon, BoltIcon, StopSolidIcon, SparklesIcon,
-} from '../icons'
+import IconChevronRight from '@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs'
+import { Hi, ArrowPathIcon, ExclamationTriangleIcon, StopSolidIcon } from '../icons'
 import {
   getActionLogs, getActionLogSummary, getOutputs, getOutput,
   getApprovals, approveApprovalSession, denyApprovalSession, revokeApprovalSession,
   getRuns, getRun, stopRun, AuthError,
 } from '../api'
+import { TI } from '../chat/ui'
 import { pushSuccess, pushError } from '../toast'
 import { partitionApprovalLeases } from './approvalLeases'
+import {
+  ACTION_FILTERS, STATUS_FILTERS, WINDOWS, actorWords, entryWords, exactTime, foldEntries, rowTime, statusTone, statusWord, windowWords,
+  type LogEntry, type LogRow, type LogState,
+} from './settings/activityLog'
+import { SettingsFold, SettingsNote, SettingsPage, SettingsRow, SettingsSection } from './settings/ui'
+import { useActivityLog } from './settings/useActivityLog'
 
-// Logs — what Totem is doing, what it did, and who asked it to.
+// Settings → Activity: what Totem is doing, what it did, and who asked it to.
 //
-// Four panels, ordered by how urgently you need them:
+//   1. RIGHT NOW. Approval sessions waiting on the owner (an assistant cannot accept inbox
+//      items itself: it asks, and only this decides), and live runs, tailed as they go with
+//      a stop button. A finished run stays half an hour.
+//   2. ACTIVITY. Every action, with who asked and how it went. Repeats fold into one row
+//      (settings/activityLog.ts says which may) and unfold to every entry.
+//   3. COMMAND OUTPUTS. The saved output of finished commands.
 //
-//   1. APPROVALS. When ChatGPT wants to accept an inbox item it cannot just do
-//      it: it has to request permission, and the request lands here with the
-//      explanation it wrote. This panel is the only place that decision gets
-//      made, so it sits at the top and shouts when something is waiting.
-//   2. NOW RUNNING. Live commands and agent runs, tailed as they go — an agent's
-//      tool calls and the prose it is generating, a command's stdout line by
-//      line — with a stop button. Recently finished runs stay here for half an
-//      hour, because "what did that just print" is the most common question.
-//   3. ACTIVITY. Every mutation Totem performs, with actor, outcome and reason.
-//      This is the file you read when a command ran at 2am.
-//   4. OUTPUTS. The durable transcript of finished runs, after they age out of
-//      the live registry.
-//
-// Panel 2 polls on a `since` cursor rather than using SSE: a tail that survives a
-// page refresh, a dropped connection and a proxy timeout with no reconnect logic.
-// The Usage tab counts activity; this explains it.
+// A run is polled on a `since` cursor rather than SSE: a tail that survives a page refresh,
+// a dropped connection and a proxy timeout with no reconnect logic.
 
 const REFRESH_MS = 15_000
-
-const ACTION_FILTERS = [
-  { id: '', label: 'Everything' },
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'command', label: 'Commands' },
-  { id: 'approval', label: 'Approvals' },
-  { id: 'task', label: 'Tasks' },
-  { id: 'event', label: 'Calendar' },
-  { id: 'note', label: 'Notes' },
-  { id: 'habit', label: 'Habits' },
-  { id: 'connection', label: 'Connections' },
-]
-
-const STATUS_FILTERS = [
-  { id: '', label: 'Any result' },
-  { id: 'ok', label: 'Worked' },
-  { id: 'error', label: 'Failed' },
-  { id: 'denied', label: 'Blocked' },
-]
-
-const WINDOWS = [
-  { hours: 1, label: '1h' },
-  { hours: 24, label: '24h' },
-  { hours: 168, label: '7d' },
-  { hours: 720, label: '30d' },
-]
-
-interface LogEntry {
-  id: string
-  ts: number
-  iso: string
-  action: string
-  actor: string
-  status: string
-  channel?: string
-  target?: string
-  summary?: string
-  why?: string
-  detail?: string
-  error?: string
-  ms?: number
-  correlationId?: string
-}
+const LIVE_REFRESH_MS = 3_000
 
 interface Grant {
   approvalSessionId: string
@@ -97,14 +50,6 @@ interface Grant {
 
 // ---- formatting ------------------------------------------------------------
 
-// Entry times render in the bridge's own timezone, not the viewer's. The log and
-// the Jobs tab show the same job runs, so a device on another zone used to place
-// one run at two different clock times depending on which tab you were reading.
-function clockTime(iso: string, tz?: string): string {
-  const d = new Date(iso)
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: tz })
-}
-
 function agoText(iso: string): string {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
   if (mins < 1) return 'just now'
@@ -119,15 +64,11 @@ function minutesLeft(iso: string): number {
   return Math.round((new Date(iso).getTime() - Date.now()) / 60000)
 }
 
-const STATUS_TONE: Record<string, string> = {
-  ok: 'log-ok', error: 'log-error', denied: 'log-denied', skipped: 'log-skipped',
-}
-
-// An actor is either the owner or something acting on his behalf. Worth a visual
-// difference: "chatgpt wrote a note" deserves more attention than "ethan did".
-const ACTOR_TONE: Record<string, string> = {
-  ethan: 'actor-human', chatgpt: 'actor-ai', claude: 'actor-ai', cursor: 'actor-ai',
-  agent: 'actor-ai', job: 'actor-system', system: 'actor-system', unknown: 'actor-system',
+function elapsed(ms: number): string {
+  if (!ms || ms < 1000) return `${ms || 0} ms`
+  const s = Math.floor(ms / 1000)
+  if (s < 60) return `${s}s`
+  return `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
 function prettyDetail(detail?: string): string | null {
@@ -135,9 +76,11 @@ function prettyDetail(detail?: string): string | null {
   try { return JSON.stringify(JSON.parse(detail), null, 2) } catch { return detail }
 }
 
+const DECIDED: Record<string, string> = { denied: 'Denied', revoked: 'Revoked', expired: 'Expired', approved: 'Approved', pending: 'Waiting', consumed: 'Used' }
+
 // ---- approvals -------------------------------------------------------------
 
-function ApprovalCard({ grant, onDecide }: { grant: Grant; onDecide: () => void }) {
+function ApprovalRow({ grant, onDecide }: { grant: Grant; onDecide: () => void }) {
   const active = grant.status === 'approved'
   const [busy, setBusy] = useState<'' | 'approve' | 'deny' | 'revoke'>('')
   const left = minutesLeft(grant.expiresAt)
@@ -160,61 +103,28 @@ function ApprovalCard({ grant, onDecide }: { grant: Grant; onDecide: () => void 
   }
 
   return (
-    <div className={`approval-card${active ? ' active' : ''}`}>
-      <div className="approval-head">
-        <Hi icon={active ? ShieldCheckIcon : ShieldExclamationIcon} size={16} className="approval-icon" />
-        <div className="approval-who">
-          <strong>{grant.requestedBy}</strong> {active ? 'has an active working session' : 'requests a working session'}
-          <span className="approval-kind">session</span>
-        </div>
-        <span className={`approval-ttl${left <= 3 ? ' urgent' : ''}`}>
-          <Hi icon={ClockIcon} size={12} /> {left > 0 ? `${left}m left` : 'expired'}
-        </span>
-      </div>
-
-      {/* The explanation IS the decision. Nothing here is approvable without it,
-          so it is rendered as the primary content rather than as metadata. */}
-      <div className="approval-body">
-        <div className="approval-field">
-          <span className="approval-label">What it does</span>
-          <p>{grant.explanation}</p>
-        </div>
-        <div className="approval-field">
-          <span className="approval-label">Why</span>
-          <p>{grant.why}</p>
-        </div>
-      </div>
-
-      <div className="approval-actions">
-        {active ? (
-          <>
-            <span className="approval-usage">
-              {grant.useCount.toLocaleString()} {grant.useCount === 1 ? 'action' : 'actions'}
-              {grant.lastUsedAt ? `, last used ${agoText(grant.lastUsedAt)}` : ', not used yet'}
-            </span>
-            <button className="btn compact" disabled={!!busy} onClick={() => decide('revoke')}>
-              <Hi icon={XMarkIcon} size={14} /> {busy === 'revoke' ? 'Revoking…' : 'Revoke'}
-            </button>
-          </>
-        ) : (
-          <>
-            <button className="btn compact primary" disabled={!!busy || left <= 0} onClick={() => decide('approve')}>
-              <Hi icon={CheckCircleIcon} size={14} /> {busy === 'approve' ? 'Approving…' : 'Approve'}
-            </button>
-            <button className="btn compact" disabled={!!busy} onClick={() => decide('deny')}>
-              <Hi icon={XMarkIcon} size={14} /> {busy === 'deny' ? 'Denying…' : 'Deny'}
-            </button>
-          </>
-        )}
-        {/* The code exists so approval works when he is nowhere near a browser:
-            he reads it to the model and the model passes it back. */}
-        {!active && grant.code && (
-          <span className="approval-code" title="Read this to the assistant if you are not at a dashboard">
-            code <strong>{grant.code}</strong>
-          </span>
-        )}
-      </div>
-    </div>
+    <SettingsRow
+      title={`${grant.requestedBy} ${active ? 'has a working session' : 'asks for a working session'}`}
+      description={active
+        ? `${grant.useCount.toLocaleString()} ${grant.useCount === 1 ? 'action' : 'actions'}${grant.lastUsedAt ? `, last used ${agoText(grant.lastUsedAt)}` : ', not used yet'}. ${left > 0 ? `Ends after ${left} quiet minutes.` : 'Expired.'}`
+        : left > 0 ? `Waiting for you. ${left} minutes left.` : 'Expired.'}
+      control={active ? (
+        <button className="btn compact" disabled={!!busy} onClick={() => decide('revoke')}>{busy === 'revoke' ? 'Revoking…' : 'Revoke'}</button>
+      ) : (
+        <>
+          <button className="btn compact" disabled={!!busy} onClick={() => decide('deny')}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>
+          <button className="btn compact primary" disabled={!!busy || left <= 0} onClick={() => decide('approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</button>
+        </>
+      )}
+    >
+      {/* The explanation is what is being decided, so it is never behind a click. */}
+      <dl className="act-facts">
+        <div><dt>What it does</dt><dd>{grant.explanation}</dd></div>
+        <div><dt>Why</dt><dd>{grant.why}</dd></div>
+        {/* Read to the assistant when no dashboard is at hand. */}
+        {!active && grant.code && <div><dt>Code to read to the assistant</dt><dd><code>{grant.code}</code></dd></div>}
+      </dl>
+    </SettingsRow>
   )
 }
 
@@ -222,28 +132,21 @@ function ApprovalCard({ grant, onDecide }: { grant: Grant; onDecide: () => void 
 
 function OutputRow({ row, onOpen, open, body }: any) {
   return (
-    <div className={`output-row${open ? ' open' : ''}`}>
-      <button className="output-head" onClick={onOpen}>
-        <Hi icon={open ? ChevronDownIcon : ChevronRightIcon} size={14} />
-        <code className="output-cmd">{row.label || row.id}</code>
-        <span className={`output-exit ${row.ok ? 'log-ok' : 'log-error'}`}>
-          exit {row.exitCode ?? '—'}
-        </span>
-        <span className="output-meta">{row.ms != null ? `${row.ms}ms` : ''}</span>
-        <span className="output-meta">{row.finishedAt ? agoText(row.finishedAt) : ''}</span>
+    <div className="act-item">
+      <button className="act-line" onClick={onOpen} aria-expanded={open}>
+        <TI icon={IconChevronRight} size={14} className={`act-caret${open ? ' open' : ''}`} />
+        <code className="act-words">{row.label || row.id}</code>
+        {!row.ok && <span className="act-state error"><Hi icon={ExclamationTriangleIcon} size={13} /> Exit {row.exitCode ?? 'unknown'}</span>}
+        <span className="act-time">{[row.ms != null ? elapsed(row.ms) : '', row.finishedAt ? agoText(row.finishedAt) : ''].filter(Boolean).join(' · ')}</span>
       </button>
       {open && (
-        <div className="output-body">
+        <div className="act-detail">
           {!body ? <p className="muted">Loading…</p> : (
             <>
-              <div className="output-facts">
-                <span><strong>id</strong> {body.id}</span>
-                <span><strong>cwd</strong> {body.cwd}</span>
-                {body.timedOut && <span className="log-error"><strong>timed out</strong></span>}
-              </div>
-              {body.stdout ? <><span className="approval-label">stdout</span><pre className="output-pre">{body.stdout}</pre></> : null}
-              {body.stderr ? <><span className="approval-label">stderr</span><pre className="output-pre stderr">{body.stderr}</pre></> : null}
-              {!body.stdout && !body.stderr && <p className="muted">No output.</p>}
+              <p className="muted">Exit {body.exitCode ?? 'unknown'}{body.timedOut ? ', timed out' : ''} in <code>{body.cwd}</code></p>
+              {body.stdout ? <pre className="act-pre">{body.stdout}</pre> : null}
+              {body.stderr ? <><p className="muted">Errors</p><pre className="act-pre stderr">{body.stderr}</pre></> : null}
+              {!body.stdout && !body.stderr && <p className="muted">It printed nothing.</p>}
             </>
           )}
         </div>
@@ -258,19 +161,10 @@ function OutputRow({ row, onOpen, open, body }: any) {
 // so they are not rendered as one flat blob: `activity`/`tool` is what it DID,
 // `text` is what it is SAYING. Commands only ever emit stdout/stderr.
 const STREAM_CLASS: Record<string, string> = {
-  stdout: 'chunk-stdout',
   stderr: 'chunk-stderr',
-  activity: 'chunk-activity',
-  tool: 'chunk-tool',
-  text: 'chunk-text',
+  activity: 'chunk-did',
+  tool: 'chunk-did',
   system: 'chunk-system',
-}
-
-function elapsed(ms: number): string {
-  if (ms < 1000) return `${ms}ms`
-  const s = Math.floor(ms / 1000)
-  if (s < 60) return `${s}s`
-  return `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
 function RunPanel({ run, onChanged }: { run: any; onChanged: () => void }) {
@@ -335,41 +229,34 @@ function RunPanel({ run, onChanged }: { run: any; onChanged: () => void }) {
 
   const running = live.status === 'running'
   return (
-    <div className={`run-row${running ? ' running' : ''}`}>
-      <div className="run-head">
-        <button className="run-toggle" onClick={() => setOpen((o) => !o)}>
-          <Hi icon={open ? ChevronDownIcon : ChevronRightIcon} size={14} />
-          <Hi icon={run.kind === 'agent' ? SparklesIcon : CommandLineIcon} size={13} className="run-kind" />
-          <code className="run-label">{run.label || run.id}</code>
+    <div className="act-item">
+      <div className="act-run">
+        <button className="act-line" onClick={() => setOpen((o: boolean) => !o)} aria-expanded={open}>
+          <TI icon={IconChevronRight} size={14} className={`act-caret${open ? ' open' : ''}`} />
+          <span className="act-words">{run.label || run.id}</span>
+          {!running && live.status !== 'ok' && <span className="act-state error"><Hi icon={ExclamationTriangleIcon} size={13} /> {live.status === 'gone' ? 'Not live any more' : live.error || 'Failed'}</span>}
+          <span className="act-time">{running ? <><span className="act-dot" /> Running, {elapsed(live.ms)}</> : `Finished in ${elapsed(live.ms)}`}</span>
         </button>
-        <span className="run-meta">{run.id}</span>
-        {run.provider && <span className="run-meta">{run.provider}{run.model ? `/${run.model}` : ''}</span>}
-        <span className="run-meta">{run.actor}</span>
-        {running
-          ? <span className="run-live"><span className="run-dot" /> {elapsed(live.ms)}</span>
-          : <span className={`run-exit ${live.status === 'ok' ? 'log-ok' : 'log-error'}`}>
-              {live.status === 'ok' ? 'done' : live.error || live.status}
-              {live.exitCode != null ? ` · exit ${live.exitCode}` : ''} · {elapsed(live.ms)}
-            </span>}
         {running && live.canStop && (
-          <button className="btn compact danger run-stop" disabled={stopping} onClick={doStop} title="Send SIGTERM, then SIGKILL">
+          <button className="btn compact danger" disabled={stopping} onClick={doStop}>
             <Hi icon={StopSolidIcon} size={12} /> {stopping ? 'Stopping…' : 'Stop'}
           </button>
         )}
       </div>
       {open && (
-        <div className="run-body">
-          {live.truncated && <p className="muted run-trunc">Earlier output dropped — showing the most recent {Math.round(256)}KB.</p>}
+        <div className="act-detail">
+          <p className="muted">{[run.id, run.provider ? `${run.provider}${run.model ? `/${run.model}` : ''}` : '', live.exitCode != null ? `exit ${live.exitCode}` : ''].filter(Boolean).join(' · ')}</p>
+          {live.truncated && <p className="muted">Earlier output was dropped. This is the most recent 256 KB.</p>}
           {chunks.length === 0 ? (
-            <p className="muted">{running ? 'Waiting for output…' : 'No output.'}</p>
+            <p className="muted">{running ? 'Waiting for output…' : 'It printed nothing.'}</p>
           ) : (
-            <pre className="run-tail" ref={tailRef}>
+            <pre className="act-pre" ref={tailRef}>
               {chunks.map((c) => (
                 <span key={c.seq} className={STREAM_CLASS[c.stream] || ''}>
                   {c.stream === 'activity' || c.stream === 'tool' ? `▸ ${c.text}` : c.text}
                 </span>
               ))}
-              {running && <span className="run-cursor">▋</span>}
+              {running && <span className="act-cursor">▋</span>}
             </pre>
           )}
         </div>
@@ -378,230 +265,216 @@ function RunPanel({ run, onChanged }: { run: any; onChanged: () => void }) {
   )
 }
 
-// ---- the view --------------------------------------------------------------
+// ---- the log ---------------------------------------------------------------
+
+function EntryDetail({ e, tz, onChain }: { e: LogEntry; tz?: string; onChain?: (id: string) => void }) {
+  const detail = prettyDetail(e.detail)
+  const words = entryWords(e)
+  return (
+    <div className="act-detail">
+      <p className="muted">
+        <code>{e.action}</code> {[exactTime(e.ts, tz), e.ms != null ? `took ${elapsed(e.ms)}` : '', e.channel ? `through ${e.channel}` : ''].filter(Boolean).join(', ')}
+        {e.correlationId && onChain && <>{'. '}<button className="s-link" onClick={() => onChain(e.correlationId!)}>Show everything in this chain</button></>}
+      </p>
+      {e.error && <p className="act-error">{e.error}</p>}
+      {e.why && e.why !== words && <p>{e.why}</p>}
+      {e.target && e.target !== words && <p className="muted">On {e.target}</p>}
+      {detail && <pre className="act-pre">{detail}</pre>}
+    </div>
+  )
+}
+
+function State({ status }: { status: string }) {
+  const word = statusWord(status)
+  if (!word) return null
+  const tone = statusTone(status)
+  return <span className={`act-state ${tone || ''}`}>{tone && <Hi icon={ExclamationTriangleIcon} size={13} />} {word}</span>
+}
+
+function Entry({ row, open, onToggle, log, onChain }: { row: LogRow; open: Set<string>; onToggle: (row: LogRow) => void; log: LogState; onChain: (id: string) => void }) {
+  const e = row.entries[0]
+  const many = row.entries.length > 1
+  // A fold goes by its own marks: its key is also the id of its newest entry, which opens by itself.
+  const isOpen = many ? row.entries.some((x) => open.has(`fold:${x.id}`)) : open.has(row.key)
+  return (
+    <div className="act-item">
+      <button className="act-line" onClick={() => onToggle(row)} aria-expanded={isOpen}>
+        <TI icon={IconChevronRight} size={14} className={`act-caret${isOpen ? ' open' : ''}`} />
+        <span className="act-words" title={entryWords(e)}>{entryWords(e)}</span>
+        {many && <span className="act-count" aria-label={`${row.entries.length} times`}>×{row.entries.length}</span>}
+        <State status={e.status} />
+        <span className="act-who">{actorWords(e.actor, log.owner)}</span>
+        <span className="act-time">{rowTime(row, log.timezone)}</span>
+      </button>
+      {isOpen && (many ? (
+        <div className="act-nested">
+          {row.entries.map((x) => <Entry key={x.id} row={{ key: x.id, entries: [x] }} open={open} onToggle={onToggle} log={log} onChain={onChain} />)}
+        </div>
+      ) : <EntryDetail e={e} tz={log.timezone} onChain={onChain} />)}
+    </div>
+  )
+}
 
 export default function LogsView({ onAuthError }: { onAuthError?: () => void }) {
-  const [entries, setEntries] = useState<LogEntry[]>([])
   const [summary, setSummary] = useState<any>(null)
-  const [grants, setGrants] = useState<Grant[]>([])
+  const [grants, setGrants] = useState<Grant[] | null>(null)
   const [outputs, setOutputs] = useState<any[]>([])
   const [runs, setRuns] = useState<any[]>([])
   const [openOutput, setOpenOutput] = useState<string>('')
   const [outputBody, setOutputBody] = useState<any>(null)
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [action, setAction] = useState('')
   const [status, setStatus] = useState('')
-  const [hours, setHours] = useState(24)
-  const [loading, setLoading] = useState(true)
+  const [hours, setHours] = useState<number>(24)
+  const [chain, setChain] = useState('')
   const [error, setError] = useState('')
-  const [timezone, setTimezone] = useState<string | undefined>(undefined)
 
-  const load = useCallback(async () => {
+  const fail = useCallback((e: any) => {
+    if (e instanceof AuthError) { onAuthError?.(); return '' }
+    return e?.message || 'Totem did not answer.'
+  }, [onAuthError])
+
+  const query = useMemo(() => ({ action, status, hours, ...(chain ? { correlationId: chain } : {}) }), [action, status, hours, chain])
+  const { log, error: logError, loadingOlder, refresh, loadOlder } = useActivityLog(getActionLogs, query, true, fail)
+  const rows = useMemo(() => foldEntries(log?.entries || []), [log])
+
+  const loadRest = useCallback(async () => {
     try {
-      const [logs, sum, appr, outs, live] = await Promise.all([
-        getActionLogs({ action, status, hours, limit: 200 }),
-        getActionLogSummary(hours),
-        getApprovals(),
-        getOutputs(50),
-        getRuns(),
-      ])
-      setEntries(logs.entries || [])
-      setTimezone(logs.timezone || undefined)
-      setSummary(sum)
+      const [sum, appr, outs, live] = await Promise.all([getActionLogSummary(hours), getApprovals(), getOutputs(50), getRuns()])
+      setSummary({ ...sum, hours })
       setGrants(appr.grants || [])
       setOutputs(outs.outputs || [])
       setRuns(live.runs || [])
       setError('')
     } catch (e: any) {
-      if (e instanceof AuthError) { onAuthError?.(); return }
-      setError(e?.message || 'could not load the logs')
-    } finally {
-      setLoading(false)
+      setError(fail(e))
     }
-  }, [action, status, hours, onAuthError])
+  }, [hours, fail])
+  const reload = useCallback(() => { void refresh(); void loadRest() }, [refresh, loadRest])
 
-  useEffect(() => { load() }, [load])
   // Approvals expire on a clock, so a stale page is actively misleading here.
-  // While something is running, refresh faster so a new run appears promptly and
-  // a finished one stops claiming it is live — the per-run tail polls separately.
-  const anyRunning = useMemo(() => runs.some((r) => r.status === 'running'), [runs])
   useEffect(() => {
-    const t = setInterval(load, anyRunning ? 3000 : REFRESH_MS)
+    void loadRest()
+    const t = setInterval(loadRest, REFRESH_MS)
     return () => clearInterval(t)
-  }, [load, anyRunning])
+  }, [loadRest])
+  // While something runs, only the run list is read fast; everything is read once more when
+  // the last one ends. The open tail polls on its own.
+  const anyRunning = runs.some((r) => r.status === 'running')
+  useEffect(() => {
+    if (!anyRunning) return
+    const t = setInterval(() => {
+      getRuns().then((live: any) => {
+        const next = live.runs || []
+        setRuns(next)
+        if (!next.some((r: any) => r.status === 'running')) reload()
+      }).catch(() => {})
+    }, LIVE_REFRESH_MS)
+    return () => clearInterval(t)
+  }, [anyRunning, reload])
+
+  const toggle = useCallback((row: LogRow) => setOpen((prev) => {
+    const next = new Set(prev)
+    if (row.entries.length > 1) {
+      // A fold is remembered by its entries, so one that grows at either end stays open.
+      const ids = row.entries.map((e) => `fold:${e.id}`)
+      if (ids.some((id) => next.has(id))) ids.forEach((id) => next.delete(id))
+      else next.add(ids[0])
+    } else if (!next.delete(row.key)) next.add(row.key)
+    return next
+  }), [])
 
   const openOutputRow = async (id: string) => {
     if (openOutput === id) { setOpenOutput(''); setOutputBody(null); return }
     setOpenOutput(id); setOutputBody(null)
-    try { setOutputBody(await getOutput(id)) } catch (e: any) { pushError(e?.message || 'could not read that output') }
+    try { setOutputBody(await getOutput(id)) } catch (e: any) { setOpenOutput(''); pushError(e?.message || 'could not read that output') }
   }
 
   const { pending, active, decided } = useMemo(() => {
-    const groups = partitionApprovalLeases(grants)
+    const groups = partitionApprovalLeases(grants || [])
     return { ...groups, decided: groups.decided.slice(0, 8) }
   }, [grants])
-  const failures = summary?.byStatus?.error || 0
+  const counted = summary?.hours === hours ? summary : null
+  const failures = counted?.byStatus?.error || 0
+  const waiting = pending.length + active.length + runs.length > 0
+  const filtered = !!(action || status)
 
   return (
-    <div className="view logs-view">
-      <header className="view-head">
-        <div>
-          <h1>Activity log</h1>
-          <p className="muted">
-            Every action Totem takes, who asked for it, and whether it worked.
-            {summary ? ` ${summary.count} in the last ${hours}h${failures ? `, ${failures} failed` : ''}.` : ''}
-          </p>
-        </div>
-        <button className="btn compact" onClick={load} title="Refresh">
-          <Hi icon={ArrowPathIcon} size={14} /> Refresh
-        </button>
-      </header>
+    <SettingsPage>
+      {error && !logError && <SettingsNote tone="error">Approvals and runs could not be read: {error}</SettingsNote>}
 
-      {error && <p className="error inline-warn">{error}</p>}
-
-      {/* 1. Approvals first — something is blocked waiting on this. */}
-      <section className="card">
-        <div className="card-head">
-          <h2><Hi icon={ShieldCheckIcon} size={15} /> Approvals</h2>
-          {pending.length > 0 && <span className="pill pill-warn">{pending.length} waiting</span>}
-          {active.length > 0 && <span className="pill pill-ok">{active.length} active</span>}
-        </div>
-        {pending.length === 0 && active.length === 0 ? (
-          <p className="muted">
-            No approval sessions are waiting or active. An assistant cannot activate one itself. Once
-            approved, a session stays active until one hour passes without an authorized action.
-          </p>
-        ) : (
-          <div className="approval-list">
-            {pending.map((g) => <ApprovalCard key={g.approvalSessionId} grant={g} onDecide={load} />)}
-            {active.map((g) => <ApprovalCard key={g.approvalSessionId} grant={g} onDecide={load} />)}
-          </div>
+      <SettingsSection title="Right now">
+        {!grants ? <p className="muted">{error ? 'Not known.' : 'Loading…'}</p> : !waiting && (
+          <SettingsRow title="Nothing waiting or running" description="Assistants asking to work through your inbox, and commands and agent runs you accepted from it, show here." />
         )}
+        {pending.map((g) => <ApprovalRow key={g.approvalSessionId} grant={g} onDecide={reload} />)}
+        {active.map((g) => <ApprovalRow key={g.approvalSessionId} grant={g} onDecide={reload} />)}
+        {runs.map((r) => <RunPanel key={`${r.id}-${r.startedAt}`} run={r} onChanged={reload} />)}
         {decided.length > 0 && (
-          <details className="decided-log">
-            <summary>Recently decided ({decided.length})</summary>
-            <ul>
-              {decided.map((g) => (
-                <li key={g.approvalSessionId}>
-                  <span className="pill pill-muted">{g.status}</span>
-                  <code>{g.approvalSessionId.slice(0, 8)}</code> {g.explanation}
-                  {g.denyReason ? <em> - {g.denyReason}</em> : null}
-                  {g.revokeReason ? <em> - {g.revokeReason}</em> : null}
-                </li>
+          <SettingsFold title="Recently decided" description={`${decided.length} ${decided.length === 1 ? 'session' : 'sessions'}`}>
+            {decided.map((g) => (
+              <SettingsRow key={g.approvalSessionId} title={g.explanation || 'A working session'} description={[DECIDED[g.status] || g.status, g.requestedBy, g.denyReason, g.revokeReason].filter(Boolean).join(' · ')} />
+            ))}
+          </SettingsFold>
+        )}
+      </SettingsSection>
+
+      <SettingsSection
+        id="logs"
+        title="Activity"
+        description={counted ? `${counted.count.toLocaleString()} ${counted.count === 1 ? 'action' : 'actions'} in ${windowWords(hours)}${failures ? `, ${failures.toLocaleString()} failed` : ''}.` : 'What Totem did, who asked, and whether it worked.'}
+        action={<button className="icon-btn" onClick={reload} title="Refresh" aria-label="Refresh"><Hi icon={ArrowPathIcon} size={15} /></button>}
+      >
+        {chain ? (
+          <div className="act-filters">
+            <span>One chain of actions, from first to last</span>
+            <button className="btn compact" onClick={() => setChain('')}>Back to everything</button>
+          </div>
+        ) : (
+          <div className="act-filters">
+            <select className="model-select" aria-label="Kind" value={action} onChange={(e) => setAction(e.target.value)}>
+              {ACTION_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
+            <select className="model-select" aria-label="Result" value={status} onChange={(e) => setStatus(e.target.value)}>
+              {STATUS_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
+            <div className="act-windows" role="group" aria-label="How far back">
+              {WINDOWS.map((w) => (
+                <button key={w.value} className={`seg${hours === w.value ? ' active' : ''}`} aria-pressed={hours === w.value} aria-label={w.words} onClick={() => setHours(w.value)}>{w.label}</button>
               ))}
-            </ul>
-          </details>
+            </div>
+          </div>
         )}
-      </section>
-
-      {/* 2. What is happening right now. */}
-      <section className="card">
-        <div className="card-head">
-          <h2><Hi icon={BoltIcon} size={15} /> Now running</h2>
-          {anyRunning
-            ? <span className="pill pill-warn">{runs.filter((r) => r.status === 'running').length} live</span>
-            : <span className="muted">idle</span>}
-        </div>
-        {runs.length === 0 ? (
-          <p className="muted">
-            Nothing running. Commands and agent runs accepted from the inbox appear here while they
-            work — an agent's tool calls and prose as it goes, a command's output line by line — and
-            stay for half an hour after they finish.
-          </p>
+        {logError && (
+          <div className="act-filters">
+            <span className="s-error" role="alert">The log could not be read: {logError}</span>
+            <button className="btn compact" onClick={reload}>Try again</button>
+          </div>
+        )}
+        {!log ? (!logError && <p className="muted">Loading…</p>) : !rows.length ? (
+          <p className="muted">{chain ? 'Nothing is left of this chain in the log.' : filtered ? `Nothing like that in ${windowWords(hours)}.` : `Totem did nothing in ${windowWords(hours)}.`}</p>
         ) : (
-          <div className="run-list">
-            {runs.map((r) => <RunPanel key={`${r.id}-${r.startedAt}`} run={r} onChanged={load} />)}
+          <div className="act-list">
+            {rows.map((row) => <Entry key={row.entries[row.entries.length - 1].id} row={row} open={open} onToggle={toggle} log={log} onChain={setChain} />)}
           </div>
         )}
-      </section>
-
-      {/* 3. Activity. */}
-      <section className="card">
-        <div className="card-head">
-          <h2><Hi icon={DocumentTextIcon} size={15} /> Activity</h2>
-          <div className="log-filters">
-            {WINDOWS.map((w) => (
-              <button key={w.hours} className={`chip${hours === w.hours ? ' active' : ''}`} onClick={() => setHours(w.hours)}>{w.label}</button>
-            ))}
+        {log && rows.length > 0 && (
+          <div className="act-foot">
+            <span>{log.entries.length < log.total
+              ? `Showing the newest ${log.entries.length.toLocaleString()} of ${log.total.toLocaleString()}`
+              : `${log.total.toLocaleString()} ${log.total === 1 ? 'entry' : 'entries'}`}</span>
+            {log.entries.length < log.total && <button className="btn compact" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? 'Loading…' : 'Load older'}</button>}
           </div>
-        </div>
-        <div className="log-filters">
-          {ACTION_FILTERS.map((f) => (
-            <button key={f.id} className={`chip${action === f.id ? ' active' : ''}`} onClick={() => setAction(f.id)}>{f.label}</button>
+        )}
+      </SettingsSection>
+
+      {outputs.length > 0 && (
+        <SettingsSection title="Command outputs" description="What commands you accepted from the inbox printed.">
+          {outputs.map((row) => (
+            <OutputRow key={row.id} row={row} open={openOutput === row.id} body={openOutput === row.id ? outputBody : null} onOpen={() => openOutputRow(row.id)} />
           ))}
-        </div>
-        <div className="log-filters">
-          {STATUS_FILTERS.map((f) => (
-            <button key={f.id} className={`chip${status === f.id ? ' active' : ''}`} onClick={() => setStatus(f.id)}>{f.label}</button>
-          ))}
-        </div>
-
-        {loading ? <p className="muted">Loading…</p> : entries.length === 0 ? (
-          <p className="muted">Nothing matches those filters in the last {hours}h.</p>
-        ) : (
-          <div className="log-list">
-            {entries.map((e) => {
-              const open = !!expanded[e.id]
-              const detail = prettyDetail(e.detail)
-              const expandable = Boolean(detail || e.error || e.why)
-              return (
-                <div key={e.id} className={`log-entry ${STATUS_TONE[e.status] || ''}`}>
-                  <button
-                    className="log-line"
-                    onClick={() => expandable && setExpanded((p) => ({ ...p, [e.id]: !open }))}
-                    style={expandable ? undefined : { cursor: 'default' }}
-                  >
-                    {expandable ? <Hi icon={open ? ChevronDownIcon : ChevronRightIcon} size={12} /> : <span className="log-gutter" />}
-                    <span className="log-time">{clockTime(e.iso, timezone)}</span>
-                    <span className={`log-actor ${ACTOR_TONE[e.actor] || ''}`}>{e.actor}</span>
-                    <code className="log-action">{e.action}</code>
-                    <span className="log-summary">{e.summary || e.target || ''}</span>
-                    {e.ms != null && <span className="log-ms">{e.ms}ms</span>}
-                    <span className={`pill ${e.status === 'ok' ? 'pill-ok' : e.status === 'error' ? 'pill-error' : 'pill-muted'}`}>{e.status}</span>
-                  </button>
-                  {open && (
-                    <div className="log-detail">
-                      {e.why && <p><span className="approval-label">Why</span> {e.why}</p>}
-                      {e.error && <p className="log-error"><Hi icon={ExclamationTriangleIcon} size={12} /> {e.error}</p>}
-                      {e.correlationId && (
-                        <p className="muted">
-                          chain <code>{e.correlationId}</code>
-                          {' — '}
-                          <button className="link" onClick={() => { setAction(''); setStatus('') }}>show all</button>
-                        </p>
-                      )}
-                      {detail && <pre className="output-pre">{detail}</pre>}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Durable outputs, after they age out of the live panel. */}
-      <section className="card">
-        <div className="card-head">
-          <h2><Hi icon={CommandLineIcon} size={15} /> Command outputs</h2>
-          <span className="muted">{outputs.length}</span>
-        </div>
-        {outputs.length === 0 ? (
-          <p className="muted">No commands have run from the inbox yet.</p>
-        ) : (
-          <div className="output-list">
-            {outputs.map((row) => (
-              <OutputRow
-                key={row.id}
-                row={row}
-                open={openOutput === row.id}
-                body={openOutput === row.id ? outputBody : null}
-                onOpen={() => openOutputRow(row.id)}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-    </div>
+        </SettingsSection>
+      )}
+    </SettingsPage>
   )
 }

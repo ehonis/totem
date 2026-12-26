@@ -90,16 +90,16 @@ it('zooms to a stretch dragged across the plot, and a double-click undoes it', a
   await screen.findByRole('article', { name: 'Claude pool' })
   const whole = rangeText()
   const svg = svgOf(charts()[0])
-  // The 5-hour view spans 48 hours over the 250px plot: 125px is a day.
+  // The weekly view spans 14 days over the 250px plot.
   fireEvent.pointerDown(svg, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 81 })
-  fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 206 })
+  fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 106 })
   expect(svg.querySelector('rect[class*="selection"]')).toBeTruthy()
-  fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'mouse', clientX: 206 })
+  fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'mouse', clientX: 106 })
   expect(svg.querySelector('rect[class*="selection"]')).toBeNull()
   expect(charts().every((c) => c.dataset.zoomed === 'true')).toBe(true)
-  // 25px in is 4.8 hours past the start (02:00 today): 06:48 today to 06:48 tomorrow.
-  expect(rangeText()).toMatch(/Nov 9 6:48\s?AM to Nov 10 6:48\s?AM/)
-  // Zoomed to a day, the axis counts hours.
+  // Drag from 10% to 20% of the range starting at midnight on Nov 6.
+  expect(rangeText()).toMatch(/Nov 7 9:36\s?AM to Nov 8 7:12\s?PM/)
+  // Zoomed to under two days, the axis counts hours.
   expect(svg.textContent).toMatch(/\d\s?(AM|PM)/)
 
   fireEvent.doubleClick(svg)
@@ -195,28 +195,28 @@ it('steps the crosshair inside a zoomed view that does not hold Now', async () =
   await screen.findByRole('article', { name: 'Claude pool' })
   fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
   fireEvent.keyDown(screen.getByRole('slider'), { key: 'End' })
-  const tomorrow = rangeText()
-  expect(tomorrow).toMatch(/Nov 10 2:00\s?AM to Nov 11 2:00\s?AM/)
+  const later = rangeText()
+  expect(later).toMatch(/Nov 13.*Nov 20/)
   fireEvent.keyDown(charts()[0], { key: 'ArrowRight' })
-  expect(rangeText()).toBe(tomorrow)
-  expect(screen.getByRole('status').textContent).toMatch(/Nov 10/)  // Home brings Now back into the middle of the view.
+  expect(rangeText()).toBe(later)
+  expect(screen.getByRole('status').textContent).toMatch(/Nov 16/)
   fireEvent.keyDown(charts()[0], { key: 'Home' })
-  expect(rangeText()).toMatch(/Nov 9 2:00\s?AM to Nov 10 2:00\s?AM/)
+  expect(rangeText()).toMatch(/Nov 6 2:00\s?AM to Nov 13 2:00\s?AM/)
 })
 
 it('resizes from one scrubber edge without moving the other', async () => {
   render(<QuotaGraphs accounts={accounts} onAuthError={() => {}} />)
   await screen.findByRole('article', { name: 'Claude pool' })
   fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
-  // The track is 320px for 48 hours (02:00 today to 02:00 in two days); the view is 14:00 to 14:00.
-  expect(rangeText()).toMatch(/Nov 9 2:00\s?PM to Nov 10 2:00\s?PM/)
+  // The middle week of the two-week range.
+  expect(rangeText()).toMatch(/Nov 9.*Nov 16/)
   const [start] = document.querySelectorAll('[data-handle]')
   const track = start.closest('[class*="zoomTrack"]')!
   fireEvent.pointerDown(start, { pointerId: 1, button: 0, clientX: 90 })
   fireEvent.pointerMove(track, { pointerId: 1, clientX: -40 })
-  expect(rangeText()).toMatch(/Nov 9 2:00\s?AM to Nov 10 2:00\s?PM/)
+  expect(rangeText()).toMatch(/Nov 6.*Nov 16/)
   fireEvent.pointerMove(track, { pointerId: 1, clientX: 400 })
-  expect(rangeText()).toMatch(/Nov 10 1:30\s?PM to Nov 10 2:00\s?PM/)
+  expect(rangeText()).toMatch(/Nov 16 11:30\s?AM to Nov 16 12:00\s?PM/)
   fireEvent.pointerUp(track, { pointerId: 1, clientX: 400 })
   expect(screen.getByRole('button', { name: 'Zoom in' })).toHaveProperty('disabled', true)
 })

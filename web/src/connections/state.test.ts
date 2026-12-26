@@ -4,10 +4,10 @@ import type { SourceHealth, SourceHealthPayload } from '../sources/health'
 
 const source = (over: Partial<SourceHealth>): SourceHealth => ({
   source: 'strava', kind: 'strava', instance: null, label: 'Strava', via: null, state: 'ok',
-  lastRunAt: null, lastOkAt: null, lastErrorAt: null, failures: 0, failingSince: null, error: null, rows: null, goals: [], ...over,
+  lastRunAt: null, lastOkAt: null, lastErrorAt: null, failures: 0, failingSince: null, error: null, rows: null, ...over,
 })
 const payload = (sources: SourceHealth[], disabled: string | null = null): SourceHealthPayload => ({
-  generatedAt: '2026-11-05T12:00:00.000Z', disabled, sources, goals: [], metricSources: {},
+  generatedAt: '2026-11-05T12:00:00.000Z', disabled, sources,
 })
 const remote = { enabled: true, transport: 'http' }
 const local = { enabled: true, transport: 'stdio' }

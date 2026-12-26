@@ -39,7 +39,7 @@ const unb64 = (s) => Buffer.from(String(s || ''), 'base64')
 export interface HostHubOptions {
   store?: HostStore
   log?: (...args: any[]) => void
-  spawnGateway?: ((options: { runToken: string; [key: string]: any }) => any) | null
+  spawnGateway?: ((options: { runToken: string; cli?: string; [key: string]: any }) => any) | null
   agentMcpUrl?: string
   fetchImpl?: typeof fetch
 }
@@ -115,7 +115,7 @@ export function createHostHub({ store, log = () => {}, spawnGateway = null, agen
       const child = new RemoteChild({ proc, send: (f) => this.send(f) })
       this.children.set(proc, child)
       child.once('close', () => this.children.delete(proc))
-      for (const t of tokens) grants.set(t, { hostId: this.hostId, conn: this, proc, runToken })
+      for (const t of tokens) grants.set(t, { hostId: this.hostId, conn: this, proc, runToken, cli })
       child.once('close', () => { for (const t of tokens) { if (grants.get(t)?.proc === proc) grants.delete(t) } })
       this.request('spawn', { proc, cli, args, env, cwd, tokens }).catch((e) => child._failed(`${this.name()} could not start ${cli}: ${e.message}`))
       return child
@@ -199,7 +199,7 @@ export function createHostHub({ store, log = () => {}, spawnGateway = null, agen
         return
       }
       let child
-      try { child = spawnGateway({ runToken: grant.runToken || '' }) } catch (e) {
+      try { child = spawnGateway({ runToken: grant.runToken || '', cli: grant.cli }) } catch (e) {
         log(`hosts: gateway for ${this.hostId} failed to start`, e?.message || e)
         this.send({ t: 'pipe_close', pipe: m.pipe })
         return

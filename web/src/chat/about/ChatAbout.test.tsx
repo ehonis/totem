@@ -15,7 +15,7 @@ vi.mock('./start', () => ({
 const { default: ChatAbout } = await import('./ChatAbout')
 const { contextMarkdown, settingsContext } = await import('./context')
 const { settingsOutline } = await import('./settingsOutline')
-const ctx = { place: 'goals' as const, title: 'Goal: Read', lines: [] }
+const ctx = { place: 'habits' as const, title: 'Habit: Read', lines: [] }
 
 function Card({ onCard, onLink }: { onCard?: () => void; onLink?: (e: React.MouseEvent) => void }) {
   return (
@@ -212,8 +212,7 @@ describe('a Settings pane', () => {
     expect(contextMarkdown(sent)).not.toContain('ABCDEFGHIJ')
   })
 
-  it('is not offered on Logs or Connections', () => {
-    expect(settingsContext('logs', { items: [{ heading: 'Logs' }] })).toBeNull()
+  it('is not offered on Connections', () => {
     expect(settingsContext('connections', { items: [{ heading: 'Connections' }] })).toBeNull()
   })
 })

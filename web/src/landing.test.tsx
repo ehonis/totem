@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
 import React, { useState } from 'react'
 import {
-  FLASH_MS, LANDING_TIMEOUT_MS, finishLanding, subscribeLanding, flashElement, headingIndexAtLine, hitLanding, goalAnchor, isFar, pendingLanding,
+  FLASH_MS, LANDING_TIMEOUT_MS, finishLanding, subscribeLanding, flashElement, headingIndexAtLine, hitLanding, isFar, pendingLanding,
   requestLanding, revealWhenReady, useLandOn,
 } from './landing'
 
@@ -12,7 +12,7 @@ afterEach(() => { vi.useRealTimers(); requestLanding('none', null) })
 describe('the landing request', () => {
   it('is waiting only for its own kind, and drops out after the timeout', () => {
     requestLanding('task', 't1', { item: 'x', empty: '' }, 1000)
-    expect(pendingLanding('goal', 1000)).toBeNull()
+    expect(pendingLanding('list', 1000)).toBeNull()
     expect(pendingLanding('task', 1000)).toMatchObject({ kind: 'task', id: 't1', extra: { item: 'x' } })
     expect(pendingLanding('task', 1000)?.extra).not.toHaveProperty('empty')
     expect(pendingLanding('task', 1000 + LANDING_TIMEOUT_MS + 1)).toBeNull()
@@ -181,19 +181,9 @@ describe('hitLanding', () => {
     expect(hitLanding({ tab: 'brain', path: 'a/b.md', line: 5 })).toEqual({ kind: 'note', id: 'a/b.md', extra: { line: '5' } })
     expect(hitLanding({ tab: 'productivity', app: 'todos', id: 'x' })).toEqual({ kind: 'task', id: 'x', extra: {} })
     expect(hitLanding({ tab: 'productivity', app: 'lists', id: 'L', item: 'i' })).toEqual({ kind: 'list', id: 'L', extra: { item: 'i' } })
-    expect(hitLanding({ tab: 'productivity', app: 'goals', id: 'g2', parent: 'g1', period: 'month', start: '2026-11-01', end: '2026-11-30' }))
-      .toEqual({ kind: 'goal', id: 'g2', extra: { parent: 'g1', period: 'month', start: '2026-11-01', end: '2026-11-30' } })
-    expect(hitLanding({ tab: 'productivity', app: 'journal', id: 'j' })).toEqual({ kind: 'journal', id: 'j', extra: {} })
+    // A page that has gone has nothing to land on, so nothing waits for it.
+    for (const app of ['goals', 'recs', 'journal']) expect(hitLanding({ tab: 'productivity', app, id: 'x' })).toBeNull()
     expect(hitLanding({ tab: 'productivity', app: 'calendar' })).toBeNull()
     expect(hitLanding(null)).toBeNull()
-  })
-})
-
-describe('goalAnchor', () => {
-  it('stays on the tab\'s own window for a current goal and steps to an older one', () => {
-    const extra = { period: 'week', start: '2026-11-09', end: '2026-11-15' }
-    expect(goalAnchor(extra, '2026-11-14')).toBeNull()
-    expect(goalAnchor(extra, '2026-11-20')).toEqual({ type: 'week', start: '2026-11-09' })
-    expect(goalAnchor({ period: 'week' }, '2026-11-14')).toBeNull()
   })
 })

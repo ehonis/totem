@@ -3,7 +3,7 @@
 Totem is a self-hosted personal assistant that runs on a machine you own. You reach it from a
 phone shortcut or a web dashboard; it answers and acts through whichever coding-agent CLI you
 already use (Codex, Claude Code, OpenCode or Grok Build), against your own data: a local task
-board, goals, habits, lists, a Markdown notes repo, Google Calendar, GitHub, and fitness
+board, habits, lists, a Markdown notes repo, Google Calendar, GitHub, and fitness
 services. It exists because the agent CLIs already know how to use tools and MCP servers, so a
 small bridge around them, plus a dashboard that reads data directly, makes a useful assistant
 without a separate API bill or a hosted service in the middle.
@@ -22,16 +22,14 @@ or an auth proxy in front of it, and its defaults reflect that. Formerly named V
   live quota meters, and a fallback provider when one hits its usage limit.
 - **Productivity data, stored locally.** Tasks in SQLite (recurrence, archive, recycle bin,
   a link to a GitHub issue with its live state, and a read-only view of a shared Google Sheet
-  of action items), weekly/monthly/quarterly/yearly
-  goals with metrics fed from Strava, habits with contribution grids and cadences, simple
-  lists, and Google Calendar.
-- **Voice journal.** Record in the dashboard; whisper.cpp transcribes on the box; an agent
-  digests the entry into the notes repo, habits and the inbox after a grace period.
-- **Confirm-only inbox.** Anything inferred (journal action items, meeting notes, commands
+  of action items), habits with contribution grids and cadences, simple lists, and Google
+  Calendar.
+- **Dictation on your own machine.** Speak to the chat; whisper.cpp transcribes on the box.
+- **Confirm-only inbox.** Anything inferred (meeting action items, a trip in an email, commands
   or agent runs proposed by an MCP client) is staged for a yes/no, with the finished work
   prepared before the question is asked.
 - **MCP both ways.** An outbound gateway (`mcp-gateway.ts`) puts every configured MCP server
-  plus Totem's own tasks, goals, lists and Strava tools behind one entry that is synced into
+  plus Totem's own tasks, lists and Strava tools behind one entry that is synced into
   each CLI's config. An inbound MCP server (`POST /mcp`) lets ChatGPT or Claude read Totem and
   stage work, authenticated by bearer token or a Cloudflare Access JWT, with time-boxed
   approval sessions.
@@ -58,7 +56,7 @@ iPhone Shortcut / mobile app            Web dashboard (React, served by the brid
         │  POST /ask, Bearer secret             │  session cookie
         ▼                                       ▼
 bridge.ts  (one Node process, port 8787)
-  ├── /api/*      direct reads and writes: tasks, goals, habits, calendar, notes, usage
+  ├── /api/*      direct reads and writes: tasks, habits, calendar, notes, usage
   ├── /mcp        inbound MCP server for ChatGPT / Claude
   ├── scheduler   jobs and notification queue (one 30-second tick)
   └── runAgent()  spawns the selected agent CLI per request
@@ -71,8 +69,8 @@ bridge.ts  (one Node process, port 8787)
 | `bridge.ts` | HTTP server, API, prompts, agent backends, scheduler, OAuth clients |
 | `auth/` | Owner sign-in: setup token, scrypt password, signed session cookies |
 | `ai/` | Settings stored outside `.env` (AI keys, integration credentials) |
-| `todos/`, `goals/`, `lists/` | Local task, goal and list services over SQLite, with HTTP and MCP surfaces |
-| `journal/`, `notify/`, `jobs/`, `skills/`, `logs/` | Voice journal, notifications and web push, job store, prompt skills, action log and approvals |
+| `todos/`, `lists/` | Local task and list services over SQLite, with HTTP and MCP surfaces |
+| `notify/`, `jobs/`, `skills/`, `logs/` | Notifications and web push, job store, prompt skills, action log and approvals |
 | `strava/`, `whoop/`, `camera/`, `apple/`, `ai-usage/`, `providers/`, `terminal/` | Integrations (including Messages, Contacts and Photos on a Mac), quota polling, CLI account registry, web terminal |
 | `mcp-gateway.ts` | The stdio MCP aggregator each agent CLI registers |
 | `web/` | Vite + React + TypeScript + Tailwind dashboard (PWA) |
@@ -170,7 +168,7 @@ directly.
 - [AGENTS.md](AGENTS.md): the operating manual (architecture, ops, gotchas, roadmap)
 - [desktop/README.md](desktop/README.md): the macOS and Windows app (own window, global hotkeys, tray)
 - [TOTEM-OVERVIEW.md](TOTEM-OVERVIEW.md): a design write-up of why it is built this way
-- `docs/`: one file per subsystem (providers, jobs, skills, journal, notifications, Strava,
+- `docs/`: one file per subsystem (providers, jobs, skills, notifications, Strava,
   WHOOP, task issue links, terminal, inbound MCP server, camera sync, shortcuts)
 
 ## License

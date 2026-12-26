@@ -11,6 +11,7 @@ import {
   providerGroups,
   shortName,
   shortWindow,
+  RECENT_USE,
   stateLabel,
   toneOf,
   whenLabel,
@@ -80,7 +81,7 @@ function AccountRow({ account, siblings, delay }: { account: UsageAccount; sibli
     <div className={`vc-usage-acct ${tone} ${account.stale ? 'stale' : ''}`} style={{ ['--d' as any]: `${delay}ms` }}>
       <div className="vc-usage-acct-top">
         <span className="vc-usage-acct-name" title={account.email || account.displayName || account.label}>
-          {account.servingRecently && account.state !== 'disabled' && <i className="vc-usage-live" aria-label="In use" />}
+          {label === RECENT_USE && <i className="vc-usage-live" aria-hidden />}
           {shortName(account, siblings)}
         </span>
         <span className="vc-usage-acct-state">{label || (single ? '' : account.plan || '')}</span>

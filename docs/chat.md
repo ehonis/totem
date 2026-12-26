@@ -14,7 +14,7 @@ store.ts  ── POST /api/chat ────────▶  handleChatSend     
           ── GET runs/<id>/stream ──▶    ├─ chatRuns.start ─▶ STREAMERS[driver] turn.ts   prompt + fold
           ── POST /api/chat/stop ───▶    └─ persists reply, pushes if unwatched tools.ts  tool naming
 Composer ── POST /api/chat/uploads ─▶  chatUploads.save                      uploads.ts attachments
-         ── POST /api/chat/transcribe▶ journalTranscriber (whisper.cpp)
+         ── POST /api/chat/transcribe▶ transcriber (whisper.cpp)
 ```
 
 The bridge owns threads and messages. The browser renders optimistically while a
@@ -23,6 +23,18 @@ turn starts, then takes the bridge's copy: `start` carries the real message ids,
 chat's summary plus the windows of the 12 chats opened last (see Loading chats), written
 two seconds after a change, at most every fifteen while a reply streams, and at once
 when the page is hidden or closed (see A window open for days).
+
+## Chat backgrounds
+
+The web dashboard and desktop app draw Tide behind every chat: an abstract
+field of tiles rising in slow waves from the bottom of the page. Its two
+colours are the chat's own glow pair (`chatGlow` in `web/src/chat/glow.ts`),
+picked from the thread ID, so they look random across chats and stay the same
+every time a chat opens, on every device, with nothing stored. A new chat
+reserves its ID before the first message, so the colours it previews are the
+ones it keeps. The time of day changes nothing. Turn off **Animated chat backgrounds** in
+**Settings → Appearance** for a plain chat surface on this device. Reduce motion
+shows a still scene. The iPhone app’s Colour glow setting controls its own glow.
 
 ## The header
 
@@ -118,10 +130,33 @@ an opened chat's messages and flagging it `stale` when it changed on the bridge
 reads it); `mergeLatest` takes a window, keeping earlier pages it overlaps and the
 object of every unchanged message so rows don't redraw; `mergeEarlier` puts an older
 page in front; `summarize` cuts a loaded chat back to a summary for the paint cache. A summary's `messages` are a preview and never drawn as the chat: until
-its window arrives the chat says it is loading (with Try again on failure). "Load
-earlier messages" at the top of the log reads the page before, holding the screen in
-place. Places that only need the last turn (the chats list, Running chats, Recents,
+its window arrives the chat says it is loading (with Try again on failure). On the web
+the page before is read on its own as he scrolls within a screen and a half of the top
+(or while the log does not fill the view), holding the screen in place; a failed read
+shows a button to try again.
+Places that only need the last turn (the chats list, Running chats, Recents,
 pending cards) read summaries.
+
+**Opening a chat** (web; `chat/follow.ts`, `chat/openSettle.ts`). A chat opens at its
+latest message and follows it until he scrolls up himself: only the view moving up lets go,
+never the log growing (a picture or a chart arriving used to look like a scroll and left the
+chat short of its end). Each chat has a scroller of its own (`key` on `.vc-scroll`), so one
+chat's scroll state never reaches the next. Shortly after a chat opens the scroller is
+nudged one pixel and back, which is what his own scroll did for a chat that showed blank
+until he scrolled. If no message is in view 700 ms after opening, that is written to
+localStorage `totem.chat.blank` (the last 20: sizes, offsets and the chat's id, never its
+text) and to the console, and the nudge is repeated.
+
+**Find in a chat** (web; `chat/ChatFind.tsx`, `chat/threadFind.ts`). ⌘F / Ctrl+F while a
+chat is open (the browser's own find everywhere else) opens a bar at the top right: matches
+are marked in the text with the CSS Custom Highlight API, so nothing in the log is
+rewritten; Enter and Shift+Enter step through them, Esc closes. While there is a query,
+earlier pages load until the whole chat has been searched. A folded step is not searched.
+
+**The minimap** (web, desktop; `chat/ChatMinimap.tsx`, `chat/minimap.ts`). One mark per
+message he wrote, down the left edge of the chat. Hover shows the message, a click goes to
+it, arrows, Home, End and Enter work from the keyboard. It shows only with a mouse, when
+there is room beside the text.
 
 **A window open for days** (#383; `web/src/chat/store.ts`). The desktop app stays open,
 so the store keeps its cost flat over time:
@@ -238,7 +273,7 @@ Every event has a `seq`. Viewers replay with `since`.
     {"id": "…", "role": "assistant", "content": "…", "status": "done" | "error" | "stopped" | "streaming",
      "provider": "claude", "model": "opus", "effort": "high", "durationMs": 0, "error": "…",
      "route": "thinking", "level": 3, "power": 4,
-     "stats": {"ttftMs": 0, "input": 0, "cached": 0, "output": 0, "reasoning": 0, "apiMs": 0, "tps": 0, "costUsd": 0, "tools": 0},
+     "stats": {"ttftMs": 0, "input": 0, "cached": 0, "output": 0, "reasoning": 0, "apiMs": 0, "tps": 0, "costUsd": 0, "costTotalUsd": 0, "apiTotalMs": 0, "tools": 0},
      "parts": [{"type": "text", "text": "…"},
                {"type": "tool", "id": "…", "kind": "mcp", "title": "Looked up tasks", "server": "tasks",
                 "status": "done", "output": "…", "startedAt": 0, "endedAt": 0},
@@ -258,7 +293,10 @@ URLs are never stored; `signThread` adds them on the way out.
 across a steered or retried run. `input` counts every prompt token, `cached` the part read from
 cache; `output` every generated token, `reasoning` the thinking among them. `tps` is output over
 the CLI's API time when it reports one (Claude, Grok Build), else over the run after the first token,
-tool waits included. A field the CLI did not report is absent, never zero. The dashboard shows it,
+tool waits included. A field the CLI did not report is absent, never zero. Claude reports its cost
+and API time for the whole session, so `costUsd` and `apiMs` are what those totals rose by and
+`costTotalUsd` and `apiTotalMs` where they stood; replies saved before that are put right as the
+chat is read, and its file is left alone ([What a reply cost](analytics.md#what-a-reply-cost)). The dashboard shows it,
 with the turn's setting and effort, when the owner hovers or taps the line under a reply
 (`web/src/chat/TurnStats.tsx`).
 
@@ -295,7 +333,7 @@ rendered as a handoff (`renderTranscript` options in `chat/turn.ts`): each reply
 line per tool call (last 12) with failures marked; the owner's first message kept however far
 back it was, with `(…)` where the middle was cut; a heading naming the account it came from and
 saying it is context, not a new request, and that the agent did not take those steps itself;
-and, with the gateway on, how many messages did not fit and that `threads__read` on this chat's
+and, with the gateway on, how many messages did not fit and that `chats__read` on this chat's
 own id from 0 reads them. Attachments are named, not re-sent. No summary model runs.
 
 In the log, `providerSwitches` (`web/src/chat/handoff.ts`, ported to `mobile/src/lib/chat/`)
@@ -447,7 +485,7 @@ does not carry draws as "not attached", with why in its tooltip. The iPhone tran
 as its coloured name and size (or "not attached"); its composer is unchanged, and its edit boxes
 (a sent message, a queued one) show each file as `[name]` and put its reference back on save
 (`editableRefs`). Chat list summaries, `firstUserText`, titles (generated
-and fallback, on both clients), search, `threads__list`/`threads__read`, a totem asked in the chat,
+and fallback, on both clients), search, `chats__list`/`chats__read`, a totem asked in the chat,
 project pages and Copy show plain names (`plainRefs`) or the inline form, never `totem-ref://`
 text. Reverting this leaves messages sent meanwhile holding the raw tokens, which an older bridge
 passes to the agent unresolved.
@@ -659,8 +697,16 @@ file still uploading, or failed, when he leaves stays behind, and a toast says s
   answers a list that leaves a chat out by accident: a chats folder it cannot read fails the
   request, and a chat whose file does not read is listed as `{ id, unreadable: true, title:
   'Unreadable chat' }` (`summaries` in `chat/store.ts`).
+- **A chat that cannot be read is not a new chat.** Only a missing file is (`rawRead` in
+  `chat/store.ts`, and in `chat/projects.ts` for a project and its memory). Any other failed
+  read fails the request, before anything is saved, and leaves the file as it is; deleting the
+  chat is the one thing that removes it. Damage includes JSON of the wrong shape and a file
+  that holds another chat's id.
 - **Uploads past the sweep.** The bridge deletes an upload no message, project or connection
-  uses a day after it was made (`sweepOrphans`, every six hours). A draft's uploads are held:
+  uses a day after it was made (`sweepOrphans`, every six hours). While any chat, project,
+  connection icon or hold cannot be read, nothing is deleted as unused, by the sweep or
+  otherwise: what it holds is not known, and the log says which one it was. A deleted chat's
+  files stay while another chat or a project uses them. A draft's uploads are held:
   the browser names every id its drafts hold to `POST /api/chat/uploads/hold {ids}` when it
   starts and a second after that set changes, and again when the page is back in front if
   the last set never got through (`renew`); the bridge keeps each for 30 days from its last
@@ -756,6 +802,42 @@ If the run ends first (Stop, a steer that cut the call off, a bridge restart,
 a CLI giving up on the call), the questions stay pending on the reply; answering
 them then sends the answers as the next message (T3's "message mode"), which
 resumes the session. A double submit is refused with 409.
+
+## Private input
+
+When a chat needs a password, token or verification code, ask it to open a **private input**
+card. Check the reason, site and delivery method before choosing **Provide privately**. Choose
+**Decline** to continue without sharing anything. Use the card for each value. Anything pasted
+in an ordinary message or question becomes part of the conversation.
+
+![Private input card with a masked API key and a choice to decline or provide it privately](images/private-input/after.png)
+
+The web, desktop and iPhone clients submit directly to `POST /api/chat/secrets`. A signed-in
+session or a device with the approval code can respond. For chats running on another computer,
+the approval code is required once set. A notification only says to open the
+chat. The card saves its labels, reason, setup link and status in the reply. Submitted values
+stay out of message history, drafts and the offline queue. The request expires after 15 minutes,
+when the tool disconnects or when the reply stops. There is no follow-up message fallback.
+
+The agent calls `request_secret` (`browser__request_secret` through the gateway) with a label,
+reason and delivery method. Interactive text chats offer it. Scheduled, voice-origin, automatic
+wake and compaction runs do not.
+
+- **File** gives a local command a temporary path. A request can include up to eight named
+  fields, masked by default, and returns a path per supplied field. Values are single lines
+  up to 4,096 characters, written exactly as entered, without a trailing newline. Files are
+  owner-only (0600) in `~/.cache/totem/chat-secrets`. They are removed when the run closes or
+  after one hour. Startup and hourly cleanup remove expired leftovers after a crash, so they can remain
+  until the next sweep.
+  A chat running on another computer cannot request files.
+- **Browser** returns a one-use `secretRef` for `preview_type` instead of the password. It works
+  only in the requesting run, for a password field on the HTTPS origin shown on the card,
+  and expires after one hour at most. A failed fill also spends the reference.
+
+Only provide values to an agent and destination you trust. A command running as the server
+user can read a private file, and a site receives a password filled into it. Totem filters
+literal echoes of masked fields in tool output, but cannot prevent commands or pages from copying, displaying
+or transmitting a value. For direct sign-in you can also take over the browser.
 
 ## Waiting for something
 
@@ -877,7 +959,7 @@ and redone), so a server switched off or removed leaves at the next check; and t
 being replaced is read at the swap, so two builds at once never leave one running.
 A git wait on a remote URL runs `git ls-remote` from outside any repository
 (`jobs/triggers.ts`), so the bridge's own checkout config never applies to it. A totem asked something in a chat,
-and `threads__read`, see a wake as Totem's message too.
+and `chats__read`, see a wake as Totem's message too.
 
 **Where it lives.** `data/chat-waits.json` (`CHAT_WAITS_FILE`), checked on the job
 tick, so only the bridge running the scheduler wakes anything. Every read of a chat
@@ -900,8 +982,9 @@ Full access forwards the asks bypass will not skip: ask rules, connector tools
 that require a person, safety checks.
 
 The request becomes an `approval` part in the reply, where it was asked: what the
-agent wants to run (the tool card's own title and detail), Claude's reason, and
-"Waiting for approval · Decline · Approve · More". More holds "Always allow in
+agent wants to run (the tool card's own title and detail) under a label for its kind
+(`approvalLabel`: Command approval, File change approval, …), Claude's reason, and
+"Decline · Approve · More". More holds "Always allow in
 this chat" (left out when Claude marks the request `suppress_always_allow_rule`)
 and "Cancel turn". While one waits, the run's clock is held, the chat row says
 "Awaiting approval", and a push goes out if nobody is viewing. A message sent from
@@ -911,7 +994,7 @@ feedback to decline"); files with it go on as a steer.
 | Decision | Claude gets |
 |---|---|
 | Approve | `allow` with the input unchanged |
-| Always allow in this chat | `allow` plus Claude's suggested rules as session updates (never `setMode`: the mode is the composer's). The rules (`Bash(npm test:*)`, or the tool by name) are saved on the thread as `allowedTools` and passed as `--allowedTools` on every later run in that chat. |
+| Always allow in this chat | `allow` plus Claude's suggested rules as session updates (never `setMode`: the mode is the composer's). The rules (`Bash(npm test:*)`, or the tool by name) are saved on the thread as `allowedTools` and passed as `--allowedTools` on every later run in that chat, under the tool's name of the day if it was renamed since. A connected app's tool is saved only when its app says which tool the name is; if not, the row reads "Approved, but not saved for this chat" (`unsaved`) and the next reply asks again (`docs/totem-mcp-server.md` → Names). |
 | Decline | `deny`, with the owner's words as the message |
 | Cancel turn | `deny` with `interrupt`, which ends the turn |
 
@@ -1060,7 +1143,8 @@ and kills it before any model call (`providers/claude-tools.ts`). The result and
 the owner's choices live in `data/claude-tools.json`. On every Claude run, each
 pulled server that is on is allowed as `mcp__<server>` (so a print-mode run may
 call it in any access mode, even tools a server only lists once connected) and
-anything off is denied. Deny rules hold in every mode, bypassPermissions included.
+anything off is denied, a Totem gateway tool under every name it has had
+(`docs/totem-mcp-server.md` → Names). Deny rules hold in every mode, bypassPermissions included.
 Until the first pull there are no rules, so a fresh install behaves as before.
 
 ## Voice
@@ -1154,13 +1238,15 @@ Google Chrome (`/Applications/Google Chrome.app`, `/opt/google/chrome/chrome`, �
 full Chromium (`npx playwright install chromium`; Chrome for Testing on a Mac), a system
 Chromium, and Playwright's headless shell only as a last resort. Installed Chrome is found by
 path rather than Playwright's `channel: 'chrome'` (the same binary), so one `executablePath`
-serves the chat's pages, `renderPage` (charts) and `readPage` (the LinkedIn reader). A full
+serves the chat's pages, `renderPage` (charts) and `readPage` (the LinkedIn and X readers;
+`readPage` launches a Chromium of its own each time, whose only way out is the read-only proxy,
+`browser/read-proxy.ts`, so the chat's browser keeps its own launch). A full
 build runs in Chrome's new headless mode. The old headless shell names itself
 "HeadlessChrome" in its client hints and can sit on Cloudflare's "Just a moment..." for good;
 LinkedIn's `/login` did.
 
-**What a site sees.** Every chat context and `readPage` context (`contextOptions` in
-`browser/manager.ts`) carries the browser's own user agent with "HeadlessChrome" replaced by
+**What a site sees.** Every chat context (`contextOptions` in `browser/manager.ts`) and
+`readPage` context (`browser/read-page.ts`, which the bridge makes itself) carries the browser's own user agent with "HeadlessChrome" replaced by
 "Chrome" (read once from `Browser.getVersion`), a 1920×1080 screen with a window that size,
 `en-US` languages, and the bridge's time zone (`MORNING_BRIEFING_TZ`, else the host's).
 `--disable-blink-features=AutomationControlled` keeps `navigator.webdriver` false, and
@@ -1299,6 +1385,20 @@ the card's `title`, `app` and `logo`; Totem's own gateway and browser keep their
 Only an https logo is kept, it loads without a referrer, and a broken one falls back to a glyph
 (`APPS` in `web/src/chat/ui.tsx`). A claude.ai connector's server is `claude_ai_<Name>`, read as
 `<name>`.
+
+## Tables, code and files in replies
+
+Replies are laid out as T3 Code lays them out (text size, line height, headings, lists,
+quotes, tables with row lines only, code blocks, the work log) in Totem's own colours, font
+and backdrop. `decorate()` in `web/src/components/Markdown.tsx` adds the controls to the
+sanitised HTML (`components/mdChrome.ts`), for a finished and a streaming reply alike:
+
+- **Code blocks** have a bar with the language, Wrap and Copy. The bar stays at the top of
+  the chat while a long block scrolls under it.
+- **Tables** scroll sideways when they are too wide, and have a Copy menu: Markdown, CSV,
+  HTML, chat apps, or a picture (`components/tableCopy.ts`).
+- **A link to a file** is a chip with the file's icon; a click opens it in the canvas, as
+  before. One named by its path shows the file's name, with the whole path on hover.
 
 ## Pictures in replies
 
@@ -1465,7 +1565,10 @@ with Markdown and HTML shown as source.
   Larger files show the first 1 MB as source, with complete rows available as a table. ZIP and tar previews list up to 1,000 paths
   and sizes without extracting files. An unfamiliar file opens as UTF-8 or as a hex
   dump of up to 4 KB.
-- **Media.** Images and PDFs open in place. Audio and video use the browser's player
+- **Media.** Images and videos open at **Fit** and resize with the panel. Use **+** and
+  **−** to zoom up to 4× the fitted size, scroll to see details, or choose **Fit** to
+  see the whole frame again. Small images open at their original size.
+  PDFs open in place. Audio and video use the browser's player
   and codecs. Both uploads and signed file links support single byte ranges for seeking.
 
 - **What it may serve.** Anything under `CHAT_OUTPUTS_DIR` plus each folder in
@@ -1595,7 +1698,7 @@ window is wide enough for them.
   - Each variable is set where it is read: on the side panel itself, and on `.app.shell` for
     the chats panel and terminal. All three are registered with `@property` as non-inherited,
     so a drag restyles that one element rather than everything under it.
-  - The terminal publishes its real width (`--term-width`, for the launcher) only once a drag
+  - The terminal publishes its real width (`--term-width`, for the quick panels and the running chats) only once a drag
     ends, and the other handles measure their limits again only then (`PANEL_RESIZE_END`).
     Either would otherwise force layouts on every frame of someone else's drag.
   - The `var()` fallbacks repeat the initial values for engines without `@property` (Safari
@@ -1791,7 +1894,7 @@ the owner picks one; "Use …" under the card's Model row clears a picked one ba
 (One made from the dashboard before 2026-11 holds a copy of the global default taken
 when it was made, which reads as its own pick until cleared.) An account that is no longer enabled is passed
 over. An existing chat never takes a model picked in another chat. A chat an agent
-makes with `threads__create` is stored with the resolved account and model before
+makes with `chats__create` is stored with the resolved account and model before
 anything runs, the model always named (`newChatChoice` in `chat/route.ts`: a default
 that names none gets the one a run on that account would use), so the composer shows
 it, a `start` run uses it, and a later change in Settings → Providers does not move it.
@@ -1834,6 +1937,9 @@ chat's conclusions reach the next.
   (`allowWrite` in `spawnClaudeStream`), and `Read(…)` plus an Edit/Write deny for a
   folder chat's parent memory (`readOnlyPaths`). Without it the
   memory write is refused and Haiku still tells the owner it saved the note.
+- **The memory is never cut.** The card, a save and a move up to the parent all use the
+  whole file, however long. One that is there but cannot be read is never written over, and
+  the agent is told so rather than that it is empty.
 - **Removing a file** drops it from the project; the bytes go only when no chat message
   still shows it. Thread deletion and the orphan sweep leave project files alone, an
   archived project's included.
@@ -1965,7 +2071,7 @@ Settling the open chat offers Undo on the app's Undo line (next bullet).
 - **Done, from the task**: a chat whose linked task (Linked tasks) was finished settles
   the same way, as T3 Code settles a thread when its pull request merges. The bridge adds
   `taskDoneAt` to every chat it reads out (the list, a window, a PUT's answer, the
-  `threads__*` tools; `chat/task-done.ts`): a local task's `completedAt` while its status is
+  `chats__*` tools; `chat/task-done.ts`): a local task's `completedAt` while its status is
   done (not deleted), or the time the owner marked a sheet row done in Totem (a snoozed row
   doesn't count). A chat whose stored row ref has moved is matched among the sheet's current
   rows on its tab and title hash, as `resolveRef` does, only when exactly one row matches; the
@@ -2091,7 +2197,7 @@ back. The log is live while the agent runs and is saved with the reply.
   `conversation_id`), updates progress on child direct messages, and settles on the parent
   transcript's system idle/failure notice or when the parent turn closes.
 - **Another CLI run from a shell.** For example, Claude running `codex exec "make an icon"` to
-  use Codex's image generation, or `agy -p "…"` for Gemini 4 Neon. Every command card is checked with `detectAgentCli` (`codex
+  use Codex's image generation, or `agy -p "…"` for Gemini 4 Neon. Every command card is checked with `detectAgentClis` (`codex
   exec`, `claude -p`, `agy -p`, `cursor-agent`, `opencode run`, `gemini -p`, including inside
   `zsh -lc '…'`). For Codex, Claude and Antigravity, `watchSessionLog` finds the child's own session log
   (a `~/.codex/sessions/<date>/rollout-*.jsonl`, `~/.claude/projects/<cwd>/*.jsonl` or
@@ -2105,6 +2211,26 @@ back. The log is live while the agent runs and is saved with the reply.
   `CODEX_HOME`/`CLAUDE_CONFIG_DIR` from the parent account's environment, the same one the
   child inherits. Grok Build, OpenCode and Gemini keep no log Totem reads, so their card shows only
   what they printed.
+
+  One command can start several CLIs (`detectAgentClis`), also inside `( … )`, `{ …; }`,
+  `$( … )`, `if`/`then`/`do` bodies and `sh -c '…'`; a CLI after `||` (or in a group after it)
+  counts only when none before it in its list did, and a heredoc's body is the prompt of the CLI that reads it; a
+  heredoc, a `# comment` and `$(( … ))` are never commands.
+  The first goes on the command's own card; each other one gets a card of its own,
+  `<command id>.2`, `.3`, … (`kind: 'agent'`, `emitTool`), ended when the command ends.
+  `chat/cli-agents.ts` (`createCliAgentWatch`) follows them. A CLI the shell runs in the
+  background (a lone `&` after it, its and-or list, pipeline or group; not `2>&1`, and not when a
+  later `wait` in the same shell holds it) or that Claude ran with `run_in_background` outlives its command,
+  so its agent stays running and its log is tailed until the log's last answer (Codex's
+  `task_complete`, Claude Code's `end_turn`, Antigravity's last `PLANNER_RESPONSE` with no tool
+  calls, once every `invoke_subagent` child has gone idle or messaged it; after a background Agent call a Claude
+  child's `end_turn` no longer counts), whose text becomes the card's summary. Without one it is
+  settled a minute after the command if no log appeared (`done`, or `error` when the command
+  failed, `stopped` when a steer cut it off), `stopped` after 20 minutes with no new record, or
+  `stopped` at the reply's end ("Still running when the reply ended."), since Totem then stops
+  watching it. A steer that cuts the command off stops the CLIs it waited
+  on; a background one may go on, depending on whether the parent CLI's shell put it in the
+  process group the steer kills.
 
 Each part is a tool part with an `agent` field (steps capped at 400). `agent` stream events
 fold into it through `foldAgent`, which has a browser twin in `web/src/chat/reduce.ts`. Each
@@ -2218,7 +2344,7 @@ are added, edited and sorted.
   with its folder and due day, Done (local tasks), and the link button to change or unlink
   it; on a new chat from a task it says so, with × for a plain chat instead. The task's
   title unfolds and flashes the pinned card (the sheet on a phone).
-- **Tasks an agent makes.** `totem_create_task` from a chat run (the gateway names the run,
+- **Tasks an agent makes.** `totem_tasks_create` from a chat run (the gateway names the run,
   `x-totem-run`; it asks `GET /api/chat/run-context`) files the task in the chat's project
   or folder unless the agent names one, and links the chat to it if the chat names no
   task yet (`POST /api/chat/run-context/task`). The result says so (`filedFromChat`,
@@ -2410,8 +2536,9 @@ task's page. The scope is a native menu (All chats, Home, each project with its 
 kept under the web's key (`totem.chats.scope`, `features/chat/chatsScope.ts`), with ↗ to a scoped
 project's page, × to clear it and the dot for a chat waiting outside it; New chat starts in the scoped
 project. Working is a section of cards at the end of the list; Snoozed and Settled are the foot's
-buttons (Settled and snoozed, above). Totems is a drawer row of its own under Overview, with a dot
-for a report waiting, and the drawer's Tasks face is gone, as on the web. It is built for a thumb:
+buttons (Settled and snoozed, above). Overview, Feed and Productivity are the bottom tab bar's, beside
+Chat, not drawer rows; the Overview tab wears a dot for a totem's report waiting, and the Totems page
+opens from the Overview's app row. The drawer's Tasks face is gone, as on the web. It is built for a thumb:
 
 - **Recent / By task** sits at the top, as on the web (`features/chat/chatsOrder.ts`, the web's
   key; By task by default; the rules are `mobile/src/lib/tasksnav/lists.ts`, the web's
@@ -2465,11 +2592,11 @@ well without context that clearly lives in one. The tool descriptions say the sa
 
 | Tool (gateway name) | Does |
 |---|---|
-| `totem_threads_list` (`threads__list`) | Other chats with title, `project` ("Work / Hiring"), `running`, `waitingOnOwner`, `shelf` (active/snoozed/settled, auto-settle included), last request and reply. Filters: `project` (an id, its folders included, or `home`), `status` (`running`, `waiting`, `active`), `query` (titles plus the search index's chat messages, best first, with `matches` snippets), `exclude` (the calling chat), `limit`. |
-| `totem_threads_read` (`threads__read`) | One chat's last `last` messages (default 12) or a page from `from`, each clipped to `maxChars`, with one line per tool call so a running chat shows what it is doing. |
+| `totem_chats_list` (`chats__list`) | Other chats with title, `project` ("Work / Hiring"), `running`, `waitingOnOwner`, `shelf` (active/snoozed/settled, auto-settle included), last request and reply. Filters: `project` (an id, its folders included, or `home`), `status` (`running`, `waiting`, `active`), `query` (titles plus the search index's chat messages, best first, with `matches` snippets), `exclude` (the calling chat), `limit`. |
+| `totem_chats_read` (`chats__read`) | One chat's last `last` messages (default 12) or a page from `from`, each clipped to `maxChars`, with one line per tool call so a running chat shows what it is doing. |
 
-| `totem_threads_projects` (`threads__projects`) | Every chat project with its folders: id, name, chat count, the project's instructions clipped. |
-| `totem_threads_create` (`threads__create`) | Makes a chat. `project` is a project or folder by id or name (`home` or nothing for none); `folder` is a folder inside it, made when none there has that name (folders stay one level deep). `message` is the Markdown the chat opens with, as an assistant message, and marks it waiting on the owner (`needsReply`). The chat is stored with the folder's default account and model, else its project's, else Settings → Providers (see Projects → Which model a new chat starts on), so the composer shows it from the first message. `start` also sends a first request and starts a run in the new chat through `startChatTurn`, on that model. There is no model argument: the owner sets the model per folder. `key` (a ticket number, an email id) is stored as `sourceKey`, and a second call with the same key returns the chat already made (`created: false`). Logged as `chat.create`. |
+| `totem_chats_list_projects` (`chats__list_projects`) | Every chat project with its folders: id, name, chat count, the project's instructions clipped. |
+| `totem_chats_create` (`chats__create`) | Makes a chat. `project` is a project or folder by id or name (`home` or nothing for none); `folder` is a folder inside it, made when none there has that name (folders stay one level deep). `message` is the Markdown the chat opens with, as an assistant message, and marks it waiting on the owner (`needsReply`). The chat is stored with the folder's default account and model, else its project's, else Settings → Providers (see Projects → Which model a new chat starts on), so the composer shows it from the first message. `start` also sends a first request and starts a run in the new chat through `startChatTurn`, on that model. There is no model argument: the owner sets the model per folder. `key` (a ticket number, an email id) is stored as `sourceKey`, and a second call with the same key returns the chat already made (`created: false`). Logged as `chat.create`. |
 
 List, read and projects are read-only and local (`ANN.readLocal`), so ChatGPT and Claude on `/mcp` get them too. Create is a local write; it exists so a totem that finds new work (a ticket, an email) can open a chat for it where the owner will look.
 
@@ -2485,8 +2612,8 @@ button goes down, because macOS selects the word under the pointer before it sen
 or a field keep the browser's own menu. On a phone a long press opens the same menu when the finger
 lifts; the lift's touchend is cancelled so it is not also a tap on the card, and only the
 click that follows within 400 ms is swallowed. In the iPhone app a long press opens an
-action sheet (Overview cards, habit and Fleet cards, a machine's header); tasks and goals
-have the item in their own menus instead.
+action sheet (Overview cards, habit and Fleet cards, a machine's header); tasks
+have the item in their own menu instead.
 
 The context is a short Markdown attachment, not a message: the card's facts as text,
 then where it lives (page, route, the dashboard, app and bridge files that draw it). It
@@ -2495,7 +2622,7 @@ does, and lands in a new chat's composer as a chip on Home. Nothing is sent unti
 owner sends it.
 
 - `web/src/chat/about/context.ts`: one serializer per card (`scheduleContext`,
-  `tasksContext`, `goalContext`, `todoContext`, `habitContext`, `systemContext`,
+  `tasksContext`, `todoContext`, `habitContext`, `systemContext`,
   `fleetDeviceContext`, `devRepoContext`, …). `contextMarkdown` clips every line to 300
   characters and the route to 200, and stops at 40 lines or 3,000 characters.
 - Known token formats are redacted from everything a card shows, before it is cut, so a
@@ -2524,7 +2651,7 @@ owner sends it.
   parent, or `host`) and adds the button and both menus; a nested card answers first.
   `of` receives the card's element. App installs the router and the sign-out
   (`installChatAbout`); without them `startChatAbout` throws before uploading anything.
-- A card gets it with one line: `<ChatAbout of={() => goalContext(goal)} host=".goal-card" />`.
+- A card gets it with one line: `<ChatAbout of={() => habitContext(habit)} />`.
   A new card adds a serializer, a place, and that line.
 
 **Settings.** Offered on General, Appearance, Chat, Voice, Notifications, Keyboard,

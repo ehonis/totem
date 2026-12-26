@@ -339,14 +339,15 @@ export function createNotifier({
 
 // Habit completion nudges ("streak ends tonight", "one more to finish", "short
 // this week") are no longer raised; see notify/signals.ts. Matched on any of the
-// three marks a queued one carries, since the weekly one was filed under
-// goal.nearcomplete and real goal nudges share that category.
-const RETIRED_FACT_KINDS = new Set(['habit.streak-ending', 'habit.near-target', 'habit.behind-pace'])
+// three marks a queued one carries. Goals, the journal and recommendations went in
+// #555: whatever they had queued is dropped too. `goal.slipping` stays, for a metric.
+const RETIRED_CATEGORIES = new Set(['habit.slipping', 'goal.nearcomplete', 'journal.ingested', 'journal.failed', 'rec.review'])
+const RETIRED_FACT_KINDS = new Set(['habit.streak-ending', 'habit.near-target', 'habit.behind-pace', 'goal.repeatedly-postponed', 'goal.expired', 'goal.near-complete', 'goal.last-day'])
 
 export function isRetiredNudge(entry) {
-  return entry.category === 'habit.slipping'
+  return RETIRED_CATEGORIES.has(entry.category)
     || RETIRED_FACT_KINDS.has(entry.factKind)
-    || entry.revalidate?.collector === 'habits'
+    || ['habits', 'goals'].includes(entry.revalidate?.collector)
 }
 
 function verdictSuffix(entry, at) {

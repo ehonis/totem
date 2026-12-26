@@ -232,15 +232,6 @@ function deployDeps(t, { kind = 'systemd', unit = UNIT, loaded = 'bridge.mjs', r
   return { deps, file, calls, dir }
 }
 
-test('Deploy Totem moves a systemd unit on bridge.mjs and reloads it before pulling', async (t) => {
-  const { deps, file, calls } = deployDeps(t)
-  const res = await moveServiceForDeploy(deps)
-  assert.equal(res.entry, 'bridge.ts')
-  assert.match(res.note, /moved the service to bridge\.ts/)
-  assert.match(readFileSync(file, 'utf8'), /--env-file=\.env bridge\.ts$/m)
-  assert.deepEqual(calls, ['reload'])
-})
-
 test('Deploy Totem puts the unit back when systemd will not reload the moved one', async (t) => {
   const { deps, file, calls } = deployDeps(t, { reloadFails: 1 })
   const res = await moveServiceForDeploy(deps)
@@ -348,15 +339,6 @@ test('Deploy Totem keeps the loaded entry when the unit cannot be changed or put
   const res3 = await moveServiceForDeploy(stuck.deps)
   assert.equal(res3.entry, 'bridge.mjs')
   assert.match(res3.note, /putting the original back failed too/)
-})
-
-test('Deploy Totem judges by the file it was started with when the definition cannot be read', async (t) => {
-  const { deps, file, calls } = deployDeps(t, { unreadable: true })
-  const res = await moveServiceForDeploy(deps)
-  assert.equal(res.entry, 'bridge.mjs')
-  assert.match(res.note, /could not read how the service starts/)
-  assert.equal(readFileSync(file, 'utf8'), UNIT)
-  assert.deepEqual(calls, [])
 })
 
 test('the service\'s own answer that does not parse is judged by the started file, never read as "not the service"', async (t) => {

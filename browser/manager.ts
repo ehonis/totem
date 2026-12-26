@@ -15,10 +15,11 @@
 
 import { randomUUID } from 'node:crypto'
 import { readOnlyRequestDecision } from './read-only.ts'
-import { findChromium, launchOptions, plainUserAgent } from './pick.ts'
+import { findChromium, launchOptions } from './pick.ts'
+import { BrowserError, normalizeUrl, ownUserAgent, cleanPlaywrightError } from './common.ts'
 import { cdpMouse, cdpWheel, coalesce, parseInput, MODIFIERS } from './input.ts'
 
-export { readOnlyRequestDecision, findChromium }
+export { readOnlyRequestDecision, findChromium, BrowserError, normalizeUrl }
 
 // Page globals: only touched inside functions Playwright runs in the page.
 declare const document: any, window: any, requestAnimationFrame: any, getComputedStyle: any, innerHeight: number, CSS: any
@@ -89,28 +90,10 @@ export const VIEWPORT_PRESETS = {
   'desktop': { width: 1920, height: 1080 },
 }
 
-export class BrowserError extends Error {
-  constructor(message) { super(message); this.name = 'BrowserError' }
-}
-
 const clampTimeout = (ms) => Math.min(MAX_TIMEOUT, Math.max(1, Number(ms) || DEFAULT_TIMEOUT))
 const now = () => new Date().toISOString()
 const push = (list, item) => { list.push(item); if (list.length > LOG_CAP) list.splice(0, list.length - LOG_CAP) }
 
-/** "t3.chat" → https://t3.chat, "localhost:5173" → http://localhost:5173 (T3's rule). */
-export function normalizeUrl(raw) {
-  const s = String(raw || '').trim()
-  if (!s) throw new BrowserError('A URL is required.')
-  if (s.length > 2048) throw new BrowserError('That URL is longer than 2048 characters.')
-  if (/^(about:blank|data:)/i.test(s)) return s
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
-    if (!/^https?:\/\//i.test(s)) throw new BrowserError(`Only http(s) URLs can be opened, not ${s.split(':')[0]}.`)
-    return s
-  }
-  const host = s.split(/[/?#]/)[0].toLowerCase()
-  const loopback = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:\d+)?$/.test(host)
-  return `${loopback ? 'http' : 'https'}://${s}`
-}
 
 export function createBrowserManager({
   log = () => {}, onFrame = () => {}, onClose = () => {}, executablePath = findChromium(), loadPlaywright = () => import('playwright-core'),
@@ -122,7 +105,6 @@ export function createBrowserManager({
   const sessions = new Map() // threadId → { context, tabs: Map<tabId, tab>, current, lastUsed, timer, scheme, viewers, cast, … }
   let rendering = 0
   const renderQueue = []
-  let reading = 0
 
   async function browser() {
     if (browserIdle) { clearTimeout(browserIdle); browserIdle = null }
@@ -161,7 +143,7 @@ export function createBrowserManager({
   function scheduleBrowserIdle() {
     if (browserIdle) clearTimeout(browserIdle)
     browserIdle = setTimeout(async () => {
-      if (sessions.size || reading || rendering || !browserPromise) return
+      if (sessions.size || rendering || !browserPromise) return
       const b = await browserPromise.catch(() => null)
       browserPromise = null
       await b?.close().catch(() => {})
@@ -675,11 +657,12 @@ export function createBrowserManager({
   async function snapshot(key, { tabId }: TabArgs = {}) {
     const { tab } = await tabFor(key, tabId, { create: false })
     const page = tab.page
-    const [title, aria, dom, png] = await Promise.all([
+    const [title, aria, dom, png, hasPassword] = await Promise.all([
       page.title().catch(() => ''),
       page.locator('body').ariaSnapshot({ timeout: 5000 }).catch(() => ''),
       page.evaluate(collectPageState).catch(() => ({ visibleText: '', elements: [], loading: false })),
       page.screenshot({ type: 'png', timeout: 8000 }),
+      page.locator('input[type=password]').evaluateAll(inputs => inputs.some(i => i.value)).catch(() => true),
     ])
     const size = page.viewportSize() || DEFAULT_VIEWPORT
     await frame(key, tab)
@@ -690,7 +673,8 @@ export function createBrowserManager({
       loading: dom.loading,
       visibleText: dom.visibleText,
       interactiveElements: dom.elements,
-      accessibilityTree: aria,
+      // Playwright's accessibility outline includes plaintext password values.
+      accessibilityTree: hasPassword ? 'Outline hidden while a password is filled.' : aria,
       consoleEntries: tab.console.slice(-30),
       networkEntries: tab.network.filter((n) => n.failed || (n.status || 0) >= 400).slice(-20),
       actionTimeline: tab.actions.slice(-15),
@@ -707,6 +691,25 @@ export function createBrowserManager({
     await settle(tab.page)
     await frame(key, tab)
     return { tabId: tab.id }
+  }
+
+  async function fillPassword(key, { tabId, locator, selector, timeoutMs }: TabArgs, { origin, value }) {
+    const { tab } = await tabFor(key, tabId, { create: false })
+    const el = await target(tab.page, { locator, selector }).elementHandle({ timeout: clampTimeout(timeoutMs) })
+    try {
+      // Pin the document before sending any bytes. A navigation destroys the handle.
+      const frame = await el.ownerFrame()
+      if (frame !== tab.page.mainFrame() || new URL(frame.url()).origin !== origin) return false
+      return await el.evaluate((input, secret) => {
+        if (window.location.origin !== secret.origin || !input.isConnected || input.tagName !== 'INPUT' ||
+            input.type !== 'password' || input.disabled || input.readOnly) return false
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        setter.call(input, secret.value)
+        input.dispatchEvent(new window.Event('input', { bubbles: true }))
+        input.dispatchEvent(new window.Event('change', { bubbles: true }))
+        return true
+      }, { origin, value })
+    } finally { await el.dispose() }
   }
 
   async function type(key, { tabId, text, locator, selector, clear = false, timeoutMs }: TabArgs = {}) {
@@ -867,65 +870,6 @@ export function createBrowserManager({
     }
   }
 
-  /**
-   * Load one page read-only, in a context of its own made from `storageState`
-   * (a sign-in saved earlier), and run `extract(arg)` in it. Only what
-   * readOnlyRequestDecision allows leaves the page: GETs to `hosts`. WebSockets
-   * are closed, service workers blocked, popups closed, nothing downloaded. Each
-   * `scrolls` scrolls the page two screens to load more. Returns the extract's
-   * value, where the page ended up, the context's storage state afterwards (a
-   * site may rotate its cookies on any answer) and what was blocked.
-   */
-  async function readPage({ storageState = null, url, hosts, extract = null, arg = null, scrolls = 0, timeoutMs = 30_000 }: { storageState?: any; url?: string; hosts?: readonly string[]; extract?: ((arg: any) => any) | null; arg?: any; scrolls?: number; timeoutMs?: number } = {}) {
-    if (!Array.isArray(hosts) || !hosts.length) throw new BrowserError('readPage needs the hosts it may load from.')
-    const href = normalizeUrl(url)
-    if (readOnlyRequestDecision({ method: 'GET', url: href, resourceType: 'document' }, hosts) !== 'continue') throw new BrowserError(`readPage may not open ${href.slice(0, 200)}.`)
-    reading++
-    let context = null
-    try {
-      const b = await browser()
-      context = await b.newContext(contextOptions({
-        storageState: storageState || undefined,
-        serviceWorkers: 'block',
-        acceptDownloads: false,
-      }))
-      const blocked = []
-      await context.route('**/*', (route) => {
-        const r = route.request()
-        if (readOnlyRequestDecision({ method: r.method(), url: r.url(), resourceType: r.resourceType() }, hosts) === 'continue') return route.continue()
-        if (blocked.length < 40 && !['image', 'media', 'font'].includes(r.resourceType())) blocked.push(`${r.method()} ${r.url().slice(0, 160)}`)
-        return route.abort('blockedbyclient')
-      })
-      // A socket can send anything; this one is never connected to its server.
-      if (typeof context.routeWebSocket === 'function') await context.routeWebSocket(/.*/, (ws) => { ws.close() })
-      // Only the page opened here; anything the site opens itself is closed.
-      let page = null
-      context.on('page', (p) => { if (page && p !== page) p.close().catch(() => {}) })
-      page = await context.newPage()
-      const response = await page.goto(href, { waitUntil: 'domcontentloaded', timeout: Math.min(60_000, Math.max(1000, Number(timeoutMs) || 30_000)) })
-      await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {})
-      for (let i = 0; i < Math.min(8, Math.max(0, Number(scrolls) || 0)); i++) {
-        await page.evaluate(() => window.scrollBy(0, window.innerHeight * 2)).catch(() => {})
-        await page.waitForTimeout(900)
-      }
-      const data = extract ? await page.evaluate(extract, arg) : null
-      return {
-        url: page.url(),
-        status: response?.status() ?? null,
-        title: await page.title().catch(() => ''),
-        data,
-        storageState: await context.storageState(),
-        blocked,
-      }
-    } catch (e) {
-      throw e instanceof BrowserError ? e : new BrowserError(cleanPlaywrightError(e))
-    } finally {
-      await context?.close().catch(() => {})
-      reading--
-      if (!sessions.size) scheduleBrowserIdle()
-    }
-  }
-
   /** A chat's cookies and storage, or null when it has no browser open. */
   async function storageState(key) {
     const s = sessions.get(key)
@@ -945,21 +889,11 @@ export function createBrowserManager({
   return {
     available: () => !!executablePath,
     executablePath,
-    status, open, navigate, resize, setColorScheme, snapshot, click, type, press, scroll, evaluate, waitFor, look,
+    status, open, navigate, resize, setColorScheme, snapshot, click, type, fillPassword, press, scroll, evaluate, waitFor, look,
     watch, latestFrame, input, release,
-    renderPage, readPage, storageState, closeSession, closeAll, keepOpen,
+    renderPage, storageState, closeSession, closeAll, keepOpen,
     sessionKeys: () => [...sessions.keys()],
   }
-}
-
-/** The browser's user agent as an ordinary Chrome's, or undefined if it cannot say. */
-async function ownUserAgent(b) {
-  try {
-    const cdp = await b.newBrowserCDPSession()
-    const { userAgent } = await cdp.send('Browser.getVersion')
-    await cdp.detach().catch(() => {})
-    return plainUserAgent(userAgent) || undefined
-  } catch { return undefined }
 }
 
 /** A click that starts a navigation settles before the next look. */
@@ -968,12 +902,6 @@ async function settle(page) {
   await page.waitForTimeout(150)
 }
 
-function cleanPlaywrightError(e) {
-  const msg = String(e?.message || e)
-  // Playwright's messages lead with the useful line and follow with a call log.
-  const first = msg.split('\n=========================== logs')[0].split('\nCall log:')[0].trim()
-  return first.replace(/^(locator|page|mouse|keyboard)\.\w+:\s*/i, '').slice(0, 1200)
-}
 
 // Runs in the page. Visible text (capped) and the interactive elements a model
 // can act on, each with a Playwright role locator it can pass straight back.
@@ -997,7 +925,7 @@ function collectPageState() {
   }
   const nameOf = (el) => {
     const label = el.getAttribute('aria-label') || (el.labels && el.labels[0]?.innerText) || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt')
-    const own = (el.innerText || el.value || '').trim()
+    const own = el.type === 'password' ? '' : (el.innerText || el.value || '').trim()
     return String(label || own || '').replace(/\s+/g, ' ').trim().slice(0, 120)
   }
   const q = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')

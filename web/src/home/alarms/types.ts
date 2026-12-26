@@ -44,6 +44,8 @@ export type AlarmView = AlarmSpec & {
   backupRinging: boolean
   /** The last ring event within the hour, when the engine reports it. */
   ring?: AlarmRingState | null
+  /** A one-off that is off and was never rung, by Home Assistant or the backup. A bridge before this says nothing. */
+  missed?: boolean
 }
 
 /** What the SSE `alarm` event says about a ring. */

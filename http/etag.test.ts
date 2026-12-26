@@ -6,9 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { GZIP_MIN_BYTES, acceptsGzip, etagEligible, etagMatches, etagResponse, weakEtag } from './etag.ts'
-import { closeTodoDatabase, openTodoDatabase } from '../todos/db.ts'
-import { createGoalHttpHandler } from '../goals/http.ts'
-import { createGoalService } from '../goals/service.ts'
+import { createRetiredHttpHandler } from './retired.ts'
 import { createProjectStore } from '../chat/projects.ts'
 import { createUploadStore } from '../chat/uploads.ts'
 
@@ -71,11 +69,11 @@ test('the query string is part of what is tagged', async (t) => {
 test('every way the modules answer is tagged: setHeader + end, writeHead with a status message, a Buffer', async (t) => {
   const server = await serve((req, res, path) => {
     if (path === '/api/lists') { res.setHeader('content-type', 'application/json'); res.end('{"lists":[]}'); return }
-    if (path === '/api/goals') { res.writeHead(200, 'OK', { 'content-type': 'application/json' }); res.end(Buffer.from('{"goals":[]}')); return }
+    if (path === '/api/habits') { res.writeHead(200, 'OK', { 'content-type': 'application/json' }); res.end(Buffer.from('{"habits":[]}')); return }
     sendJson(res, 404, { error: 'not found' })
   })
   t.after(server.close)
-  for (const path of ['/api/lists', '/api/goals']) {
+  for (const path of ['/api/lists', '/api/habits']) {
     const r = await server.get(path)
     assert.equal(r.status, 200, path)
     assert.ok(r.headers.get('etag'), path)
@@ -93,7 +91,7 @@ test('excluded routes never get an ETag or a 304, even for If-None-Match: *', as
     '/api/calendar/accounts', '/api/gmail/accounts', '/api/drive/accounts',
     '/api/todos/sheet', '/api/todos/issue-states', '/api/journal/settings',
     '/api/auth/status', '/api/threads/t1/messages', '/health', '/version', '/', '/index.html', '/chat',
-    '/api/inbox', '/api/journal', '/api/journal/entries/e1', '/api/goals/search', '/api/search',
+    '/api/inbox', '/api/journal', '/api/journal/entries/e1', '/api/goals', '/api/search',
   ]
   // The same server tags a listed route, so the checks below are not vacuous.
   assert.ok((await server.get('/api/todos')).headers.get('etag'))
@@ -115,7 +113,7 @@ test('only a whole 200 JSON body is tagged: not a write, an error, other content
       res.end('data: 2\n\n')
       return
     }
-    if (path === '/api/goals') return sendJson(res, 500, { error: 'boom' })
+    if (path === '/api/habits') return sendJson(res, 500, { error: 'boom' })
     if (path === '/api/calendar') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('hi'); return }
     if (path === '/api/notifications') { res.setHeader('cache-control', 'no-store'); return sendJson(res, 200, { items: [] }) }
     sendJson(res, 200, {})
@@ -128,7 +126,7 @@ test('only a whole 200 JSON body is tagged: not a write, an error, other content
   assert.equal(stream.headers.get('cache-control'), 'no-cache')
   assert.equal(await stream.text(), 'data: 1\n\ndata: 2\n\n')
 
-  for (const [path, method, status] of [['/api/todos', 'POST', 200], ['/api/goals', 'GET', 500], ['/api/calendar', 'GET', 200], ['/api/notifications', 'GET', 200]] as [string, string, number][]) {
+  for (const [path, method, status] of [['/api/todos', 'POST', 200], ['/api/habits', 'GET', 500], ['/api/calendar', 'GET', 200], ['/api/notifications', 'GET', 200]] as [string, string, number][]) {
     const r = await server.get(path, { 'if-none-match': '*' }, method)
     assert.equal(r.status, status, path)
     assert.equal(r.headers.get('etag'), null, `${method} ${path}`)
@@ -149,7 +147,7 @@ test('If-None-Match uses the weak comparison and reads a list', () => {
 
 test('the allow list covers record ids but not their sub-routes', () => {
   assert.ok(etagEligible('GET', '/api/todos/t1'))
-  assert.ok(etagEligible('GET', '/api/goals/g1'))
+  assert.ok(!etagEligible('GET', '/api/goals/g1'))
   assert.ok(etagEligible('GET', '/api/lists/l1'))
   // One chat's window; never a write to it, nor a path below it.
   assert.ok(etagEligible('GET', '/api/threads/abc-123'))
@@ -158,31 +156,18 @@ test('the allow list covers record ids but not their sub-routes', () => {
   assert.ok(!etagEligible('GET', '/api/todos/connectors/sheet'))
   assert.ok(!etagEligible('GET', '/api/lists/l1/items'))
   assert.ok(!etagEligible('HEAD', '/api/todos'))
-  assert.ok(!etagEligible('GET', '/api/goals/search'))
   assert.ok(!etagEligible('GET', '/api/todos/sheet'))
 })
 
-test('the real goals routes: the list is tagged, a typed search is not', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'totem-etag-goals-'))
-  // openTodoDatabase, createGoalService and createGoalHttpHandler type their options from
-  // their defaults alone (todos/, goals/), so the options are cast here.
-  const db = openTodoDatabase({ file: join(dir, 'todos.db') } as any)
-  const service = createGoalService({ db, actionLog: { record() {} }, timeZone: 'UTC' } as any)
-  const handler = createGoalHttpHandler({ service } as any)
-  const server = await serve(async (req, res) => {
-    if (!await handler(req, res, new URL(req.url, 'http://localhost'))) sendJson(res, 404, { error: 'no route' })
-  })
-  t.after(async () => { await server.close(); closeTodoDatabase(db); rmSync(dir, { recursive: true, force: true }) })
-
-  const list = await server.get('/api/goals?period=this_week')
-  assert.equal(list.status, 200)
-  assert.ok(list.headers.get('etag'))
-  assert.equal((await server.get('/api/goals?period=this_week', { 'if-none-match': list.headers.get('etag') })).status, 304)
-
-  const search = await server.get('/api/goals/search?q=marathon', { 'if-none-match': '*' })
-  assert.equal(search.status, 200)
-  assert.equal(search.headers.get('etag'), null)
-  assert.equal(search.headers.get('cache-control'), null)
+test('what is left of the goals routes is never kept on the phone', async (t) => {
+  const handler = createRetiredHttpHandler()
+  const server = await serve((req, res) => handler(req, res, new URL(req.url, 'http://localhost')))
+  t.after(server.close)
+  for (const path of ['/api/goals?period=this_week', '/api/recs', '/api/journal']) {
+    const r = await server.get(path, { 'if-none-match': '*' })
+    assert.equal(r.status, 200, path)
+    assert.equal(r.headers.get('etag'), null, path)
+  }
 })
 
 test('the chat projects list is kept, one project with its memory and file list is not', async (t) => {
@@ -219,20 +204,13 @@ test('the habits answer carries no clock or file path, so an unchanged tracker c
   assert.doesNotMatch(ret, /generatedAt|new Date|Date\.now|HABITS_FILE|source/)
 })
 
-test('the bridge tags only behind the /api/ sign-in gate, and HTML stays no-cache', () => {
+test('the bridge tags only behind the /api/ sign-in gate', () => {
   const bridge = readFileSync(join(import.meta.dirname, '..', 'bridge.ts'), 'utf8')
   const calls = bridge.match(/etagResponse\(req, res, path\)/g) || []
   assert.equal(calls.length, 1)
   const gate = bridge.indexOf("if (!authorized(req)) return send(res, 401, { error: 'unauthorized' })\n    if (refusedAsCrossSite(req, res)) return")
   const call = bridge.indexOf('etagResponse(req, res, path)')
   assert.ok(gate > 0 && call > gate && call - gate < 400, 'etagResponse runs right after the auth gate')
-
-  // serveStatic (http/static.ts since #385): index.html and the SPA fallback are no-cache; only /assets/ and /models/ are immutable.
-  assert.match(bridge, /const serveStatic = createStaticHandler\(\{ webDir: WEB_DIR \}\)/)
-  const serveStatic = readFileSync(join(import.meta.dirname, 'static.ts'), 'utf8')
-  assert.match(serveStatic, /immutable \? \{ 'cache-control': 'public, max-age=31536000, immutable' \} : \{ 'cache-control': 'no-cache' \}/)
-  assert.match(serveStatic, /'content-type': 'text\/html; charset=utf-8', 'cache-control': 'no-cache'/)
-  assert.doesNotMatch(serveStatic, /etag/i)
 })
 
 // node:http, which neither asks for nor undoes gzip on its own, so the bytes on the wire show.

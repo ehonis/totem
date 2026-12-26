@@ -14,7 +14,7 @@
 //      got copied, so the next plug-in resumes instead of restarting.
 
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, mkdtemp, open, opendir, rename, rm, stat, statfs, appendFile, chown, unlink, readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -215,11 +215,18 @@ async function shotDate(file) {
 /** Copy while hashing, so identifying the bytes costs no extra read. */
 async function copyHashed(src, dest) {
   const hash = createHash('sha256')
-  await pipeline(
-    createReadStream(src),
-    async function* (source) { for await (const chunk of source) { hash.update(chunk); yield chunk } },
-    createWriteStream(dest),
-  )
+  // Opened before the copy starts: a source that fails at once would otherwise reject while
+  // `dest` is still opening, and the file would appear after the caller had removed it.
+  const out = await open(dest, 'w')
+  try {
+    await pipeline(
+      createReadStream(src),
+      async function* (source) { for await (const chunk of source) { hash.update(chunk); yield chunk } },
+      out.createWriteStream(),
+    )
+  } finally {
+    await out.close().catch(() => {})
+  }
   return hash.digest('hex')
 }
 

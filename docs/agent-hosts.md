@@ -24,7 +24,7 @@ the chat, its history, approvals, questions, memory and tools.
   `server_list`, `server_edit`, `server_write` and `server_fetch`. Files he attaches
   are copied over first. Whatever the agent saves in the outputs folder there is
   copied into the chat when the reply ends, and the reply's links to it are rewritten
-  to the copy. Totem's other tools (tasks, goals, threads, the browser, questions,
+  to the copy. Totem's other tools (tasks, lists, threads, the browser, questions,
   charts) work as they do on the server.
 
 ## How it fits together
@@ -132,7 +132,11 @@ stdin is the app: when the app quits or dies, the pipe closes and the runner sto
 taking its agents with it. The page asks through cancelled `totem-desktop://runner/…`
 navigations (`pair`, `on`, `off`, `forget`, `access`) and hears back through
 `window.__TOTEM_DESKTOP__.runner` and a `totem-desktop-runner` event, the same way the
-updater works. This needs a new desktop build.
+updater works. The app hears navigations from frames inside the page as well and cannot
+tell them apart, so it gives the server's top page a random key at each launch
+(`window.__TOTEM_DESKTOP__.key`) and acts only on a request that carries it (`k=`,
+`asked_by_page`). A dashboard older than the app sends none, so its buttons do nothing
+until it is updated. This needs a new desktop build.
 
 ## Limits today
 

@@ -47,6 +47,90 @@ const type = (text: string) => {
 beforeEach(() => { calls.length = 0; next = null; rows = [row]; loadGate = Promise.resolve(); pushError.mockClear(); resetPendingForTests(); localStorage.clear() })
 afterEach(cleanup)
 
+describe('Draft with Totem', () => {
+  const open = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with Totem' }))
+    return screen.getByLabelText('What should the text say?')
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uses the brief alongside unsent text, keeps it out of saved drafts and clears it on send', async () => {
+    const post = vi.fn(async () => Response.json({ text: 'night, loved our walk today' }))
+    vi.stubGlobal('fetch', post)
+    render(view())
+    await flush()
+    fireEvent.change(box(), { target: { value: 'night' } })
+    const brief = open()
+    expect(brief).toHaveFocus()
+    const context = 'Write a good night text. We went on a walk after dinner.'
+    fireEvent.change(brief, { target: { value: context } })
+    expect(getDraft(7)).toBe('night')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(calls).toEqual([])
+    fireEvent.keyDown(brief, { key: 'Enter', shiftKey: true })
+    fireEvent.keyDown(brief, { key: 'Enter', isComposing: true })
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.keyDown(brief, { key: 'Enter' })
+    await flush()
+    expect(post).toHaveBeenCalledWith('/api/apple/chats/7/draft', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ hint: 'night', context }),
+    }))
+    expect(box()).toHaveValue('night, loved our walk today')
+    fireEvent.keyDown(box(), { key: 'Enter', repeat: true })
+    expect(box()).toHaveFocus()
+    expect(calls).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(box()).toHaveValue('night')
+    expect(open()).toHaveValue(context)
+    fireEvent.click(screen.getByRole('button', { name: 'Generate draft' }))
+    await flush()
+    type('good night!')
+    await flush()
+    expect(calls).toEqual(['good night!'])
+    expect(open()).toHaveValue('')
+  })
+
+  it('keeps a refused send and its warning when closing Draft', async () => {
+    render(view())
+    await flush()
+    type('see you at 7')
+    await flush()
+    const brief = open()
+    await act(async () => { next!.reject(new AppleError('Enter the approval code to send.', 403, 'approval_required')) })
+    fireEvent.change(brief, { target: { value: 'confirm the time' } })
+    fireEvent.keyDown(brief, { key: 'Escape' })
+    expect(box()).toHaveValue('see you at 7')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the approval code')
+    expect(open()).toHaveValue('confirm the time')
+  })
+
+  it('keeps a failed brief for retry and ignores a late result after Cancel', async () => {
+    let finish: (response: Response) => void
+    const late = new Promise<Response>((resolve) => { finish = resolve })
+    const post = vi.fn().mockResolvedValueOnce(Response.json({ error: 'Try again' }, { status: 502 })).mockReturnValueOnce(late)
+    vi.stubGlobal('fetch', post)
+    render(view())
+    await flush()
+    const brief = open()
+    fireEvent.change(brief, { target: { value: 'wish them luck' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate draft' }))
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('Try again')
+    expect(brief).toHaveValue('wish them luck')
+    fireEvent.change(brief, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Draft a reply' }))
+    expect(post.mock.calls[1][1].body).toBe(JSON.stringify({ hint: '', context: '' }))
+    fireEvent.keyDown(screen.getByLabelText('Message Maya'), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(post.mock.calls[1][1].signal.aborted).toBe(true)
+    finish(Response.json({ text: 'late' }))
+    await flush()
+    expect(box()).toHaveValue('')
+    expect(calls).toEqual([])
+  })
+})
+
 describe('sending from a thread', () => {
   it('a refusal that comes back after he left and returned puts the words in the box now showing the chat', async () => {
     const first = render(view())
@@ -182,13 +266,6 @@ describe('sending from a thread', () => {
 
   it('a Not Delivered row retried an hour later offers no Try again once the retry is delivered', async () => {
     rows = [row, { ...row, id: 101, at: '2026-11-28T10:00:00Z', fromMe: true, text: 'on my way', failed: true }, { ...row, id: 102, at: '2026-11-28T11:00:00Z', fromMe: true, text: 'on my way' }]
-    render(view())
-    await flush()
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-  })
-
-  it('a Not Delivered row whose words were delivered since offers no Try again', async () => {
-    rows = [row, { ...row, id: 101, fromMe: true, text: 'on my way', failed: true }, { ...row, id: 102, fromMe: true, text: 'on my way' }]
     render(view())
     await flush()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()

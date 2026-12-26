@@ -1,6 +1,8 @@
 // The signed-in app: the push drawer around every tab (ChatGPT's layout — the
 // page slides right to reveal the sidebar, which fills the screen, and follows a
-// finger from the edge).
+// finger from the edge). Inside it, iOS's own tab bar holds Chat, Productivity, Feed
+// and Overview ((tabs)/_layout.tsx); Search and Settings, opened from the drawer, are
+// pages of the Overview tab, so the bar stays and leads back.
 import React, { useEffect } from 'react'
 import { useWindowDimensions } from 'react-native'
 import { router } from 'expo-router'
@@ -9,15 +11,14 @@ import { KeyboardController } from 'react-native-keyboard-controller'
 import { useAnimatedReaction } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import AppDrawer from '../../shell/AppDrawer'
-import { keepDrawerPan } from '../../shell/drawerGesture'
+import { DRAWER_EDGE, keepDrawerPan } from '../../shell/drawerGesture'
 import { startsOpening } from '../../shell/drawerKeyboard'
 import { useQuickActions } from '../../shell/quickActions'
 import { usePush } from '../../shell/push'
 import { useAccessReauth } from '../../shell/accessReauth'
 import { useMorningCheckin } from '../../shell/morningCheckin'
 import { OtaUpdates, takeResumedFromUpdate } from '../../shell/otaUpdates'
-import { navigateTo, openChat } from '../../shell/nav'
-import { PRODUCTIVITY_APPS, TOOL_LABELS } from '../../shell/routes'
+import { navigateTo, openChat, PageOpens } from '../../shell/nav'
 import { getSettings } from '../../lib/settings'
 import { colors } from '../../theme'
 
@@ -50,11 +51,13 @@ export default function AppLayout() {
       return
     }
     const landing = getSettings().landingTab
-    if (landing && landing !== 'overview') navigateTo(landing)
+    // Productivity opens on Habits, as its tab does.
+    if (landing && landing !== 'overview') navigateTo(landing === 'productivity' ? 'habits' : landing)
   }, [])
   return (
     <>
     <OtaUpdates />
+    <PageOpens />
     <Drawer
       drawerContent={(props) => <DrawerContent {...props} />}
       screenOptions={{
@@ -64,25 +67,12 @@ export default function AppLayout() {
         drawerStyle: { width, backgroundColor: colors.bg2 },
         overlayColor: 'rgba(0,0,0,0.35)',
         swipeEnabled: true,
-        swipeEdgeWidth: 40,
+        swipeEdgeWidth: DRAWER_EDGE,
         configureGestureHandler: keepDrawerPan,
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >
-      <Drawer.Screen name="index" options={{ title: 'Overview' }} />
-      <Drawer.Screen name="search" options={{ title: 'Search' }} />
-      <Drawer.Screen name="totems" options={{ title: 'Totems' }} />
-      <Drawer.Screen name="chat" options={{ title: 'Chat' }} />
-      {/* Productivity: the hub, then one page per tool at the web's paths (/productivity/todos…). */}
-      <Drawer.Screen name="productivity/index" options={{ title: 'Productivity' }} />
-      {PRODUCTIVITY_APPS.map((app) => (
-        <Drawer.Screen key={app} name={`productivity/${app}`} options={{ title: TOOL_LABELS[app] }} />
-      ))}
-      <Drawer.Screen name="inbox" options={{ title: 'Inbox' }} />
-      <Drawer.Screen name="fleet" options={{ title: 'Fleet' }} />
-      <Drawer.Screen name="home" options={{ title: 'Home' }} />
-      <Drawer.Screen name="cliproxy" options={{ title: 'CLIProxy' }} />
-      <Drawer.Screen name="settings" options={{ title: 'Settings' }} />
+      <Drawer.Screen name="(tabs)" options={{ title: 'Totem' }} />
     </Drawer>
     </>
   )

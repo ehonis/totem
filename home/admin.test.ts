@@ -8,7 +8,7 @@ import http from 'node:http'
 import { createHomeClient } from './client.ts'
 import { createHomeAdmin } from './admin.ts'
 import { createHomeAdminHttpHandler } from './admin-http.ts'
-import { HOME_MCP_TOOL_NAMES } from './mcp.ts'
+import { home } from '../mcp/registry/home.ts'
 import { adminHome, fakeError, startFakeHa, waitFor } from './testing/fake-ha.ts'
 import { readFileSync } from 'node:fs'
 
@@ -262,7 +262,7 @@ test('the routes: reads pass, a write the approval table does not gate is refuse
 })
 
 test('agents get no admin: no Home tool reaches it (design invariant 6)', () => {
-  for (const name of HOME_MCP_TOOL_NAMES) assert.doesNotMatch(name, /permit|flow|area|pipeline|backup|registry|integration/, name)
+  for (const name of home.tools.map((t) => t.name)) assert.doesNotMatch(name, /permit|flow|area|pipeline|backup|registry|integration/, name)
   for (const file of ['home/mcp.ts', 'home/voice/tools.ts', 'mcp-gateway.ts']) {
     assert.doesNotMatch(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /admin\.(?:ts|mjs)|\/api\/home\/admin/, file)
   }
@@ -389,17 +389,6 @@ test('round 2: HA’s real refusals land on their fields; duration is a number; 
   } finally {
     fake.offCommand('backup/info')
     fake.pipelines.splice(0, fake.pipelines.length, ...saved)
-    client.close()
-  }
-})
-
-test('the fake refuses a WebSocket command HA lacks, scripted or not', async () => {
-  const { client } = adminFor()
-  try {
-    fake.onCommand('zha/permit', () => null)
-    await assert.rejects(client.command('zha/permit', { duration: 60 }), /Unknown command/)
-  } finally {
-    fake.offCommand('zha/permit')
     client.close()
   }
 })

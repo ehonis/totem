@@ -53,7 +53,7 @@ and write this account's refreshed token into it).
 
 ## Adding an account
 
-Settings → Providers → **+ Codex** / **+ Claude Code**, then a name. The bridge fills in the paths:
+Settings → Providers → **+ Codex** / **+ Claude**, then a name. The bridge fills in the paths:
 
 - Claude → `~/.claude-<name>`
 - Codex → shared `~/.codex` plus shadow `~/.codex-totem/<name>`
@@ -106,7 +106,11 @@ CODEX_HOME=~/.codex-totem/work codex login
 ## Where accounts show up
 
 - **Chat** — the provider picker lists accounts, each with its driver's logo and its own name.
-- **Usage** — one card per metered account, with its own plan, renewal and quota. Extra accounts are
+- **Usage** — one row per metered account, with its own plan and limits; what it costs and when it
+  renews are under Subscriptions. An email is written once per login here and on Providers, and a word of
+  state ("Limited", "Low", "Sign in again") shows only when something is wrong or running out. It is
+  the poller's `state` put into words (`web/src/components/settings/loginRows.ts`, byte for byte in
+  the app), never worked out in a client. Extra accounts are
   registered with the quota poller (`data/ai-usage.json`, `managedBy: "totem"`), which reads each
   home's own credentials. The default homes (`~/.claude`, `~/.codex`) are found by the poller's own
   discovery, so they aren't written twice. For a Codex overlay account the shared session log

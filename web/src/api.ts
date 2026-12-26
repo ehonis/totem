@@ -1,24 +1,27 @@
 // Thin client for the bridge API. Same origin as the served app, Bearer-authed
 // with the BRIDGE_SECRET the user pastes once (kept in localStorage).
 
+import { createDayEditors } from './habits/dayEdit'
 import type {
   IssueStatesResponse, SheetFeed, Todo, TodoBoardCounts, TodoExternalLink, TodoFollowUp, TodoOutcome, TodoPatch,
   TodoPreferences, TodoQuery, TodoStatus, T3SnoozeSent, T3ThreadSearch,
 } from './todos/types'
-import type {
-  Goal, GoalMetricPatch, GoalOptions, GoalPeriod, GoalPeriodQuery, GoalPeriodShortcut, GoalReview, NewGoalInput, NewMetricInput,
-} from './goals/types'
-import type { AgentProvider, JournalEntry, JournalPayload, JournalSettings } from './journal/types'
 import type { TotemList } from './lists/types'
-import type { Rec, RecDecision, RecLedger, RecOutcome } from './recs/types'
 import type { AwaySpan } from './away'
+import type { GoogleReturn } from './connections/signin'
 import { approvalHeaders, type ApprovalCodeStatus } from './approvalCode'
 
 const KEY = 'bridge_secret'
 
 export const getSecret = () => localStorage.getItem(KEY) || ''
-export const setSecret = (s: string) => localStorage.setItem(KEY, s)
-export const clearSecret = () => localStorage.removeItem(KEY)
+export function setSecret(s: string) {
+  if (getSecret() !== s) dayEditors.reset()
+  localStorage.setItem(KEY, s)
+}
+export function clearSecret() {
+  dayEditors.reset()
+  localStorage.removeItem(KEY)
+}
 
 // The signed-in browser carries a session cookie, so there is usually no header.
 // The secret only exists for a browser that unlocked with BRIDGE_SECRET instead.
@@ -158,7 +161,7 @@ export const startDriveAccountAuth = (label: string) => sendJSON('/api/drive/acc
 
 export const getBrain = () => getJSON('/api/brain')
 
-// Search across notes, journal, chats, tasks, goals, lists and project/totem memory.
+// Search across notes, chats, tasks, lists and project/totem memory.
 export interface SearchHit {
   id: string
   kind: string
@@ -251,7 +254,7 @@ export const getChatModels = (provider?: string) =>
   getJSON(provider ? `/api/chat-models?provider=${encodeURIComponent(provider)}` : '/api/chat-models')
 export const getNote = (path: string) => getJSON(`/api/brain/note?path=${encodeURIComponent(path)}`)
 
-// Inbox: confirm-able yes/no proposals (today, journal-mined action items).
+// Inbox: confirm-able yes/no proposals (today, mined action items).
 export const getInbox = () => getJSON('/api/inbox') // { items: [...] }
 // Open count only, for the sidebar badge. Separate from getInbox because that one
 // builds a preview per item (reads staged files, checks provider health) and this
@@ -323,13 +326,19 @@ export const setMcpMode = (mode: string) => sendJSON('/api/mcp/mode', 'POST', { 
 export const getGatewayStatus = ({ force = false } = {}) =>
   getJSON(`/api/mcp/gateway/status${force ? '?force=1' : ''}`)
 // Begin OAuth for a remote connection at the gateway. Returns { ok, authUrl,
-// redirectHost, redirectPort } on success, or { ok:false, code:'needs-client-
+// returns, redirectHost, redirectPort } on success, or { ok:false, code:'needs-client-
 // credentials', redirectUri } when the service needs a manually-registered app.
 export const startGatewayOAuth = (id: string, creds: any = {}) => sendJSON('/api/mcp/gateway/oauth/start', 'POST', { id, ...creds })
+// Finish a sign-in from the address of the page the browser could not open. `id` is the
+// server, or a Google account's label. { ok, message }.
+export type SignInKind = 'mcp' | 'calendar' | 'gmail' | 'drive' | 'youtube'
+export const finishSignIn = (kind: SignInKind, id: string, address: string) => sendJSON('/api/sign-in/finish', 'POST', { kind, id, address })
+// Where the newest sign-in for a connection has got to (it is approved in another tab):
+// { state: 'none' | 'waiting' | 'done' | 'failed', reason?: 'denied' | 'refused' | 'expired' }.
+export const getSignInStatus = (id: string) => getJSON(`/api/mcp/gateway/oauth/status?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) })
 // Forget the gateway's stored tokens for a connection (sign it out).
 export const resetGatewayOAuth = (id: string) => sendJSON('/api/mcp/gateway/oauth/reset', 'POST', { id })
 export const runMcpAction = ({ provider, id, action }: { provider: string; id: string; action: string }) => sendJSON('/api/mcp/action', 'POST', { provider, id, action })
-export const relayMcpCallback = (callbackUrl: string) => sendJSON('/api/mcp/relay-callback', 'POST', { callbackUrl })
 
 // Static catalog of enable-once productivity connections. Cheap (manifest read
 // only) so the Connections tab can render the gallery without touching a CLI.
@@ -342,6 +351,7 @@ export const getMcpConnectionStatus = (id: string, { verify = true } = {}) =>
 // custom MCP server ({ custom: { id, name, transport, url|command, args, env, headers } }).
 export const addMcpConnection = (body: any) => sendJSON('/api/mcp/add', 'POST', body)
 export const toggleMcpConnection = (id: string, enabled: boolean) => sendJSON('/api/mcp/toggle', 'POST', { id, enabled })
+export const setMcpOnDemand = (id: string, onDemand: boolean) => sendJSON('/api/mcp/on-demand', 'POST', { id, onDemand })
 export const removeMcpConnection = (id: string) => sendJSON('/api/mcp/remove', 'POST', { id })
 
 // Cross-device chat history, persisted by the bridge.
@@ -384,13 +394,19 @@ async function sendJSON(url: string, method: string, body: any) {
 // In-house habit tracker (data/habits.json on the bridge). Every mutation
 // returns the same full payload as getHabits — { habits, entries, today,
 // palette } — so callers just replace their state with the response.
-// Shared while in flight: the Overview and the morning check-in both read 40 days at boot.
-export const getHabits = (days = 371) => getJSON(`/api/habits?days=${days}`, { share: true })
-export const createHabit = (fields: any) => sendJSON('/api/habits', 'POST', fields)
+// Never shared while in flight: the day editors order reads by when each was
+// asked, and a caller joining an older request would take a newer place.
+export const getHabits = (days = 371) => dayEditors.read(() => getJSON(`/api/habits?days=${days}`), days)
+export const dayEditors = createDayEditors(
+  fields => sendJSON('/api/habits/log', 'POST', fields),
+  () => api<any>('/api/habits?days=371', { cache: 'no-store' }),
+)
+// Every habit write goes through dayEditors, one at a time (habits/dayEdit.ts).
+export const createHabit = (fields: any) => dayEditors.write(() => sendJSON('/api/habits', 'POST', fields), { doubt: false })
 // Persist the desktop check-in order. ids must contain every active habit once.
-export const reorderHabits = (ids: string[]) => sendJSON('/api/habits/reorder', 'POST', { ids })
-export const updateHabit = (id: string, fields: any) => sendJSON('/api/habits', 'PATCH', { id, ...fields })
-export const deleteHabit = (id: string) => sendJSON('/api/habits', 'DELETE', { id })
+export const reorderHabits = (ids: string[]) => dayEditors.write(() => sendJSON('/api/habits/reorder', 'POST', { ids }), { doubt: false })
+export const updateHabit = (id: string, fields: any) => dayEditors.write(() => sendJSON('/api/habits', 'PATCH', { id, ...fields }), { doubt: false })
+export const deleteHabit = (id: string) => dayEditors.write(() => sendJSON('/api/habits', 'DELETE', { id }))
 // Log one habit-day:
 // { id, date?, delta? | count?, note?, value?, parts?, stats?, window?, complete? }.
 // delta increments (tap), count sets absolutely (undo / edit), note replaces the
@@ -398,9 +414,9 @@ export const deleteHabit = (id: string) => sendJSON('/api/habits', 'DELETE', { i
 // stats are standalone readings (merged key by key, like parts); window is a
 // { start, end } local "YYYY-MM-DDTHH:MM" span, replaced whole. Passing only
 // stats/window leaves value and parts untouched.
-export const logHabit = (fields: any) => sendJSON('/api/habits/log', 'POST', fields)
+export const logHabit = (fields: any) => dayEditors.write(() => sendJSON('/api/habits/log', 'POST', fields))
 /** The morning check-in opened today (on any device), so it does not pop up again. */
-export const markHabitCheckin = (date: string) => sendJSON('/api/habits/checkin', 'POST', { date })
+export const markHabitCheckin = (date: string) => dayEditors.write(() => sendJSON('/api/habits/checkin', 'POST', { date }), { doubt: false })
 // Shared habits: who each habit is shared with, their links and their marks
 // (habits/share-http.ts). Each call resolves to the whole list again.
 export const getHabitShares = () => getJSON('/api/habits/shares')
@@ -499,11 +515,15 @@ export interface DevRunThread {
 export interface DevRun {
   slug: string; run: string | null; title: string; repo: string | null; orchThreadId: string | null; environmentId: string | null
   orchUrl: string | null; updatedAt: string; receivedAt: string; waitingOnEthan: string[]; incidents: string[]
+  /** The incidents the owner marked resolved, by their exact text. Absent on a copy saved before this existed. */
+  resolvedIncidents?: string[]
   threads: DevRunThread[]; handoffUrl: string | null; finishedAt: string | null; archived: boolean; archivedAt: string | null
 }
 export const getDevRuns = () => getJSON<{ runs: DevRun[] }>('/api/dev/runs')
 export const setDevRunArchived = (slug: string, archived: boolean) =>
   sendJSON(`/api/dev/runs/${encodeURIComponent(slug)}`, 'PUT', { archived }) as Promise<{ run: DevRun }>
+export const setDevIncidentsResolved = (slug: string, incidents: string[], resolved: boolean) =>
+  sendJSON(`/api/dev/runs/${encodeURIComponent(slug)}`, 'PUT', { incidents, resolved }) as Promise<{ run: DevRun }>
 export type DevIssueState = 'open' | 'closed' | 'all'
 export type DevIssueScope = 'mine' | 'watched' | 'all'
 export interface DevIssueLabel { name: string; color: string }
@@ -688,58 +708,6 @@ export function chatStream({ text, history = [], model = null, provider = null }
   return controller
 }
 
-// Goals (goals/http.ts). Every mutation answers with the whole goal, so the view
-// re-renders from the server's shape rather than patching its own copy — the same
-// contract the todo routes use, and the reason a rolled-up total can never drift from
-// what the metrics underneath it actually say.
-// The resolved window comes back beside the goals, so an empty week still has a name
-// and a pair of dates to step from.
-export const getGoals = (period?: GoalPeriodQuery) =>
-  getJSON<{ goals: Goal[]; period: GoalPeriod | null }>(
-    !period ? '/api/goals'
-      : typeof period === 'string' ? `/api/goals?period=${period}`
-        : `/api/goals?type=${period.type}&start=${period.start}`,
-  )
-export const getGoal = (id: string) => getJSON<{ goal: Goal }>(`/api/goals/${encodeURIComponent(id)}`)
-export const getGoalOptions = () => getJSON<GoalOptions>('/api/goals/options')
-export const getGoalReview = (period: GoalPeriodShortcut = 'this_week') =>
-  getJSON<GoalReview>(`/api/goals/review?period=${period}`)
-export const searchGoals = (query: string) =>
-  getJSON<{ goals: Goal[] }>(`/api/goals/search?q=${encodeURIComponent(query)}`)
-
-export const createGoal = (goal: NewGoalInput) =>
-  sendJSON('/api/goals', 'POST', goal) as Promise<{ goal: Goal; reimported: boolean }>
-export const updateGoal = (id: string, patch: { title?: string; notes?: string; position?: number; abandoned?: boolean }) =>
-  sendJSON(`/api/goals/${encodeURIComponent(id)}`, 'PATCH', patch) as Promise<{ goal: Goal }>
-export const deleteGoal = (id: string) =>
-  sendJSON(`/api/goals/${encodeURIComponent(id)}`, 'DELETE', {}) as Promise<{ deleted: boolean }>
-/** Explicit, never inferred from a full bar — see goals/progress.ts. */
-export const setGoalComplete = (id: string, complete: boolean) =>
-  sendJSON(`/api/goals/${encodeURIComponent(id)}/complete`, 'POST', { complete }) as Promise<{ goal: Goal }>
-export const postponeGoal = (id: string) =>
-  sendJSON(`/api/goals/${encodeURIComponent(id)}/postpone`, 'POST', {}) as Promise<{ goal: Goal; from: Goal['period']; to: Goal['period'] }>
-export const addGoalStep = (id: string, step: { title?: string; notes?: string }) =>
-  sendJSON(`/api/goals/${encodeURIComponent(id)}/steps`, 'POST', step) as Promise<{ goal: Goal }>
-export const addGoalMetric = (goalId: string, metric: NewMetricInput & { rollsUpToMetricId?: string }) =>
-  sendJSON(`/api/goals/${encodeURIComponent(goalId)}/metrics`, 'POST', metric) as Promise<{ goal: Goal }>
-export const logGoalMetric = (id: string, patch: { value?: number; delta?: number }) =>
-  sendJSON('/api/goals/metrics', 'PATCH', { id, ...patch }) as Promise<{ goal: Goal }>
-/**
- * Change what a metric *is* — its name, unit, target, or where its number comes from.
- *
- * Same route as `logGoalMetric`, because to the server both are one patch; kept apart
- * here because logging is a number going up and this is the definition changing, and a
- * caller that meant one and typed the other should not typecheck.
- */
-export const updateGoalMetric = (id: string, patch: GoalMetricPatch) =>
-  sendJSON('/api/goals/metrics', 'PATCH', { id, ...patch }) as Promise<{ goal: Goal; discardedValue: number }>
-export const deleteGoalMetric = (id: string) =>
-  sendJSON('/api/goals/metrics', 'DELETE', { id }) as Promise<{ goal: Goal }>
-export const linkGoal = (goalId: string, link: { kind: 'todo' | 'url'; todoId?: string; url?: string; label?: string }) =>
-  sendJSON(`/api/goals/${encodeURIComponent(goalId)}/links`, 'POST', link) as Promise<{ goal: Goal }>
-export const unlinkGoal = (id: string) =>
-  sendJSON('/api/goals/links', 'DELETE', { id }) as Promise<{ goal: Goal }>
-
 // ---- Lists (lists/http.ts) ------------------------------------------------
 export const getLists = () => getJSON<{ lists: TotemList[] }>('/api/lists')
 export const getList = (id: string) => getJSON<{ list: TotemList }>(`/api/lists/${encodeURIComponent(id)}`)
@@ -760,16 +728,6 @@ export const linkListTodo = (listId: string, todoId: string) =>
 export const unlinkListTodo = (listId: string, todoId: string) =>
   api<{ list: TotemList }>(`/api/lists/${encodeURIComponent(listId)}/todos/${encodeURIComponent(todoId)}`, { method: 'DELETE' })
 
-// ---- Recommendations (recs/http.ts) ----------------------------------------
-// Deciding is the owner's alone and only happens here: no agent tool can.
-// Open recs always come whole; decided history pages with `before`.
-export const getRecLedger = (before?: string | null) =>
-  getJSON<RecLedger>(`/api/recs/ledger${before ? `?before=${encodeURIComponent(before)}` : ''}`)
-// A deferral names days from today; the bridge counts them in its own time zone.
-export const decideRec = (id: string, input: { decision: RecDecision; note?: string; deferDays?: number }) =>
-  sendJSON(`/api/recs/${encodeURIComponent(id)}/decision`, 'POST', input) as Promise<{ rec: Rec }>
-export const setRecOutcome = (id: string, input: { outcome: RecOutcome; note?: string }) =>
-  sendJSON(`/api/recs/${encodeURIComponent(id)}/outcome`, 'POST', input) as Promise<{ rec: Rec }>
 // ---- Away spans (away/http.ts) ---------------------------------------------
 // Trips and days off. Without `from`, spans that already ended are left out.
 export const getAway = (opts: { from?: string; all?: boolean } = {}) =>
@@ -780,54 +738,6 @@ export const updateAway = (id: string, patch: Partial<Omit<AwaySpan, 'id' | 'sou
   sendJSON(`/api/away/${encodeURIComponent(id)}`, 'PATCH', patch) as Promise<{ span: AwaySpan }>
 export const deleteAway = (id: string) =>
   sendJSON(`/api/away/${encodeURIComponent(id)}`, 'DELETE', {}) as Promise<{ deleted: boolean }>
-
-// ---- Voice journal (Productivity → Journal) ---------------------------------
-// A recording is posted as its own bytes with the facts in the query string; the
-// bridge transcribes it and, after the grace period, digests it into the brain.
-export const getJournal = () => getJSON<JournalPayload>('/api/journal')
-export const getJournalEntry = (id: string) => getJSON<{ entry: JournalEntry }>(`/api/journal/entries/${encodeURIComponent(id)}`)
-export async function uploadJournalAudio(blob: Blob, { recordedAt, durationSec }: { recordedAt: string; durationSec: number }) {
-  const q = new URLSearchParams({ recordedAt, duration: String(durationSec), mime: blob.type || 'application/octet-stream' })
-  return api<{ ok: true; entry: JournalEntry }>(`/api/journal/entries?${q}`, {
-    method: 'POST',
-    headers: { 'Content-Type': blob.type || 'application/octet-stream' },
-    body: blob,
-  })
-}
-export const createJournalText = (text: string, recordedAt?: string) =>
-  sendJSON('/api/journal/entries', 'POST', { text, recordedAt }) as Promise<{ ok: true; entry: JournalEntry }>
-export const skipJournalIngest = (id: string) => sendJSON(`/api/journal/entries/${encodeURIComponent(id)}/skip`, 'POST', {}) as Promise<{ entry: JournalEntry }>
-export const ingestJournalNow = (id: string) => sendJSON(`/api/journal/entries/${encodeURIComponent(id)}/ingest`, 'POST', {}) as Promise<{ entry: JournalEntry }>
-export const retryJournalTranscription = (id: string) => sendJSON(`/api/journal/entries/${encodeURIComponent(id)}/retry`, 'POST', {}) as Promise<{ entry: JournalEntry }>
-export const updateJournalEntry = (id: string, patch: { title?: string; transcript?: string }) =>
-  sendJSON(`/api/journal/entries/${encodeURIComponent(id)}`, 'PATCH', patch) as Promise<{ entry: JournalEntry }>
-export const deleteJournalEntry = (id: string) => sendJSON(`/api/journal/entries/${encodeURIComponent(id)}`, 'DELETE', {})
-export const updateJournalSettings = (patch: Partial<JournalSettings>) =>
-  sendJSON('/api/journal/settings', 'PATCH', patch) as Promise<{ settings: JournalSettings }>
-export const keepJournalAudio = (id: string, keep: boolean) =>
-  sendJSON(`/api/journal/entries/${encodeURIComponent(id)}/${keep ? 'keep-audio' : 'unkeep-audio'}`, 'POST', {}) as Promise<{ entry: JournalEntry }>
-export const deleteJournalAudio = (id: string) =>
-  api<{ ok: true; entry: JournalEntry }>(`/api/journal/entries/${encodeURIComponent(id)}/audio`, { method: 'DELETE' })
-
-/**
- * The recording's bytes as an object URL.
- *
- * Fetched rather than pointed at with `<audio src>`: every API route is bearer
- * authed and an audio element cannot send the header. The caller owns the URL and
- * must revoke it.
- */
-export async function journalAudioUrl(id: string): Promise<string> {
-  const response = await fetch(`/api/journal/entries/${encodeURIComponent(id)}/audio`, { headers: authHeaders() })
-  if (response.status === 401) throw new AuthError()
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    throw new ApiError(body?.error?.message || 'That recording could not be loaded.', response.status, body?.error?.code || 'NO_AUDIO')
-  }
-  return URL.createObjectURL(await response.blob())
-}
-
-/** Every agent this box can run, with its live model catalog. */
-export const getAgentModels = () => getJSON<{ providers: AgentProvider[]; defaultProvider: string }>('/api/agent-models')
 
 // ---- Sign-in (auth/owner.ts) ------------------------------------------------
 // These work before anyone is signed in. The session lives in an httpOnly cookie
@@ -930,6 +840,10 @@ export interface IntegrationInfo {
 }
 export interface IntegrationsPayload {
   publicUrl: IntegrationField
+  /** Whether sign-ins can come back to it (connections/signin.ts). */
+  publicUrlReturns?: boolean
+  /** Google's sign-ins sent back to the public URL (connections/signin.ts). */
+  googleRedirect?: GoogleReturn & { field: IntegrationField }
   integrations: IntegrationInfo[]
   /** One sentence about what a save also did (a Home Assistant token removed with its URL). */
   notice?: string

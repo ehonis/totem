@@ -12,27 +12,14 @@
 
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { connect, createServer } from 'node:net'
-import type { AddressInfo } from 'node:net'
-import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
 
-const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const SECRET = 'compaction-bridge-test-secret'
 
-const freePort = () => new Promise<number>((resolve) => {
-  const server = createServer()
-  server.listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)) })
-})
 const wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-const canConnect = (port) => new Promise<boolean>((resolve) => {
-  const socket = connect(port, '127.0.0.1')
-  socket.once('connect', () => { socket.destroy(); resolve(true) })
-  socket.once('error', () => resolve(false))
-})
 
 // Claude Code 2.1.325's events, trimmed to what the bridge reads.
 const FAKE_CLAUDE = `#!/usr/bin/env node
@@ -40,6 +27,8 @@ const fs = require('node:fs')
 const args = process.argv.slice(2)
 const prompt = args[args.indexOf('--') + 1] || ''
 fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ args, prompt }) + '\\n')
+const totals = (usd, ms) => ({ total_cost_usd: usd, duration_api_ms: ms }) // for the session so far, resumed runs included
+const resumedAt = JSON.parse(fs.readFileSync(process.env.FAKE_CLAUDE_LOG + '.resumed', 'utf8')) // where a resumed session stands
 const out = (e) => process.stdout.write(JSON.stringify({ session_id: 'sess-1', ...e }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'claude-opus-5-5' })
 if (prompt.startsWith('/compact')) {
@@ -47,12 +36,12 @@ if (prompt.startsWith('/compact')) {
   out({ type: 'system', subtype: 'status', status: 'compacting' })
   out({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 251010, post_tokens: 30000 } })
   out({ type: 'system', subtype: 'status', status: null, compact_result: 'success' })
-  out({ type: 'result', subtype: 'success', result: '', local_command: 'compact', usage: { input_tokens: 4, output_tokens: 900 } })
+  out({ type: 'result', subtype: 'success', result: '', local_command: 'compact', ...totals(0.6, 6000), usage: { input_tokens: 4, output_tokens: 900 } })
 } else {
   out({ type: 'stream_event', event: { type: 'message_start' } })
   const usage = { input_tokens: 1000, cache_creation_input_tokens: 250000, cache_read_input_tokens: 0, cache_creation: { ephemeral_1h_input_tokens: 250000, ephemeral_5m_input_tokens: 0 }, output_tokens: 10 }
   out({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }], usage } })
-  out({ type: 'result', subtype: 'success', result: 'ok', usage, modelUsage: { 'claude-opus-5-5': { contextWindow: 1000000 } } })
+  out({ type: 'result', subtype: 'success', result: 'ok', ...(args.includes('--resume') ? totals(...resumedAt) : totals(0.5, 5000)), usage, modelUsage: { 'claude-opus-5-5': { contextWindow: 1000000 } } })
 }
 `
 
@@ -85,10 +74,7 @@ const invocations = () => readFileSync(B.log, 'utf8').trim().split('\n').filter(
 
 before(async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'totem-compaction-bridge-')))
-  for (const entry of readdirSync(REPO)) {
-    if (entry === 'data' || entry === '.env' || entry === '.git' || entry === 'AGENTS.local.md') continue
-    symlinkSync(join(REPO, entry), join(root, entry))
-  }
+  shadowCheckout(root)
   B.root = root
   mkdirSync(join(root, 'data'), { recursive: true })
   mkdirSync(join(root, 'user-home'))
@@ -98,39 +84,18 @@ before(async () => {
   chmodSync(fake, 0o755)
   B.log = join(root, 'user-home', 'fake-claude.log')
   writeFileSync(B.log, '')
+  writeFileSync(`${B.log}.resumed`, '[0.75, 8000]')
   writeFileSync(join(root, 'data', 'provider-config.json'), JSON.stringify({
     defaultProvider: 'claude', enabledProviders: ['claude'],
     instances: { claude: { driver: 'claude', config: { binaryPath: fake } } },
   }))
 
-  const port = await freePort()
-  B.base = `http://127.0.0.1:${port}`
-  let output = ''
-  const child = spawn(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', join(root, 'bridge.ts')], {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: join(root, 'user-home'), BRIDGE_PORT: String(port), BRIDGE_SECRET: SECRET, BRIDGE_NO_SCHEDULER: '1', AGENT_CWD: root, FAKE_CLAUDE_LOG: B.log },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', (d) => { output += d })
-  child.stderr.on('data', (d) => { output += d })
-  B.output = () => output
-  B.stop = () => new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve()
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-    setTimeout(() => { child.kill('SIGKILL'); resolve() }, 3000)
-  })
-  const deadline = Date.now() + 30_000
-  while (!(await canConnect(port))) {
-    if (child.exitCode !== null) throw new Error(`bridge exited early:\n${output}`)
-    if (Date.now() > deadline) throw new Error(`bridge never listened:\n${output}`)
-    await wait(20)
-  }
+  Object.assign(B, await startBridge(root, { HOME: join(root, 'user-home'), BRIDGE_SECRET: SECRET, AGENT_CWD: root, FAKE_CLAUDE_LOG: B.log }))
 })
 
 after(async () => {
   await B.stop?.()
-  if (B.root) rmSync(B.root, { recursive: true, force: true })
+  if (B.root) await removeTree(B.root)
 })
 
 test('a reply keeps how full the context is, and /compact compacts its session as a hidden turn', async () => {
@@ -180,7 +145,31 @@ test('Compact and send compacts first, then sends the message with its files', a
   assert.equal(sent.attachments?.[0]?.id, up.id)
   assert.equal(answer.content, 'ok')
   assert.ok(!t.queue?.length)
+  // Claude's totals run on through a resumed session: each reply is saved with what it added.
+  assert.deepEqual([t.messages[1], compacted, answer].map((m) => [m.stats.costUsd, m.stats.apiMs]), [[0.5, 5000], [0.1, 1000], [0.15, 2000]])
 })
+
+// Chats saved before replies kept their session's totals (docs/analytics.md → What a reply cost).
+for (const [name, part, saved, total, own] of [
+  ['steered', { type: 'steer', id: 's1', text: 'and this', createdAt: 3 }, 3.5, 2.3, 0],
+  ['woken by a sub-agent', { type: 'tool', id: 't1', name: 'Agent', status: 'done', agent: { provider: 'claude', status: 'done' } }, 3.5, 2.3, 0],
+  ['steered, then its session began again', { type: 'steer', id: 's1', text: 'and this', createdAt: 3 }, 3.5, 0.4, 0.4],
+] as const) {
+  test(`an old chat ${name}: the reply that resumes it is saved with its own cost`, async () => {
+    const id = `ctx-old-${name.replace(/\W+/g, '-')}`
+    const file = join(B.root, 'data', 'threads', `${id}.json`)
+    const asked = (n, at) => ({ id: `u${n}`, role: 'user', content: 'hello', createdAt: at, parts: [{ type: 'text', text: 'hello' }] })
+    const answered = (n, at, usd, parts: any[] = []) => ({ id: `a${n}`, role: 'assistant', content: 'ok', provider: 'claude', status: 'done', createdAt: at, parts: [...parts, { type: 'text', text: 'ok' }], stats: { output: 10, costUsd: usd, apiMs: usd * 1000 } })
+    mkdirSync(join(B.root, 'data', 'threads'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ id, title: 'Old', createdAt: 1, updatedAt: Date.now(), sessions: { claude: { id: 'sess-1', through: 4 } }, messages: [asked(1, 1), answered(1, 2, 1), asked(2, 3), answered(2, 4, saved, [part])] }))
+    writeFileSync(`${B.log}.resumed`, JSON.stringify([total, total * 1000]))
+    await chat({ threadId: id, text: 'again' })
+    const kept = JSON.parse(readFileSync(file, 'utf8')).messages.filter((m) => m.role === 'assistant').map((m) => m.stats.costUsd)
+    assert.deepEqual(kept, [1, saved, own], 'the old replies stay as they were saved')
+    const shown = (await thread(id)).messages.filter((m) => m.role === 'assistant').map((m) => m.stats.costUsd)
+    assert.deepEqual(shown, own ? [1, 2.5, own] : [1, 1.3, 0])
+  })
+}
 
 test('/compact on a chat with no session says so instead of running anything', async () => {
   const before = invocations().length

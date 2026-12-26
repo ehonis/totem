@@ -150,16 +150,10 @@ export const CATEGORIES: CategoryTable = {
     dedupeWindowMinutes: 36 * HOUR,
     slot: null,
   },
-  'goal.nearcomplete': {
-    label: 'Nearly there',
-    away: 'hold',
-    quietHours: 'defer',
-    defaultEnabled: true,
-    dedupeWindowMinutes: 24 * HOUR,
-    slot: 'evening',
-  },
+  // A metric habit off its target for days (metricFacts). The id dates from Goals, which
+  // shared it; kept so a saved switch and past feedback still apply.
   'goal.slipping': {
-    label: 'Goals slipping',
+    label: 'Metrics off target',
     away: 'hold',
     quietHours: 'defer',
     defaultEnabled: true,
@@ -228,6 +222,17 @@ export const CATEGORIES: CategoryTable = {
     defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: 'midday',
+  },
+  // The Feed's one push, off by default (#471): today's edition is ready. Only
+  // the 4am Curator build sends it, and only with Settings → Feed › Edition ready on.
+  'feed.edition': {
+    label: 'Feed edition ready',
+    away: 'hold',
+    quietHours: 'defer',
+    defaultEnabled: false,
+    dedupeWindowMinutes: 20 * HOUR,
+    slot: null,
+    passive: true,
   },
   // Timex collaboration drops — daily scan, notify only on new headlines; Sunday rollup.
   'news.timex': {
@@ -417,27 +422,6 @@ export const CATEGORIES: CategoryTable = {
     dedupeWindowMinutes: 2 * HOUR,
     slot: null,
   },
-  // The voice journal, a few minutes after he saved an entry: what the digest
-  // filed and where. He is usually still holding the phone, so it is not deferred;
-  // not pinned either, because a morning ritual he already knows happened is the
-  // one thing here he might reasonably learn to silence.
-  'journal.ingested': {
-    label: 'Journal digested',
-    away: 'hold',
-    quietHours: 'defer',
-    defaultEnabled: true,
-    dedupeWindowMinutes: 0,
-    slot: null,
-  },
-  'journal.failed': {
-    label: 'Journal problems',
-    away: 'send',
-    quietHours: 'defer',
-    defaultEnabled: true,
-    pinned: true,
-    dedupeWindowMinutes: 0,
-    slot: null,
-  },
   // A chat that finished while nobody was watching it: a long task sent from the
   // phone, a computer-use run, a tab that was closed mid-answer. Only sent when no
   // viewer is attached, so an answer read as it streams never also buzzes.
@@ -458,16 +442,6 @@ export const CATEGORIES: CategoryTable = {
     quietHours: 'override',
     defaultEnabled: true,
     pinned: true,
-    dedupeWindowMinutes: 0,
-    slot: null,
-  },
-  // A recommendation the owner deferred, back on its review day (recs/service.ts).
-  // It waits in the ledger either way, so it can wait for the morning.
-  'rec.review': {
-    label: 'Recommendations to decide again',
-    away: 'hold',
-    quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },

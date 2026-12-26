@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hasUnsentText, runningBuild, shouldReload, watchForNewBuild } from './newBuild'
+import { downloads } from './downloads'
+import { manualReload, hasUnsentText, runningBuild, shouldReload, watchForNewBuild } from './newBuild'
 
 const base = { running: '/assets/index-A.js', served: '/assets/index-B.js', hidden: false, idleMs: 0, unsentText: false }
 
@@ -15,14 +16,27 @@ describe('reloading after a deploy', () => {
   })
 
   it('waits for downloads before reloading even a hidden or idle page', () => {
-    expect(shouldReload({ ...base, hidden: true, downloading: true })).toBe(false)
-    expect(shouldReload({ ...base, idleMs: 180000, downloading: true })).toBe(false)
+    expect(shouldReload({ ...base, hidden: true, held: true })).toBe(false)
+    expect(shouldReload({ ...base, idleMs: 180000, held: true })).toBe(false)
   })
 
   it('waits for a quiet spell with nothing half-typed on a visible page', () => {
     expect(shouldReload(base)).toBe(false)
     expect(shouldReload({ ...base, idleMs: 3 * 60_000, unsentText: true })).toBe(false)
     expect(shouldReload({ ...base, idleMs: 3 * 60_000 })).toBe(true)
+  })
+
+  it('rechecks text and downloads when Reload is pressed', () => {
+    const reload = vi.fn()
+    document.body.innerHTML = '<textarea>draft</textarea>'
+    expect(manualReload(reload)).toMatch(/text/)
+    document.body.innerHTML = ''
+    const active = vi.spyOn(downloads, 'getSnapshot').mockReturnValue([{ id: 1, url: '/', name: 'file', state: 'starting', received: 0, total: null }])
+    expect(manualReload(reload)).toMatch(/downloads/)
+    active.mockRestore()
+    expect(reload).not.toHaveBeenCalled()
+    expect(manualReload(reload)).toBeNull()
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   it('reads the running bundle from the page and spots typed text', () => {
@@ -62,6 +76,17 @@ describe('watching for a deploy', () => {
     stop()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  it('keeps a known update through a failed check and waits for the recording to end', async () => {
+    served = '/assets/index-B.js'
+    document.body.innerHTML = '<div data-hold-reload="Recording"></div>'
+    await setVisible('hidden')
+    expect(reloads).toBe(0)
+    document.body.innerHTML = ''
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
+    await setVisible('hidden')
+    expect(reloads).toBe(1)
   })
 
   it('does not reload a window the moment it is shown again', async () => {

@@ -54,7 +54,7 @@ near-impossible to edit outside the app.
 | Field | Means |
 |---|---|
 | `name` | Display name. Renaming does **not** change the id, so jobs keep working |
-| `description` | One line, shown on the card and in the chat menu |
+| `description` | One line, shown on its row and in the chat menu |
 | `icon` | Any key from the dashboard icon set |
 | `command` | Chat command. `/` and `$` are both accepted for any skill |
 | `mode` | `send` (default) runs it; `fill` puts the text in the composer to finish |
@@ -76,7 +76,6 @@ already processed — and hardcoding those would make the rest un-editable.
 | `{{now}}` | Date and time, spelled out, in `MORNING_BRIEFING_TZ` |
 | `{{weather}}` / `{{news}}` | Snapshots for the brief. **Each is a network call** |
 | `{{inboxFile}}` | Path to the brain's `inbox.md` |
-| `{{since}}` / `{{sinceDate}}` | Journal watermark, as an instant and as a whole day |
 | `{{stateFile}}` | Path to the Plaud meetings state file |
 | `{{processedSummary}}` | Plaud recordings already processed, as a skip list |
 
@@ -101,10 +100,7 @@ and `npm test` fails if a *shipped* skill has one.
 
 ### Per-skill variables
 
-Some skills get values only their caller has (the digest's facts, say; the voice
-journal's `{{transcript}}`, `{{entryDate}}`, `{{previousDate}}` and `{{journalFile}}`). Those
-are declared in `SKILL_CONTEXT_VARS` in
-`bridge.ts` and allowed in that skill alone. `skills/seeds.test.ts` mirrors that
+Some skills get values only their caller has (the digest's `{{facts}}` and `{{count}}`, say). Those are declared in `SKILL_CONTEXT_VARS` in `bridge.ts` and allowed in that skill alone. `skills/seeds.test.ts` mirrors that
 list — if the two drift, the test says so.
 
 ## Seeding, editing, deleting
@@ -119,6 +115,25 @@ on first boot. Three rules make editing safe:
    arrive on the next boot.
 3. **Reset is always available.** "Reset to default" re-copies the seed — including
    for a skill you deleted — so there's no edit you can't undo.
+
+**Edited, and different from today's version, are two things.** `modified` says the file differs
+from the seed that ships now, which is also true of a copy an older Totem installed; it decides
+whether Reset has anything to do. `edited` is what the page's badge says, and it is a fact:
+
+| `edited` | When |
+|---|---|
+| `false` | The copy matches a version Totem has shipped (`skills/shipped-versions.json`), or the one this install was given |
+| `true` | It was changed after that |
+| `null` | It cannot be told, so the page says nothing |
+
+The list in `shipped-versions.json` holds hashes only, over what a skill says rather than how the
+file is laid out. After changing a seed run `node skills/shipped.ts --record`; `seeds.test.ts`
+fails until you do. An unedited copy whose description is one Totem used to ship shows today's
+description, and its file, prompt and behaviour stay as they are.
+
+A skill Totem no longer ships goes in the store's `retiredIds` (`goals-review`,
+`journal-ingest` and `voice-journal-ingest` since #555): an install's copy is no longer listed,
+run or seeded, its file stays in `data/skills/`, and no new skill takes its id.
 
 ## API
 
@@ -196,7 +211,7 @@ skill on a different schedule.
 only at the start. Picking one puts `/name` in the text (highlighted in the box,
 drawn as a chip in the sent message) so you can say what to use it on.
 
-- **A message that is only a command** (`/journal`) runs that Totem skill on its
+- **A message that is only a command** (`/morning`) runs that Totem skill on its
   own, as before.
 - **A command inside a longer message** is context: the bridge
   (`chatSkillContext` in `bridge.ts`) adds the cited skill's instructions to the

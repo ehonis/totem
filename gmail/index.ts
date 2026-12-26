@@ -47,7 +47,7 @@ export function createGmail({ tokensFile, loadClient, redirectUri, cacheDir = nu
     }),
     onForget: (label) => labelCache.delete(label),
   })
-  const { configured, readTokens, accountLabels, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount } = accounts
+  const { configured, readTokens, accountLabels, accountEmails, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount } = accounts
 
   // Each operation on an account is one run of `gmail:<account>` in the source-run
   // log (sources/track.ts). A call made inside an operation (a search's message
@@ -104,6 +104,8 @@ export function createGmail({ tokensFile, loadClient, redirectUri, cacheDir = nu
       unread: labelIds.includes('UNREAD'),
       starred: labelIds.includes('STARRED'),
       inInbox: labelIds.includes('INBOX'),
+      // A mailing list's own header: what the Feed's newsletter digest asks for.
+      hasListHeader: Boolean(h['list-unsubscribe'] || h['list-id']),
     }
   }
 
@@ -113,7 +115,7 @@ export function createGmail({ tokensFile, loadClient, redirectUri, cacheDir = nu
     const list = await api(account, '/messages', { query: { q: query || undefined, maxResults: max, pageToken, includeSpamTrash: includeSpamTrash ? 'true' : undefined } })
     const ids = (list.messages || []).map((m) => m.id)
     const messages = await mapLimit(ids, 8, (id) => api(account, `/messages/${id}`, {
-      query: { format: 'metadata', metadataHeaders: ['From', 'To', 'Cc', 'Subject', 'Date'] },
+      query: { format: 'metadata', metadataHeaders: ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'List-Id'] },
     }))
     return {
       messages: messages.map((m) => summarize(account, m)),
@@ -396,7 +398,7 @@ export function createGmail({ tokensFile, loadClient, redirectUri, cacheDir = nu
   }
 
   return {
-    configured, accountLabels, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount,
+    configured, accountLabels, accountEmails, requireAccount, listAccounts, startAuth, completeAuth, removeAccount, renameAccount,
     search, readThread, readMessage, getAttachment, listLabels, modify, trash,
     prepareEmail, createDraft, listDrafts, deleteDraft, send,
   }

@@ -53,6 +53,11 @@ test('origin check rejects another site and unparseable origins', () => {
   assert.equal(originAllowed('not a url', 'totem.example.com'), false)
 })
 
+/** Waits for the socket's answer to `list`, for as long as a busy runner needs. */
+async function answered(messages: any[]) {
+  for (const until = Date.now() + 10_000; !messages.some((m) => m.t === 'sessions') && Date.now() < until;) await new Promise((r) => setTimeout(r, 10))
+}
+
 test('a cookie-authorized socket is refused and closed once its session ends', async () => {
   const http = await import('node:http')
   const { WebSocket } = await import('ws')
@@ -72,7 +77,7 @@ test('a cookie-authorized socket is refused and closed once its session ends', a
     ws.on('message', (m) => messages.push(JSON.parse(String(m))))
     await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
     ws.send(JSON.stringify({ t: 'list' }))
-    await new Promise((r) => setTimeout(r, 50))
+    await answered(messages)
     assert.ok(messages.some((m) => m.t === 'sessions'), 'works while signed in')
 
     signedIn = false // sign-out bumps the session version
@@ -88,7 +93,7 @@ test('a cookie-authorized socket is refused and closed once its session ends', a
     bearer.on('message', (m) => got.push(JSON.parse(String(m))))
     await new Promise((resolve, reject) => { bearer.once('open', resolve); bearer.once('error', reject) })
     bearer.send(JSON.stringify({ t: 'list' }))
-    await new Promise((r) => setTimeout(r, 50))
+    await answered(got)
     assert.ok(got.some((m) => m.t === 'sessions'))
     bearer.close()
   } finally {

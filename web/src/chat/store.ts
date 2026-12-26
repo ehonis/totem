@@ -1511,7 +1511,7 @@ const listeners = new Set<Listener>()
 export function onStreamEvent(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
 
 // Events that end a reply or put something in front of the owner: drawn at once, not a frame or OTHER_RUN_MS later.
-const URGENT_EVENTS = new Set<StreamEvent['type']>(['start', 'steer', 'done', 'end', 'error', 'approval', 'questions', 'inbox', 'queue', 'handoff'])
+const URGENT_EVENTS = new Set<StreamEvent['type']>(['start', 'steer', 'done', 'end', 'error', 'approval', 'secret', 'questions', 'inbox', 'queue', 'handoff'])
 
 function handleEvent(threadId: string, e: StreamEvent) {
   holdNotifications(threadId, () => applyRunEvent(threadId, e))
@@ -1565,6 +1565,7 @@ function applyRunEvent(threadId: string, e: StreamEvent) {
       break
     case 'steer':
     case 'questions':
+    case 'secret':
     case 'approval':
     case 'inbox':
     case 'visual':

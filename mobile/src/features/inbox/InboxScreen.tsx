@@ -13,62 +13,31 @@ import { notifyInboxChanged } from '../../lib/useInboxCount'
 import { pushError } from '../../lib/toast'
 import {
   Hi, ArrowPathIcon, CheckCircleIcon, XMarkIcon, InboxStackIcon, EnvelopeIcon, CalendarDaysIcon,
-  DocumentTextIcon, CircleStackIcon, ChevronRightIcon, TrophyIcon, CommandLineIcon, WarnIcon, GlobeAltIcon,
+  DocumentTextIcon, CircleStackIcon, ChevronRightIcon, CommandLineIcon, WarnIcon, GlobeAltIcon, SparklesIcon,
 } from '../../lib/icons'
 import { ChatBubbleOvalLeftIcon } from 'react-native-heroicons/outline'
 import Markdown from '../../ui/Markdown'
 import { Screen, FAB_CLEARANCE } from '../../shell/Screen'
 import { colors, fonts, alpha } from '../../theme'
 import { T } from '../../ui/Text'
-import { Empty, IconBtn, Press } from '../../ui/kit'
+import { Btn, Empty, IconBtn, Press, Spinner } from '../../ui/kit'
 import { confirm } from '../../ui/menu'
 import { success, tap, warn } from '../../ui/haptics'
 import { holdReload } from '../../shell/otaUpdates'
+import { ACTION_LABEL, metaEntries, metaLabel } from './card'
+import { refreshInbox } from './refresh'
 
 // Per-kind glyph for the destination chip, so "where is this going" reads at a
 // glance. Unknown kinds (future sources) fall back to the generic inbox icon.
 // `agent` is a retired kind that now files a plain issue, same as `github`.
 const KIND_ICON: Record<string, any> = {
   todo: DocumentTextIcon, calendar: CalendarDaysIcon, agent: CircleStackIcon, github: CircleStackIcon,
-  goal: TrophyIcon, command: CommandLineIcon, prompt: CommandLineIcon, imessage: ChatBubbleOvalLeftIcon, email: EnvelopeIcon,
-  away: GlobeAltIcon, linkedin: IconBrandLinkedin,
-}
-
-const ACTION_LABEL: Record<string, string> = {
-  todo: 'Add task', calendar: 'Add event', goal: 'Log progress', away: 'Add time away',
-  github: 'File issue', agent: 'File issue', command: 'Run command', prompt: 'Open in T3 Code',
-  imessage: 'Send message', email: 'Send email', linkedin: 'Mark done',
+  command: CommandLineIcon, prompt: CommandLineIcon, imessage: ChatBubbleOvalLeftIcon, email: EnvelopeIcon,
+  away: GlobeAltIcon, linkedin: IconBrandLinkedin, skill: SparklesIcon,
 }
 
 const DETAIL_LABEL: Record<string, string> = {
-  imessage: 'message', email: 'email', prompt: 'prompt', linkedin: 'post and draft', command: 'command',
-}
-
-// Chips summarise the line; anything long or verbatim (the issue body, the gh
-// command, the raw inbox line) belongs in the details drop-down instead.
-// For a drafted message, `recipient` is the chip; `to` (a chat guid) and the text
-// file path are noise.
-// `thread` and `run` name the chat that staged it (chat/inbox-outcome.mjs), noise on a chip.
-// A LinkedIn card's link and file are shown on the card itself.
-const CHIP_SKIP = new Set(['when', 'src', 'prompt', 'prompt_ref', 'issue', 'source', 'goal', 'metric', 'to', 'message', 'email', 'thread', 'run', 'card', 'target'])
-
-function metaLabel(key: string, kind: string) {
-  if (key === 'recipient') return 'To'
-  if (key === 'when' && kind === 'todo') return 'Due'
-  return key.charAt(0).toUpperCase() + key.slice(1)
-}
-
-function metaEntries(item: any): [string, string][] {
-  const out: [string, string][] = []
-  if (item.when) out.push(['when', item.when])
-  if (item.src) out.push(['src', item.src])
-  if (item.meta?.repo) out.push(['repo', item.meta.repo])
-  if (item.meta?.type) out.push(['type', item.meta.type])
-  for (const [k, v] of Object.entries(item.meta || {})) {
-    if (CHIP_SKIP.has(k) || !v || out.some(([seen]) => seen === k)) continue
-    out.push([k, String(v)])
-  }
-  return out
+  imessage: 'message', email: 'email', prompt: 'prompt', linkedin: 'post and draft', command: 'command', skill: 'proposed section',
 }
 
 // Something to do on LinkedIn, which the owner does himself (the web's LinkedinCard):
@@ -144,7 +113,8 @@ export function InboxDetails({ item, inInbox = false }: { item: any; inInbox?: b
   const p = item.preview || {}
   const isMessage = item.kind === 'imessage'
   const repeatsCommand = inInbox && item.kind === 'command' && p.body === p.command
-  const showBody = p.body && !isMessage && !repeatsCommand
+  const isSkill = item.kind === 'skill'
+  const showBody = p.body && !isMessage && !isSkill && !repeatsCommand
   const fields = inInbox
     ? p.fields?.filter(([key, value]: [string, string]) => value !== item.title || !['Task', 'Event', 'Issue title'].includes(key))
     : p.fields
@@ -179,6 +149,14 @@ export function InboxDetails({ item, inInbox = false }: { item: any; inInbox?: b
         <View>
           <T size={11.5} muted style={{ marginBottom: 5 }}>Message, exactly as it will be sent</T>
           <T size={11.5} lineHeight={17} style={st.command} selectable>{p.body}</T>
+        </View>
+      ) : null}
+      {isSkill && p.skill ? (
+        <View style={{ gap: 5 }}>
+          <T size={11.5} muted>Section it writes at the end of /{p.skill.name}, between Totem's markers, exactly as it will be written</T>
+          <T size={11.5} lineHeight={17} style={st.command} selectable>{p.skill.section}</T>
+          <T size={11.5} muted>{p.skill.previous ? 'Replaces' : 'Replaces nothing: the skill has no taste section yet'}</T>
+          {p.skill.previous ? <T size={11.5} lineHeight={17} style={[st.command, { opacity: 0.7 }]} selectable>{p.skill.previous}</T> : null}
         </View>
       ) : null}
       {showBody ? (
@@ -223,7 +201,9 @@ function InboxCard({ item, busy, focused, onResolve, onRelease }: {
   const isEmail = item.kind === 'email'
   const isLinkedin = item.kind === 'linkedin'
   const actionLabel = ACTION_LABEL[item.kind] || 'Accept'
-  const [open, setOpen] = useState(focused || isEmail || isLinkedin)
+  // A proposed skill edit opens showing the section: reading it is the decision.
+  const isSkill = item.kind === 'skill'
+  const [open, setOpen] = useState(focused || isEmail || isLinkedin || isSkill)
   const swipe = useRef<SwipeableMethods>(null)
   const isPrompt = item.kind === 'prompt'
   const detailLabel = DETAIL_LABEL[item.kind] || (item.preview?.body ? 'proposed issue' : 'details')
@@ -231,6 +211,7 @@ function InboxCard({ item, busy, focused, onResolve, onRelease }: {
     : isEmail ? `Send email to ${item.preview?.email?.to || item.meta?.recipient || 'them'} now`
       : isPrompt ? 'Open in T3 Code as a new thread'
         : isLinkedin ? 'Mark done after you do it on LinkedIn'
+          : isSkill ? `Write this section into your /${item.meta?.skill || ''} skill`
           : item.kind === 'github' || item.kind === 'agent' ? 'File a GitHub issue'
             : item.kind === 'away' ? actionLabel : `${actionLabel} in ${item.destination}`
   // A prompt is accepted by opening it as a new T3 Code thread.
@@ -348,6 +329,7 @@ export default function InboxScreen() {
   const [items, setItems] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [failed, setFailed] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const scroll = useRef<ScrollView>(null)
@@ -358,18 +340,23 @@ export default function InboxScreen() {
   const loadApproval = useCallback(() => { getApprovalCodeStatus().then(setApproval).catch(() => {}) }, [])
   useEffect(() => { loadApproval() }, [loadApproval])
 
+  const listed = useRef(false)
+  listed.current = items.length > 0
   const load = useCallback(async () => {
-    try {
-      const { items } = await getInbox()
-      setItems(items || [])
-      // Keep the drawer badge in step with the list actually on screen.
-      notifyInboxChanged()
-    } catch (e: any) {
-      if (!(e instanceof AuthError)) pushError(e.message)
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
+    await refreshInbox({
+      read: getInbox,
+      listed: () => listed.current,
+      show: (list) => {
+        setItems(list)
+        setFailed('')
+        // Keep the drawer badge in step with the list actually on screen.
+        notifyInboxChanged()
+      },
+      fail: setFailed,
+      say: pushError,
+    })
+    setLoading(false)
+    setRefreshing(false)
   }, [])
 
   useEffect(() => { void load() }, [load])
@@ -428,11 +415,11 @@ export default function InboxScreen() {
     <Screen title="Inbox" glow="inbox">
       <ScrollView
         ref={scroll}
-        contentContainerStyle={{ paddingTop: 4, paddingHorizontal: 16, paddingBottom: FAB_CLEARANCE }}
+        contentContainerStyle={{ flexGrow: 1, paddingTop: 4, paddingHorizontal: 16, paddingBottom: FAB_CLEARANCE }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.muted} onRefresh={() => { setRefreshing(true); void load() }} />}
       >
         <View style={st.heading}>
-          <T size={16} weight={600} accessibilityRole="header">{loading ? 'Loading…' : `${waiting.length} waiting`}</T>
+          <T size={16} weight={600} accessibilityRole="header">{items.length ? `${waiting.length} waiting` : ''}</T>
           <IconBtn icon={ArrowPathIcon} size={17} box={44} label="Refresh" onPress={() => { void load() }} />
         </View>
 
@@ -454,9 +441,18 @@ export default function InboxScreen() {
         ) : null}
 
         {loading ? (
-          <Empty title="Loading proposals…" />
-        ) : waiting.length === 0 && held.length === 0 ? (
-          <Empty icon={InboxStackIcon} title="Inbox zero. Nothing waiting on your decision." />
+          <Spinner label="Loading your inbox…" style={st.empty} />
+        ) : !items.length && failed ? (
+          <Empty style={st.empty}>
+            <T size={17} weight={600} align="center" accessibilityRole="header">Couldn’t load your inbox</T>
+            <T size={14} muted align="center" lineHeight={20} accessibilityRole="alert">{failed}</T>
+            <Btn title="Try again" onPress={() => { setLoading(true); void load() }} />
+          </Empty>
+        ) : !items.length ? (
+          <Empty icon={InboxStackIcon} style={st.empty}>
+            <T size={17} weight={600} align="center" accessibilityRole="header">Nothing is waiting on you</T>
+            <T size={14} muted align="center" lineHeight={20} style={{ maxWidth: 280 }}>When Totem needs a yes or no from you, it shows up here.</T>
+          </Empty>
         ) : (
           <View style={{ gap: 10 }}>
             {/* Every card's buttons are disabled while any resolve is in flight, so a
@@ -484,6 +480,7 @@ export default function InboxScreen() {
 const st = StyleSheet.create({
   card: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 12, paddingTop: 12, paddingBottom: 10, paddingHorizontal: 14 },
   focused: { borderColor: alpha(colors.accent, 0.55), shadowColor: colors.accent, shadowOpacity: 0.3, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
+  empty: { flex: 1, justifyContent: 'center', paddingBottom: 80 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4, marginTop: 8 },
   top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4, marginBottom: 5 },

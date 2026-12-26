@@ -86,7 +86,6 @@ export interface PoolChartProps {
   onViewChange: (view: TimeView | null) => void
   now: number
   showAccounts: boolean
-  hourly?: boolean
   idle?: IdleSchedule
   minResetLabel?: number
   /** At most one refill label in each of this many slices of the view (the biggest); 0 for no limit. */
@@ -105,13 +104,12 @@ export interface PoolChartProps {
 }
 
 /** Everything but the crosshair: redrawn only when the data, the view or the size moves. */
-const ChartBody = memo(function ChartBody({ frame, model, mode, now, showAccounts, hourly, idle, minResetLabel, resetSlots, resetAnchor, eventKinds, overlay, accent, overlayAccent, zoomed, height, markers }: {
+const ChartBody = memo(function ChartBody({ frame, model, mode, now, showAccounts, idle, minResetLabel, resetSlots, resetAnchor, eventKinds, overlay, accent, overlayAccent, zoomed, height, markers }: {
   frame: ChartFrame
   model: PoolModel
   mode: PoolChartMode
   now: number
   showAccounts: boolean
-  hourly: boolean
   idle?: IdleSchedule
   minResetLabel: number
   resetSlots: number
@@ -135,7 +133,7 @@ const ChartBody = memo(function ChartBody({ frame, model, mode, now, showAccount
   const overlayProjected = overlay ? visible(overlay.projected) : []
   const bands = !showAccounts || rateMode ? [] : accountBands(model)
   const resets = rateMode ? [] : placeResetLabels(resetSlots ? { ...model, resets: thinResets(model.resets, startMs, endMs, resetSlots, resetAnchor) } : model, frame, { now, minResetLabel, labelW: 38, labelH: 14 })
-  const hourColumns = usesHourColumns(hourly, endMs - startMs)
+  const hourColumns = usesHourColumns(endMs - startMs)
   const columns = timeColumns({ startMs, endMs, now, hourColumns, zoomed, plotW, minColumnPx: 36 })
   const labels = columnLabels(columns, frame, hourColumns)
   const yTicks = [0, yMax / 2, yMax]
@@ -328,7 +326,7 @@ function Reading({ hover, rateMode, overlay, overlayAccent, side, onDismiss }: {
 
 export function PoolChart(props: PoolChartProps) {
   const {
-    model, mode, startMs, endMs, bounds, onViewChange, now, showAccounts, hourly = false, idle,
+    model, mode, startMs, endMs, bounds, onViewChange, now, showAccounts, idle,
     minResetLabel = 0, resetSlots = 0, eventKinds = [], overlay = null, accent, overlayAccent, width, height, scrub, onTouching, label,
   } = props
   const rateMode = mode === 'rate'
@@ -371,8 +369,6 @@ export function PoolChart(props: PoolChartProps) {
     const touching = (on: boolean) => live.current.onTouching?.(on)
     const walk = (px: number) => {
       const t = tAt(px)
-      // A light tick every 24th of the view the crosshair crosses: an hour on the
-      // 5-hour page would buzz without a break on a week.
       const f = live.current.frame
       const step = Math.floor(((t - f.startMs) / Math.max(1, f.endMs - f.startMs)) * 24)
       if (lastTick.current !== null && step !== lastTick.current) tap()
@@ -418,7 +414,7 @@ export function PoolChart(props: PoolChartProps) {
 
   // A reading from another view would point at nothing. (Paging moves it out of
   // view, where it reads as nothing; the clock's minute tick keeps it.)
-  useEffect(() => { setHoverT(null) }, [mode, hourly])
+  useEffect(() => { setHoverT(null) }, [mode])
 
   const side = hover && frame.x(hover.t) > width / 2 ? 'left' : 'right'
   const hasData = windowed(rateMode ? model.recordedRate : model.recorded, startMs, endMs).length > 1
@@ -441,7 +437,6 @@ export function PoolChart(props: PoolChartProps) {
             mode={mode}
             now={now}
             showAccounts={showAccounts}
-            hourly={hourly}
             idle={idle}
             minResetLabel={minResetLabel}
             resetSlots={resetSlots}

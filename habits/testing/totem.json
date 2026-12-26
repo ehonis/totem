@@ -1,0 +1,55 @@
+{
+  "method": "POST",
+  "path": "/api/habits/spanish/practice",
+  "source": "habla",
+  "before": {
+    "value": 22,
+    "note": "Kept my original note",
+    "count": 1
+  },
+  "body": {
+    "sessionId": "practice-01",
+    "date": "2026-03-08",
+    "minutes": 5
+  },
+  "first": {
+    "status": 200,
+    "body": {
+      "status": "recorded",
+      "receipt": {
+        "source": "habla",
+        "sessionId": "practice-01",
+        "date": "2026-03-08",
+        "minutes": 5
+      }
+    }
+  },
+  "replay": {
+    "status": 200,
+    "body": {
+      "status": "already_recorded",
+      "receipt": {
+        "source": "habla",
+        "sessionId": "practice-01",
+        "date": "2026-03-08",
+        "minutes": 5
+      }
+    }
+  },
+  "changed": {
+    "sessionId": "practice-01",
+    "date": "2026-03-08",
+    "minutes": 6
+  },
+  "conflict": {
+    "status": 409,
+    "body": {
+      "error": "conflict"
+    }
+  },
+  "after": {
+    "value": 27,
+    "note": "Kept my original note",
+    "count": 1
+  }
+}

@@ -228,8 +228,54 @@ describe('Totem quota graph inputs', () => {
       expect(lacksFiveHourWindow('claude', [sample(big.id, 'active', now - 2 * HOUR_MS, false), sample(big.id, 'active', now - HOUR_MS, true)])).toBe(false)
       expect(lacksFiveHourWindow('claude', [sample(big.id, 'passive', now - HOUR_MS, false)])).toBe(false)
       expect(lacksFiveHourWindow('claude', [])).toBe(false)
-      expect(lacksFiveHourWindow('codex', [sample('codex:proxy:c', 'active', now - HOUR_MS, false, 'codex')])).toBe(false)
       expect(lacksFiveHourWindow('antigravity', [sample('antigravity:proxy:g', 'active', now - HOUR_MS, false, 'antigravity')])).toBe(false)
+    })
+
+    it('keeps a Codex 5-hour window when only headers omit it or the next check reports it again', () => {
+      const weekly: ProxyHistorySample = {
+        accountId: 'pro', provider: 'codex', source: 'active', t: now - HOUR_MS, windows: { primary: week },
+      }
+      const both = { ...weekly, t: now, windows: { primary: week, secondary: five } }
+      const unknown = { ...weekly, windows: { primary: { ...week, windowMinutes: null } } }
+      expect(lacksFiveHourWindow('codex', [weekly])).toBe(true)
+      expect(lacksFiveHourWindow('codex', [unknown])).toBe(false)
+      expect(lacksFiveHourWindow('codex', [{ ...weekly, source: 'passive' }])).toBe(false)
+      expect(lacksFiveHourWindow('codex', [both, weekly])).toBe(false)
+    })
+
+    it('projects Codex weekly usage after a plan stops reporting its old 5-hour window', () => {
+      const pro = account({
+        id: 'pro', backend: 'codex', plan: 'Pro',
+        meters: [{ key: 'primary', remainingPct: 53, windowMinutes: 10080, resetsAt: week.resetAtMs }],
+      })
+      const team = account({
+        id: 'team', backend: 'codex', plan: 'Team',
+        meters: [
+          { key: 'primary', remainingPct: 100, windowMinutes: 300, resetsAt: reset },
+          { key: 'secondary', remainingPct: 0, windowMinutes: 10080, resetsAt: week.resetAtMs },
+        ],
+      })
+      const old: ProxyHistorySample = {
+        accountId: pro.id, provider: 'codex', source: 'active', t: now - 48 * HOUR_MS,
+        windows: { primary: five, secondary: week },
+      }
+      const samples = [old]
+      for (let h = 0; h <= 3; h++) {
+        const t = now - (3 - h) * HOUR_MS
+        samples.push(
+          { ...old, t, source: h === 0 ? 'active' : 'passive', windows: { primary: { ...week, used: 32 + 5 * h } } },
+          { ...old, t, accountId: team.id, windows: { primary: { ...five, used: 0 }, secondary: { ...week, used: 100 } } },
+        )
+      }
+      const [card] = providerPoolCards({
+        accounts: [pro, team], samples, now,
+        settings: { ...FORECAST_DEFAULTS, window: 'weekly' },
+        range: { startMs: now - 72 * HOUR_MS, endMs: now + 24 * HOUR_MS },
+      })
+      expect(card.model.current).toBe(53)
+      expect(card.model.burnPerHour).toBeCloseTo(5)
+      expect(card.model.projected.find((p) => p.t === now + 2 * HOUR_MS)?.v).toBeCloseTo(43)
+      expect(card.model.poolEmptyAtMs).not.toBeNull()
     })
 
     it('counts its weekly spending in the forecast pace', () => {
@@ -257,15 +303,11 @@ describe('Totem quota graph inputs', () => {
       expect(poolInputsFor('claude', [big, small], history, 'weekly')).toHaveLength(2)
       const fiveInputs = poolInputsFor('claude', [big, small], history, 'five-hour')
       expect(fiveInputs).toHaveLength(1)
-      const cards = providerPoolCards({
-        accounts: [big, small],
-        samples: history,
-        now,
-        settings: { ...FORECAST_DEFAULTS, window: 'five-hour' },
-        range: { startMs: now - 6 * HOUR_MS, endMs: now + 6 * HOUR_MS },
-      })
-      const claude = cards.find((c) => c.type === 'claude')!
-      expect(claude.model.capacity).toBe(100)
+      const claude = buildLinkedPoolModels(
+        poolInputsFor('claude', [big, small], history, 'weekly'), fiveInputs,
+        { now, burnWindowHours: 3, futureFactor: 1, recordedFromMs: now - 6 * HOUR_MS, projectToMs: now + 6 * HOUR_MS },
+      )
+      expect(claude.fiveHour.capacity).toBe(100)
       expect(claude.weekly.capacity).toBe(150)
     })
   })

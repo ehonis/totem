@@ -28,7 +28,7 @@ interface Props {
    * (`refusedIn`, the chat's id) retried and refused by the bridge.
    */
   onDiscarded: (text: string, attachments?: Attachment[], refusedIn?: string) => void
-  /** Older messages the bridge has (history.ts): offer them, say they are coming, or that they failed. */
+  /** Older messages the bridge has (history.ts): they are coming, or they failed. */
   earlier?: 'more' | 'loading' | 'error'
   /** The Voice chat: written only by the bridge, so nothing in it is edited or regenerated. */
   readOnly?: boolean
@@ -72,13 +72,13 @@ function modelName(models: Record<string, ModelRow[]>, provider?: string, model?
   return models[provider]?.find((x) => x.id === id)?.name
 }
 
-/** The top of a chat loaded a window at a time: T3 Code's "Load earlier turns". */
+/** The top of a chat loaded a window at a time: older messages come as he scrolls up (ChatView). */
 function EarlierControl({ state, onLoad }: { state: 'more' | 'loading' | 'error'; onLoad?: () => void }) {
   return (
     <div className="vc-history">
-      {state === 'loading'
-        ? <span className="vc-history-note vc-shimmer" role="status">Loading earlier messages…</span>
-        : <button type="button" className="vc-btn sm ghost vc-history-btn" onClick={onLoad}>{state === 'error' ? 'Couldn’t load earlier messages · Try again' : 'Load earlier messages'}</button>}
+      {state === 'error'
+        ? <button type="button" className="vc-btn sm ghost vc-history-btn" onClick={onLoad}>Couldn’t load earlier messages · Try again</button>
+        : <span className="vc-history-note" role="status">Loading earlier messages…</span>}
     </div>
   )
 }

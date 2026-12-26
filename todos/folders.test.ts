@@ -156,47 +156,47 @@ test('migration 013 adds folder_id to an existing database and is idempotent', (
 test('agents file a task by folder name and read each task\'s folder', async () => {
   const PROJECTS_LIVE = [...PROJECTS];
   const { tools, service } = fixture({ projects: PROJECTS_LIVE });
-  const made = await tools.totem_create_task({ title: 'Invoice Globex', folder: 'Work - Northwind / globex' });
+  const made = await tools.totem_tasks_create({ title: 'Invoice Globex', folder: 'Work - Northwind / globex' });
   assert.equal(made.todo.folderId, 'globex');
   assert.equal(made.todo.folder, 'Work - Northwind / globex');
-  await tools.totem_create_task({ title: 'Seal sandals' });
-  const read = await tools.totem_get_tasks({});
+  await tools.totem_tasks_create({ title: 'Seal sandals' });
+  const read = await tools.totem_tasks_list({});
   assert.deepEqual(read.todos.map(t => [t.title, t.folder]).sort(), [['Invoice Globex', 'Work - Northwind / globex'], ['Seal sandals', 'Personal']]);
-  assert.deepEqual((await tools.totem_get_tasks({ folder: 'Personal' })).todos.map(t => t.title), ['Seal sandals']);
-  assert.deepEqual((await tools.totem_get_tasks({ folder: 'globex' })).todos.map(t => t.title), ['Invoice Globex']);
+  assert.deepEqual((await tools.totem_tasks_list({ folder: 'Personal' })).todos.map(t => t.title), ['Seal sandals']);
+  assert.deepEqual((await tools.totem_tasks_list({ folder: 'globex' })).todos.map(t => t.title), ['Invoice Globex']);
   // A task whose project was deleted is Personal to the filter as it is in the result.
-  await tools.totem_create_task({ title: 'Orphan', folder: 'party' });
+  await tools.totem_tasks_create({ title: 'Orphan', folder: 'party' });
   PROJECTS_LIVE.splice(PROJECTS_LIVE.findIndex(p => p.id === 'party'), 1);
-  assert.deepEqual((await tools.totem_get_tasks({ folder: 'Personal' })).todos.map(t => t.title).sort(), ['Orphan', 'Seal sandals']);
+  assert.deepEqual((await tools.totem_tasks_list({ folder: 'Personal' })).todos.map(t => t.title).sort(), ['Orphan', 'Seal sandals']);
 
-  const moved = await tools.totem_update_task({ id: made.todo.id, folder: 'gizmo' });
+  const moved = await tools.totem_tasks_update({ id: made.todo.id, folder: 'gizmo' });
   assert.equal(moved.updated, true);
   assert.equal(service.get(made.todo.id).folderId, 'gizmo');
-  await assert.rejects(tools.totem_update_task({ id: made.todo.id, folder: 'Initech' }), { code: 'FOLDER_NOT_FOUND' });
-  await assert.rejects(tools.totem_create_task({ title: 'x', folder: 'gizmo', folderId: 'north' }), { code: 'ALIAS_CONFLICT' });
+  await assert.rejects(tools.totem_tasks_update({ id: made.todo.id, folder: 'Initech' }), { code: 'FOLDER_NOT_FOUND' });
+  await assert.rejects(tools.totem_tasks_create({ title: 'x', folder: 'gizmo', folderId: 'north' }), { code: 'ALIAS_CONFLICT' });
   assert.equal(service.get(made.todo.id).folderId, 'gizmo');
 
-  const listed = await tools.totem_get_projects();
+  const listed = await tools.totem_tasks_list_folders();
   assert.equal(listed.folders[0].name, 'Personal');
   assert.ok(listed.folders.some(f => f.path === 'Work - Northwind / r+d' && f.id === 'rd'));
 });
 
 test('a task made from a chat in a folder lands there and the chat names it', async () => {
   const { tools, linked } = fixture({ chat: { threadId: 'thread-1', projectId: 'rd', taskId: null } });
-  const made = await tools.totem_create_task({ title: 'Follow up with r+d' });
+  const made = await tools.totem_tasks_create({ title: 'Follow up with r+d' });
   assert.equal(made.todo.folderId, 'rd');
   assert.equal(made.filedFromChat, true);
   assert.equal(made.linkedToChat, true);
   assert.deepEqual(linked, [{ threadId: 'thread-1', taskId: made.todo.id }]);
   // A folder the agent names wins over the chat's.
-  const named = await tools.totem_create_task({ title: 'Personal errand', folder: 'Personal' });
+  const named = await tools.totem_tasks_create({ title: 'Personal errand', folder: 'Personal' });
   assert.equal(named.todo.folderId, null);
   assert.equal(named.filedFromChat, undefined);
 });
 
 test('a chat that already names a task keeps it; a chat outside any project files nothing', async () => {
   const { tools, linked } = fixture({ chat: { threadId: 'thread-2', projectId: null, taskId: 'other' } });
-  const made = await tools.totem_create_task({ title: 'Loose' });
+  const made = await tools.totem_tasks_create({ title: 'Loose' });
   assert.equal(made.todo.folderId, null);
   assert.equal(made.linkedToChat, undefined);
   assert.deepEqual(linked, []);

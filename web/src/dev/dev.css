@@ -1,0 +1,58 @@
+/* The Dev tab's shared pieces: one table layout and one fold for every card. Theme
+   colours only. Columns are fixed, so every run and every row lines up, and widths
+   answer to the card (a container), since a side panel can leave it any width. */
+
+.dev-card .dev-card-head h2 { margin: 0; }
+.dev-count { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.inline-warn:is(.dev-warn, .dev-issues-warn) { display: flex; }
+.dev-warn { font-size: 12.5px; margin-top: 8px; overflow-wrap: anywhere; }
+.dev-view > .dev-warn { margin: 0 0 12px; }
+/* The two cards with a row of controls: the row drops under the title once it would squeeze it. */
+.dev-issues .dev-card-head, .shipped .dev-card-head { flex-wrap: wrap; }
+:is(.dev-issues, .shipped) .dev-card-head > :first-child { flex: 1 1 260px; }
+.dev-more { display: flex; margin: 10px auto 0; }
+.dev-failing-list { list-style: none; margin: 10px 0 0; padding: 0; }
+
+.dev-table-wrap { container: dev-table / inline-size; margin-top: 8px; }
+.dev-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.dev-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 12px 6px 0; white-space: nowrap; }
+.dev-table td { padding: 6px 12px 6px 0; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-table :is(th, td):last-child { padding-right: 0; }
+.dev-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dev-table a { color: var(--text); text-decoration: none; }
+.dev-table a:hover { text-decoration: underline; }
+.dev-table a.muted { color: var(--muted); }
+.dev-table .dev-action { text-align: right; overflow: visible; }
+.dev-table col.c-state { width: 112px; }
+.dev-table col.c-action { width: 84px; }
+.dev-table col.c-runners { width: 150px; }
+.dev-table col.c-review { width: 150px; }
+
+.dev-fold-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 2px 0; font: inherit; font-size: 13px; font-weight: 600;
+  background: none; border: 0; color: var(--text); cursor: pointer; border-radius: 5px;
+}
+.dev-fold-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dev-fold-toggle .muted { font-weight: 400; }
+
+.dev-repos .dev-fold-toggle { width: 24px; height: 24px; padding: 0; vertical-align: middle; color: var(--muted); }
+.dev-repos .switch { flex: none; }
+.dev-repos .dev-inline { vertical-align: middle; }
+.dev-repos .link-btn { padding-left: 0; min-height: 24px; }
+.dev-repo-details > td { white-space: normal; padding: 0 0 12px 24px; border-top: 0; }
+.dev-all-repos { margin: 18px 0 0; }
+
+/* A narrow card: each row is its name, then the rest with labels. */
+@container dev-table (max-width: 560px) {
+  .dev-table, .dev-table tbody { display: block; }
+  .dev-table :is(colgroup, thead) { display: none; }
+  .dev-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .dev-table td { display: inline-flex; align-items: center; padding: 0; border: 0; }
+  .dev-table td.dev-main { display: block; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .dev-table td:is(:empty, .is-empty) { display: none; }
+  .dev-table tr:has(+ .dev-run-note), .dev-table .dev-run-note { padding-bottom: 0; }
+  .dev-table .dev-run-note { border-top: 0; }
+  .dev-table td[data-label]::before { content: attr(data-label); color: var(--muted); margin-right: 5px; }
+  .dev-table td[colspan], .dev-table th[colspan] { display: block; flex: 1 1 100%; min-width: 0; }
+  .dev-table .dev-action { margin-left: auto; }
+}

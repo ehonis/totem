@@ -3,52 +3,45 @@
 // account APIs, Bushido's grant states, and finishing an OAuth sign-in from the phone.
 import React, { useEffect, useState } from 'react'
 import { Linking, View } from 'react-native'
+import Svg, { Path } from 'react-native-svg'
 import { Image } from 'expo-image'
 import * as Clipboard from 'expo-clipboard'
 import {
   getCalendarAccounts, renameCalendarAccount, removeCalendarAccount, startCalendarAccountAuth,
   getGmailAccounts, renameGmailAccount, removeGmailAccount, startGmailAccountAuth,
   getDriveAccounts, renameDriveAccount, removeDriveAccount, startDriveAccountAuth,
-  authHeaders,
+  authHeaders, finishSignIn, type SignInKind,
 } from '../../../lib/api'
-import { bridgeFetch, getBaseUrl } from '../../../lib/connection'
+import { bridgeFetch } from '../../../lib/connection'
 import { uploadUrl } from '../../../lib/chat/api'
 import { THREAD_ICONS } from '../../../lib/chat/threadIcons.gen'
 import { useConnectionIcon } from '../../../lib/connections/icons'
+import { letterHue, markInk } from '../../../lib/connections/ink'
+import { MARKS } from '../../../lib/connections/marks.gen'
+import { displayName } from '../../../lib/connections/names'
+import { finishPasted } from '../../../lib/connections/callback'
+import { PASTE_LABEL, signInCopy, type SignInPhase } from '../../../lib/connections/signin'
 import type { ServerState } from '../../../lib/connections/state'
 import { getSourceRuns, since, type SourceRun } from '../../../lib/sources/health'
 import { plainError } from '../../../lib/sources/plainError'
-import { Hi, type IconType } from '../../../lib/icons'
+import { Hi, CheckIcon, ChevronDownIcon, ExclamationTriangleIcon, type IconType } from '../../../lib/icons'
 import { colors } from '../../../theme'
 import { T } from '../../../ui/Text'
 import { Btn } from '../../../ui/kit'
 import { success } from '../../../ui/haptics'
-import { Field, Note, Notice, copy } from '../ui'
+import { Field, Group, Note, copy } from '../ui'
 
 // ---------------------------------------------------------------------------
 // Marks
 // ---------------------------------------------------------------------------
 
-// The web's bundled full-colour logos the app also ships. Other connections get
-// a letter on a colour derived from their id, as the web's fallback does (the web's
-// simple-icons glyphs are not in the app).
+// The web's bundled full-colour logos. The rest are brand marks (lib/connections/marks.gen.ts),
+// and a connection with neither gets its first letter on a colour of its own.
 const LOGOS: Record<string, number> = {
   'google-calendar': require('../../../../assets/images/connection-icons/google-calendar.png'),
   plaud: require('../../../../assets/images/connection-icons/plaud.png'),
   slack: require('../../../../assets/images/connection-icons/slack.png'),
   canva: require('../../../../assets/images/connection-icons/canva.png'),
-}
-
-/** The brand hue for marks the web draws from simple-icons. */
-const HUES: Record<string, string> = {
-  gmail: '#ea4335', 'google-drive': '#1fa463', github: '#24292f', linear: '#5e6ad2', notion: '#2f2f2f',
-  sentry: '#362d59', vercel: '#111111', stripe: '#635bff', airtable: '#18bfff', asana: '#f06a6a',
-}
-
-export function accentFor(id = '') {
-  let h = 0
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360
-  return `hsl(${h}, 55%, 45%)`
 }
 
 export function ConnectionIcon({ id, name, size = 30, icon, color }: { id: string; name?: string; size?: number; icon?: IconType; color?: string }) {
@@ -68,20 +61,21 @@ export function ConnectionIcon({ id, name, size = 30, icon, color }: { id: strin
   }
   if (logo && !pickedIcon) return <Image source={logo} style={[box, { backgroundColor: '#fff' }]} accessibilityIgnoresInvertColors />
   const glyph = icon || pickedIcon
+  const mark = glyph ? undefined : MARKS[id]
+  if (mark) {
+    const inner = Math.round(size * 0.66)
+    return (
+      <View style={[box, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }]}>
+        <Svg width={inner} height={inner} viewBox="0 0 24 24"><Path d={mark.path} fill={markInk(mark.hex)} /></Svg>
+      </View>
+    )
+  }
   return (
-    <View style={[box, { alignItems: 'center', justifyContent: 'center', backgroundColor: color || HUES[id] || accentFor(id) }]}>
+    <View style={[box, { alignItems: 'center', justifyContent: 'center', backgroundColor: color || `hsl(${letterHue(id)}, 55%, 45%)` }]}>
       {glyph ? <Hi icon={glyph} size={Math.round(size * 0.56)} color="#fff" />
-        : <T size={Math.round(size * 0.46)} weight={700} color="#fff">{(name || id || '?').slice(0, 1).toUpperCase()}</T>}
+        : <T size={Math.round(size * 0.46)} weight={700} color="#fff">{displayName(name, id).slice(0, 1).toUpperCase() || '?'}</T>}
     </View>
   )
-}
-
-export function hostOf(app: any) {
-  if (app.url) {
-    const m = /^[a-z]+:\/\/([^/?#]+)/i.exec(app.url)
-    return m ? m[1] : app.url
-  }
-  return [app.command, app.package].filter(Boolean).join(' ') || 'Local command'
 }
 
 export const errorText = (e: any) => e?.message || String(e)
@@ -99,6 +93,7 @@ export interface GoogleAccountsApi {
   rename: (from: string, to: string) => Promise<any>
   remove: (label: string) => Promise<any>
   start: (label: string) => Promise<any>
+  kind: SignInKind
   /** What stops working when an account is disconnected, for the confirm. */
   removes: string
 }
@@ -107,19 +102,19 @@ export const GOOGLE: Record<'gmail' | 'drive' | 'calendar', GoogleAccountsApi> =
   gmail: {
     id: 'gmail', name: 'Gmail', summary: 'Search, read, label and draft. Never sends.',
     about: 'Agents get gmail__* tools for every account here. An email they write waits in your Inbox for you to send. The same sign-in adds the account’s calendar. Uses Calendar’s Google OAuth client with the Gmail API enabled (docs/gmail.md).',
-    list: getGmailAccounts, rename: renameGmailAccount, remove: removeGmailAccount, start: startGmailAccountAuth,
+    list: getGmailAccounts, rename: renameGmailAccount, remove: removeGmailAccount, start: startGmailAccountAuth, kind: 'gmail',
     removes: 'Agents lose access to its mail, and Totem asks Google to revoke the grant.',
   },
   drive: {
     id: 'google-drive', name: 'Google Drive', summary: 'Find, read and organise files. Edit Sheets and Docs.',
     about: 'Agents get drive__* tools for every account here, shared drives included. They cannot share a file or delete one for good. Uses Calendar’s Google OAuth client with the Drive, Sheets and Docs APIs enabled (docs/drive.md).',
-    list: getDriveAccounts, rename: renameDriveAccount, remove: removeDriveAccount, start: startDriveAccountAuth,
+    list: getDriveAccounts, rename: renameDriveAccount, remove: removeDriveAccount, start: startDriveAccountAuth, kind: 'drive',
     removes: 'Agents lose access to its files, and Totem asks Google to revoke the grant.',
   },
   calendar: {
     id: 'google-calendar', name: 'Google Calendar', summary: 'The calendars on Overview and in Calendar.',
     about: 'Each account’s calendars sync into Totem. Gmail’s sign-in adds an account’s calendar too.',
-    list: getCalendarAccounts, rename: renameCalendarAccount, remove: removeCalendarAccount, start: startCalendarAccountAuth,
+    list: getCalendarAccounts, rename: renameCalendarAccount, remove: removeCalendarAccount, start: startCalendarAccountAuth, kind: 'calendar',
     removes: 'Its calendar stops syncing here.',
   },
 }
@@ -151,95 +146,122 @@ export function grantState(s: any): string {
 // Finishing an OAuth sign-in from the phone
 // ---------------------------------------------------------------------------
 
-// Every sign-in Totem starts redirects to http://localhost:<port>/<kind>-oauth/callback,
-// which only the server can load. On a laptop the web has you swap the host in the
-// address bar; on the phone you copy the address Safari could not open and the app
-// loads the same path on the bridge. These routes take no bearer: the unguessable
-// `state` in the query is their guard (bridge.mjs), so nothing else may be replayed.
-const CALLBACKS = ['/mcp-oauth/callback', '/gcal-oauth/callback', '/gmail-oauth/callback', '/drive-oauth/callback']
+/** Finish a sign-in from a pasted address. `id` is the server, or the Google account's label. */
+export const finishCallback = (pasted: string, kind: SignInKind, id: string) => finishPasted(pasted, {
+  ask: () => finishSignIn(kind, id, pasted),
+  load: async (path) => { const r = await bridgeFetch(path); return { ok: r.ok, status: r.status, html: await r.text().catch(() => '') } },
+})
 
-/** The bridge path for a pasted localhost callback, or null if it is not one. */
-export function callbackPath(pasted: string): string | null {
-  const m = /^\s*https?:\/\/[^/?#]+(\/[^?#\s]*)(\?[^#\s]*)?/i.exec(pasted || '')
-  if (!m || !CALLBACKS.includes(m[1])) return null
-  return `${m[1]}${m[2] || ''}`
-}
-
-/** Load a pasted callback on the bridge. Resolves to the page's own message. */
-export async function finishCallback(pasted: string): Promise<{ ok: boolean; message: string }> {
-  const path = callbackPath(pasted)
-  if (!path) return { ok: false, message: 'That is not a Totem sign-in address. Copy the whole address Safari could not open.' }
-  try {
-    const r = await bridgeFetch(path)
-    const html = await r.text().catch(() => '')
-    const text = html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-    return { ok: r.ok, message: r.ok ? 'Signed in.' : (text.slice(0, 200) || `HTTP ${r.status}`) }
-  } catch (e) {
-    return { ok: false, message: errorText(e) }
-  }
+/**
+ * One step of a sign-in: whose it is, what it says, and its controls. Its logo wears
+ * a mark once the sign-in has worked or failed.
+ */
+export function SignInCard({ id, name, phase, title, body, children }: {
+  id?: string
+  name?: string
+  phase: SignInPhase
+  title: string
+  body: string
+  children?: React.ReactNode
+}) {
+  const badge = phase === 'done' ? { icon: CheckIcon, color: colors.green } : phase === 'failed' ? { icon: ExclamationTriangleIcon, color: colors.red } : null
+  return (
+    <Group style={{ marginBottom: 22 }}>
+      <View style={{ alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingTop: 24, paddingBottom: 20 }}>
+        {id ? (
+          <View>
+            <ConnectionIcon id={id} name={name} size={56} />
+            {badge ? (
+              <View style={{ position: 'absolute', right: -7, bottom: -7, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: badge.color, borderWidth: 2, borderColor: colors.bg2 }}>
+                <Hi icon={badge.icon} size={13} color="#06121f" strokeWidth={2.4} />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        <View style={{ alignItems: 'center', gap: 5 }} accessible accessibilityLiveRegion="polite" accessibilityLabel={`${title}. ${body}`}>
+          <T size={18} weight={600} style={{ textAlign: 'center' }}>{title}</T>
+          <T size={14} muted lineHeight={20} style={{ textAlign: 'center' }}>{body}</T>
+        </View>
+        {children}
+      </View>
+    </Group>
+  )
 }
 
 /**
- * The sign-in walkthrough: open the provider's page in Safari, approve, then copy
- * the address Safari cannot open back into the app. `onDone` refreshes the caller.
+ * The waiting step: open the provider's page in Safari and approve. A sign-in that ends
+ * on Totem's public address finishes by itself (`alone`); for the rest the address Safari
+ * cannot open is pasted back. `onDone` refreshes the caller.
  */
-export function SignInHelper({ authUrl, redirect, onDone, onCancel }: {
+export function SignInHelper({ id, name, kind, target, authUrl, alone, onWithout, onDone, onCancel }: {
+  id?: string
+  name?: string
+  kind: SignInKind
+  /** What the sign-in is for: the server, or the Google account's label. */
+  target: string
   authUrl: string
-  /** host:port the provider sends the browser back to (the server's localhost). */
-  redirect?: string | null
+  alone: boolean
+  /** Start again without the public address, for a service that refused it on its own page. */
+  onWithout?: () => void
   onDone: () => void
   onCancel?: () => void
 }) {
   const [pasted, setPasted] = useState('')
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null)
-  const host = getBaseUrl().replace(/^https?:\/\//, '')
+  const [problem, setProblem] = useState('')
+  const [open, setOpen] = useState(!alone)
+  const { title, body } = signInCopy({ phase: 'waiting', name: name || 'your account', phone: true, paste: !alone })
 
   async function finish(text = pasted) {
     setBusy(true)
-    setNote(null)
-    const r = await finishCallback(text)
+    setProblem('')
+    const r = await finishCallback(text, kind, target)
     setBusy(false)
-    setNote({ text: r.message, error: !r.ok })
-    if (r.ok) { success(); setPasted(''); onDone() }
+    if (r.ok) { success(); setPasted(''); onDone() } else setProblem(r.message)
   }
 
   async function pasteAndFinish() {
     const text = await Clipboard.getStringAsync().catch(() => '')
     setPasted(text)
-    if (callbackPath(text)) void finish(text)
-    else setNote({ text: 'The clipboard holds no Totem sign-in address yet.', error: true })
+    void finish(text)
   }
 
   return (
-    <Notice tone="info">
-      <View style={{ gap: 4 }}>
-        <T size={13} lineHeight={19}>1. Open the sign-in page in Safari and approve.</T>
-        <T size={13} lineHeight={19}>2. Safari then can’t load {redirect || 'localhost'}. That is expected: tap its address bar and copy the whole address.</T>
-        <T size={13} lineHeight={19}>3. Come back and paste it here. Totem finishes the sign-in through {host || 'the server'}.</T>
+    <SignInCard id={id} name={name} phase="waiting" title={title} body={body}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+        <Btn kind="primary" title="Open in Safari" onPress={() => { void Linking.openURL(authUrl) }} />
+        <Btn title="Copy link" onPress={() => void copy(authUrl, 'Link copied')} />
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Btn compact kind="primary" title="Open in Safari" onPress={() => { void Linking.openURL(authUrl) }} />
-        <Btn compact title="Copy link" onPress={() => void copy(authUrl, 'Link copied')} />
-        {onCancel ? <Btn compact kind="ghost" title="Cancel" onPress={onCancel} /> : null}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Field
-          style={{ flex: 1 }}
-          value={pasted}
-          onChangeText={setPasted}
-          placeholder="http://localhost:…/…-oauth/callback?…"
-          keyboardType="url"
-          accessibilityLabel="The address Safari could not open"
-          returnKeyType="go"
-          onSubmitEditing={() => { if (pasted.trim()) void finish() }}
-        />
-        {pasted.trim()
-          ? <Btn title="Finish" loading={busy} onPress={() => void finish()} />
-          : <Btn title="Paste" loading={busy} onPress={() => void pasteAndFinish()} />}
-      </View>
-      {note ? <Note text={note.text} error={note.error} style={{ paddingHorizontal: 0 }} /> : null}
-    </Notice>
+      {alone ? (
+        <Btn compact kind="ghost" title="The last page didn’t open?" icon={ChevronDownIcon} onPress={() => setOpen(!open)} />
+      ) : null}
+      {open ? <View style={{ alignSelf: 'stretch', gap: 6, marginTop: 4 }}>
+        <T size={13} muted>{PASTE_LABEL}</T>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Field
+            style={{ flex: 1, minWidth: 0 }}
+            value={pasted}
+            onChangeText={setPasted}
+            placeholder={alone ? 'https://…' : 'http://localhost…'}
+            keyboardType="url"
+            accessibilityLabel="The address Safari could not open"
+            returnKeyType="go"
+            onSubmitEditing={() => { if (pasted.trim()) void finish() }}
+          />
+          {pasted.trim()
+            ? <Btn title="Finish" loading={busy} onPress={() => void finish()} />
+            : <Btn title="Paste" loading={busy} onPress={() => void pasteAndFinish()} />}
+        </View>
+        <Note text={problem} error style={{ paddingHorizontal: 0 }} />
+        {onWithout ? (
+          <>
+            <T size={13} muted>Did {name} refuse Totem’s address instead?</T>
+            <Btn compact title="Sign in without it" onPress={onWithout} />
+          </>
+        ) : null}
+      </View> : null}
+      {onCancel ? <Btn compact kind="ghost" title="Cancel" onPress={onCancel} /> : null}
+    </SignInCard>
   )
 }
 
@@ -293,10 +315,11 @@ export function splitCatalog(catalog: any, data: any) {
   return { installed, available }
 }
 
-export const STATE_CHIP: Record<ServerState, { label: string; tone?: 'ok' | 'warn' | 'error' }> = {
+/** The pill a server's row wears. A working one wears none. */
+export const STATE_CHIP: Record<ServerState, { label: string; tone?: 'warn' | 'error' }> = {
   signin: { label: 'Needs sign-in', tone: 'warn' },
   error: { label: 'Not working', tone: 'error' },
   checking: { label: 'Not checked' },
-  live: { label: 'Live', tone: 'ok' },
+  live: { label: '' },
   off: { label: 'Off' },
 }

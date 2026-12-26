@@ -16,6 +16,11 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 const CACHE_MS = 60_000
 const SHIPPED_CACHE_MS = 10 * 60_000
 export const SHIPPED_RANGES = [14, 30, 90]
+// Search takes 30 questions a minute. Asked for in fixed two-week blocks, a period and the
+// one before it share their answers with every other period that touches them.
+const BLOCK_DAYS = 14
+const DAY = 86_400_000
+const OLD_BLOCK_CACHE_MS = 24 * 60 * 60_000
 const HEALTH_TIMEOUT_MS = 5_000
 const MAX_GROUPS = 24
 const MAX_GROUP_NAME = 40
@@ -171,6 +176,53 @@ export function createDevService({ configFile, github, alerts, fetchImpl = fetch
     return { days, pulls: hit.pulls, hidden: cfg.shippedHidden, groups: cfg.shippedGroups, fetchedAt: new Date(hit.at).toISOString() }
   }
 
+  const blocks = new Map<number, { at: number; pulls: Promise<any[]> }>()
+  let first: Promise<string | null> | null = null
+
+  function block(n: number) {
+    const start = n * BLOCK_DAYS * DAY
+    const end = start + (BLOCK_DAYS - 1) * DAY
+    const hit = blocks.get(n)
+    // A day after it ended, for a merge GitHub's search listed late.
+    if (hit && now() - hit.at < (hit.at > end + 2 * DAY ? OLD_BLOCK_CACHE_MS : SHIPPED_CACHE_MS)) return hit.pulls
+    const day = (ms) => new Date(ms).toISOString().slice(0, 10)
+    const made = { at: now(), pulls: github.mergedPulls(day(start), { until: day(end), today: new Date(now()) }) as Promise<any[]> }
+    blocks.set(n, made)
+    made.pulls.catch(() => { if (blocks.get(n) === made) blocks.delete(n) })
+    return made.pulls
+  }
+
+  /**
+   * The owner's merged PRs between two local days, for Analytics. `failed` names the days
+   * GitHub did not answer for, so they read as not recorded and not as quiet ones; after a
+   * refusal the rest are not asked for, since it is usually its limit per minute.
+   */
+  async function shippedBetween(from: string, to: string) {
+    // A day either side, so any time zone's first and last local day is whole.
+    const lo = Math.floor((Date.parse(from) - DAY) / (BLOCK_DAYS * DAY))
+    const hi = Math.floor(Math.min(Date.parse(to) + DAY, now()) / (BLOCK_DAYS * DAY))
+    first ??= github.firstMerged()
+    const since = await first.catch(() => { first = null; return null })
+    let refused = false
+    const failed: { from: string; to: string }[] = []
+    const byUrl = new Map<string, any>()
+    // Newest first: if GitHub stops answering, the days asked about are the ones it covered.
+    const wanted = Array.from({ length: hi - lo + 1 }, (_, i) => hi - i).filter((n) => !since || (n + 1) * BLOCK_DAYS * DAY + DAY > Date.parse(since))
+    await mapLimit(wanted, 2, async (n) => {
+      try {
+        if (refused) throw new Error('not asked')
+        for (const pull of await block(n)) byUrl.set(pull.url, pull)
+      } catch {
+        refused = true
+        const day = (ms) => new Date(ms).toISOString().slice(0, 10)
+        failed.push({ from: day((n * BLOCK_DAYS - 1) * DAY), to: day((n * BLOCK_DAYS + BLOCK_DAYS) * DAY) })
+      }
+    })
+    const cfg = config()
+    const pulls = [...byUrl.values()].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))
+    return { pulls, first: since ?? pulls[0]?.mergedAt ?? null, failed, hidden: cfg.shippedHidden, groups: cfg.shippedGroups }
+  }
+
   /** Hide a repo from the chart, or show it again (kept in `shippedHidden`). */
   async function setShippedHidden(repo, hidden) {
     repo = String(repo || '').trim()
@@ -207,5 +259,5 @@ export function createDevService({ configFile, github, alerts, fetchImpl = fetch
     return { repo, aiReview }
   }
 
-  return { config, status, setAiReview, setWatch, dispatchReview, shipped, setShippedHidden, setShippedGroups, issues: issueFeed.issues }
+  return { config, status, setAiReview, setWatch, dispatchReview, shipped, shippedBetween, setShippedHidden, setShippedGroups, issues: issueFeed.issues }
 }

@@ -211,9 +211,11 @@ function MasterRows({ lists, activeId, onOpen }: { lists: TotemList[]; activeId:
                 {progress.done && <Hi icon={CheckCircleIcon} size={16} className="lv-green" />}
               </span>
               <span className="lv-row-meta">
-                <span className="pk-bar lv-row-bar" style={{ '--bar': progress.done ? 'var(--green)' : 'var(--accent)' } as React.CSSProperties}>
-                  <span style={{ width: `${progress.ratio * 100}%` }} />
-                </span>
+                {list.itemCount > 0 && (
+                  <span className="pk-bar lv-row-bar" style={{ '--bar': progress.done ? 'var(--green)' : 'var(--accent)' } as React.CSSProperties}>
+                    <span style={{ width: `${progress.ratio * 100}%` }} />
+                  </span>
+                )}
                 <span className="tnum">{progress.label}</span>
                 {linked > 0 && <span className="lv-row-linked tnum"><Hi icon={LinkIcon} size={12} />{linked}</span>}
               </span>

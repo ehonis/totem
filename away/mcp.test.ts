@@ -5,7 +5,8 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { AWAY_MCP_TOOL_DEFINITIONS, createAwayMcpTools } from './mcp.ts';
+import { createAwayMcpTools } from './mcp.ts';
+import { away } from '../mcp/registry/away.ts';
 import { createAwayStore } from './store.ts';
 
 async function harness() {
@@ -22,7 +23,7 @@ async function harness() {
 }
 
 test('there is no tool that writes a span: list and propose only', () => {
-  assert.deepEqual(AWAY_MCP_TOOL_DEFINITIONS.map((d) => d.name), ['totem_away_list', 'totem_away_propose']);
+  assert.deepEqual(away.tools.map((d) => d.name), ['totem_away_list', 'totem_away_propose']);
 });
 
 test('propose stages an inbox item and leaves the spans untouched', async () => {
@@ -83,20 +84,8 @@ test('list returns today, the span covering it, and what is still to come', asyn
   assert.equal((await tools.totem_away_list({ includePast: true })).count, 3);
 });
 
-// The same rules bridge.ts enforces at boot for every /mcp tool (MCP_TOOL_META).
-test('each tool states a title, all four hints and an output schema requiring fetchedAt', () => {
-  for (const d of AWAY_MCP_TOOL_DEFINITIONS) {
-    assert.ok(d.title, `${d.name} title`);
-    for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) {
-      assert.equal(typeof d.annotations[hint], 'boolean', `${d.name} ${hint}`);
-    }
-    assert.equal(d.annotations.destructiveHint, false, `${d.name} destroys nothing`);
-    assert.equal(d.annotations.openWorldHint, false, `${d.name} stays on the box`);
-    assert.equal(d.outputSchema.type, 'object');
-    assert.ok(d.outputSchema.properties.fetchedAt);
-    assert.ok(d.outputSchema.required.includes('fetchedAt'));
-  }
-  const [list, propose] = AWAY_MCP_TOOL_DEFINITIONS;
+test('proposing is no read, and says it does not add the span', () => {
+  const [list, propose] = away.tools;
   assert.equal(list.annotations.readOnlyHint, true);
   assert.equal(propose.annotations.readOnlyHint, false);
   assert.match(propose.description, /does NOT add it/);

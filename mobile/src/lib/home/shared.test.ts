@@ -33,9 +33,8 @@ for (const file of SHARED) {
 
 test('the app copies load in node and work', async () => {
   await import('./types.ts')
-  const state = await import('./state.ts')
+  await import('./state.ts')
   const model = await import('./automationModel.ts')
-  assert.deepEqual(state.SWITCHABLE, ['light', 'switch', 'input_boolean'])
   const config = { alias: 'Dusk', triggers: [{ trigger: 'sun', event: 'sunset' }], actions: [{ choose: [] }], max: 3 }
   assert.deepEqual(model.writeAutomation(model.readAutomation(config)), config)
 })

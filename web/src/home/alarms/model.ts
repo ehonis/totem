@@ -6,7 +6,7 @@
 // No React, no fetch, no imports but the types. Copied byte for byte to
 // mobile/src/lib/home/alarms/model.ts; alarms.shared.test.mjs checks the copy and
 // runs it against spec.ts.
-import type { AlarmRingState, AlarmSpec, SoundKind, Weekday } from './types'
+import type { AlarmRingState, AlarmSpec, AlarmView, SoundKind, Weekday } from './types'
 
 export const WEEKDAYS: readonly Weekday[] = Object.freeze(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as Weekday[])
 export const SOUNDS: readonly SoundKind[] = Object.freeze(['tone', 'spotify', 'brown'] as SoundKind[])
@@ -384,6 +384,13 @@ export function instantOn(dayKey: string, hhmm: string, tz: string): number {
 
 // ---- when it rings (spec.ts, the same stepping) --------------------------------------
 
+/** The away days Home Assistant's alarms skip; null while the bridge has not said (awayDaysOf). */
+export type AwayDays = string[] | null
+
+/** The away days in the bridge's answer: the next 14 as day keys, `value` ('' for none). */
+export const awayDaysOf = (data: { away: { value?: string } | null } | null | undefined): AwayDays =>
+  (typeof data?.away?.value === 'string' ? data.away.value.split(',').filter(isDayKey) : null)
+
 type Ringable = Pick<AlarmSpec, 'id' | 'enabled' | 'time' | 'days' | 'date' | 'skipNext' | 'skipAway'>
 export type Ring = { alarmId: string; dayKey: string; at: number }
 
@@ -421,8 +428,8 @@ export function nextRing(alarms: Ringable[], from: number, tz: string, { awayDay
 }
 
 /** The ring a skip would skip: the next one with any skip set aside. */
-export function skippableRing(alarm: Ringable, from: number, tz: string): Ring | null {
-  return nextRing([{ ...alarm, skipNext: null }], from, tz)
+export function skippableRing(alarm: Ringable, from: number, tz: string, { awayDays = [] as AwayDays } = {}): Ring | null {
+  return nextRing([{ ...alarm, skipNext: null }], from, tz, { awayDays: awayDays ?? [] })
 }
 
 /** The latest ring at or before `at` within the last two days, skips and away days counted as HA counts them. */
@@ -510,14 +517,14 @@ export type NextWords = {
  * The list row's words for an alarm: the next ring (the bridge's `nextAt` when given,
  * else worked out here), how long until it, and the skip if one is set.
  */
-export function nextWords(alarm: Ringable & { nextAt?: string | null }, now: number, tz: string, { awayDays = [] as string[], clock24 = false } = {}): NextWords {
+export function nextWords(alarm: Ringable & { nextAt?: string | null }, now: number, tz: string, { awayDays = [] as AwayDays, clock24 = false } = {}): NextWords {
   const today = todayKey(now, tz)
   const skipped = alarm.enabled && alarm.skipNext && alarm.skipNext >= today ? `Skipping ${dayWords(alarm.skipNext, today)}` : null
   if (!alarm.enabled) return { when: 'Off', until: null, skipped: null }
   const given = alarm.nextAt ? Date.parse(alarm.nextAt) : NaN
   // A nextAt already passed (the list was read before that ring) is worked out again.
-  const at = Number.isFinite(given) && given > now ? given : nextRing([alarm], now, tz, { awayDays })?.at ?? null
-  if (at === null) return { when: alarm.date ? 'Already rung' : 'Not ringing this week', until: null, skipped }
+  const at = Number.isFinite(given) && given > now ? given : nextRing([alarm], now, tz, { awayDays: awayDays ?? [] })?.at ?? onceAt(alarm, now, tz, awayDays ?? [])
+  if (at === null) return { when: quietWords(alarm, now, tz, awayDays), until: null, skipped }
   return { when: ringWords(at, now, tz, clock24), until: inWords(at, now), skipped }
 }
 
@@ -579,6 +586,150 @@ export function ringNow(
     if (Number.isFinite(fired) && now - fired >= 0 && now - fired <= RING_MAX_MS && (!heard || fired > at)) return make('ringing', false, fired, { assumed: true })
   }
   return null
+}
+
+// ---- the list -----------------------------------------------------------------------
+
+const cap = (s: string) => `${s[0].toUpperCase()}${s.slice(1)}`
+type Once = Pick<AlarmSpec, 'time' | 'date'>
+
+/** A one-off whose time has passed. Whether it rang is another question: see `isMissed`. */
+export const spentOnce = (alarm: Once, now: number, tz: string): boolean =>
+  Boolean(alarm.date) && instantOn(alarm.date as string, alarm.time, tz) <= now
+
+/** The coming ring of a one-off, however far ahead (`nextRing` looks eight days), or null. */
+function onceAt(alarm: Ringable, now: number, tz: string, awayDays: string[]): number | null {
+  if (!alarm.date || !ringsOn(alarm, alarm.date, { awayDays })) return null
+  const at = instantOn(alarm.date, alarm.time, tz)
+  return at > now ? at : null
+}
+
+/** Why an alarm that is on has no ring coming. */
+function quietWords(alarm: Ringable, now: number, tz: string, awayDays: AwayDays): string {
+  if (spentOnce(alarm, now, tz)) return 'Already passed'
+  if (alarm.date && alarm.skipAway && awayDays?.includes(alarm.date)) return 'Away that day, so it won\'t ring'
+  return 'Not ringing this week'
+}
+
+/** A new alarm's line under the quick add: "Rings tomorrow at 7:00 AM, in 20 h", or why it will not. */
+export const ringsWords = (w: NextWords) => (w.until ? `Rings ${inSentence(w.when)}, ${w.until}` : w.when)
+
+/** What saving an alarm did, for a toast or VoiceOver: "Alarm set for tomorrow at 7:00 AM". */
+export const setWords = (w: NextWords) => (w.until ? `Alarm set for ${inSentence(w.when)}` : `Alarm set. ${w.when}`)
+
+type Listed = AlarmSpec & Pick<AlarmView, 'nextAt' | 'missed' | 'backupRinging' | 'ring'>
+
+/**
+ * A one-off nobody rang: the bridge says so (`missed`, for good), or a missed event for
+ * this very ring was heard, which the bridge repeats for an hour only.
+ */
+export function isMissed(alarm: Listed, now: number, tz: string, ring?: AlarmRingState | null): boolean {
+  if (alarm.enabled || !spentOnce(alarm, now, tz)) return false
+  if (alarm.missed === true) return true
+  const heard = latestRing(ring, alarm.ring)
+  return heard?.state === 'missed' && Date.parse(heard.at) >= instantOn(alarm.date as string, alarm.time, tz)
+}
+
+/**
+ * Whether an alarm belongs under Past: a one-off that is off, from the same time the day
+ * after it was due (a day key stepped in the alarm's zone, so a DST night neither hurries
+ * nor holds it). Never one still on (nobody has said it rang), one ringing, snoozed or
+ * heard within the hour, or one that was missed. A bridge too old to say `missed` leaves
+ * that unknown, so nothing is past there and the list reads as it always did.
+ */
+export function isPast(alarm: Listed, now: number, tz: string, ring?: AlarmRingState | null): boolean {
+  if (!alarm.date || alarm.enabled || alarm.missed !== false || alarm.backupRinging) return false
+  if (isMissed(alarm, now, tz, ring)) return false
+  const heard = latestRing(ring, alarm.ring)
+  if (heard && heard.state !== 'dismissed' && now - Date.parse(heard.at) <= RING_MAX_MS) return false
+  return now >= instantOn(addDays(alarm.date, 1), alarm.time, tz)
+}
+
+/**
+ * When a listed alarm rings next, or null. The bridge's `nextAt` is the word on it; one
+ * already passed is worked out here, away days counted. The bridge looks eight days ahead,
+ * so its null for a one-off may only mean further off: the alarm's own date decides, at any
+ * distance, so a page left open reads the same as that day comes nearer. While the away days
+ * are unknown (Home Assistant not reached yet), a null inside the eight days is one of them.
+ */
+export function ringAt(alarm: Listed, now: number, tz: string, { awayDays = [] as AwayDays } = {}): number | null {
+  if (!alarm.enabled) return null
+  if (alarm.nextAt === null) {
+    const at = onceAt(alarm, now, tz, awayDays ?? [])
+    return at !== null && awayDays === null && alarm.skipAway && at <= now + 8 * 86_400_000 ? null : at
+  }
+  const given = Date.parse(alarm.nextAt)
+  return given > now ? given : nextRing([alarm], now, tz, { awayDays: awayDays ?? [] })?.at ?? null
+}
+
+export type AlarmGroups = { next: AlarmView | null; on: AlarmView[]; off: AlarmView[]; past: AlarmView[] }
+
+/**
+ * The page's order: the alarm that rings next, the others that are on (soonest first),
+ * the ones that are off (a missed one first), and the spent one-offs, newest first.
+ * Display only: every alarm is in exactly one group, and none is changed.
+ */
+export function groupAlarms(list: AlarmView[], now: number, tz: string, rings: Record<string, AlarmRingState | null | undefined> = {}, { awayDays = [] as AwayDays } = {}): AlarmGroups {
+  const soonest = (a: AlarmView) => ringAt(a, now, tz, { awayDays }) ?? Number.MAX_SAFE_INTEGER
+  const byTime = (a: AlarmView, b: AlarmView) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id)
+  const on = list.filter((a) => a.enabled).sort((a, b) => soonest(a) - soonest(b) || byTime(a, b))
+  const past = list.filter((a) => isPast(a, now, tz, rings[a.id]))
+    .sort((a, b) => (b.date as string).localeCompare(a.date as string) || byTime(b, a))
+  const missed = (a: AlarmView) => Number(isMissed(a, now, tz, rings[a.id]))
+  const off = list.filter((a) => !a.enabled && !past.includes(a)).sort((a, b) => missed(b) - missed(a) || byTime(a, b))
+  const next = on.length && ringAt(on[0], now, tz, { awayDays }) !== null ? on[0] : null
+  return { next, on: next ? on.slice(1) : on, off, past }
+}
+
+/** The days an alarm is for: "Weekdays", "Tomorrow", "Yesterday", "Mon 21 Dec". */
+export const daysWords = (alarm: Pick<AlarmSpec, 'days' | 'date'>, today: string) =>
+  (alarm.date ? cap(dayWords(alarm.date, today)) : repeatWords(alarm))
+
+export type RowWords = {
+  /** The alarm's name: its label, else its days. */
+  title: string
+  /** The rest in a line, or '' when the title says it all. */
+  detail: string
+  /** It should have rung and did not. */
+  missed: boolean
+}
+
+/**
+ * An alarm's line in the list. The row shows the time beside it, so the words only say
+ * the day. `lead` is the next alarm's row: the day it rings is its title, and its label
+ * and days follow. A one-off is never said to have rung: it may have been switched off.
+ */
+export function rowWords(alarm: AlarmView, now: number, tz: string, { lead = false, clock24 = false, ring = null as AlarmRingState | null, live = null as RingNow | null, awayDays = [] as AwayDays } = {}): RowWords {
+  const today = todayKey(now, tz)
+  const days = daysWords(alarm, today)
+  const at = ringAt(alarm, now, tz, { awayDays })
+  const missed = isMissed(alarm, now, tz, ring)
+  const skipped = alarm.enabled && alarm.skipNext && alarm.skipNext >= today ? `Skipping ${dayWords(alarm.skipNext, today)}` : null
+  // The hour a clock change skips rings at the next one there is: said, since the row's time is not it.
+  const moved = at !== null && clockIn(at, tz) !== alarm.time ? ` at ${timeWords(clockIn(at, tz), clock24)}` : ''
+  const ringDay = at === null ? null : `${dayWords(todayKey(at, tz), today)}${moved}`
+  if (lead && ringDay) {
+    return { title: cap(ringDay), detail: [alarm.label, alarm.date ? '' : days, skipped].filter(Boolean).join(' · '), missed: false }
+  }
+  let state = ''
+  // One still on with nothing further to say of it: a one-off that rings before it is turned off.
+  if (live && (!alarm.enabled || !ringDay)) state = live.state === 'snoozed' ? 'Snoozed' : 'Ringing now'
+  else if (missed) state = 'Missed'
+  else if (ringDay) state = skipped ? `${skipped}, then ${ringDay}` : alarm.date ? `Rings ${inWords(at as number, now)}${moved && `,${moved}`}` : `Rings ${ringDay}`
+  else if (alarm.enabled) state = skipped ?? quietWords(alarm, now, tz, awayDays)
+  else if (spentOnce(alarm, now, tz) && !isPast(alarm, now, tz, ring)) state = 'Already passed'
+  return { title: alarm.label || days, detail: [alarm.label ? days : '', state].filter(Boolean).join(' · '), missed }
+}
+
+/** The edit that uses a spent one-off again: the same alarm, on, for the next time its clock comes round. */
+export const setAgain = (alarm: Pick<AlarmSpec, 'time'>, now: number, tz: string): Pick<AlarmSpec, 'date' | 'enabled'> =>
+  ({ date: onceDay(alarm.time, now, tz), enabled: true })
+
+/** What a ringing alarm's card says under its name. */
+export function ringingWords(ring: RingNow, tz: string, clock24 = false): string {
+  if (ring.state === 'snoozed') return `Snoozed${ring.until ? `. Rings again at ${timeWords(clockIn(ring.until, tz), clock24)}` : ''}`
+  if (ring.backup) return 'Backup ringing. Home Assistant missed it, so Totem is ringing the satellite.'
+  return `Ringing since ${timeWords(clockIn(ring.since, tz), clock24)}${ring.assumed ? ', from the alert' : ''}`
 }
 
 /** The alarm id behind an automation id: `totem_alarm_<id>` or its `_sunrise` ramp; null for any other. */

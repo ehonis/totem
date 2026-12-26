@@ -285,6 +285,66 @@ test('failures accumulate and successes reset the counter', async () => {
   assert.equal(current.lastRun.error, null)
 })
 
+test('finish judges the whole reply once and keeps the answer beside an unchanged status', async () => {
+  const store = await freshStore()
+  const job = await store.create({ name: 'Trail', prompt: 'p', schedule: { type: 'daily', time: '09:00' } })
+  const finish = async (status, output) => {
+    await store.claim(job.id)
+    const { record } = await store.finish(job.id, { status, output, startedAt: Date.now() })
+    // The answer reaches every place a screen reads a run from, across a reload.
+    const saved = await store.get(job.id)
+    assert.equal(saved.lastRun.problem, record.problem, output)
+    assert.equal((await store.runs({ jobId: job.id, limit: 1 }))[0].problem, record.problem, output)
+    assert.equal((await store.list()).find((j) => j.id === job.id).lastRun.problem, record.problem, output)
+    assert.equal(saved.consecutiveFailures, 0)
+    return record
+  }
+  // `preview` has lost its line breaks, so these are only told apart on the reply itself.
+  for (const [status, output] of [
+    ['ok', '## Trail report\n\nFAILED RUN: the page asked for a sign-in.'],
+    ['ok', '## Trail report\n\nCouldn’t load the page after three tries.'],
+    ['ok', '# Trail report\n\nRun failed: no access.'],
+    ['skipped', '## Trail report\n\nI couldn’t open the page.'],
+  ]) {
+    const record = await finish(status, output)
+    assert.equal(record.problem, true, output)
+    assert.equal(record.status, status)
+    assert.ok(!record.preview.includes('\n'))
+  }
+  for (const output of [
+    '## Morning brief\n\n- Two flights on time\n- Rain from noon\n- I couldn’t load the pollen count',
+    'Three things today\n- Garlic is ready to plant\n- I couldn’t check the tide table',
+    'All four holds are ready to pick up\n\nI couldn’t open the fifth one',
+    'Two beds are ready to plant.',
+    '',
+  ]) assert.ok(!('problem' in await finish('ok', output)), output)
+
+  // A runner that got only part of the way: no status of its own, so nothing that reads one changes.
+  const partly = await finish('degraded', '0 headlines seen, 0 new; 3 searches failed')
+  assert.equal(partly.status, 'ok')
+  assert.equal(partly.problem, true)
+})
+
+test('an error needs no second mark, and a run from before the mark keeps its record', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'totem-jobs-'))
+  const files = { file: join(dir, 'jobs.json'), runsFile: join(dir, 'job-runs.jsonl') }
+  const store = await freshStore(files)
+  const job = await store.create({ name: 'Trail', prompt: 'p', schedule: { type: 'daily', time: '09:00' } })
+  const { record } = await store.finish(job.id, { status: 'error', error: 'Timed out.', output: 'FAILED RUN: no access.', startedAt: Date.now() })
+  assert.equal(record.status, 'error')
+  assert.ok(!('problem' in record))
+
+  const old = { ts: 1, status: 'ok', startedAt: 1, ms: 0, trigger: 'schedule', preview: 'FAILED RUN: no access.' }
+  const raw = JSON.parse(await readFile(files.file, 'utf8'))
+  raw.jobs[job.id].lastRun = old
+  await writeFile(files.file, JSON.stringify(raw))
+  await writeFile(files.runsFile, JSON.stringify({ ...old, jobId: job.id }) + '\n')
+  const again = await freshStore(files)
+  await again.reschedule()
+  assert.deepEqual((await again.get(job.id)).lastRun, old)
+  assert.deepEqual(await again.runs({ jobId: job.id }), [{ ...old, jobId: job.id }])
+})
+
 test('run history is newest-first and filterable per job', async () => {
   const store = await freshStore()
   const a = await store.create({ name: 'a', prompt: 'p', schedule: { type: 'daily', time: '09:00' } })
@@ -298,6 +358,43 @@ test('run history is newest-first and filterable per job', async () => {
   assert.ok(all[0].ts >= all[1].ts, 'newest first')
   assert.equal((await store.runs({ jobId: a.id })).length, 2)
   assert.equal((await store.runs({ jobId: b.id })).length, 1)
+})
+
+test('a jobs file that cannot be read is left alone, never replaced by the defaults', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'totem-jobs-'))
+  const file = join(dir, 'jobs.json')
+  const store = createJobStore({ file, runsFile: join(dir, 'runs.jsonl'), notificationsFile: join(dir, 'n.json'), seedDefs: SEED_DEFS, runners: RUNNERS, tz: TZ })
+  const mine = await store.create({ name: 'Mine', prompt: 'Do it.' })
+  const good = await readFile(file, 'utf8')
+  for (const damaged of [good + ',', '', '[]', '{}', '{"jobs":[]}']) {
+    await writeFile(file, damaged)
+    for (const call of [() => store.list(), () => store.reschedule(), () => store.create({ name: 'Other' }), () => store.claim(mine.id)]) {
+      await assert.rejects(call, { code: 'JOBS_UNREADABLE' })
+    }
+    assert.equal(await readFile(file, 'utf8'), damaged)
+  }
+  await writeFile(file, good)
+  assert.equal((await store.get(mine.id)).prompt, 'Do it.')
+})
+
+test('a run that ends while the jobs file cannot be read is recorded once it can', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'totem-jobs-'))
+  const file = join(dir, 'jobs.json')
+  const store = createJobStore({ file, runsFile: join(dir, 'runs.jsonl'), notificationsFile: join(dir, 'n.json'), seedDefs: SEED_DEFS, runners: RUNNERS, tz: TZ })
+  const { id } = await store.create({ name: 'Mine', prompt: 'Do it.' })
+  await store.claim(id)
+  const good = await readFile(file, 'utf8')
+  await writeFile(file, good + ',')
+  await assert.rejects(store.finish(id, { status: 'ok' }), { code: 'JOBS_UNREADABLE' })
+  // The file comes back only once a save has failed and is waiting to try again.
+  let tryAgain
+  const waiting = new Promise((resolve) => t.mock.method(globalThis, 'setTimeout', (fn) => { tryAgain = fn; resolve(null) }))
+  const done = store.finish(id, { status: 'ok' }, { retryMs: 5 })
+  await Promise.race([waiting, done])
+  await writeFile(file, good)
+  tryAgain()
+  assert.equal((await done).job.lastRun.status, 'ok')
+  assert.equal((await store.get(id)).lastRun.status, 'ok')
 })
 
 test('concurrent mutations do not lose writes', async () => {
@@ -592,6 +689,7 @@ test('recoverInterrupted fails runs a restart cut off, so the job can run again'
   assert.equal(after.lastRun.status, 'error')
   assert.equal(after.lastRun.errorKind, 'interrupted')
   assert.ok(await store.claim(job.id, { trigger: 'manual' }), 'claimable again')
+  assert.deepEqual(await store.recoverInterrupted({ before: (await store.get(job.id)).lastRun.startedAt }), [], 'a run this process started is left alone')
   assert.deepEqual(await store.recoverInterrupted(), [job.id].slice(0, 1), 'the new claim is itself running')
   assert.deepEqual(await store.recoverInterrupted(), [])
 })

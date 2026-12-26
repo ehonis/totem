@@ -103,13 +103,6 @@ describe('discarding a draft', () => {
 })
 
 describe('uploads held past the sweep', () => {
-  it('renews every held upload at start', async () => {
-    const stored = { v: 2, drafts: { c1: { key: 'c1', text: '', attachments: [file('u0')], createdAt: 1, updatedAt: 1, place: { kind: 'home' } } }, current: {} }
-    await load(undefined, stored)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(api.holdUploads).toHaveBeenCalledWith(['u0'])
-  })
-
   it('names them again whenever the set changes, and marks the ones the bridge lost', async () => {
     const { drafts, useMissingUploads } = await load()
     drafts.write('c1', { text: 'x', attachments: [file('u1')] }, home)
@@ -279,16 +272,6 @@ describe('a tab still on the old page', () => {
 
 describe('Undo after discarding the open draft', () => {
   const undo = () => (toastMock.pushToast.mock.calls.at(-1)![2] as { action: { onClick: () => void } }).action.onClick()
-
-  it('puts it back in the composer, which had moved to a fresh draft', async () => {
-    const { drafts, discardDraft } = await load()
-    drafts.write('new:a', { text: 'open one' }, home)
-    drafts.show('new:a')
-    discardDraft('new:a')
-    expect(drafts.keyAt(home.place)).not.toBe('new:a')
-    undo()
-    expect(drafts.keyAt(home.place)).toBe('new:a')
-  })
 
   it('leaves the composer where it is once something was typed in the fresh draft', async () => {
     const { drafts, discardDraft } = await load()

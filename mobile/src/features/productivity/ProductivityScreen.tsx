@@ -1,11 +1,7 @@
-// Productivity (#177): every tool is its own drawer page (src/app/(app)/productivity/<id>.tsx,
-// the web's own paths), and /productivity is the hub that launches them.
-//
-// The pages are drawer screens rather than a stack pushed over the hub: a drawer
-// keeps each page mounted once it has been opened, so going back to a tool is
-// instant and keeps its scroll, drafts and a Journal recording in progress (what
-// the old pager's hidden apps did), and the left-edge swipe means one thing on
-// every page: open the drawer.
+// Productivity (#177): every tool is its own page (src/app/(app)/(tabs)/productivity/<id>.tsx,
+// the web's own paths), and /productivity is the hub that launches them, in a tab
+// navigator with no bar ((tabs)/productivity/_layout.tsx) rather than a stack pushed over
+// the hub, so the left-edge swipe means one thing on every page: open the drawer.
 //
 // The hub answers "what is waiting in each tool" from data the app already holds
 // (glance.ts): a tool's store once its page has loaded, so a check-in made there
@@ -23,30 +19,24 @@ import { PRODUCTIVITY_APPS, TOOL_LABELS, isProductivityApp, productivityPath, ty
 import { tap } from '../../ui/haptics'
 import { showMenu } from '../../ui/menu'
 import { useSettings } from '../../lib/settings'
-import { peekCalendar, peekGoals, peekHabits, peekLists, peekTodoBoard, peekTodos } from '../../lib/api'
+import { peekCalendar, peekHabits, peekLists, peekTodoBoard, peekTodos } from '../../lib/api'
 import { ov } from '../overview/parts'
 // Read only: each tool's own store, for numbers that match the page just left.
 import { useBoard } from '../todos/store'
 import { useHabits } from '../habits/store'
-import { useGoals } from '../goals/store'
 import { useLists } from '../lists/store'
-import { calendarGlance, count, firstGlance, goalsGlance, habitsGlance, listsGlance, liveWeekGoals, tasksGlance } from './glance'
+import { calendarGlance, count, firstGlance, habitsGlance, hubRows, listsGlance, tasksGlance } from './glance'
 import TodosView from './TodosView'
 import HabitsView from './HabitsView'
-import GoalsView from './GoalsView'
 import ListsView from './ListsView'
-import RecsView from './RecsView'
-import JournalView from './JournalView'
 import CalendarView from './CalendarView'
+import { ToolSwitcher } from './ToolSwitcher'
 
 const VIEWS: Record<ProductivityApp, React.ComponentType<{ active: boolean }>> = {
   todos: TodosView,
   calendar: CalendarView,
   habits: HabitsView,
-  goals: GoalsView,
   lists: ListsView,
-  recs: RecsView,
-  journal: JournalView,
 }
 
 /**
@@ -59,6 +49,7 @@ export function ToolPage({ app }: { app: ProductivityApp }) {
   const ToolView = VIEWS[app]
   return (
     <Screen title={TOOL_LABELS[app]} glow={app}>
+      <ToolSwitcher current={app} />
       <ToolView active={focused} />
     </Screen>
   )
@@ -71,10 +62,7 @@ const ABOUT: Record<ProductivityApp, string> = {
   todos: 'Your task board',
   calendar: 'Your schedule',
   habits: 'Daily check-ins',
-  goals: 'Week, month and year',
   lists: 'Checklists',
-  recs: 'What agents suggest',
-  journal: 'Voice notes',
 }
 
 interface Face {
@@ -94,10 +82,10 @@ interface Face {
 
 /**
  * The data each tile reads, freshest first: a tool's live store where it has
- * loaded, then the cache. A candidate a glance turns down (an earlier day's or
- * week's) falls through to the next.
+ * loaded, then the cache. A candidate a glance turns down (an earlier day's)
+ * falls through to the next.
  */
-interface Sources { board: any; habits: any[]; goals: any[]; lists: any }
+interface Sources { board: any; habits: any[]; lists: any }
 
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -135,13 +123,6 @@ function readFaces(now: Date, src: Sources): Record<ProductivityApp, Face> {
       : { caption: 'No habits yet' }
   }
 
-  const goals = firstGlance(src.goals, (c) => goalsGlance(c, now))
-  if (goals) {
-    faces.goals = goals.total
-      ? { ...ratio(goals.done, goals.total), caption: 'done this week' }
-      : { caption: 'None set this week' }
-  }
-
   const lists = listsGlance(src.lists)
   if (lists) {
     faces.lists = lists.lists
@@ -155,7 +136,6 @@ function readFaces(now: Date, src: Sources): Record<ProductivityApp, Face> {
 const SHORTCUTS: Partial<Record<ProductivityApp, { label: string; open: () => void }>> = {
   todos: { label: 'New task', open: () => router.push('/todo/new') },
   habits: { label: 'New habit', open: () => router.push('/habit/new') },
-  goals: { label: 'New goal this week', open: () => router.push({ pathname: '/goal/new', params: { period: 'this_week' } }) },
 }
 
 function openTool(app: ProductivityApp) {
@@ -234,10 +214,7 @@ function Tile({ app, face, wide, index, still }: { app: ProductivityApp; face: F
   )
 }
 
-const [FIRST, ...REST] = PRODUCTIVITY_APPS
-/** Tasks across the top, then the rest two by two. */
-const PAIRS: ProductivityApp[][] = []
-for (let i = 0; i < REST.length; i += 2) PAIRS.push(REST.slice(i, i + 2))
+const ROWS = hubRows(PRODUCTIVITY_APPS)
 
 export default function ProductivityScreen() {
   const navigation = useNavigation()
@@ -258,7 +235,6 @@ export default function ProductivityScreen() {
   // comes into view, and the clock ticks while it stays in view so "left today" holds.
   const board = useBoard()
   const habitStore = useHabits().data
-  const goalStore = useGoals()
   const listStore = useLists()
   useEffect(() => {
     if (!focused) return
@@ -270,18 +246,16 @@ export default function ProductivityScreen() {
     board: board.loaded ? board : peekTodoBoard(),
     // Overview refreshes the 40-day answer, so it is the fresher of the two cached ones.
     habits: [habitStore, peekHabits(40), peekHabits()],
-    goals: [liveWeekGoals(goalStore), peekGoals('this_week')],
     lists: listStore.loaded ? listStore : peekLists(),
-  }), [now, board, habitStore, goalStore, listStore])
+  }), [now, board, habitStore, listStore])
 
   return (
     <Screen title="Productivity" glow="productivity">
+      <ToolSwitcher current="hub" />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={st.inner}>
-        <Tile app={FIRST} face={faces[FIRST]} wide index={0} still={still} />
-        {PAIRS.map((pair, r) => (
-          <View key={pair[0]} style={st.row}>
-            {pair.map((a, i) => <Tile key={a} app={a} face={faces[a]} index={1 + r * 2 + i} still={still} />)}
-            {pair.length === 1 ? <View style={st.half} /> : null}
+        {ROWS.map((row) => (
+          <View key={row[0]} style={st.row}>
+            {row.map((a) => <Tile key={a} app={a} face={faces[a]} wide={row.length === 1} index={PRODUCTIVITY_APPS.indexOf(a)} still={still} />)}
           </View>
         ))}
       </ScrollView>

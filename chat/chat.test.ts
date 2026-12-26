@@ -192,9 +192,18 @@ test('fallbackTitle cuts at a word', () => {
 test('tool names from every CLI resolve to the gateway app', () => {
   assert.deepEqual(parseToolName('mcp__totem-gateway__tasks__get_tasks'), { server: 'totem-gateway', app: 'tasks', tool: 'get_tasks' })
   assert.equal(parseToolName('totem-gateway-google-calendar__list-events', 'totem-gateway').app, 'google-calendar')
-  assert.equal(parseToolName('tasks__create_task', 'totem-gateway').tool, 'create_task')
+  assert.equal(parseToolName('tasks__create', 'totem-gateway').tool, 'create')
   assert.equal(describeMcpCall({ name: 'google-calendar__get-freebusy', server: 'totem-gateway' }).title, 'Looked up availability')
   assert.equal(humanizeTool('create_task'), 'Added task')
+  // A tool that is only a verb says what its app holds, as its old name did.
+  const title = (name: string) => describeMcpCall({ name, server: 'totem-gateway' }).title
+  for (const [now, before, said] of [
+    ['tasks__list', 'tasks__get_tasks', 'Looked up tasks'], ['tasks__create', 'tasks__create_task', 'Added task'],
+    ['lists__delete', 'lists__delete_list', 'Removed list'],
+  ]) assert.deepEqual([title(now), title(before)], [said, said])
+  assert.equal(title('chats__list'), 'Looked up chats')
+  assert.equal(title('chats__read'), 'Looked up chat')
+  assert.equal(title('lists__add_items'), 'Added items')
   assert.equal(resultText({ success: { content: [{ text: { text: 'ok' } }] } }), 'ok')
 })
 

@@ -1,7 +1,7 @@
 // The Chat (web components/ChatView.tsx, phone layout): ChatGPT's top bar (☰,
 // the chat's title, the usage pill, temporary-chat ghost; new chat is in the
-// drawer), the conversation, and the composer docked at the bottom riding the
-// keyboard.
+// drawer, and the Chat tab tapped again), the conversation, and the composer
+// docked at the bottom riding the keyboard, with the tab bar under it.
 // Everything about a chat's data lives in lib/chat/store (one sync loop shared
 // with the drawer); this screen only renders it and turns taps into store calls.
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -32,6 +32,7 @@ import { pushError, pushToast } from '../../lib/toast'
 import { pickSnoozePreset, snoozeDroppedMessage } from '../../lib/snooze/presets'
 import { chatSnoozePresets } from '../snooze/options'
 import { openDrawer } from '../../shell/nav'
+import { useTabBarSpace } from '../../shell/Screen'
 import { openVoice, takeDictationHandoff } from '../voice/handoff'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'
@@ -73,6 +74,7 @@ import { farIndex } from '../../lib/landing'
 import { IconPinned, IconX, IconZzz, IconArrowDown, IconGhost2, IconMenu, IconFolder, IconFolderOff, IconMicrophone, IconSparkles, IconChevronDown, IconSettings, IconUsersGroup, IconUserPlus } from './icons'
 import { VOICE_CHAT_NOTE, VOICE_CHAT_TITLE } from './voiceHandoff'
 import { holdReload } from '../../shell/otaUpdates'
+import RecentChats from './RecentChats'
 
 function greeting(name: string) {
   const h = new Date().getHours()
@@ -80,22 +82,13 @@ function greeting(name: string) {
   return name ? `${part}, ${name}` : part
 }
 
-// Starters for an empty chat. Things Totem can actually do with what it's
-// connected to; "fill" puts text in the box for him to finish.
-const STARTERS: { text: string; fill?: boolean }[] = [
-  { text: 'What’s on my plate today?' },
-  { text: 'How am I doing on this week’s goals?' },
-  { text: 'Plan my week around my calendar' },
-  { text: 'Remind me to ', fill: true },
-]
-
-
 /** `$pin` and `$snooze` picked for a new chat's draft (`key`), sent with its first message. */
 interface StartOptions { key: string; pinned?: boolean; snooze?: { id: string; until: number; when: string } }
 
 export default function ChatScreen() {
   const glowOn = useSettings().chatGlow
   const insets = useSafeAreaInsets()
+  const barSpace = useTabBarSpace()
   const navigation = useNavigation()
   const focused = useIsFocused()
   const ownerName = useOwnerName()
@@ -500,6 +493,10 @@ export default function ChatScreen() {
     },
   })
 
+  const readEarlier = useCallback(() => {
+    if (activeId && !getState().pages[activeId]?.earlier) void loadEarlier(activeId)
+  }, [activeId])
+
   const renderItem = (m: ChatMessage, i: number) => {
     const last = i === messages.length - 1
     const moved = switches.get(m.id)
@@ -548,14 +545,16 @@ export default function ChatScreen() {
   )
 
   const history = active && isLoaded(active) ? active.history : undefined
-  // No cursor yet (sent to before its window arrived): the run's end reads it, then the control shows.
-  const headerEl = history?.hasMore && history.before ? (
+  // No cursor yet (sent to before its window arrived): the run's end reads it, then the header shows.
+  // Earlier pages read themselves as he scrolls up (ChatFrame's onNearStart); after a failure he asks.
+  const moreBefore = !!(history?.hasMore && history.before)
+  const headerEl = moreBefore ? (
     <View style={st.earlier}>
-      {page?.earlier === 'loading' ? <ActivityIndicator size="small" color={vc.faint} /> : (
-        <Press style={st.earlierBtn} onPress={() => { tap(); if (activeId) void loadEarlier(activeId) }} accessibilityLabel="Load earlier messages">
-          <T size={13} weight={500} color={vc.soft}>{page?.earlier === 'error' ? 'Couldn’t load earlier messages · Try again' : 'Load earlier messages'}</T>
+      {page?.earlier === 'error' ? (
+        <Press style={st.earlierBtn} onPress={() => { tap(); if (activeId) void loadEarlier(activeId) }} accessibilityLabel="Couldn’t load earlier messages. Try again">
+          <T size={13} weight={500} color={vc.soft}>Couldn’t load earlier messages · Try again</T>
         </Press>
-      )}
+      ) : <ActivityIndicator size="small" color={vc.faint} accessibilityLabel="Loading earlier messages" />}
     </View>
   ) : null
 
@@ -570,23 +569,7 @@ export default function ChatScreen() {
           {providerById(choice.provider)?.name} is {providerState === 'missing' ? 'not installed on this machine' : providerState === 'logged-out' ? 'signed out' : 'not responding'}. Pick another account below{caps?.providers?.[choice.provider]?.fix ? `, or run ${caps.providers[choice.provider].fix}` : ''}.
         </T>
       ) : null}
-      {!temporary ? (
-        <View style={st.starters}>
-          {STARTERS.map((s) => (
-            <Press
-              key={s.text}
-              style={st.starter}
-              onPress={() => {
-                tap()
-                if (s.fill) { setInput(s.text); requestAnimationFrame(() => composer.current?.focus()) }
-                else { impact(); onSend({ text: s.text, attachments: [], mode: 'chat' }) }
-              }}
-            >
-              <T size={13.5} color={vc.soft}>{s.text}{s.fill ? '…' : ''}</T>
-            </Press>
-          ))}
-        </View>
-      ) : null}
+      {!temporary ? <RecentChats /> : null}
     </View>
   )
 
@@ -686,13 +669,15 @@ export default function ChatScreen() {
         ref={frame}
         listKey={activeId || 'new'}
         header={headerEl}
+        onNearStart={moreBefore && !landing ? readEarlier : undefined}
         data={messages}
         keyExtractor={(m: ChatMessage) => m.id}
+        itemType={(m: ChatMessage) => m.role}
         renderItem={renderItem}
         extraData={`${busy}|${run?.activity || ''}|${lastAssistantId}|${providers.length}|${Object.keys(models).length}|${landed}`}
         empty={emptyEl}
-        // Low, into the home-indicator gap, as ChatGPT sits.
-        dockBottom={Math.max(insets.bottom - 12, 10)}
+        // Just above iOS's tab bar, which floats in the dock's bottom gap.
+        dockBottom={barSpace + 8}
         onAtEndChange={setAtEnd}
         followEnd={!landing && !landed}
         dock={
@@ -746,7 +731,8 @@ export default function ChatScreen() {
               above={missingEl || optsEl || queueEl ? <>{missingEl}{optsEl}{queueEl}</> : null}
               onVoice={() => openVoice({ threadId: activeId, kind })}
               busy={busy}
-              placeholder={waitingApproval ? DECLINE_PLACEHOLDER : temporary ? 'Ghost chat — gone at midnight' : project && empty ? `New chat in ${project.name}` : 'Ask Totem anything'}
+              busyPlaceholder={waitingApproval ? DECLINE_PLACEHOLDER : undefined}
+              placeholder={temporary ? 'Ghost chat — gone at midnight' : project && empty ? `New chat in ${project.name}` : 'Ask Totem anything'}
               allowCommands={!temporary}
               destinations={active ? undefined : destinations}
               // `$regular` / `$back` / `$keep`: out of a ghost chat, before it starts or after.
@@ -798,8 +784,6 @@ const st = StyleSheet.create({
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   keep: { height: 30, paddingHorizontal: 12, borderRadius: 999, backgroundColor: vc.raise, borderWidth: 1, borderColor: vc.line, alignItems: 'center', justifyContent: 'center' },
   empty: { paddingHorizontal: 20, paddingBottom: 40 },
-  starters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  starter: { height: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: vc.line, justifyContent: 'center' },
   dock: { paddingHorizontal: 10, backgroundColor: 'transparent' },
   startIn: { marginHorizontal: -10, marginBottom: 8 },
   startInRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 },

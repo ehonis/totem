@@ -2,10 +2,9 @@ import React from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import MetricSourceWarning from './MetricSourceWarning'
 import SourceHealthPanel from './SourceHealthPanel'
 import {
-  failingSourceFor, isMcpSource, resetSourceHealthCache, sortSources, sourceSummary, waitingLabel,
+  isMcpSource, sortSources, sourceSummary, waitingLabel,
   type SourceHealth, type SourceHealthPayload,
 } from './health'
 
@@ -15,23 +14,22 @@ const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString()
 const source = (over: Partial<SourceHealth>): SourceHealth => ({
   source: 'strava', kind: 'strava', instance: null, label: 'Strava', via: 'read from Bushido',
   state: 'ok', lastRunAt: hoursAgo(1), lastOkAt: hoursAgo(1), lastErrorAt: null,
-  failures: 0, failingSince: null, error: null, rows: 120, goals: [], ...over,
+  failures: 0, failingSince: null, error: null, rows: 120, ...over,
 })
 
-const payload = (sources: SourceHealth[], goals: SourceHealthPayload['goals'] = []): SourceHealthPayload => ({
-  generatedAt: new Date(NOW).toISOString(), disabled: null, sources, goals, metricSources: { strava_distance: 'strava', strava_gear_odometer: 'strava' },
+const payload = (sources: SourceHealth[]): SourceHealthPayload => ({
+  generatedAt: new Date(NOW).toISOString(), disabled: null, sources,
 })
 
 const failingStrava = source({
   state: 'failing', failures: 4, failingSince: hoursAgo(3), lastOkAt: hoursAgo(5), error: 'could not reach Bushido for Strava',
-  goals: [{ id: 'g1', title: 'Ride 40 miles' }],
 })
 
 function serve(body: SourceHealthPayload) {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })))
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetSourceHealthCache() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('sourceSummary', () => {
   it('says when a working source last worked and what it brought', () => {
@@ -81,31 +79,6 @@ describe('waitingLabel', () => {
   })
 })
 
-describe('failingSourceFor', () => {
-  it('names the failing source a metric reads, and nothing for a working one or a manual metric', () => {
-    expect(failingSourceFor(payload([failingStrava]), 'strava_distance')?.source).toBe('strava')
-    expect(failingSourceFor(payload([source({ state: 'degraded' })]), 'strava_distance')).toBeNull()
-    expect(failingSourceFor(payload([failingStrava]), 'manual')).toBeNull()
-    expect(failingSourceFor(null, 'strava_distance')).toBeNull()
-  })
-})
-
-describe('MetricSourceWarning', () => {
-  it('marks a metric whose source is failing', async () => {
-    serve(payload([failingStrava]))
-    render(<MetricSourceWarning sourceKind="strava_distance" />)
-    const link = await screen.findByRole('link', { name: /Strava failing since/ })
-    expect(link.getAttribute('href')).toBe('/settings/connections')
-    expect(link.getAttribute('title')).toContain('could not reach Bushido')
-  })
-  it('says nothing while the source works', async () => {
-    serve(payload([source({})]))
-    const { container } = render(<MetricSourceWarning sourceKind="strava_distance" />)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(container.textContent).toBe('')
-  })
-})
-
 describe('SourceHealthPanel', () => {
   it('says source health is off when the run log could not be opened', async () => {
     serve({ ...payload([]), disabled: 'unable to open database file' })
@@ -121,14 +94,12 @@ describe('SourceHealthPanel', () => {
     expect(onLoad).toHaveBeenCalledWith(null)
   })
 
-  it('shows a failing source in full, with its error and the goal it feeds, and folds what works', async () => {
-    serve(payload([failingStrava, source({ source: 'gmail:home', label: 'Gmail · home' }), source({ source: 'calendar:home', label: 'Google Calendar · home' })],
-      [{ id: 'g1', title: 'Ride 40 miles', periodType: 'week', sources: ['strava'], failing: ['strava'] }]))
+  it('shows a failing source in full, with its error, and folds what works', async () => {
+    serve(payload([failingStrava, source({ source: 'gmail:home', label: 'Gmail · home' }), source({ source: 'calendar:home', label: 'Google Calendar · home' })]))
     render(<SourceHealthPanel />)
     expect(await screen.findByText('Strava')).toBeTruthy()
     expect(screen.getByText('Failing')).toBeTruthy()
     expect(screen.getByText('could not reach Bushido for Strava')).toBeTruthy()
-    expect(screen.getByText(/Ride 40 miles/)).toBeTruthy()
     expect(screen.getByText('1 failing')).toBeTruthy()
     expect(screen.getByRole('button', { name: /2 working/ }).getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('Gmail · home')).toBeNull()

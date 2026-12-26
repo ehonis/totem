@@ -67,11 +67,22 @@ test('holding names only some ids: the others stay held, and a release lets one 
   assert.deepEqual([...await s.holds.ids()], [b])
 })
 
-test('the holds file is written whole and ignores what is not an upload id', async (t) => {
+test('a holds file that cannot be read is refused and left as it is', async (t) => {
   const s = setup()
   t.after(() => rmSync(s.root, { recursive: true, force: true }))
   writeFileSync(s.file, '{not json')
-  assert.deepEqual([...await s.holds.ids()], [])
+  await assert.rejects(s.holds.ids())
+  await assert.rejects(s.holds.hold(['abcdef12']))
+  assert.equal(readFileSync(s.file, 'utf8'), '{not json')
+  writeFileSync(s.file, '["abcdef12"]')
+  await assert.rejects(s.holds.ids(), /holds/)
+  writeFileSync(s.file, '{"abcdef12":"1798300000000"}')
+  await assert.rejects(s.holds.hold(['bcdefa23']), /abcdef12/)
+})
+
+test('the holds file is written whole and ignores what is not an upload id', async (t) => {
+  const s = setup()
+  t.after(() => rmSync(s.root, { recursive: true, force: true }))
   await Promise.all([s.holds.hold(['abcdef12', '../../etc']), s.holds.hold(['bcdefa23'])])
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(s.file, 'utf8'))).sort(), ['abcdef12', 'bcdefa23'])
 })

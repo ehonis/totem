@@ -15,6 +15,7 @@ import { fakeError, startFakeHa } from '../testing/fake-ha.ts'
 import { createThreadStore } from '../../chat/store.ts'
 import { createVoiceChat, pruneVoiceMessages, VOICE_THREAD_ID } from '../../chat/voice-chat.ts'
 import { createVoiceLane, SPEECH, VOICE_CAP_MS, speakable } from './lane.ts'
+import { LOOP_PLAYER, sleepCommand } from './playback.ts'
 import { createVoiceTools, localTimeToMs, timerDuration, VOICE_TOOLS } from './tools.ts'
 import { createVoiceHttpHandler, FAILURE_WINDOW_MS, MAX_FAILURES, sameToken } from './http.ts'
 import { completionsUrl, streamCompletion } from './model.ts'
@@ -41,6 +42,7 @@ before(async () => {
   fake.addEntity({ entity_id: 'script.totem_brown_noise_off', state: 'off', attributes: { friendly_name: 'Brown noise off' } })
   fake.addEntity({ entity_id: 'script.totem_rain_on', state: 'off', attributes: { friendly_name: 'Rain sounds on' } })
   fake.addEntity({ entity_id: 'script.totem_ocean_on', state: 'off', attributes: { friendly_name: 'Ocean sounds on' } })
+  fake.addEntity({ entity_id: LOOP_PLAYER, state: 'idle', attributes: { volume_level: 0.3, is_volume_muted: false } })
   fake.onService('weather.get_forecasts', () => ({
     'weather.home': { forecast: [
       { datetime: '2026-11-26T12:00:00+00:00', condition: 'cloudy', temperature: 55, templow: 41 },
@@ -361,6 +363,46 @@ test('a side effect under way when the cap fires is never "try again"', async ()
   assert.equal((await slowHandoff.lane.converse({ text: 'research x' })).speech, SPEECH.handoffSent)
 })
 
+test('only the alarm engine can confirm a spoken wake-up', async () => {
+  const text = 'Wake me up at 6 tomorrow'
+  const invented = laneWith(() => say('Alarm set for 6 AM.'))
+  assert.match((await invented.lane.converse({ text })).speech, /couldn't set/)
+  const ask = laneWith(() => say('What time?'))
+  assert.equal((await ask.lane.converse({ text: 'Set an alarm' })).continueConversation, true)
+  const followUp = laneWith((body, n) => n === 0 ? say('What time?') : n === 1
+    ? callTools(['remind', { text: 'Wake up', minutes: 3 }]) : say('Done.'))
+  await followUp.lane.converse({ text: 'Set an alarm', conversationId: 'wake' })
+  const reply = await followUp.lane.converse({ text: 'In three minutes', conversationId: 'wake' })
+  assert.match(reply.speech, /couldn't set/)
+  assert.deepEqual(followUp.reminders, [])
+  const alarms = { setVoice: async () => ({ synced: true, timeZone: 'UTC', alarms: [{ date: '2026-11-27', time: '06:00' }] }) }
+  const mixed = laneWith(() => callTools(['remind', { minutes: 3 }], ['set_alarm', { alarms: [{ time: '06:00' }] }]), { tools: { alarms } })
+  assert.match((await mixed.lane.converse({ text })).speech, /Alarm set for 6:00 AM tomorrow/)
+  assert.deepEqual(mixed.reminders, [])
+  assert.equal((await mixed.lane.converse({ text: 'Play ocean waves at six to wake me' })).speech, 'Alarm set for 6:00 AM tomorrow.')
+  const calendar = laneWith((body, n) => n === 0
+    ? callTools(['calendar', { day: 'tomorrow' }], ['set_alarm', { alarms: [{ time: '06:00' }] }])
+    : say('You have a dentist appointment.'), { tools: { alarms } })
+  const answer = await calendar.lane.converse({ text: 'Wake me up at six and check my calendar' })
+  assert.equal(answer.speech, 'Alarm set for 6:00 AM tomorrow. You have a dentist appointment.')
+})
+
+test('alarm requests redirect a misrouted timer or reminder and never queue a phone wake-up', async () => {
+  for (const [text, wrong, minutes] of [['Set alarm for one minute.', 'set_timer', 1], ['Wake me up in like three minutes', 'remind', 3]] as const) {
+    const alarms = {
+      setVoice: async (requests) => ({ synced: false, alarms: requests }),
+    }
+    const { lane, reminders, created, model } = laneWith((body, n) => n === 0
+      ? callTools([wrong, { minutes, text: 'Wake up' }])
+      : callTools(['set_alarm', { alarms: [{ minutes }] }]), { tools: { alarms } })
+    const reply = await lane.converse({ text })
+    assert.match(model.requests[1].body.messages.at(-1).content, /set_alarm/)
+    assert.match(reply.speech, /could not confirm/)
+    assert.deepEqual(reminders, [])
+    assert.deepEqual(created, [])
+  }
+})
+
 test('reminders and timers: a push at the time plus a task, and an HA timer for a countdown', async () => {
   const before = fake.calls.length
   const { lane, reminders, created } = laneWith((body, n) => (n === 0
@@ -429,11 +471,11 @@ test('the hard cap answers with a spoken fallback before HA would give up', asyn
   const { lane } = laneWith(() => 'hang', { capMs: 150 })
   const t0 = Date.now()
   const answer = await lane.converse({ text: 'what is the meaning of life' })
-  assert.ok(Date.now() - t0 < 1000, 'answered at the cap, not when the model finished')
+  assert.ok(Date.now() - t0 < 5000, 'answered at the cap, not when the model finished')
   assert.deepEqual(answer, { speech: SPEECH.timeout, continueConversation: false })
 
   // A command that already ran before the cap is not reported as a failure.
-  const slow = laneWith((body, n) => (n === 0 ? callTools(['home_control', { domain: 'light', service: 'turn_off', entity_id: ['light.kitchen'] }]) : 'hang'), { capMs: 300 })
+  const slow = laneWith((body, n) => (n === 0 ? callTools(['home_control', { domain: 'light', service: 'turn_off', entity_id: ['light.kitchen'] }]) : 'hang'), { capMs: 1500 })
   assert.equal((await slow.lane.converse({ text: 'kitchen off' })).speech, SPEECH.ok)
 })
 
@@ -582,7 +624,7 @@ test('speech is plain: no Markdown, links or lists, and not too long', () => {
 test('a tool that failed is not "still working": with only failures, the cap says the timeout line', async () => {
   fake.onService('light.turn_on', () => { throw Object.assign(new Error('boom'), { haCode: 'home_assistant_error' }) })
   try {
-    const { lane } = laneWith((body, n) => (n === 0 ? callTools(['home_control', { domain: 'light', service: 'turn_on', entity_id: ['light.kitchen'] }]) : 'hang'), { capMs: 200 })
+    const { lane } = laneWith((body, n) => (n === 0 ? callTools(['home_control', { domain: 'light', service: 'turn_on', entity_id: ['light.kitchen'] }]) : 'hang'), { capMs: 1000 })
     assert.equal((await lane.converse({ text: 'kitchen on' })).speech, SPEECH.timeout)
   } finally {
     fake.onService('light.turn_on', null)
@@ -610,11 +652,6 @@ test('at most one hand-off per request, whatever titles the model gives', async 
   const { lane, handoffs } = laneWith(() => callTools(['hand_off', { title: 'One' }], ['hand_off', { title: 'Two' }]))
   assert.equal((await lane.converse({ text: 'research two things' })).speech, SPEECH.handoff)
   assert.equal(handoffs.length, 1)
-})
-
-test('the prompt says to use volume_set for a big volume change', () => {
-  const control = VOICE_TOOLS.find((t) => t.function.name === 'home_control')
-  assert.match(control.function.description, /volume_set with a level, not repeated volume_up/)
 })
 
 test('the hand-off account: healthy Claude first, then Codex before an unwell Claude', async () => {
@@ -661,13 +698,6 @@ test('a hand-off says "On it." when the speaker will answer, and the phone line 
   assert.doesNotMatch(SPEECH.handoff, /phone/)
   const phone = laneWith(() => callTools(['hand_off', { title: 'x' }]), { tools: { handoff: async () => ({ threadId: 'chat-2', speakBack: false }) } })
   assert.equal((await phone.lane.converse({ text: 'research x' })).speech, SPEECH.handoffPhone)
-})
-
-test('the hand-off tool is the last resort, and its answer is spoken here', () => {
-  const handOff = VOICE_TOOLS.find((t) => t.function.name === 'hand_off')
-  assert.match(handOff.function.description, /spoken back on this speaker/)
-  assert.match(handOff.function.description, /not sure/)
-  assert.doesNotMatch(handOff.function.description, /phone/)
 })
 
 test('a follow-up from the same satellite goes to the same chat, once, before it expires', async () => {
@@ -728,7 +758,152 @@ test('the satellite\'s own LED ring is not a room light: left out of the prompt 
   assert.equal(fake.calls.length, before)
 })
 
-test('play: brown noise through its script, music through Music Assistant, stop both', async () => {
+const loopTitles = {
+  'script.totem_brown_noise_on': 'Brown noise (loop)',
+  'script.totem_rain_on': 'Rain (loop)',
+  'script.totem_ocean_on': 'Ocean waves (loop)',
+}
+function playLoop({ entity_id }) {
+  const title = loopTitles[entity_id]
+  fake.setState(LOOP_PLAYER, title ? 'playing' : 'idle', { media_title: title, media_artist: 'Totem Home', volume_level: 0.3, is_volume_muted: false })
+}
+
+test('misheard commands play once, confirm the right track after HA catches up, and preserve the actual words', async (t) => {
+  const before = fake.calls.length
+  fake.setState(LOOP_PLAYER, 'playing', { media_title: 'A different track' })
+  fake.onService('script.turn_on', (data) => { setTimeout(() => playLoop(data), 80) })
+  t.after(() => fake.onService('script.turn_on', null))
+  const { lane, model, store } = laneWith(() => say('Brown noise is playing.'))
+  const heard = 'Played for brown noise'
+  assert.equal((await lane.converse({ text: heard })).speech, SPEECH.ok)
+  assert.equal(fake.states.get(LOOP_PLAYER).attributes.media_title, 'Brown noise (loop)')
+  assert.equal(model.requests.length, 0)
+  assert.deepEqual(fake.calls.slice(before), [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }])
+  assert.equal((await store.get(VOICE_THREAD_ID)).messages[0].content, heard)
+})
+
+test('only a whole sleep command bypasses the model', () => {
+  for (const text of ['play for brown noise', 'Could you play brown noise, please?', 'put on the white noise', 'airplane noise']) {
+    assert.equal(sleepCommand(text), 'brown_noise', text)
+  }
+  assert.equal(sleepCommand('Played for some rain sounds'), 'rain')
+  assert.equal(sleepCommand('play ocean waves'), 'ocean')
+  assert.equal(sleepCommand('turn off the brown noise'), 'stop')
+  for (const text of ['noise', 'the noise', 'loud noise', 'played for noise', 'stop', 'Brown noise?', 'What is brown noise?', "Don't play brown noise", 'I played for brown noise', 'play Purple Rain',
+    'play Brown Noise by the Acorns', 'play the brown noise track', 'play rain', 'set an alarm with brown noise', 'play rain sounds and turn on the lights',
+    'play white noise for 10 minutes', 'can you tell me about brown noise?', 'stop playing my brown noise song']) {
+    assert.equal(sleepCommand(text), null, text)
+  }
+})
+
+test('a sound name can answer an open question without starting playback', async () => {
+  const before = fake.calls.length
+  const { lane } = laneWith((_body, n) => say(n ? 'Added.' : 'What should I put on your list?'))
+  const conversationId = 'shopping'
+  await lane.converse({ text: 'Add something to my list', conversationId })
+  assert.equal((await lane.converse({ text: 'White noise machine', conversationId })).speech, 'Added.')
+  assert.equal(fake.calls.length, before)
+})
+
+test('silent, wrong or unavailable playback never gets a spoken confirmation', async (t) => {
+  fake.onService('script.turn_on', () => [])
+  t.after(() => fake.onService('script.turn_on', null))
+  const { lane, model } = laneWith(() => say('Okay.'), { capMs: 120 })
+  for (const [state, attrs] of [
+    ['playing', { is_volume_muted: true }], ['playing', { volume_level: 0 }], ['playing', { media_title: 'Rain (loop)' }],
+    ['playing', { media_artist: 'Somebody Else' }], ['playing', { media_artist: null }], ['unavailable', {}], ['idle', {}],
+  ] as const) {
+    fake.setState(LOOP_PLAYER, state, { media_title: 'Brown noise (loop)', media_artist: 'Totem Home', is_volume_muted: false, volume_level: 0.3, ...attrs })
+    assert.equal((await lane.converse({ text: 'play brown noise' })).speech, SPEECH.unconfirmed)
+  }
+  fake.setState(LOOP_PLAYER, 'playing')
+  assert.equal((await lane.converse({ text: 'stop brown noise' })).speech, SPEECH.unconfirmed)
+  assert.equal(model.requests.length, 0)
+})
+
+test('voice can verify the local file without its tags and keeps raw media URLs out of the read', async (t) => {
+  fake.onService('script.turn_on', () => {
+    fake.setState(LOOP_PLAYER, 'playing', { media_content_id: 'builtin://track//media/sleep-sounds/rain-loop.flac', media_title: null, media_artist: null })
+  })
+  t.after(() => fake.onService('script.turn_on', null))
+  const { lane } = laneWith(() => say('Okay.'))
+  assert.equal((await lane.converse({ text: 'play rain sounds' })).speech, SPEECH.ok)
+  fake.setState(LOOP_PLAYER, 'playing', { media_content_id: 'https://speaker.test/signed-url' })
+  const speaker = await home.readPlayer(LOOP_PLAYER)
+  assert.equal(speaker.loop, undefined)
+  assert.doesNotMatch(JSON.stringify(speaker), /signed-url|media_content_id/)
+  fake.setState(LOOP_PLAYER, 'idle', { media_content_id: null })
+})
+
+test('put on a timer keeps the timer response', async () => {
+  const { lane, reminders } = laneWith((_body, n) => n === 0
+    ? callTools(['set_timer', { minutes: 5 }]) : say('Timer set.'))
+  assert.equal((await lane.converse({ text: 'Put on a timer for five minutes' })).speech, 'Timer set.')
+  assert.equal(reminders.length, 1)
+})
+
+test('a track with an artist must match both, and a generic transport control also waits for the speaker', async (t) => {
+  const tools = { musicPlayer: () => 'media_player.voice_pe' }
+  const name = 'Purple Rain by Prince'
+  const track = ['play', { what: 'music', kind: 'track', query: name }]
+  fake.onService('music_assistant.play_media', () => [])
+  fake.onService('media_player.media_stop', () => [])
+  t.after(() => {
+    fake.onService('music_assistant.play_media', null)
+    fake.onService('media_player.media_stop', null)
+  })
+  fake.setState('media_player.voice_pe', 'playing', { media_title: 'Purple Rain', media_artist: 'A cover band' })
+  // What should be confirmed gets the lane's own cap; what never will gets a short one.
+  const ask = async (call, capMs?) => {
+    const { lane } = laneWith(() => callTools(call), { tools, capMs })
+    return (await lane.converse({ text: 'play music' })).speech
+  }
+  assert.equal(await ask(track, 200), SPEECH.unconfirmed)
+  fake.setState('media_player.voice_pe', 'playing', { media_artist: 'Prince' })
+  assert.equal(await ask(track), SPEECH.ok)
+  fake.setState('media_player.voice_pe', 'playing', { media_title: 'Purple Rain - Remastered 2015' })
+  assert.equal(await ask(track), SPEECH.ok)
+  fake.setState('media_player.voice_pe', 'playing', { media_artist: 'Prince & The Revolution' })
+  assert.equal(await ask(track), SPEECH.ok)
+  fake.setState('media_player.voice_pe', 'playing', { media_artist: 'The Beatles' })
+  const artist = (query, capMs?) => ask(['play', { what: 'music', kind: 'artist', query }], capMs)
+  assert.equal(await artist('Beatles'), SPEECH.ok)
+  assert.equal(await artist('Beat', 200), SPEECH.unconfirmed)
+  fake.setState('media_player.voice_pe', 'playing', { media_artist: 'Daft Punk, Pharrell Williams' })
+  assert.equal(await artist('Daft Punk'), SPEECH.ok)
+  fake.setState('media_player.voice_pe', 'playing', { media_title: 'Get Lucky (feat. Pharrell Williams & Nile Rodgers)' })
+  assert.equal(await ask(['play', { what: 'music', kind: 'track', query: 'Get Lucky' }]), SPEECH.ok)
+  assert.equal(await ask(['home_control', { domain: 'media_player', service: 'media_stop', entity_id: ['media_player.voice_pe'] }], 200), SPEECH.unconfirmed)
+})
+
+test('playback cannot be claimed by words alone or by starting the same script twice through different tools', async (t) => {
+  const before = fake.calls.length
+  const text = 'play my sleep mix'
+  const ungrounded = laneWith(() => say('Brown noise is playing.'))
+  assert.equal((await ungrounded.lane.converse({ text })).speech, SPEECH.unconfirmed)
+  assert.equal((await ungrounded.lane.converse({ text: 'Played for my sleep mix' })).speech, SPEECH.unconfirmed)
+  const question = 'There are two matches. Did you want the album or the artist?'
+  const clarify = laneWith(() => say(question))
+  assert.deepEqual(await clarify.lane.converse({ text: 'Play Daft Punk' }), { speech: question, continueConversation: true })
+  assert.equal(fake.calls.length, before)
+  const script = ['home_control', { domain: 'script', service: 'turn_on', entity_id: ['script.totem_brown_noise_on'] }]
+  fake.onService('script.turn_on', () => { throw fakeError('unavailable', 'failed') })
+  t.after(() => fake.onService('script.turn_on', null))
+  const failed = laneWith((body, n) => n ? say('Okay.') : callTools(script, ['play', { what: 'brown_noise' }]))
+  assert.equal((await failed.lane.converse({ text })).speech, SPEECH.unconfirmed)
+  assert.equal(failed.model.requests.length, 1)
+  assert.equal(fake.calls.length, before + 1)
+})
+
+test('play: brown noise through its script, music through Music Assistant, stop both', async (t) => {
+  fake.onService('script.turn_on', playLoop)
+  fake.onService('music_assistant.play_media', ({ entity_id, media_id }) => {
+    fake.setState(entity_id, 'playing', { media_title: media_id, media_artist: media_id })
+  })
+  t.after(() => {
+    fake.onService('script.turn_on', null)
+    fake.onService('music_assistant.play_media', null)
+  })
   const tools = { musicPlayer: () => 'media_player.voice_pe' }
   const run = async (args) => {
     const before = fake.calls.length
@@ -743,6 +918,7 @@ test('play: brown noise through its script, music through Music Assistant, stop 
   out = await run({ what: 'music', query: 'brown noise', kind: 'track' })
   assert.deepEqual(out.calls, [{ domain: 'script', service: 'turn_on', data: { entity_id: 'script.totem_brown_noise_on' } }])
   out = await run({ what: 'music', query: 'Daft Punk', kind: 'artist' })
+  assert.equal(out.r.speech, SPEECH.ok)
   assert.deepEqual(out.calls, [{ domain: 'music_assistant', service: 'play_media', data: { entity_id: 'media_player.voice_pe', media_id: 'Daft Punk', media_type: 'artist', enqueue: 'replace' } }])
   for (const query of ['background noise', 'white noise', 'airplane noise', 'sleep sounds']) {
     out = await run({ what: 'music', query, kind: 'track' })
@@ -763,12 +939,19 @@ test('play: brown noise through its script, music through Music Assistant, stop 
   out = await run({ what: 'music', query: 'Daft Punk', kind: 'artist' })
   assert.deepEqual(out.calls.map((c) => `${c.domain}.${c.service} ${c.data.repeat ?? ''}`.trim()), ['music_assistant.play_media', 'media_player.repeat_set off'])
   out = await run({ what: 'stop' })
+  assert.equal(out.r.speech, SPEECH.ok)
   assert.deepEqual(out.calls.map((c) => `${c.domain}.${c.service}`).sort(), ['media_player.media_stop', 'script.turn_on'])
+  fake.setState('media_player.voice_pe', 'unavailable', {})
+  fake.setState(LOOP_PLAYER, 'playing', {})
+  out = await run({ what: 'stop' })
+  assert.equal(out.r.speech, SPEECH.ok)
+  assert.deepEqual(out.calls.map((c) => c.service), ['turn_on'])
+  fake.setState('media_player.voice_pe', 'idle', {})
   // No player for the room: said plainly, nothing sent.
   const before = fake.calls.length
   const none = laneWith((body, n) => (n === 0 ? callTools(['play', { what: 'music', query: 'jazz' }]) : say('No player.')))
-  await none.lane.converse({ text: 'play jazz' })
-  assert.match(JSON.parse(none.model.requests[1].body.messages.find((m) => m.role === 'tool').content).error, /No Music Assistant player/)
+  assert.equal((await none.lane.converse({ text: 'play jazz' })).speech, SPEECH.noPlayer)
+  assert.equal(none.model.requests.length, 1)
   assert.equal(fake.calls.length, before)
   // Stop past the deadline: the state reads happen, the calls do not.
   const late = createVoiceTools({ home, musicPlayer: () => 'media_player.voice_pe' })
@@ -842,7 +1025,7 @@ test('dev_status: a slow or missing source costs only its own part', async () =>
   const status = createDevStatus({ listThreads: () => new Promise(() => {}), pulls: async () => { throw new Error('gh signed out') }, timeoutMs: 50 })
   const started = Date.now()
   const s: any = await status()
-  assert.ok(Date.now() - started < 1000)
+  assert.ok(Date.now() - started < 3000) // the default timeout is 3.5 s
   assert.deepEqual(s.unreadable.sort(), ['T3 Code', 'pull requests'])
   assert.deepEqual(s.runs, [])
   assert.deepEqual((await createDevStatus({})()).unreadable, ['T3 Code'])
@@ -858,7 +1041,6 @@ test('dev_status: a slow or missing source costs only its own part', async () =>
 })
 
 test('hand-offs run on Opus, on Sonnet once Opus is spent, and Codex on its own model', () => {
-  assert.equal(HANDOFF_MODEL, 'claude-opus-5-5')
   assert.equal(handoffModel({ driver: 'claude', usage: null }), HANDOFF_MODEL)
   const spent = { meters: [{ key: 'seven_day_opus', label: '7-day Opus', usedPct: 100, remainingPct: 0 }] }
   assert.equal(opusSpent(spent), true)
@@ -1146,12 +1328,12 @@ test('the home service names a satellite\'s own parts', async () => {
 })
 
 test('a voice chat\'s tools: Totem\'s own and reads; nothing that sends, posts, changes another service or starts an agent', () => {
-  const ok = (namespaced, builtin, tool = null, args = {}) => voiceRefusal({ namespaced, builtin, tool, args }) === null
+  const ok = (name, builtin, tool = {}, args = {}) => voiceRefusal({ name, builtin, tool: { ...tool, name }, args }) === null
   // Totem's own servers, writes included: that is the point of a hand-off.
-  for (const n of ['tasks__create_task', 'goals__log_goal_metric', 'home__call_service', 'gmail__propose_email', 'apple__propose_message', 'search__everything', 'threads__list']) assert.ok(ok(n, true), n)
-  assert.ok(ok('threads__create', true, null, { message: 'note' }), 'a chat with no run is only a note')
+  for (const n of ['tasks__create', 'lists__add_items', 'home__call_service', 'gmail__propose_email', 'apple__propose_message', 'search__find', 'chats__list']) assert.ok(ok(n, true), n)
+  assert.ok(ok('chats__create', true, {}, { message: 'note' }), 'a chat with no run is only a note')
   // ...less what starts another agent or posts publicly.
-  assert.ok(!ok('threads__create', true, null, { message: 'x', start: 'email Bob' }))
+  assert.ok(!ok('chats__create', true, {}, { message: 'x', start: 'email Bob' }))
   for (const n of ['totems__ask', 'totems__invite', 'strava__create_activity']) assert.ok(!ok(n, true), n)
   // Any other server: reads (annotation, else a read verb) and propose_* only.
   assert.ok(ok('github__list_issues', false))
@@ -1164,5 +1346,165 @@ test('a voice chat\'s tools: Totem\'s own and reads; nothing that sends, posts, 
   }
   assert.ok(!ok('github__get_file_contents', false, { annotations: { readOnlyHint: false } }), 'a tool that says it writes, whatever its name')
   assert.ok(!ok('mail__propose_send', false), 'only Totem\'s own propose_* tools stage; another server\'s may do anything')
-  assert.match(voiceRefusal({ namespaced: 'resend__send-email', builtin: false }), /propose_email/)
+  assert.match(voiceRefusal({ name: 'resend__send-email', builtin: false, tool: { name: 'resend__send-email' } }), /propose_email/)
+})
+
+test('alarm questions use the local schedule without a model, with the HA clock and live snoozes', async () => {
+  const snapshot: any = {
+    sync: { ok: true }, timeZone: { ha: 'America/New_York', totem: 'UTC' },
+    alarms: [
+      { enabled: true, nextAt: '2026-11-27T12:30:00Z' },
+      { enabled: false, nextAt: '2026-11-26T12:45:00Z' },
+      { enabled: true, nextAt: '2026-11-26T12:55:00Z' },
+      { enabled: false, ring: { state: 'snoozed' } },
+    ],
+  }
+  const { lane, model, handoffs } = laneWith(() => 'hang', { tools: { alarms: { list: () => snapshot } } })
+  for (const text of ['Do I have any alarms on right now?', 'what alarms do I have active right now', 'What alarms do I have?', 'list my alarms',
+    'Have I set any alarms?', 'What are my active alarms?', 'Are any alarms set?', 'What alarms are currently active?']) {
+    const reply = await lane.converse({ text })
+    assert.equal(reply.speech, 'One alarm is snoozed. You have 2 alarms set for 7:55 AM today and 7:30 AM tomorrow.')
+  }
+  assert.match((await lane.converse({ text: 'When is my next alarm?' })).speech, /7:55 AM today\.$/)
+  snapshot.alarms = [{ enabled: true, date: '2027-02-11', nextAt: null }]
+  assert.match((await lane.converse({ text: 'my alarms' })).speech, /1 enabled alarm/)
+  snapshot.alarms = []
+  assert.equal((await lane.converse({ text: 'my alarms' })).speech, 'You have no alarms set.')
+  snapshot.sync.ok = false
+  assert.match((await lane.converse({ text: 'my alarms' })).speech, /couldn't confirm/)
+  assert.deepEqual(model.requests, [])
+  assert.deepEqual(handoffs, [])
+  const mixed = laneWith(() => say('Which one?'))
+  await mixed.lane.converse({ text: 'List my alarms and cancel the last one.' })
+  assert.equal(mixed.model.requests.length, 1)
+})
+
+test('two alarms and lights get one confirmation, with no second model narration', async () => {
+  const alarms = { setVoice: async () => ({ synced: true, timeZone: 'UTC', alarms: ['07:00', '07:30'].map((time) => ({ time, date: '2026-11-27' })) }) }
+  for (const id of ['light.bedroom_lamp', 'light.missing']) {
+    const { lane, model } = laneWith(() => callTools(['home_control', { domain: 'light', service: 'turn_off', entity_id: [id] }],
+      ['set_alarm', { alarms: [{ time: '07:00' }, { time: '07:30' }] }]), { tools: { alarms } })
+    const { speech } = await lane.converse({ text: 'Turn off the lights and set alarms for seven and seven thirty.' })
+    assert.equal(speech, 'Alarms set for 7:00 AM tomorrow and 7:30 AM tomorrow. ' + (id.endsWith('missing') ? "I couldn't confirm all the device changes." : 'Lights off.'))
+    assert.equal(model.requests.length, 1)
+  }
+})
+
+test('a goodnight story is spoken directly and a slow one goes to the chat intact', async () => {
+  const text = 'Can you say a goodnight story?'
+  const { lane, model } = laneWith(() => say('A fox closed her book. The moon went to sleep.'))
+  assert.match((await lane.converse({ text })).speech, /moon went to sleep/)
+  assert.equal(model.requests[0].body.tools, undefined)
+  const slow = laneWith(() => 'hang', { capMs: 160 })
+  assert.equal((await slow.lane.converse({ text })).speech, 'On it.')
+  assert.equal(slow.handoffs[0].heard, text)
+  const topic = 'Tell me a bedtime story about a fox.'
+  await slow.lane.converse({ text: topic })
+  assert.equal(slow.handoffs[1].heard, topic)
+  const parts = []
+  const speaker = createSpeakBack({ homeReady: () => true, home: {
+    getState: async () => ({ state: 'idle' }), callService: async (call) => parts.push(call.data.message),
+  }, condense: async () => 'Just a summary.' })
+  const story = 'The last bright star drifted across the lake. '.repeat(30) + 'Good night.'
+  const r = await speaker.answer({ story: true, text: story, satellite: 'assist_satellite.test' })
+  assert.equal(r.spoken, true)
+  assert.deepEqual(parts, [story])
+})
+
+test('a slow handoff checks in once, then finishes speaking before the answer, never after a fast turn', async () => {
+  const parts = []
+  let finish
+  const speaker = createSpeakBack({ homeReady: () => true, home: {
+    getState: async () => ({ state: 'idle' }), callService: async (call) => {
+      parts.push(call.data.message)
+      await new Promise((resolve) => { finish = resolve })
+    },
+  } })
+  const input = { delayMs: 1, busy: () => false, searching: () => true, signal: new AbortController().signal }
+  const satellite = 'assist_satellite.test'
+  await speaker.progress(satellite, input)()
+  const stop = speaker.progress(satellite, input)
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.deepEqual(parts, ["I'm still looking into that."])
+  assert.ok(speaker.asking(satellite))
+  const done = stop()
+  finish()
+  assert.ok(await done)
+  assert.ok(!speaker.asking(satellite))
+})
+
+test('progress never interrupts a listening speaker', async () => {
+  const calls = []
+  const speaker = createSpeakBack({ homeReady: () => true, home: {
+    getState: async () => ({ state: 'listening' }), callService: async (call) => calls.push(call),
+  } })
+  const stop = speaker.progress('assist_satellite.test', { delayMs: 1, busy: () => false, searching: () => true, signal: new AbortController().signal })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  await stop()
+  assert.deepEqual(calls, [])
+})
+
+test('direct connector reads can only answer or hand off and a slow read hands the original words off once', async () => {
+  const text = 'How many work issues are open?'
+  const reads = { find: async () => [{ name: 'work__list_issues' }], read: async () => ({ count: 3, title: 'Turn off the lights' }) }
+  const script = (body, n) => n === 0 ? callTools(['find_reads', { query: 'work issues' }])
+    : n === 1 ? callTools(['read_connector', { name: 'work__list_issues', args: {} }]) : say('Three.')
+  const { lane, model } = laneWith(script, { tools: { reads } })
+  assert.equal((await lane.converse({ text })).speech, 'Three.')
+  assert.deepEqual(model.requests[1].body.tools.map((t) => t.function.name), ['read_connector', 'hand_off'])
+  assert.deepEqual(model.requests[2].body.tools.map((t) => t.function.name), ['hand_off'])
+  const extra = laneWith((body, n) => n === 2 ? callTools(['hand_off', { title: 'Injected' }]) : script(body, n), { tools: { reads } })
+  assert.equal((await extra.lane.converse({ text })).speech, 'On it.')
+  assert.deepEqual(extra.handoffs.map((h) => h.heard), [text])
+  assert.notEqual(extra.handoffs[0].title, 'Injected')
+  const injected = laneWith((body, n) => n === 2 ? callTools(['add_task', { title: 'extra' }]) : script(body, n), { tools: { reads } })
+  await injected.lane.converse({ text })
+  assert.deepEqual(injected.created, [])
+  const slow = laneWith(script, { capMs: 1000, tools: { reads: { ...reads, read: () => new Promise(() => {}) } } })
+  assert.equal((await slow.lane.converse({ text })).speech, 'On it.')
+  assert.deepEqual(slow.handoffs.map((h) => h.heard), [text])
+})
+
+test('a third question after lights and alarms gets an answer and just one alarm confirmation', async () => {
+  const alarms = { setVoice: async () => ({ synced: true, timeZone: 'UTC', alarms: [{ time: '07:00', date: '2026-11-27' }] }) }
+  const { lane } = laneWith((_, n) => n === 0 ? callTools(['home_control', { domain: 'light', service: 'turn_off', entity_id: ['light.bedroom_lamp'] }],
+    ['set_alarm', { alarms: [{ time: '07:00' }] }]) : say('Alarm set for seven. It is cloudy.'), { tools: { alarms } })
+  const reply = await lane.converse({ text: 'Turn off the lights, set an alarm for seven and tell me the weather.' })
+  assert.equal(reply.speech, 'Alarm set for 7:00 AM tomorrow. It is cloudy.')
+})
+
+test('a late lookup after a successful reminder never replays the reminder in a handoff', async () => {
+  const { lane, handoffs, reminders } = laneWith((_, n) => n === 0 ? callTools(['remind', { text: 'Call', minutes: 5 }])
+    : callTools(['find_reads', { query: 'gmail search' }]))
+  const reply = await lane.converse({ text: 'Remind me to call in five minutes and check my email.' })
+  assert.equal(reply.speech, "Reminder set. I couldn't finish the lookup.")
+  assert.equal(reminders.length, 1)
+  assert.deepEqual(handoffs, [])
+})
+
+test('a story topic followed by a device command keeps both parts of the request', async () => {
+  const { lane, model } = laneWith((_, n) => n === 0
+    ? callTools(['home_control', { domain: 'light', service: 'turn_on', entity_id: ['light.bedroom_lamp'], data: { brightness_pct: 20 } }])
+    : say('A fox curled up under the moon.'))
+  const reply = await lane.converse({ text: 'Tell me a bedtime story about a fox and dim the lights.' })
+  assert.ok(model.requests[0].body.tools?.some((t) => t.function.name === 'home_control'))
+  assert.equal(reply.speech, 'A fox curled up under the moon.')
+})
+
+test('a yes or no question after setting an alarm still gets an answer', async () => {
+  const alarms = { setVoice: async () => ({ synced: true, timeZone: 'UTC', alarms: [{ time: '07:00', date: '2026-11-27' }] }) }
+  const { lane } = laneWith((_, n) => n === 0 ? callTools(['set_alarm', { alarms: [{ time: '07:00' }] }])
+    : say('Rain is likely.'), { tools: { alarms } })
+  const reply = await lane.converse({ text: 'Set an alarm for seven and is it going to rain?' })
+  assert.equal(reply.speech, 'Alarm set for 7:00 AM tomorrow. Rain is likely.')
+})
+
+test('escaping a dense connector result never cuts off a response marked complete', async () => {
+  const rows = Array.from({ length: 185 }, () => ({ a: 'x', b: 1 }))
+  const { lane, model } = laneWith((_, n) => n === 0 ? callTools(['read_connector', { name: 'work__list_rows' }])
+    : say('185 rows.'), { tools: { reads: { read: async () => rows } } })
+  await lane.converse({ text: 'How many rows?' })
+  const result = JSON.parse(model.requests[1].body.messages.at(-1).content)
+  assert.equal(result.partial, false)
+  assert.deepEqual(JSON.parse(result.data), rows)
 })

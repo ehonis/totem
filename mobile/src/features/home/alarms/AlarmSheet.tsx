@@ -6,7 +6,7 @@ import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { AuthError } from '../../../lib/api'
 import { clearSecretStored } from '../../../lib/connection'
-import { blankAlarm, inSentence, nextWords, normalizeAlarm, sameAlarm, specOf, timeWords } from '../../../lib/home/alarms/model'
+import { awayDaysOf, blankAlarm, inSentence, nextWords, normalizeAlarm, sameAlarm, specOf, timeWords } from '../../../lib/home/alarms/model'
 import type { AlarmSpec } from '../../../lib/home/alarms/types'
 import { pushError } from '../../../lib/toast'
 import { T } from '../../../ui/Text'
@@ -98,7 +98,7 @@ export default function AlarmSheet() {
   }
 
   const close = () => router.back()
-  const w = draft ? nextWords({ ...draft, nextAt: null }, now, tz, { clock24 }) : null
+  const w = draft ? nextWords({ ...draft, nextAt: null }, now, tz, { clock24, awayDays: awayDaysOf(list) }) : null
   const title = isNew ? 'New alarm' : draft ? draft.label || `${timeWords(draft.time, clock24)} alarm` : 'Alarm'
   const kicker = w ? (w.skipped ? `${w.skipped} · then ${inSentence(w.when)}` : w.until ? `${w.when} · ${w.until}` : w.when) : 'Alarm'
   const saveBtn = <Btn title={saving ? 'Saving…' : isNew ? 'Add' : 'Save'} kind="primary" compact disabled={!draft || saving || Boolean(problem) || (!isNew && !changed)} onPress={() => void save()} style={{ minHeight: 44, paddingHorizontal: 16 }} />

@@ -85,11 +85,11 @@ const PROTECTED_FILES = {
   'dev/change.test.ts': "this flow's own guardrails",
   'providers/instances.ts': 'the agent secret deny rules',
   'providers/claude-tools.ts': 'chat access modes and the tools each Claude run may use',
+  'providers/on-demand.ts': "which runs get an app's tools behind one call_tool",
   'chat/approvals.ts': 'Claude tool approvals',
   'scripts/kill-tree.ts': "the flow's process control",
   'gmail/index.ts': 'the never-send rule for email',
   'terminal/sessions.ts': 'the web terminal',
-  'goals/http.ts': 'goal completion rules',
   'chat/reach.ts': 'what agent runs can reach (limitReach)',
   'mcp-gateway.ts': 'the tool gateway every agent uses',
   'scripts/start.ts': 'how Totem starts',
@@ -102,7 +102,12 @@ const PROTECTED_FILES = {
   'notify/http.ts': 'push routes served before sign-in',
   'dev/ingest.ts': 'the alert route served before sign-in',
   'fleet/http.ts': 'the Fleet report route served before sign-in',
+  'habits/practice.ts': 'the Spanish practice route served before sign-in',
+  'habits/cli.ts': 'the local habit editor using the bridge bearer',
+  'habits/agent-edits.ts': 'the restricted agent habit edit contract',
+  'home/voice/http.ts': 'the voice route and shared token comparison before sign-in',
   'google/accounts.ts': 'the Google sign-in callbacks (their state check)',
+  'connections/oauth.ts': 'the sign-in callbacks: their state, their addresses and the page they land on',
   'drive/index.ts': 'the never-share rule for Drive',
   'home/voice/outward.ts': 'the never-send rule for chats started by voice',
   'apple/draft.ts': 'the arguments of every run with no tools (TOOLLESS_CLAUDE_ARGS)',
@@ -112,20 +117,45 @@ const PROTECTED_FILES = {
   // LinkedIn is read, never acted on: the GET-only page policy, the tools (none acts),
   // the reader (pages only through it) and the once-per-target card rules.
   'browser/read-only.ts': 'the GET-only policy of a read-only page load',
+  'browser/read-proxy.ts': "a read-only page load's only way out (GET and HEAD to its hosts)",
+  'browser/pick.ts': "the launch that sends a read-only page load through its proxy",
+  'browser/read-page.ts': 'the read-only page load itself (readPage: its own Chromium, its proxy, its redirect guard)',
+  'browser/common.ts': 'helpers the read-only page load runs with its Chromium in hand',
   'linkedin/mcp.ts': 'the never-act rule for LinkedIn',
   'linkedin/reader.ts': 'the read-only LinkedIn reader',
   'linkedin/urls.ts': 'the hosts a LinkedIn read may reach',
   'linkedin/proposals.ts': 'the LinkedIn card rules',
+  // X is read for the Feed, never acted on; YouTube is read-only; the newsletter digest never sends;
+  // RSS and the page reader reach only public addresses.
+  'x/mcp.ts': 'the never-act rule for X',
+  'x/reader.ts': 'the read-only X reader',
+  'x/urls.ts': 'the hosts an X read may reach',
+  'feed/sources/newsletters.ts': 'the read-and-archive-only Gmail digest (never sends)',
+  'feed/sources/youtube.ts': 'the read-only YouTube scope',
+  'feed/sources/net.ts': 'the public-address-only fetches of Feed sources',
   // Agent-written chart pages: the policy they are served under, and the frame's sandbox.
   'chat/visuals.ts': 'the sandbox agent-written chart pages are served under',
   'web/src/chat/visuals.ts': "the chart frame's sandbox",
   'web/src/chat/visualframe.tsx': "the chart frame's sandbox", // folded: foldPath lowercases
+  // Feed taste training: the only skill write (marked block, base hash), the wall
+  // around the owner's received messages, the generated-design sandbox and the
+  // picture fetch's public-address pin.
+  'feed/taste/proposal.ts': 'the rules for the one skill edit Totem may write',
+  'feed/taste/situations.ts': "the wall around the owner's received messages",
+  'feed/taste/files.ts': "taste files: kept under the data folder, never quoting a received message",
+  'feed/taste/images.ts': "design pictures: public addresses only, generated pages' sandbox",
+  'feed/taste/prompts.ts': "what of the owner's messages a taste prompt may carry",
+  'feed/taste/service.ts': 'taste training: when cards and skill proposals are made, and from what',
+  'feed/taste/http.ts': 'the taste routes',
+  'feed/taste/contexts.ts': 'which channels and audiences a taste prompt may name',
+  'skills/agent-skills.ts': 'where agent skills are found, which the Feed\'s skill edit trusts',
 }
 const PROTECTED = [
   { test: (p) => p.startsWith('auth/'), why: 'sign-in and auth code' },
   { test: (p) => /^logs\/approval/.test(p), why: 'approval code' },
   { test: (p) => p.startsWith('.github/'), why: 'CI workflows, which run on push' },
   { test: (p) => p.startsWith('skills/seeds/change-totem/'), why: "this flow's own skill" },
+  { test: (p) => p.startsWith('mcp/registry/'), why: 'what each MCP tool is allowed to do, voice included' },
   { test: (p) => p in PROTECTED_FILES, why: null },
   // The server was .mjs until #407, and its old names were links until #420. A file
   // under an old name (bridge.mjs beside bridge.ts, mcp-gateway.mjs) is what a
@@ -150,11 +180,19 @@ export const GUARDED_LINE = new RegExp([
   'handleAgentMcp', 'grantChatAccess', 'agentBrowserAccess', 'limitReach', 'VOICE_RUN_ENV', 'voiceRunEnv', 'strict-mcp-config', 'READ_TOOLS_CLAUDE_ARGS', 'TOOLLESS_CLAUDE_ARGS', 'voiceScopeProvider', 'voiceScopeAccounts', 'createVoiceMerges', 'homeVoiceMerges', 'voiceMergeReview', 'voice-merges', 'readTools', 'exactModel',
   'api/chat/approvals', 'chat/approvals', 'approvalWaits', 'askApproval', 'permissionResult', 'sessionRules', 'mergeAllowedTools',
   'allowedTools', 'permission-prompt-tool', 'claudePermissionMode', 'codexSandbox', 'normalizeAccess', 'claudeToolRules',
+  'onDemandFor', 'onDemandEnv', 'ON_DEMAND_ENV',
   // What is served before the sign-in check.
   'handleMcpRequest', 'PUSH_PUBLIC_PATHS', 'pushHttpHandler', 'alertIngestHandler', 'isAlertIngestPath', 'ALERT_INGEST_TOKEN',
-  'fleetReportHandler', 'FLEET_REPORT_PATH', 'chatUploads\\.verify', 'authorized\\(', 'refusedAsCrossSite', 'oauth/callback', 'completeAuth',
+  'practiceHandler', 'practiceToken', 'practiceEnabled', 'SPANISH_PRACTICE_TOKEN', 'PRACTICE_PATH', 'SPANISH_HABIT_ID', 'spanishPracticeTarget',
+  'allowHabitReply', 'restrictedHabits', 'habitReply', 'saveAgentHabits',
+  'fleetReportHandler', 'FLEET_REPORT_PATH', 'chatUploads\\.verify', 'authorized\\(', 'refusedAsCrossSite', 'oauth/callback', 'completeAuth', 'connections/oauth', 'callbackKind', 'completeSignIn', 'completeGatewayOAuth', 'completeCalendarAccountAuth', 'gatewayStates', 'gcalSignIns',
   // How an upload is served (a chart page only under its sandbox), and what a run's /agent-mcp lists.
   'servedHeaders', 'storeVisual', 'showVisual', 'agentMcpTools',
+  // Where a read-only page load's proxy sends its requests (tests only), and how the
+  // LinkedIn and X readers get their only page load (#476 r6 F5).
+  'readUpstream', 'createReadPage', 'readPages', 'readPage', 'createLinkedinReader', 'createXReader', 'linkedinReader', 'xReader',
+  // The Feed's skill edit (the one skill write) and its reading of received messages.
+  'tasteSkillFile', 'insideProjectSkills', 'acceptedSkillText', 'tasteSkillSlug', 'queueInboxSkill', 'doQueueInboxSkill', 'readInboxSkill', 'readTasteMessages',
 ].join('|'))
 
 // The same rule names anywhere else: not refused (a new feature may well call
@@ -275,10 +313,15 @@ const MIN_SECRET = 12
 const MAX_SECRET_FILE = 8 * 1024 * 1024
 
 /** [value, field] for each string under a secret-named field, anywhere in a parsed JSON value. */
-function secretFields(value, out = [], field = '') {
-  if (typeof value === 'string') { if (SECRET_FIELD.test(field) && value.length >= MIN_SECRET) out.push([value, field]) }
-  else if (Array.isArray(value)) for (const v of value) secretFields(v, out, field)
-  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) secretFields(v, out, k)
+// A browser sign-in (linkedin-, x-tokens.json) keeps each cookie as {name, value}
+// under `cookies`, and page storage the same way under `localStorage`: there the
+// `value` is the secret, though its key does not say so.
+const STORED_PAIRS = /^(cookies|localstorage)$/i
+
+function secretFields(value, out = [], field = '', pairs = false) {
+  if (typeof value === 'string') { if ((SECRET_FIELD.test(field) || (pairs && field === 'value')) && value.length >= MIN_SECRET) out.push([value, field]) }
+  else if (Array.isArray(value)) for (const v of value) secretFields(v, out, field, STORED_PAIRS.test(field))
+  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) secretFields(v, out, k, pairs && k === 'value')
   return out
 }
 
@@ -317,6 +360,9 @@ export async function collectSecrets({ files = [], dataDir = '', env = process.e
   if (dataDir) {
     try { for (const name of await readdir(dataDir)) if (/-tokens\.json$/.test(name)) all.push(join(dataDir, name)) } catch {}
   }
+  // A token file kept behind a symlink is read where it really is (readJson reads
+  // only plain files, so the link itself is skipped).
+  for (const file of [...all]) { try { const real = await realpath(file); if (real !== file) all.push(real) } catch {} }
   for (const file of new Set(all)) {
     const json = await readJson(file)
     if (json) for (const [v, field] of secretFields(json)) add(v, `${basename(file)} ${field}`)

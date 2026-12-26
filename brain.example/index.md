@@ -20,4 +20,4 @@ the folder that matches the request. Keep this short and current — it is the f
 - Active projects → `projects/`
 - Home / devices / finances → `reference/`
 - What I did → `events/YYYY-MM.md`
-- Pending journal proposals → `inbox.md`
+- Pending proposals → `inbox.md`

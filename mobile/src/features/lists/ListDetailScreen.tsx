@@ -9,7 +9,7 @@
 // Everything is instant on the phone; the bridge's copy replaces it when the last
 // change in flight answers, so a quick run of checks never flickers back.
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { StyleSheet, TextInput, View } from 'react-native'
 import Animated, { FadeIn, LayoutAnimationConfig, LinearTransition } from 'react-native-reanimated'
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -497,7 +497,7 @@ function LinkedTasks({ list, available, onLink, onUnlink }: {
   onUnlink: (todo: LinkedListTodo) => void
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+    <View style={st.chips}>
       <MenuView
         title="Link a task"
         themeVariant="dark"
@@ -520,12 +520,12 @@ function LinkedTasks({ list, available, onLink, onUnlink }: {
             accessibilityLabel={`Task: ${todo.title}, ${STATUS_WORD[todo.status] ?? STATUS_WORD.todo}`}
           >
             <View style={[st.dot, { backgroundColor: STATUS_COLOR[todo.status] ?? STATUS_COLOR.todo }]} />
-            <T size={14} numberOfLines={1} color={todo.status === 'done' ? colors.muted : colors.text} style={[{ maxWidth: 200 }, todo.status === 'done' ? st.struck : null]}>{todo.title}</T>
+            <T size={14} numberOfLines={1} color={todo.status === 'done' ? colors.muted : colors.text} style={[{ flexShrink: 1 }, todo.status === 'done' ? st.struck : null]}>{todo.title}</T>
           </Press>
           <IconBtn icon={XMarkIcon} size={13} box={44} color={colors.muted} label={`Unlink ${todo.title}`} onPress={() => onUnlink(todo)} />
         </View>
       ))}
-    </ScrollView>
+    </View>
   )
 }
 
@@ -536,11 +536,13 @@ const st = StyleSheet.create({
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   head: { gap: 10, paddingBottom: 10 },
   title: { marginHorizontal: 16, paddingVertical: 2, color: colors.text, fontSize: 28, lineHeight: 34, fontFamily: fonts[700], marginBottom: -4 },
+  // Wrapped, so no chip is cut at the screen's edge; only a title that fills a row alone ends in "…".
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16 },
   chip: {
-    flexDirection: 'row', alignItems: 'center', minHeight: 44, borderRadius: 22, paddingLeft: 14,
+    flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 44, borderRadius: 22, paddingLeft: 14,
     backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line,
   },
-  chipOpen: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
+  chipOpen: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
   addChip: { gap: 6, paddingRight: 14, borderStyle: 'dashed', backgroundColor: 'transparent' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   allDone: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8 },

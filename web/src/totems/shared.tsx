@@ -8,6 +8,7 @@ import { TI } from '../chat/ui'
 import { IconLoader2, IconPlayerPlay } from '../chat/icons'
 import { syncThreads, setActive } from '../chat/store'
 import { relativeTime } from './schedule'
+import { lastRunTrouble, runToast } from './outcome'
 
 // What the Totems list (components/TotemsView.tsx) and a totem's chat need to
 // describe a totem.
@@ -70,7 +71,8 @@ export function totemState(job: any, live = false): { tone: TotemTone; text: str
   if (live || job.lastRun?.status === 'running') return { tone: 'live', text: 'Running now' }
   if (!job.enabled) return { tone: 'idle', text: 'Paused' }
   if (job.watch?.error) return { tone: 'bad', text: `Can’t check: ${job.watch.error}` }
-  if (job.lastRun?.status === 'error') return { tone: 'bad', text: 'Last run failed' }
+  const trouble = lastRunTrouble(job.lastRun)
+  if (trouble) return { tone: 'bad', text: trouble }
   if (job.trigger) return { tone: 'good', text: job.watch?.checkedAt ? `Watching · checked ${relativeTime(job.watch.checkedAt)}` : 'Watching · first check within a minute' }
   return { tone: 'good', text: [job.nextRunAt && `Next ${relativeTime(job.nextRunAt)}`, job.scheduleLabel].filter(Boolean).join(' · ') || 'Not scheduled' }
 }
@@ -78,7 +80,9 @@ export function totemState(job: any, live = false): { tone: TotemTone; text: str
 /** The same for a row in the list, shorter, with a dot only for trouble, pauses and runs. */
 export function totemBrief(job: any, live = false): { tone?: TotemTone; text: string } {
   const state = totemState(job, live)
-  if (state.tone !== 'good') return { tone: state.tone, text: job.watch?.error && state.tone === 'bad' ? 'Can’t check what it watches' : state.text }
+  if (state.tone === 'bad' && job.watch?.error) return { tone: 'bad', text: 'Can’t check what it watches' }
+  if (state.tone === 'bad') return { tone: 'bad', text: [state.text, job.trigger ? 'Watching' : job.scheduleLabel].filter(Boolean).join(' · ') }
+  if (state.tone !== 'good') return state
   if (job.trigger) return { text: job.watch?.changedAt ? `Watching · changed ${relativeTime(job.watch.changedAt)}` : 'Watching' }
   return { text: job.scheduleLabel || state.text }
 }
@@ -96,8 +100,8 @@ export async function openTotemChat(job: any, onOpenChat: () => void) {
 export async function runTotemNow(job: any): Promise<any | null> {
   try {
     const r: any = await runJobNow(job.id)
-    const status = r.run?.status
-    pushToast(status === 'error' ? `${job.name} failed: ${r.run?.error || 'no error text'}` : status === 'skipped' ? `${job.name} checked: nothing new` : `${job.name} ran. Its report is in its chat.`, status === 'error' ? 'error' : 'info')
+    const said = runToast(job.name, r.run)
+    pushToast(said.text, said.kind)
     return (r.jobs || []).find((j: any) => j.id === job.id) || null
   } catch (e: any) { pushError(e.message); return null }
 }

@@ -97,6 +97,7 @@ test('an approval part is added, updated in place, saved, and expires with its r
   assert.equal(saved.type, 'approval')
   assert.equal(saved.feedback, 'no')
   assert.equal(saved.decision, 'decline')
+  assert.equal(normalizePart({ ...msg.parts[0], status: 'approved', decision: 'accept', unsaved: true }).unsaved, true)
   applyEvent(msg, { type: 'approval', approval: approvalPart(bash, { id: 'a2', describe: chatToolFromClaude }) })
   finalizeMessage(msg, { status: 'stopped' })
   assert.equal(msg.parts[1].status, 'expired')

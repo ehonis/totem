@@ -107,8 +107,8 @@ export function createCliproxyClient({
     refused = null
   }
 
-  /** One management call; `json` is sent as a JSON body. */
-  async function request(method, path, { query, json, timeoutMs = DEFAULT_TIMEOUT_MS }: { query?: Record<string, any>; json?: any; timeoutMs?: number } = {}) {
+  /** One management call; `json` is sent as a JSON body. `raw` returns a good answer's bytes, undecoded. */
+  async function request(method, path, { query, json, raw = false, timeoutMs = DEFAULT_TIMEOUT_MS }: { query?: Record<string, any>; json?: any; raw?: boolean; timeoutMs?: number } = {}) {
     const { base, secret } = config()
     if (!base || !secret) throw new CliproxyError('CLIProxy is not set up', { status: 409, code: 'not_configured' })
     // Taken once, so a late answer for an old key is never booked against a new one.
@@ -145,6 +145,7 @@ export function createCliproxyClient({
         code: timedOut ? 'timeout' : 'unreachable',
       })
     }
+    if (raw && response.ok) return response.arrayBuffer()
     const text = await response.text()
     let parsed = null
     if (text.trim()) {

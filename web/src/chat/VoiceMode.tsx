@@ -145,7 +145,7 @@ function LocalVoiceMode({ threadId, kind, onThread, onClose, note }: {
   }[phase]
 
   return (
-    <div className={`vc-voice phase-${phase}`} role="dialog" aria-label="Voice mode">
+    <div className={`vc-voice phase-${phase}`} role="dialog" aria-label="Voice mode" data-hold-reload="End voice mode before updating.">
       <div className="vc-voice-transcript" aria-live="polite">
         {heard && <p className="vc-voice-heard">{heard}</p>}
         {reply && <p className="vc-voice-reply">{reply.length > 420 ? `…${reply.slice(-420)}` : reply}</p>}
@@ -256,7 +256,7 @@ function RealtimeVoiceMode({ threadId, kind, onThread, onClose, status, onFallba
   const modelName = status.realtime.models.find((m) => m.id === status.realtime.model)?.name || status.realtime.model
 
   return (
-    <div className={`vc-voice phase-${orbPhase}`} role="dialog" aria-label="Voice mode">
+    <div className={`vc-voice phase-${orbPhase}`} role="dialog" aria-label="Voice mode" data-hold-reload="End voice mode before updating.">
       <div className="vc-voice-transcript" aria-live="polite">
         {heard && <p className="vc-voice-heard">{heard}</p>}
         {reply && <p className="vc-voice-reply">{reply.length > 420 ? `…${reply.slice(-420)}` : reply}</p>}

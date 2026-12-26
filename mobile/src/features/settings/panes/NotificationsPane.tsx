@@ -9,48 +9,16 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Linking, View } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import { api } from '../../../lib/api'
-import { getDedupe, getDevices, saveDedupe, sendTestPush, STORY_MATCH, type DedupeSettings, type DedupeState } from '../../../lib/push'
-import { Hi, BellAlertIcon, DevicePhoneMobileIcon, ArrowPathIcon, ChevronDownIcon } from '../../../lib/icons'
+import { deviceRows, plural, removable, removeQuestion, testWords, when, type PushDevice, type TestResult } from '../../../lib/components/settings/pushDevices'
+import { getDedupe, getDevices, removeDroppedDevices, saveDedupe, sendTestPush, STORY_MATCH, type DedupeSettings, type DedupeState } from '../../../lib/push'
+import { Hi, BellAlertIcon, ArrowPathIcon, ChevronDownIcon } from '../../../lib/icons'
+import { pushError, pushSuccess } from '../../../lib/toast'
 import { colors } from '../../../theme'
 import { T } from '../../../ui/Text'
 import { Btn, Press } from '../../../ui/kit'
 import { confirm } from '../../../ui/menu'
-import { registerForPush, turnOffPush, type PushStatus } from '../../../shell/push'
-import { Notice, Pill, Picker, Row, Section, Switch } from '../ui'
-
-type Device = {
-  id: string
-  label: string
-  state: 'active' | 'expired'
-  host: string | null
-  transport?: 'webpush' | 'apns'
-  createdAt: number
-  lastDeliveredAt: number | null
-  lastError: string | null
-}
-
-type TestResult = {
-  ok: boolean
-  reason: string | null
-  delivered: number
-  results: { label: string; ok: boolean; status: number; gone: boolean; error: string | null }[]
-}
-
-const when = (ts: number | null) => {
-  if (!ts) return 'never'
-  const diff = Date.now() - ts
-  if (diff < 60_000) return 'just now'
-  if (diff < 3_600_000) return `${Math.round(diff / 60_000)} min ago`
-  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)} h ago`
-  return new Date(ts).toLocaleDateString()
-}
-
-function describeFailure(test: TestResult): string {
-  if (test.reason === 'no-devices') return 'No registered devices to send to yet.'
-  if (test.reason === 'not-configured') return 'The server has no push keys.'
-  if (test.reason === 'all-devices-gone') return 'Every registered device was rejected by the push service. They are marked expired below.'
-  return 'The push service refused it.'
-}
+import { registerForPush, thisPhoneId, turnOffPush, type PushStatus } from '../../../shell/push'
+import { Failed, Fold, Notice, Picker, Row, Section, Switch } from '../ui'
 
 export default function NotificationsPane() {
   const [permission, setPermission] = useState<Notifications.PermissionStatus | null>(null)
@@ -59,7 +27,9 @@ export default function NotificationsPane() {
   // /api/push/key), so it needs updating, not keys. false: no APNs key set.
   // 'unknown': the question itself failed (offline, the server restarting).
   const [native, setNative] = useState<boolean | 'old' | 'unknown' | null>(null)
-  const [devices, setDevices] = useState<Device[]>([])
+  // null until the list has been read once.
+  const [devices, setDevices] = useState<PushDevice[] | null>(null)
+  const [listError, setListError] = useState('')
   const [busy, setBusy] = useState(false)
   const [test, setTest] = useState<TestResult | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -70,7 +40,10 @@ export default function NotificationsPane() {
       const key = await api<{ native?: boolean }>('/api/push/key')
       setNative(key.native === undefined ? 'old' : key.native)
     } catch { setNative('unknown') }
-    try { setDevices((await getDevices()).devices || []) } catch { /* the list is a nicety */ }
+    try {
+      setDevices((await getDevices()).devices || [])
+      setListError('')
+    } catch (e) { setListError(e instanceof Error ? e.message : String(e)) }
   }, [])
 
   useEffect(() => {
@@ -119,8 +92,23 @@ export default function NotificationsPane() {
     setBusy(false)
   }
 
-  const active = devices.filter((d) => d.state === 'active')
-  const expired = devices.filter((d) => d.state === 'expired')
+  const removeDropped = async (ids: string[]) => {
+    const { title, message, button } = removeQuestion(ids.length)
+    if (!(await confirm(title, { message, confirmLabel: button }))) return
+    setBusy(true)
+    try {
+      const { removed } = await removeDroppedDevices(ids)
+      pushSuccess(`Removed ${plural(removed, 'device')}`)
+    } catch (e) {
+      pushError(`Could not remove them: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    await refresh()
+    setBusy(false)
+  }
+
+  const { live, dropped } = deviceRows(devices || [], (d) => d.id === thisPhoneId())
+  const removableIds = removable(dropped)
+  const active = live.filter((r) => r.device.state === 'active')
   const registered = status === 'registered'
 
   return (
@@ -169,10 +157,7 @@ export default function NotificationsPane() {
           description="Goes the same way the real notifications do, to every registered device."
           status={test ? (
             <T size={12.5} lineHeight={17} color={test.ok ? colors.green : colors.red}>
-              {test.ok
-                ? `Sent to ${test.delivered} device${test.delivered === 1 ? '' : 's'}. If nothing shows, check Focus modes.`
-                : describeFailure(test)}
-              {test.results.filter((r) => !r.ok).map((r) => ` ${r.label}: ${r.error || `HTTP ${r.status}`}.`).join('')}
+              {testWords(test, [...live, ...dropped], 'Focus modes')}
             </T>
           ) : undefined}
           control={<Btn compact icon={BellAlertIcon} title="Send test" disabled={busy || active.length === 0} onPress={runTest} />}
@@ -185,26 +170,20 @@ export default function NotificationsPane() {
         description="Every device that gets Totem’s notifications."
         action={<Btn compact kind="ghost" icon={ArrowPathIcon} title="Re-check" onPress={() => void refresh()} />}
       >
-        {devices.length === 0 ? (
+        {listError ? <Row title="Couldn’t load the devices" description={listError} control={<Btn compact title="Try again" onPress={() => void refresh()} />} /> : null}
+        {!devices && !listError ? <Row title={<T size={14} muted>Loading devices…</T>} /> : null}
+        {devices?.length === 0 ? (
           <Row title="No devices yet" description="Turn push on from the device you want notified. The app registers itself." />
         ) : null}
-        {active.map((d) => (
-          <Row
-            key={d.id}
-            icon={<Hi icon={DevicePhoneMobileIcon} size={14} color={colors.muted} />}
-            title={d.label}
-            description={`Registered ${when(d.createdAt)} · last notification ${when(d.lastDeliveredAt)}${d.host ? ` · ${d.host}` : ''}`}
-            control={<Pill label="Active" tone="ok" />}
-          />
+        {live.map((r) => (
+          <Row key={r.id} title={r.title} description={r.line} control={r.mine ? <T size={12.5} muted>This phone</T> : undefined} />
         ))}
-        {expired.map((d) => (
-          <Row
-            key={d.id}
-            title={d.label}
-            description={`Gone: the push service rejected it${d.lastError ? ` (${d.lastError})` : ''}. ${d.transport === 'apns' ? 'The app was probably deleted from that phone.' : 'Add Totem to that device’s Home Screen again and turn push on.'}`}
-            control={<Pill label="Expired" tone="warn" />}
-          />
-        ))}
+        {dropped.length ? (
+          <Fold title={plural(dropped.length, 'dropped device')} description="The push service says these are gone, so nothing is sent to them.">
+            {dropped.map((r) => <Row key={r.id} title={r.title} description={r.line} />)}
+            {removableIds.length ? <Row title="Remove all…" tone="danger" disabled={busy} onPress={() => void removeDropped(removableIds)} /> : null}
+          </Fold>
+        ) : null}
       </Section>
 
       <Duplicates />
@@ -234,7 +213,7 @@ function Duplicates() {
     }
   }
 
-  if (!state) return error ? <Notice tone="error">{error}</Notice> : null
+  if (!state) return error ? <Failed title="Couldn’t load what was held back" error={error} onRetry={() => void load()} /> : null
   const { settings } = state
   const match = STORY_MATCH.map((m) => ({ value: String(m.value), label: m.label }))
   if (!match.some((m) => m.value === String(settings.sameStoryScore))) {

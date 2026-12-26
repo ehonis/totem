@@ -101,17 +101,16 @@ test('not set up ends a streak without counting as a failure', () => {
 
 test('source ids read as names', () => {
   assert.equal(describeSourceId('gmail:home').label, 'Gmail · home')
-  assert.equal(describeSourceId('strava').via, 'read through Bushido')
   assert.equal(describeSourceId('mystery').label, 'mystery')
 })
 
-test('the notice names the source and the goals it feeds, never the error, and is keyed per outage', () => {
+test('the notice names the source, never the error, and is keyed per outage', () => {
   const { health } = deriveHealth(outage(0, 4).map((r) => ({ ...r, error: 'GET /x?q=private-thing HTTP 503' })))
   const h = health.get('strava')
-  const n = failingNotice(h, { feeds: ['Ride 40 miles'] })
+  const n = failingNotice(h)
   assert.equal(n.title, 'Strava is failing')
   assert.ok(!n.body.includes('private-thing'))
-  assert.match(n.body, /4 failed reads in a row over 30 min\. It feeds Ride 40 miles\. See Settings → Connections/)
+  assert.match(n.body, /4 failed reads in a row over 30 min\. See Settings → Connections/)
   assert.equal(n.dedupeKey, `source:strava:failing:${at(0)}`)
   assert.deepEqual(n.revalidate, { factKey: n.dedupeKey })
   assert.equal(n.url, '/settings/connections')

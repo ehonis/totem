@@ -108,7 +108,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
 
 /** How much of a message's text a summary keeps: the bridge's SUMMARY_TEXT. */
 export const SUMMARY_TEXT = 400
-const WAITING = new Set(['inbox', 'questions', 'approval'])
+const WAITING = new Set(['inbox', 'questions', 'approval', 'secret'])
 const pendingParts = (m: ChatMessage) => (m.parts || []).filter((p) => WAITING.has(p.type) && (p as { status?: string }).status === 'pending')
 const cut = (text: string) => (text.length > SUMMARY_TEXT ? `${text.slice(0, SUMMARY_TEXT)}…` : text)
 

@@ -840,11 +840,17 @@ const Composer = React.forwardRef(function Composer(
   const restored = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [files, setFiles] = useState<{ file: File; url: string | null }[]>([])
+  const [draftError, setDraftError] = useState<string | null>(null)
+  const [draftOpen, setDraftOpen] = useState(false)
+  const [context, setContext] = useState('')
   const [drafting, setDrafting] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  const brief = useRef<HTMLTextAreaElement>(null)
   const [beforeDraft, setBeforeDraft] = useState<string | null>(null)
   const ref = useAutosize(text)
   const picker = useRef<HTMLInputElement>(null)
 
+  useEffect(() => () => request.current?.abort(), [])
   useEffect(() => { setDraft(chatId, text) }, [chatId, text])
   useEffect(() => { if (window.matchMedia?.('(pointer: fine)').matches) ref.current?.focus() }, [chatId])
   const filesRef = useRef(files)
@@ -856,8 +862,14 @@ const Composer = React.forwardRef(function Composer(
     if (add.length) setFiles((now) => [...now, ...add].slice(0, 10))
     ref.current?.focus()
   }
+  const stopDraft = () => {
+    request.current?.abort()
+    setDrafting(false)
+  }
   React.useImperativeHandle(handle, () => ({
     restore(body: string, err: string) {
+      stopDraft()
+      setBeforeDraft(null)
       // Never drops words: what he typed since stays, under the message that came back.
       // A box holding only words put back before keeps their order (A, then B).
       setText((now) => {
@@ -871,8 +883,10 @@ const Composer = React.forwardRef(function Composer(
   }), [])
 
   const send = () => {
+    if (draftOpen) return
     const body = text.trim()
     if (!body && !files.length) return
+    setContext('')
     setError(null)
     setBeforeDraft(null)
     // The box empties at once; the thread shows every bubble as "Sending…" in order.
@@ -884,28 +898,60 @@ const Composer = React.forwardRef(function Composer(
     void onSendBatch(queue, body)
   }
 
-  // "Draft with Totem": what is typed is his hint; the draft replaces it, with Undo.
+  const closeDraft = () => {
+    stopDraft()
+    setDraftOpen(false)
+    setDraftError(null)
+    ref.current?.focus()
+  }
+
   const draft = async () => {
     if (drafting) return
+    const controller = new AbortController()
+    request.current = controller
+    brief.current?.focus()
     setDrafting(true)
-    setError(null)
-    const hint = text
+    setDraftError(null)
     try {
-      const out = await draftReply(chatId, hint)
-      setBeforeDraft(hint)
+      const out = await draftReply(chatId, text, context.trim(), controller.signal)
+      if (controller.signal.aborted) return
+      setBeforeDraft(text)
       setText(out.text)
+      setDraftOpen(false)
       ref.current?.focus()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!controller.signal.aborted) setDraftError(e instanceof Error ? e.message : String(e))
     } finally {
-      setDrafting(false)
+      if (!controller.signal.aborted) setDrafting(false)
     }
   }
 
   return (
-    <div className="msgs-compose">
+    <div className="msgs-compose" onKeyDown={(e) => {
+      if (draftOpen && e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); closeDraft() }
+    }}>
       {error && <p className="msgs-send-error" role="alert">{error}</p>}
-      {beforeDraft !== null && (
+      {draftOpen && (
+        <div className="msgs-brief">
+          <label>
+            What should the text say?
+            <textarea
+              ref={brief} autoFocus rows={2} value={context} readOnly={drafting}
+              placeholder="Write a good night text. I loved our walk after dinner."
+              onChange={(e) => setContext(e.target.value)}
+              onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); void draft() } }}
+            />
+          </label>
+          {draftError && <p className="msgs-send-error" role="alert">{draftError}</p>}
+          <div className="msgs-brief-actions">
+            <button type="button" className="btn" onClick={() => { setContext(''); closeDraft() }}>Cancel</button>
+            <button type="button" className="btn primary" onClick={draft} disabled={drafting}>
+              {drafting ? 'Drafting…' : context.trim() || text.trim() ? 'Generate draft' : 'Draft a reply'}
+            </button>
+          </div>
+        </div>
+      )}
+      {!draftOpen && beforeDraft !== null && (
         <p className="msgs-draft-note" role="status">
           <IconSparkles size={13} stroke={1.8} aria-hidden /> Drafted by Totem. Edit it, then send.
           <button type="button" onClick={() => { setText(beforeDraft); setBeforeDraft(null) }}>Undo</button>
@@ -930,22 +976,21 @@ const Composer = React.forwardRef(function Composer(
           ref={ref}
           rows={1}
           value={text}
-          readOnly={drafting}
+          readOnly={draftOpen}
           placeholder={drafting ? 'Totem is drafting…' : sms ? 'Text Message' : 'iMessage'}
           aria-label={`Message ${name}`}
           onChange={(e) => { setText(e.target.value); if (beforeDraft !== null && !e.target.value) setBeforeDraft(null) }}
           onPaste={(e) => { const list = [...e.clipboardData.files]; if (list.length) { e.preventDefault(); addFiles(list) } }}
-          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); send() } }}
+          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); if (!e.repeat) send() } }}
         />
         <button
-          type="button" className="msgs-compose-tool is-draft" onClick={draft} disabled={drafting}
-          aria-label={text.trim() ? 'Draft with Totem from what you typed' : 'Draft a reply with Totem'}
-          title={text.trim() ? 'Draft with Totem: turns what you typed into the message' : 'Draft a reply with Totem'}
+          type="button" className="msgs-compose-tool is-draft" onClick={() => { if (draftOpen) closeDraft(); else { onTray?.(); setDraftOpen(true) } }}
+          aria-label="Draft with Totem" title={draftOpen ? 'Close draft instructions' : 'Draft with Totem'} aria-expanded={draftOpen}
         >
           {drafting ? <span className="msgs-send-spin is-dark" aria-hidden /> : <IconSparkles size={18} stroke={1.7} aria-hidden />}
           <span className="msgs-compose-tool-label">Draft</span>
         </button>
-        <button type="button" className={`msgs-send ${sms ? 'sms' : ''}`} onClick={send} disabled={(!text.trim() && !files.length) || drafting} aria-label="Send">
+        <button type="button" className={`msgs-send ${sms ? 'sms' : ''}`} onClick={send} disabled={(!text.trim() && !files.length) || draftOpen} aria-label="Send">
           <Hi icon={ArrowUpIcon} size={17} strokeWidth={2.4} />
         </button>
       </div>

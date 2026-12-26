@@ -13,8 +13,12 @@ export async function sendTestPush(body?: { title?: string; body?: string }) {
 
 export const getDevices = async () => {
   const response = await fetch('/api/push/subscriptions', { headers: authHeaders() })
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `The server answered with an error (${response.status}).`)
   return response.json()
 }
+
+/** Clears devices the push service has dropped; the bridge keeps any that are live again. */
+export const removeDroppedDevices = (ids: string[]): Promise<{ removed: number }> => post('/api/push/devices/remove-dropped', { ids })
 
 // ---------------------------------------------------------------------------
 // The notification centre

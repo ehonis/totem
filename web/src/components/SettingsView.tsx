@@ -12,6 +12,7 @@ import IconSparkles from '@tabler/icons-react/dist/esm/icons/IconSparkles.mjs'
 import IconPlugConnected from '@tabler/icons-react/dist/esm/icons/IconPlugConnected.mjs'
 import IconCircleCheck from '@tabler/icons-react/dist/esm/icons/IconCircleCheck.mjs'
 import IconArchive from '@tabler/icons-react/dist/esm/icons/IconArchive.mjs'
+import IconNews from '@tabler/icons-react/dist/esm/icons/IconNews.mjs'
 import IconShieldLock from '@tabler/icons-react/dist/esm/icons/IconShieldLock.mjs'
 import IconActivity from '@tabler/icons-react/dist/esm/icons/IconActivity.mjs'
 import IconSearch from '@tabler/icons-react/dist/esm/icons/IconSearch.mjs'
@@ -20,14 +21,15 @@ import IconChevronLeft from '@tabler/icons-react/dist/esm/icons/IconChevronLeft.
 import IconChevronRight from '@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs'
 import { TI } from '../chat/ui'
 import IconRotate from '@tabler/icons-react/dist/esm/icons/IconRotate.mjs'
-import { DEFAULTS, setSetting, useSettings, type Settings } from '../settings'
+import { CHAT_BACKGROUNDS_LABEL, DEFAULTS, setSetting, useSettings, type Settings } from '../settings'
 import { pushSuccess } from '../toast'
 import { SETTINGS_GROUPS, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from './settings/sections'
-import { searchSettings, type SettingsSearchItem } from './settings/searchIndex'
+import { SEARCH_ITEMS, searchSettings, type SettingsSearchItem } from './settings/searchIndex'
 import GeneralPane from './settings/GeneralPane'
 import AppearancePane from './settings/AppearancePane'
 import SecurityPane from './settings/SecurityPane'
 import ArchivePane from './settings/ArchivePane'
+import FeedPane from './settings/FeedPane'
 import ChatSettings from './ChatSettings'
 import VoiceSettings from './VoiceSettings'
 import NotificationsSettings from './NotificationsSettings'
@@ -55,6 +57,10 @@ import './settings/settings.css'
  * notification, a toast or another page lands on the exact setting.
  */
 
+const WEB_SEARCH_ITEMS = SEARCH_ITEMS.map((item) => item.key === 'appearance:chat-glow'
+  ? { ...item, title: CHAT_BACKGROUNDS_LABEL, keywords: `${item.title} ${item.keywords} scenery tide tiles` }
+  : item)
+
 const ICONS: Record<SettingsSection, Parameters<typeof TI>[0]['icon']> = {
   general: IconSettings,
   appearance: IconPalette,
@@ -67,6 +73,7 @@ const ICONS: Record<SettingsSection, Parameters<typeof TI>[0]['icon']> = {
   skills: IconSparkles,
   connections: IconPlugConnected,
   tasks: IconCircleCheck,
+  feed: IconNews,
   archive: IconArchive,
   security: IconShieldLock,
   logs: IconActivity,
@@ -76,7 +83,7 @@ const ICONS: Record<SettingsSection, Parameters<typeof TI>[0]['icon']> = {
 // T3's "Restore device defaults": each pane's button resets only its own.
 const DEVICE_PREFS: Partial<Record<SettingsSection, [keyof Settings, string][]>> = {
   general: [['landingTab', 'Open on'], ['autoRefresh', 'Keep pages live']],
-  appearance: [['background', 'Background'], ['chatGlow', 'Colour glow in chats'], ['compact', 'Compact density'], ['reduceMotion', 'Reduce motion']],
+  appearance: [['background', 'Background'], ['chatGlow', CHAT_BACKGROUNDS_LABEL], ['compact', 'Compact density'], ['reduceMotion', 'Reduce motion']],
 }
 
 function RestoreDeviceDefaults({ prefs }: { prefs: [keyof Settings, string][] }) {
@@ -116,6 +123,11 @@ interface SettingsViewProps {
   startOnList?: boolean
 }
 
+/** A row inside a fold is there but not drawn: open every fold around it first. */
+export function openFolds(el: HTMLElement) {
+  for (let fold = el.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true
+}
+
 /** Bring a pane's row into view once it exists; panes load their data first. */
 function useRevealTarget(target: string | undefined, section: string, body: React.RefObject<HTMLDivElement>, tick: number) {
   useEffect(() => {
@@ -129,6 +141,7 @@ function useRevealTarget(target: string | undefined, section: string, body: Reac
         return
       }
       const still = prefersStill()
+      openFolds(el)
       el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
       el.focus({ preventScroll: true })
       // The same flash as a search hit anywhere else (landing.ts); a still outline with less motion.
@@ -139,8 +152,9 @@ function useRevealTarget(target: string | undefined, section: string, body: Reac
   }, [target, section, body, tick])
 }
 
-function Pane({ id, onAuthError, onDisconnect, onNavigate }: {
+function Pane({ id, landing, onAuthError, onDisconnect, onNavigate }: {
   id: SettingsSection
+  landing: { target?: string }
   onAuthError: () => void
   onDisconnect: () => void
   onNavigate: (id: string, hash?: string | null) => void
@@ -154,12 +168,13 @@ function Pane({ id, onAuthError, onDisconnect, onNavigate }: {
     case 'shortcuts': return <ShortcutsSettings />
     case 'providers': return <ProvidersView onAuthError={onAuthError} onNavigate={onNavigate} />
     case 'usage': return <UsageView onAuthError={onAuthError} />
-    case 'skills': return <SettingsPage><SkillsView onAuthError={onAuthError} /></SettingsPage>
-    case 'connections': return <SettingsPage><McpSettingsView onAuthError={onAuthError} /></SettingsPage>
+    case 'skills': return <SkillsView onAuthError={onAuthError} />
+    case 'connections': return <SettingsPage><McpSettingsView onAuthError={onAuthError} landing={landing} /></SettingsPage>
     case 'tasks': return <TaskSettings onAuthError={onAuthError} />
+    case 'feed': return <FeedPane onAuthError={onAuthError} onNavigate={onNavigate} />
     case 'archive': return <ArchivePane onAuthError={onAuthError} />
     case 'security': return <SecurityPane onSignedOut={onDisconnect} />
-    case 'logs': return <SettingsPage><LogsView onAuthError={onAuthError} /></SettingsPage>
+    case 'logs': return <LogsView onAuthError={onAuthError} />
   }
   return null
 }
@@ -175,12 +190,14 @@ export default function SettingsView({ onAuthError, subTab, onSubTab, scrollTo, 
   const [revealTick, setRevealTick] = useState(0)
   // Phone only: the section list is showing instead of a pane.
   const [listing, setListing] = useState(() => narrow && !!startOnList && !scrollTo)
-  const results = useMemo(() => searchSettings(query), [query])
+  const results = useMemo(() => searchSettings(query, WEB_SEARCH_ITEMS), [query])
   const searching = query.trim().length > 0
   const showList = narrow && (listing || searching)
   const showPane = !narrow || !showList
 
   useRevealTarget(showPane ? scrollTo : undefined, section, body, revealTick)
+  // The same jump, for a pane that filters its rows: a new object each time it is made.
+  const landing = useMemo(() => ({ target: scrollTo }), [scrollTo, revealTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Focus the dialog itself, not its first control: no stray focus ring and no
   // phone keyboard sliding up. Whatever had focus gets it back on close.
@@ -229,6 +246,9 @@ export default function SettingsView({ onAuthError, subTab, onSubTab, scrollTo, 
       if (inner && inner !== popup.current) return
       // Only while it is recording: once Esc disarms it, Esc goes back to closing.
       if (target?.closest('.seq-input.recording, .seq-leader-btn.recording')) return
+      // A pane's own search (Connections) empties before Escape closes anything.
+      const paneSearch = target?.closest<HTMLInputElement>('[data-pane-search]')
+      if (e.key === 'Escape' && paneSearch?.value) return
       if (e.key === 'Escape') {
         // Captured, so the page under the dialog (a chat's Files or Browser
         // panel, which close on Esc) never sees it.
@@ -244,6 +264,9 @@ export default function SettingsView({ onAuthError, subTab, onSubTab, scrollTo, 
       if (find || (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey)) {
         e.preventDefault()
         e.stopImmediatePropagation()
+        // "/" is the pane's own search where it has one; Cmd/Ctrl+F is always this one.
+        const own = !find && body.current?.querySelector<HTMLInputElement>('[data-pane-search]')
+        if (own) { own.focus(); own.select(); return }
         if (narrow) setListing(true)
         requestAnimationFrame(() => { searchRef.current?.focus(); searchRef.current?.select() })
       }
@@ -293,7 +316,7 @@ export default function SettingsView({ onAuthError, subTab, onSubTab, scrollTo, 
         />
         {searching
           ? <button type="button" className="stg-search-clear" aria-label="Clear search" onClick={() => { setQuery(''); searchRef.current?.focus() }}><TI icon={IconX} size={13} /></button>
-          : !narrow && <kbd>/</kbd>}
+          : !narrow && section !== 'connections' && <kbd>/</kbd>}
       </label>
       {searching ? (
         results.length ? (
@@ -397,7 +420,7 @@ export default function SettingsView({ onAuthError, subTab, onSubTab, scrollTo, 
             <div ref={body} className="stg-body" key={section}>
               {/* Right-click or long-press a pane to chat about its settings (not the panes that list data). */}
               {(SETTINGS_ABOUT as readonly string[]).includes(section) && <ChatAbout key={section} of={(pane) => settingsContext(section, settingsOutline(pane))} />}
-              <Pane id={section} onAuthError={onAuthError} onDisconnect={onAuthError} onNavigate={open} />
+              <Pane id={section} landing={landing} onAuthError={onAuthError} onDisconnect={onAuthError} onNavigate={open} />
             </div>
           </div>
         )}

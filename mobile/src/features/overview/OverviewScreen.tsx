@@ -1,52 +1,52 @@
-// The landing screen: the web's OverviewView at its phone layout. A calm read of
-// the day — greeting, ask box, what needs you, the apps row, then Schedule,
-// Tasks, Goals and Habits, pinned habit charts, and the system strip.
+// The Overview tab: the web's OverviewView at its phone layout. A calm read of
+// the day — greeting, what needs you, the apps row, then Schedule,
+// Tasks and Habits, pinned habit charts, and the system strip.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Animated, AppState, Easing, Image as RNImage, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { Animated, AppState, Easing, Image as RNImage, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useFocusEffect, useIsFocused } from 'expo-router'
 import { Screen, FAB_CLEARANCE } from '../../shell/Screen'
-import { navigateTo, openChat } from '../../shell/nav'
-import { holdReload } from '../../shell/otaUpdates'
-import { colors, alpha, fonts } from '../../theme'
+import { navigateTo } from '../../shell/nav'
+import { colors, alpha } from '../../theme'
 import { T } from '../../ui/Text'
 import { Badge, Press } from '../../ui/kit'
 import { success, tap } from '../../ui/haptics'
 import {
-  getTodos, getCalendar, getHabits, getJobs, getAssistantUsage, getProductivity, getInboxCount, getGoals, getAway,
-  closeTodo, moveBoardTodo, logHabit, AuthError,
-  peekTodos, peekCalendar, peekHabits, peekProductivity, peekInboxCount, peekGoals, isAccountChanged,
+  getTodos, getCalendar, getHabits, getJobs, getAssistantUsage, getProductivity, getInboxCount, getAway,
+  closeTodo, moveBoardTodo, logHabit, AuthError, dayEditors,
+  peekTodos, peekCalendar, peekHabits, peekProductivity, peekInboxCount, isAccountChanged,
 } from '../../lib/api'
 import { awayStatus, dayKey, upcomingAway, type AwaySpan } from '../../lib/away'
 import { clearSecretStored } from '../../lib/connection'
 import { useAiUsageLive } from '../../lib/useAiUsageLive'
 import { useOwnerName } from '../../lib/useOwnerName'
-import { send } from '../../lib/chat/store'
 import { pushError, pushToast } from '../../lib/toast'
 import { DRIVER_LOGOS } from '../../lib/providers'
 import {
-  IconArrowUp, IconChevronRight, IconRefresh, IconCalendarEvent, IconChecklist, IconFlame, IconTarget,
-  IconListCheck, IconBulb, IconMicrophone2, IconHistory, IconWand,
-  IconAlertTriangle, IconMapPin, IconPlus, IconCheck, IconBolt,
+  IconChevronRight, IconRefresh, IconCalendarEvent, IconChecklist, IconFlame,
+  IconListCheck, IconHistory, IconWand,
+  IconAlertTriangle, IconMapPin, IconCheck, IconBolt,
   IconPlane, IconBeach, IconLuggage,
 } from '../../lib/components/overview/icons'
 import { NAV_ICONS } from '../../lib/navIcons'
+import { limitsLine } from '../../lib/components/overview/limits'
+import { isScopedMeter } from '../../lib/usagePools'
 import { clock, dueDiff, dueLabel, periodTotal, startOfDay, until } from '../../lib/components/overview/time'
 import { ov, TI, Section, Quiet, Failed, Loading, Bar, Subhead, More } from './parts'
 import { GroupRow, HabitRow } from './HabitRow'
 import { foldGroups, groupProgress, groupToggle, groupWords, habitTree, rowDone as habitRowDone } from '../../lib/habits/groups'
 import { UndoLine, type UndoState } from '../todos/detail/bits'
 import { HabitMetricSection } from './MetricTile'
-import { openHabitDay, type DaySave } from './HabitDaySheet'
-import { goalsContext, habitMetricContext, habitsContext, scheduleContext, systemContext, tasksContext } from '../../lib/chat/about/context'
+import { openHabitDay } from './HabitDaySheet'
+import { habitMetricContext, habitsContext, scheduleContext, systemContext, tasksContext } from '../../lib/chat/about/context'
 import { chatAboutMenu } from '../../ui/chatAbout'
 import { openAway } from './AwaySheet'
-import RecentChats from './RecentChats'
+import { overviewApps, type OverviewAppId } from './apps'
 import { isWakeNetworkError } from '../../lib/wake'
 import { useTotemReportWaiting } from '../chat/totemReport'
 import { homeStore, useHomeConfigured } from '../home/store'
-import { withHomeApp } from '../home/logic'
 import { useCliproxyConfigured } from '../cliproxy/useCliproxyConfigured'
+import { useMoneyConfigured } from '../finance/useMoneyConfigured'
 
 type NavTarget = Parameters<typeof navigateTo>[0]
 type Tabler = React.ComponentType<any>
@@ -64,31 +64,12 @@ function TotemsGlyph({ size = 21, color }: { size?: number; color?: string }) {
   return <RNImage source={require('../../../assets/images/totems-icon.png')} style={{ width: size, height: size, tintColor: color }} />
 }
 
-// Everything Totem has, one tap away. The phone's drawer has no tabs, so this row
-// is the way to every screen (Totems first: the drawer has no Totems row). Inbox and
-// Search sit where the web lists Code and Brain, which the app has no screen for yet (left out rather than dead-ending).
-const APPS: { id: string; label: string; icon: Tabler; to: NavTarget }[] = [
-  // First, since the drawer has no Totems row: its dot says a totem's report is waiting.
-  { id: 'totems', label: 'Totems', icon: TotemsGlyph, to: 'totems' },
-  // Each Productivity tool opens its own page (#177), named as its top bar names it.
-  { id: 'todos', label: 'Tasks', icon: IconChecklist, to: 'todos' },
-  { id: 'calendar', label: 'Calendar', icon: IconCalendarEvent, to: 'calendar' },
-  { id: 'habits', label: 'Habits', icon: IconFlame, to: 'habits' },
-  { id: 'goals', label: 'Goals', icon: IconTarget, to: 'goals' },
-  { id: 'lists', label: 'Lists', icon: IconListCheck, to: 'lists' },
-  { id: 'recs', label: 'Recs', icon: IconBulb, to: 'recs' },
-  { id: 'journal', label: 'Journal', icon: IconMicrophone2, to: 'journal' },
-  { id: 'inbox', label: 'Inbox', icon: NAV_ICONS.inbox, to: 'inbox' },
-  { id: 'search', label: 'Search', icon: NAV_ICONS.search, to: 'search' },
-  { id: 'fleet', label: 'Fleet', icon: NAV_ICONS.fleet, to: 'fleet' },
-  // Only once a CLIProxy is set up, as the web's rail does.
-  { id: 'cliproxy', label: 'CLIProxy', icon: NAV_ICONS.cliproxy, to: 'cliproxy' },
-  { id: 'logs', label: 'Logs', icon: IconHistory, to: { tab: 'settings', sub: 'logs' } },
-  { id: 'studio', label: 'Skills', icon: IconWand, to: { tab: 'settings', sub: 'skills' } },
-  { id: 'settings', label: 'Settings', icon: NAV_ICONS.settings, to: 'settings' },
-]
-// Home sits after Fleet, only while Home Assistant is set up (withHomeApp), as the web's rail has it.
-const HOME_APP = { id: 'home', label: 'Home', icon: NAV_ICONS.home, to: 'home' as NavTarget }
+// The app row's glyphs (apps.ts); a page's own comes from navIcons.tsx.
+const APP_ICONS: Record<OverviewAppId, Tabler> = {
+  totems: TotemsGlyph, analytics: NAV_ICONS.analytics, todos: IconChecklist, calendar: IconCalendarEvent,
+  habits: IconFlame, lists: IconListCheck, inbox: NAV_ICONS.inbox, fleet: NAV_ICONS.fleet, home: NAV_ICONS.home,
+  money: NAV_ICONS.money, cliproxy: NAV_ICONS.cliproxy, brain: NAV_ICONS.brain, logs: IconHistory, skills: IconWand,
+}
 
 // Stored priority is 1..4 with 4 meaning P1.
 const PRIORITY_TONE: Record<number, string> = { 4: colors.red, 3: colors.amber, 2: colors.accent }
@@ -119,8 +100,6 @@ const SECTIONS: [string, () => Promise<any>][] = [
   ['habits', () => getHabits(40)],
   ['cal', () => getCalendar(3)],
   ['inbox', getInboxCount],
-  ['week', () => getGoals('this_week')],
-  ['month', () => getGoals('this_month')],
   ['jobs', () => getJobs()],
   ['assistant', getAssistantUsage],
   ['prod', getProductivity],
@@ -141,7 +120,7 @@ const onAuthError = () => { void clearSecretStored() }
 function cachedSections() {
   const d: any = {
     todos: peekTodos(), habits: peekHabits(40), cal: peekCalendar(3), inbox: peekInboxCount(),
-    week: peekGoals('this_week'), month: peekGoals('this_month'), prod: peekProductivity(),
+    prod: peekProductivity(),
   }
   for (const k of Object.keys(d)) if (d[k] === undefined) delete d[k]
   return d
@@ -211,7 +190,9 @@ export default function OverviewScreen() {
   // whatever was true when it first opened. Refresh then, if it has gone stale.
   const loadIfStale = useCallback(() => { if (Date.now() - loadedAt.current > STALE_MS) load() }, [load])
   useFocusEffect(loadIfStale)
-  const cliproxyOn = useCliproxyConfigured(useIsFocused())
+  const inView = useIsFocused()
+  const cliproxyOn = useCliproxyConfigured(inView)
+  const moneyOn = useMoneyConfigured(inView)
   useEffect(() => {
     let timers: ReturnType<typeof setTimeout>[] = []
     const sub = AppState.addEventListener('change', (st) => {
@@ -225,11 +206,6 @@ export default function OverviewScreen() {
     })
     return () => { sub.remove(); timers.forEach(clearTimeout) }
   }, [loadIfStale, load])
-
-  const ask = useCallback((text: string) => {
-    const id = send({ text, kind: 'regular' })
-    openChat(id)
-  }, [])
 
   const completeTodo = useCallback(async (t: any) => {
     success()
@@ -270,8 +246,11 @@ export default function OverviewScreen() {
   const habitWrite = useCallback(async (habitId: string, fields: any): Promise<boolean> => {
     if (habitBusy.has(habitId)) return false
     setHabitBusy((s) => new Set(s).add(habitId))
+    const owner = dayEditors.generation()
     try {
       const payload = await logHabit({ id: habitId, ...fields })
+      // An answer for the account before a sign-out or switch is not drawn.
+      if (owner !== dayEditors.generation()) return false
       setData((d: any) => ({ ...d, habits: payload }))
       return true
     } catch (e: any) {
@@ -316,15 +295,8 @@ export default function OverviewScreen() {
       habit,
       date: habitDay,
       entry: data.habits?.entries?.[habitDay]?.[habit.id],
-      onSave: async ({ count, note, value, parts }: DaySave) => {
-        try {
-          const payload = await logHabit({ id: habit.id, date: habitDay, count, note, value, parts })
-          setData((d: any) => ({ ...d, habits: payload }))
-        } catch (e) {
-          if (e instanceof AuthError) { onAuthError(); return }
-          throw e // the sheet shows it and stays open
-        }
-      },
+      onData: payload => setData((d: any) => ({ ...d, habits: payload })),
+      onAuthError,
     })
   }, [habitDay, data.habits])
 
@@ -382,24 +354,15 @@ export default function OverviewScreen() {
   const habitsDoneToday = habitRows.length - habitsLeft.length
   const pinned = habits.filter((h) => h.metric?.pinned)
 
-  // ---- goals -----------------------------------------------------------
-  const live = (g: any) => !g.abandoned
-  const weekGoals: any[] = (data.week?.goals || []).filter(live)
-  const monthGoals: any[] = (data.month?.goals || []).filter(live)
-  const goalGroups = [
-    { key: 'week', label: 'This week', goals: weekGoals },
-    { key: 'month', label: data.month?.period?.label || 'This month', goals: monthGoals },
-  ].filter((g) => g.goals.length)
-
   // ---- system ----------------------------------------------------------
   const jobs: any[] = data.jobs?.jobs || []
   const jobsOn = jobs.filter((j) => j.enabled)
   const failing = jobsOn.filter((j) => j.lastRun?.status === 'error')
   const nextJob = jobsOn.filter((j) => j.nextRunAt).sort((a, b) => a.nextRunAt - b.nextRunAt)[0]
-  const accounts: any[] = ai?.ok ? (ai.accounts || []) : []
-  const tightest = (acct: any) => [...(acct.meters || [])].filter((m: any) => m.remainingPct != null)
+  // As the web: a switched-off login serves nothing, and one model's cap is not the login's.
+  const accounts: any[] = ai?.ok ? (ai.accounts || []).filter((a: any) => !a.hidden && !a.disabled) : []
+  const tightest = (acct: any) => [...(acct.meters || [])].filter((m: any) => m.remainingPct != null && !isScopedMeter(m))
     .sort((a: any, b: any) => a.remainingPct - b.remainingPct)[0]
-  const lowAccounts = accounts.filter((a) => { const m = tightest(a); return m && m.remainingPct <= 15 })
   // Holding any of the three system tiles: "Chat about this" for all three.
   const aboutSystem = () => chatAboutMenu(() => systemContext({
     quotas: accounts.map((a) => ({ name: a.displayName || a.label, label: tightest(a)?.label, remainingPct: tightest(a)?.remainingPct })),
@@ -410,7 +373,7 @@ export default function OverviewScreen() {
   const inboxOpen: number = data.inbox?.open || 0
   const totemReports = useTotemReportWaiting()
   const homeConfigured = useHomeConfigured()
-  const apps = useMemo(() => withHomeApp(APPS, homeConfigured, HOME_APP), [homeConfigured])
+  const apps = overviewApps({ home: homeConfigured, money: moneyOn, cliproxy: cliproxyOn })
 
   const daily = useMemo(() => {
     const a: any[] = data.assistant?.daily || []
@@ -432,7 +395,7 @@ export default function OverviewScreen() {
   if (data.habits && habitRows.length) summary.push(habitsLeft.length ? `${habitsLeft.length} ${habitsLeft.length === 1 ? 'habit' : 'habits'} to go` : 'habits done')
 
   const B = ({ children }: { children: React.ReactNode }) => <T size={14} weight={600} color={colors.text}>{children}</T>
-  const attention: { key: string; icon: Tabler; text: React.ReactNode; tone: 'warn' | 'info'; to: NavTarget }[] = []
+  const attention: { key: string; icon: Tabler; text: React.ReactNode; tone: 'warn' | 'info'; to: NavTarget; /** Shown whole: its end says what still works. */ whole?: boolean }[] = []
   if (inboxOpen) attention.push({
     key: 'inbox', icon: NAV_ICONS.inbox, tone: 'info', to: 'inbox',
     text: <><B>{inboxOpen} {inboxOpen === 1 ? 'proposal' : 'proposals'}</B> waiting in your inbox</>,
@@ -441,17 +404,14 @@ export default function OverviewScreen() {
     key: `job-${j.id}`, icon: IconAlertTriangle, tone: 'warn', to: JOBS_SECTION,
     text: <><B>{j.name}</B> failed {j.lastRun?.ts ? relAgo(j.lastRun.ts) : ''}{j.lastRun?.error ? <T size={14} color={ov.faint}> · {j.lastRun.error}</T> : null}</>,
   })
-  for (const a of lowAccounts) {
-    const m = tightest(a)
-    attention.push({
-      key: `ai-${a.id}`, icon: IconBolt, tone: 'warn', to: USAGE_SECTION,
-      text: <><B>{a.displayName || a.label}</B> is down to {Math.round(m.remainingPct)}% of its {m.label.toLowerCase()}{m.resetsAt ? `, resets ${until(m.resetsAt)}` : ''}</>,
-    })
-  }
+  const limits = limitsLine(ai, now.getTime())
+  if (limits) attention.push({
+    key: 'limits', icon: IconBolt, tone: 'warn', to: USAGE_SECTION, whole: true,
+    text: <><B>{limits.head}</B>{limits.detail ? ` · ${limits.detail}` : ''}</>,
+  })
 
   const openCalendar = () => navigateTo('calendar')
   const openTodos = () => navigateTo('todos')
-  const openGoals = () => navigateTo('goals')
   const openHabits = () => navigateTo('habits')
 
   return (
@@ -480,10 +440,6 @@ export default function OverviewScreen() {
           {summary.length > 0 && <T size={14} color={ov.faint} style={st.summary}>{cap(summary.join(' · '))}</T>}
         </View>
 
-        <AskBox onAsk={ask} />
-
-        <RecentChats />
-
         {attention.length > 0 && (
           <View style={st.attn}>
             {attention.map((a, i) => (
@@ -491,7 +447,7 @@ export default function OverviewScreen() {
                 <View style={[st.attnIco, { backgroundColor: alpha(a.tone === 'info' ? colors.accent : colors.amber, 0.14) }]}>
                   <TI icon={a.icon} size={16} color={a.tone === 'info' ? colors.accent : colors.amber} />
                 </View>
-                <T size={14} color={ov.soft} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{a.text}</T>
+                <T size={14} color={ov.soft} numberOfLines={a.whole ? undefined : 1} style={{ flex: 1, minWidth: 0 }}>{a.text}</T>
                 <TI icon={IconChevronRight} size={16} color={ov.faint} />
               </Press>
             ))}
@@ -499,10 +455,10 @@ export default function OverviewScreen() {
         )}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.apps} contentContainerStyle={st.appsInner}>
-          {apps.filter((app) => app.id !== 'cliproxy' || cliproxyOn).map((app) => (
+          {apps.map((app) => (
             <Press key={app.id} haptic onPress={() => navigateTo(app.to)} style={st.app} accessibilityRole="button" accessibilityLabel={app.id === 'totems' && totemReports ? 'Totems, a report is waiting' : app.label}>
               <View style={st.appIco}>
-                <TI icon={app.icon} size={21} color={ov.text} />
+                <TI icon={APP_ICONS[app.id]} size={21} color={ov.text} />
                 {app.id === 'inbox' && inboxOpen ? <View style={st.appBadge}><Badge count={inboxOpen} /></View> : null}
                 {app.id === 'totems' && totemReports ? <View style={st.appDot} /> : null}
               </View>
@@ -520,15 +476,16 @@ export default function OverviewScreen() {
           {awayShown.length > 0 && (
             <View style={st.away}>
               {awayShown.map((s) => {
-                const on = s.start <= awayToday
+                const on = s.start <= awayToday, when = awayStatus(s, awayToday)
                 return (
-                  <Press key={s.id} haptic onPress={editAway} accessibilityLabel={`Edit time away: ${s.label}`}
+                  <Press key={s.id} haptic onPress={editAway} accessibilityLabel={`${on ? 'Away' : 'Next away'}: ${s.label}, ${when}. Edit time away`}
                     style={[st.awayBand, on && st.awayBandNow]}>
                     <TI icon={AWAY_ICON[s.kind] || IconLuggage} size={16} color={on ? colors.text : ov.soft} />
-                    <T size={13.5} weight={600} color={on ? colors.text : ov.soft} numberOfLines={1} style={{ flexShrink: 1 }}>
-                      {on ? 'Away' : 'Next away'} · {s.label}
-                    </T>
-                    <T size={13} color={ov.faint} numberOfLines={1} style={{ marginLeft: 'auto' }}>{awayStatus(s, awayToday)}</T>
+                    {/* One line while both fit; then the date drops under the name, which keeps the width. */}
+                    <View style={st.awayText}>
+                      <T size={13.5} weight={600} color={on ? colors.text : ov.soft} numberOfLines={2} style={{ maxWidth: '100%' }}>{s.label}</T>
+                      <T size={13} color={ov.faint} style={{ maxWidth: '100%', fontVariant: ['tabular-nums'] }}>{when}</T>
+                    </View>
                   </Press>
                 )
               })}
@@ -632,43 +589,6 @@ export default function OverviewScreen() {
                   )
                 })}
                 {focus.length > taskShown.length && <More label={`${focus.length - taskShown.length} more due`} onPress={openTodos} />}
-              </View>
-            )}
-        </Section>
-
-        <Section title="Goals" meta={data.week?.period?.label} onOpen={openGoals} about={() => goalGroups.length ? goalsContext(goalGroups) : null}>
-          {errs.week ? <Failed msg={errs.week} />
-            : !data.week ? <Loading />
-            : !goalGroups.length ? (
-              <View style={st.emptyAction}>
-                <Quiet>No goals set for this week or month.</Quiet>
-                <Press haptic onPress={openGoals} style={st.pill}>
-                  <TI icon={IconPlus} size={15} color={colors.text} />
-                  <T size={13} color={colors.text}>Plan the week</T>
-                </Press>
-              </View>
-            )
-            : (
-              <View>
-                {goalGroups.map((group) => (
-                  <View key={group.key}>
-                    {goalGroups.length > 1 && <Subhead>{group.label}</Subhead>}
-                    {group.goals.slice(0, 4).map((g) => {
-                      const pct = g.progress?.percent ?? (g.complete ? 100 : 0)
-                      const steps = g.progress?.subGoalsTotal
-                      return (
-                        <Press key={g.id} onPress={openGoals} style={st.goal}>
-                          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
-                            <T size={14.5} color={colors.text} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{g.title}</T>
-                            <T size={13} color={g.complete ? colors.green : ov.soft}>{g.complete ? 'Done' : `${Math.round(pct)}%`}</T>
-                          </View>
-                          <View style={{ flexDirection: 'row' }}><Bar value={g.complete ? 100 : pct} tone={g.complete ? colors.green : undefined} /></View>
-                          {steps ? <T size={13} color={ov.faint}>{g.progress.subGoalsDone} of {steps} steps</T> : null}
-                        </Press>
-                      )
-                    })}
-                  </View>
-                ))}
               </View>
             )}
         </Section>
@@ -845,46 +765,6 @@ function RefreshButton({ spinning, onPress }: { spinning: boolean; onPress: () =
   )
 }
 
-// Sending starts a new chat with the text and opens it.
-function AskBox({ onAsk }: { onAsk: (text: string) => void }) {
-  const [text, setText] = useState('')
-  // Words not yet sent hold off an over-the-air reload (shell/otaUpdates.tsx).
-  const unsent = text.trim().length > 0
-  useEffect(() => (unsent ? holdReload() : undefined), [unsent])
-  const ref = useRef<TextInput>(null)
-  const submit = () => {
-    const t = text.trim()
-    if (!t) return
-    onAsk(t)
-    setText('')
-    ref.current?.blur()
-  }
-  const empty = !text.trim()
-  return (
-    <View style={st.ask}>
-      <TextInput
-        ref={ref}
-        value={text}
-        onChangeText={setText}
-        placeholder="Ask Totem anything"
-        placeholderTextColor={ov.faint}
-        accessibilityLabel="Ask Totem"
-        multiline
-        numberOfLines={1}
-        submitBehavior="submit"
-        returnKeyType="send"
-        onSubmitEditing={submit}
-        keyboardAppearance="dark"
-        selectionColor={colors.accent}
-        style={st.askInput}
-      />
-      <Press onPress={submit} disabled={empty} accessibilityLabel="Send" style={[st.askSend, empty && { opacity: 0.18 }]}>
-        <TI icon={IconArrowUp} size={18} stroke={2.25} color="#0f1115" />
-      </Press>
-    </View>
-  )
-}
-
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 function relAgo(ts: number): string {
@@ -902,6 +782,7 @@ const st = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7, paddingHorizontal: 12,
     borderRadius: 10, backgroundColor: alpha(colors.away, 0.1), borderLeftWidth: 3, borderLeftColor: alpha(colors.away, 0.55),
   },
+  awayText: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 1 },
   awayBandNow: { backgroundColor: alpha(colors.away, 0.18), borderLeftColor: colors.away },
   awayAdd: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingVertical: 4, alignSelf: 'flex-start' },
   inner: { paddingTop: 8, paddingHorizontal: 16, paddingBottom: FAB_CLEARANCE, gap: 12 },
@@ -909,18 +790,8 @@ const st = StyleSheet.create({
   summary: { fontVariant: ['tabular-nums'] },
   iconBtn: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
 
-  ask: {
-    flexDirection: 'row', alignItems: 'flex-end', gap: 8,
-    paddingVertical: 4, paddingRight: 5, paddingLeft: 16, borderRadius: 26,
-    backgroundColor: ov.surface, borderWidth: 1, borderColor: ov.line,
-  },
   appBadge: { position: 'absolute', top: -5, right: -6 },
   appDot: { position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  askInput: {
-    flex: 1, minWidth: 0, color: colors.text, fontFamily: fonts[400], fontSize: 16, lineHeight: 22,
-    paddingTop: 11, paddingBottom: 11, maxHeight: 140,
-  },
-  askSend: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
 
   attn: { borderWidth: 1, borderColor: ov.line, borderRadius: 16, overflow: 'hidden', backgroundColor: ov.surface },
   attnRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 10, paddingLeft: 14, paddingRight: 12 },
@@ -945,13 +816,6 @@ const st = StyleSheet.create({
   check: { width: 44, height: 44, marginLeft: -8, alignItems: 'center', justifyContent: 'center' },
   checkRing: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   taskOpen: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
-
-  goal: { gap: 6, marginHorizontal: -8, paddingVertical: 9, paddingHorizontal: 8, borderRadius: 10 },
-  emptyAction: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
-  pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingLeft: 10, paddingRight: 14,
-    borderRadius: 999, borderWidth: 1, borderColor: ov.line, backgroundColor: ov.raise, marginBottom: 8,
-  },
 
   sys: { gap: 8, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 16, borderWidth: 1, borderColor: ov.line, backgroundColor: ov.tile },
   sysValue: { flexDirection: 'row', alignItems: 'center', gap: 8 },

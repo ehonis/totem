@@ -134,6 +134,9 @@
 :is(.stg, .tm-view) .setting-row.sr.sr-stack { grid-template-columns: minmax(0, 1fr); }
 :is(.stg, .tm-view) .sr-stack .setting-control { display: block; }
 :is(.stg, .tm-view) .sr-body { grid-column: 1 / -1; min-width: 0; }
+.stg .s-addresses { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.stg .s-addresses li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.stg .s-addresses code { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 :is(.stg, .tm-view) .sr-reset {
   display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0;
   border: 0; border-radius: 5px; background: none; color: var(--muted);
@@ -182,15 +185,15 @@
    Providers, Connections, Skills, Logs and Usage were pages of their own; inside
    the dialog the breadcrumb is their title, so their big page headings go. */
 .stg .view { padding: 0; height: auto; overflow: visible; background: none; }
-.stg .settings-shell, .stg .studio-pane { width: 100%; max-width: none; margin: 0; padding: 0; }
+.stg .settings-shell { width: 100%; max-width: none; margin: 0; padding: 0; }
 .stg .sp > .view .settings-shell { padding: 0; }
 /* Their page heading becomes a section heading, like every other pane's. */
-.stg .settings-top, .stg .studio-pane-head, .stg .view-head {
+.stg .settings-top, .stg .view-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
   padding: 0 4px; margin: 0 0 14px;
 }
-.stg .settings-top h1, .stg .studio-pane-head h2, .stg .view-head h1 { margin: 0; font-size: 15px; line-height: 28px; font-weight: 600; letter-spacing: -.005em; }
-.stg .settings-top p, .stg .studio-pane-head p, .stg .view-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); max-width: 640px; }
+.stg .settings-top h1, .stg .view-head h1 { margin: 0; font-size: 15px; line-height: 28px; font-weight: 600; letter-spacing: -.005em; }
+.stg .settings-top p, .stg .view-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); max-width: 640px; }
 .stg .settings-section-title {
   margin: 24px 0 10px; padding: 0 4px; gap: 0; color: var(--text);
 }
@@ -240,7 +243,7 @@
 /* Providers: the account rail and its detail, inside the dialog. */
 .stg .provider-workbench { margin: 0; }
 .stg .provider-rail, .stg .provider-card { border-color: var(--stg-line); background: var(--stg-card); }
-.stg .provider-detail-pane > .settings-section-title:first-of-type { margin-top: 18px; }
+.provider-subhead { margin: 18px 4px 8px; font-size: 13.5px; font-weight: 500; }
 .provider-advanced { margin-top: 18px; border: 1px solid var(--stg-line, var(--line)); border-radius: 12px; background: var(--stg-card, transparent); }
 .provider-advanced > summary {
   display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; cursor: pointer; list-style: none;
@@ -264,7 +267,7 @@
 
 /* Older panes' cards take the same surface as every settings group, so the
    dialog reads as one design. */
-.stg .card, .stg .conn-list, .stg .usage-card, .stg .quota-card, .stg .skill-card, .stg .app-row-list {
+.stg .card, .stg .conn-list, .stg .app-row-list {
   border-color: var(--stg-line); background: var(--stg-card); border-radius: 12px;
 }
 .stg .card { padding: 14px 16px; }
@@ -292,10 +295,6 @@
 
 .provider-setting-status { font-size: 12px; }
 .stg .s-skeleton span:first-child { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12.5px; }
-/* A skill's command badge stays on one line; the title gives way instead. */
-.stg .skill-command { white-space: nowrap; flex: none; }
-.stg .skill-card strong, .stg .skill-card h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-
 /* Archive: an archived project's name beside its own icon or picture. */
 .stg .stg-archive-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .stg .stg-archive-name .vc-proj-icon { flex: none; color: var(--muted); }
@@ -332,3 +331,141 @@
   .stg .snz-preview { margin-left: 0; flex: 1 1 auto; order: 2; }
   .stg .snz-remove { order: 3; margin-left: auto; }
 }
+
+/* Settings → Feed (FeedPane.tsx). */
+.stg .feed-stepper { display: inline-flex; align-items: center; gap: 10px; }
+.stg .feed-stepper span { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+.stg .feed-stepper .btn { min-width: 32px; }
+.stg .s-input.feed-taste { width: 100%; box-sizing: border-box; resize: vertical; min-height: 120px; line-height: 1.45; font: inherit; }
+.stg .feed-row-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 8px; flex-wrap: wrap; }
+.stg form.feed-row-actions { justify-content: flex-start; }
+.stg form.feed-row-actions .s-input { flex: 1 1 220px; min-width: 0; }
+.stg .feed-row-actions.start { justify-content: flex-start; }
+.stg .s-input.feed-taste.short { min-height: 64px; flex: 1 1 100%; }
+.stg .btn:disabled { opacity: .45; cursor: default; }
+.stg form.feed-row-actions .s-input.feed-num { width: 80px; min-width: 0; flex: none; }
+@media (max-width: 560px) { .stg form.feed-trending-form .s-input.wide { flex-basis: 100%; } }
+.stg .feed-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+.stg .feed-src-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); padding: 2px 2px 2px 10px; border: 1px solid var(--line); border-radius: 8px; }
+
+/* A row that folds others away (SettingsFold). */
+.stg .s-foldrow { position: relative; }
+.stg .s-foldrow > details { outline: none; }
+.stg .s-foldrow summary { display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; list-style: none; border-radius: 11px; }
+.stg .s-foldrow summary::-webkit-details-marker { display: none; }
+.stg .s-foldrow summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stg .s-foldrow .setting-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.stg .s-foldrow summary strong { font-size: 13.5px; font-weight: 500; }
+.stg .s-foldrow summary .sr-desc { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.stg .s-foldrow-caret { flex: none; color: var(--muted); transition: transform .12s ease; }
+.stg .s-foldrow > details[open] > summary .s-foldrow-caret { transform: rotate(90deg); }
+.stg .s-foldrow-body > * { border-top: 1px solid var(--stg-line); }
+.stg .s-foldrow-body > .setting-row.sr { padding-left: 40px; }
+/* Over the summary's right end: a button inside a summary would also fold it. */
+.stg .s-foldrow-action { position: absolute; top: 18px; right: 16px; }
+.stg .s-foldrow:has(> .s-foldrow-action) > details > summary { padding-right: 140px; }
+@media (prefers-reduced-motion: reduce) { .stg .s-foldrow-caret, .stg .act-caret { transition: none; } }
+
+/* A quiet word at a row's right edge. */
+.stg .s-aside { font-size: 12.5px; color: var(--muted); }
+
+/* Settings → Activity (LogsView.tsx). */
+.stg .act-item + .act-item, .stg .act-list + .act-foot { border-top: 1px solid var(--stg-line); }
+.stg .act-line {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 36px; padding: 7px 16px;
+  border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.stg .act-line:hover { background: color-mix(in srgb, var(--bg-3) 60%, transparent); }
+.stg .act-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stg .act-caret { flex: none; color: var(--muted); transition: transform .12s ease; }
+.stg .act-caret.open { transform: rotate(90deg); }
+.stg .act-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stg code.act-words { padding: 0; background: none; font-size: 12px; }
+.stg .act-line[aria-expanded="true"] > .act-words { white-space: normal; overflow-wrap: anywhere; }
+.stg .act-count { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stg .act-who, .stg .act-words + .act-time, .stg .act-state + .act-time { margin-left: auto; }
+.stg .act-who, .stg .act-time { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.stg .act-time { min-width: 236px; text-align: right; font-variant-numeric: tabular-nums; }
+.stg .act-state { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 40%; font-size: 12px; color: var(--muted); }
+.stg .act-state.error, .stg .act-error { color: var(--red); }
+.stg .act-state.warn { color: var(--amber); }
+.stg .act-nested { padding: 0 0 6px 24px; }
+.stg .act-nested .act-item + .act-item { border-top: 0; }
+.stg .act-nested .act-line { min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
+.stg .act-detail { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 14px 40px; font-size: 12.5px; line-height: 1.5; }
+.stg .act-detail p { margin: 0; overflow-wrap: anywhere; }
+.stg .act-pre {
+  margin: 0; padding: 10px 12px; max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 1px solid var(--stg-line); border-radius: 8px; background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5;
+}
+.stg .act-pre.stderr, .stg .chunk-stderr { color: var(--amber); }
+.stg .chunk-did { color: var(--accent); }
+.stg .chunk-system { color: var(--red); }
+.stg .act-run { display: flex; align-items: center; }
+.stg .act-run > .btn { flex: none; margin-right: 12px; }
+.stg .act-dot { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--accent); animation: act-pulse 1.4s ease-in-out infinite; }
+.stg .act-cursor { color: var(--accent); animation: act-pulse 1s steps(2) infinite; }
+@keyframes act-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stg .act-dot, .stg .act-cursor { animation: none; } }
+.stg .act-filters, .stg .act-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; font-size: 12.5px; }
+.stg .act-filters .model-select { min-width: 0; }
+.stg .act-windows { display: flex; margin-left: auto; }
+.stg .act-windows .seg:focus-visible { outline: 2px solid var(--accent); }
+.stg .act-filters > span:first-child { flex: 1; min-width: 0; }
+.stg .act-foot { justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 28px; }
+.stg .act-facts { display: flex; flex-direction: column; gap: 8px; margin: 0; font-size: 13px; line-height: 1.5; }
+.stg .act-facts dt { font-size: 12px; color: var(--muted); }
+.stg .act-facts dd { margin: 0; overflow-wrap: anywhere; }
+.stg .act-facts code { font-size: 14px; letter-spacing: .06em; user-select: all; }
+@media (max-width: 720px) {
+  .stg .act-line { flex-wrap: wrap; row-gap: 2px; }
+  .stg .act-line .act-words { flex-basis: calc(100% - 60px); }
+  .stg .act-time { min-width: 0; }
+}
+
+/* Settings → Skills (SkillsView.tsx): the row's copy opens its editor, inside the row. */
+.stg .setting-row.sk-row { padding: 0 16px 0 0; column-gap: 16px; row-gap: 0; }
+.stg .sk-open {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 11px 0 11px 16px;
+  border: 0; border-radius: 11px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.stg .sk-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stg .setting-row.sk-row:not(.open):hover { background: color-mix(in srgb, var(--bg-3) 60%, transparent); }
+.stg .sk-icon { flex: none; display: inline-flex; color: var(--muted); }
+.stg .sk-open .setting-copy { flex: 1; }
+.stg .sk-open .sr-title { color: var(--text); }
+.stg .sk-open .sr-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stg .sk-open .sr-title code { flex: none; padding: 0; background: none; color: var(--muted); }
+.stg .sk-edited { flex: none; font-size: 12px; color: var(--accent); }
+.stg .sk-open .setting-copy .sr-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: none; }
+.stg .sk-when { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stg .sk-row > .sr-body { padding: 4px 0 16px 16px; }
+.stg .skill-editor .catalog-field { gap: 6px; }
+.stg .skill-editor .catalog-field > span { font-size: 12.5px; color: var(--text); }
+.stg .skill-editor .catalog-field > em { font-size: 12px; }
+.stg .skill-editor .skill-var-chip { font-size: 12px; }
+.stg .skill-editor-actions-left .link-btn { font-size: 12.5px; }
+.stg .skill-editor .skill-form-actions .btn { font-size: 12.5px; }
+
+/* A login's or a subscription's row (Usage): its provider's mark in a column of its own,
+   and its readings under the name. */
+.stg .setting-row.lg-row { grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 12px; }
+.stg .lg-logo { display: inline-flex; align-self: start; padding-top: 1px; }
+.stg .setting-row.lg-row > .setting-control { align-self: start; min-height: 20px; }
+.stg .setting-row.lg-row > .sr-body { grid-column: 2 / -1; }
+.stg .lg-body { display: flex; flex-direction: column; gap: 8px; }
+.stg .lg-body p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stg .lg-body .lg-facts { color: var(--text); }
+.stg .lg-price { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.stg .us-stats { display: flex; gap: 24px; margin: 0; }
+.stg .us-stats div { display: flex; flex-direction: column-reverse; text-align: right; }
+.stg .us-stats dt { font-size: 12px; color: var(--muted); }
+.stg .us-stats dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .stg .lg-row .quota-meter { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; }
+  .stg .lg-row .quota-track { grid-row: 2; grid-column: 1 / -1; }
+}
+/* Providers: "Default" is a fact about the account, not a state, so it is plain text. */
+.provider-rail-text strong .provider-default { font-weight: 400; font-size: 12px; color: var(--muted); }
+.provider-rail-text .lg-state { overflow: visible; }

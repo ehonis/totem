@@ -1,4 +1,4 @@
-// The morning check-in, as WHOOP's daily journal does it: yesterday's habits (the
+// The morning check-in, as WHOOP does it: yesterday's habits (the
 // night ones done late among them) and this morning's, each a Yes or a No. Opens
 // on its own on the first open of the day (shell/morningCheckin.ts) or from the
 // Habits app's "Check in". Answered rows stay put, shown answered, rather than

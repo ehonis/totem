@@ -9,7 +9,7 @@ import { ChevronRightIcon, EntityPicker, TrashIcon } from '../controls'
 import type { HomeEntity, HomeMedia } from '../types'
 import PlaylistField from './PlaylistField'
 import {
-  alarmProblem, moreSummary, inSentence, nextWords, problemWords, type ProblemPlace, onceDay, SOUND_WORDS, todayKey, toggleDay, WEEKDAYS, WEEKDAY_SET,
+  alarmProblem, type AwayDays, moreSummary, nextWords, problemWords, type ProblemPlace, onceDay, ringsWords, SOUND_WORDS, todayKey, toggleDay, WEEKDAYS, WEEKDAY_SET,
 } from './model'
 import type { AlarmSpec, SoundKind, Weekday } from './types'
 
@@ -27,6 +27,8 @@ type Props = {
   onCancel?: () => void
   /** Home Assistant's zone and the clock to check a one-off against. */
   tz: string
+  /** The away days, for the quick add's line. */
+  awayDays?: AwayDays
   now: number
   entities: HomeEntity[]
   saving: boolean
@@ -43,7 +45,7 @@ type Props = {
   media?: HomeMedia[]
 }
 
-export default function AlarmForm({ draft, onChange, onSave, onDelete, onCancel, tz, now, entities, saving, error, expanded = false, quick = false, onMore, saveLabel = 'Save', clock24 = false, media = [] }: Props) {
+export default function AlarmForm({ draft, onChange, onSave, onDelete, onCancel, tz, awayDays = null, now, entities, saving, error, expanded = false, quick = false, onMore, saveLabel = 'Save', clock24 = false, media = [] }: Props) {
   const ids = useId()
   const [more, setMore] = useState(expanded)
   const [touched, setTouched] = useState(false)
@@ -134,7 +136,7 @@ export default function AlarmForm({ draft, onChange, onSave, onDelete, onCancel,
         <button type="submit" className="pk-btn pk-primary" disabled={saving || Boolean(problem)}>{saving ? 'Saving…' : saveLabel}</button>
         {quick && onMore && <button type="button" className="pk-btn pk-ghost" onClick={onMore}>More options</button>}
         {onCancel && <button type="button" className="pk-btn pk-ghost" onClick={onCancel}>Cancel</button>}
-        {quick && !problem && <span className="hm-meta al-quick-words">{((w) => `Rings ${inSentence(w.when)}${w.until ? `, ${w.until}` : ''}`)(nextWords({ ...draft, nextAt: null }, now, tz, { clock24 }))}</span>}
+        {quick && !problem && <span className="hm-meta al-quick-words">{ringsWords(nextWords({ ...draft, nextAt: null }, now, tz, { clock24, awayDays }))}</span>}
         {onDelete && (
           <span className="al-delete">
             {confirmDelete ? (

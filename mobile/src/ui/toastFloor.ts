@@ -1,6 +1,6 @@
 // What the toast deck has to sit above at the bottom of the screen. The open
-// chat registers its dock (composer and what rides on it), the floating new-chat
-// button registers itself, each only while their screen is focused.
+// chat registers its dock (composer and the tab bar's gap under it), a page (Screen) the tab
+// bar's reach, and Tasks its "+" over the bar, each only while its screen is focused.
 // ToastHost adds the keyboard on top.
 import { useSyncExternalStore } from 'react'
 
@@ -9,16 +9,18 @@ export type ToastFloor = {
   dock: number
   /** How much of the keyboard the dock's own bottom gap already absorbs. */
   lift: number
-  /** The floating new-chat button is in the bottom-right corner. */
-  fab: boolean
+  /** Height of the bottom tab bar from the bottom edge, on a page that shows one outside a chat. */
+  bar: number
+  /** Controls a page floats just above the bar (Tasks' "+" and Undo line), which the deck clears too. */
+  raise: number
 }
 
-let floor: ToastFloor = { dock: 0, lift: 0, fab: false }
+let floor: ToastFloor = { dock: 0, lift: 0, bar: 0, raise: 0 }
 const subs = new Set<() => void>()
 
 export function setToastFloor(patch: Partial<ToastFloor>) {
   const next = { ...floor, ...patch }
-  if (next.dock === floor.dock && next.lift === floor.lift && next.fab === floor.fab) return
+  if (next.dock === floor.dock && next.lift === floor.lift && next.bar === floor.bar && next.raise === floor.raise) return
   floor = next
   subs.forEach((fn) => fn())
 }

@@ -8,6 +8,7 @@ import { Hi, type IconType } from '../../lib/icons'
 import { T } from '../../ui/Text'
 import { Press } from '../../ui/kit'
 import type { ConnWord } from './logic'
+import { ChevronRightIcon } from 'react-native-heroicons/outline'
 export {
   LightBulbIcon, PlayIcon, PauseIcon, SpeakerWaveIcon, SpeakerXMarkIcon, SparklesIcon, BellIcon, ChevronRightIcon,
   PlusIcon, TrashIcon, ArrowPathIcon, ArrowUpIcon, ArrowDownIcon, SignalSlashIcon, MusicalNoteIcon, PowerIcon,
@@ -27,6 +28,16 @@ export function CardHead({ title, count, right }: { title: string; count?: strin
       <T size={13} muted numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{count ? String(count) : ''}</T>
       {right}
     </View>
+  )
+}
+
+/** .hm-fold: a row that opens what it folds away (offline speakers, spent alarms). */
+export function Fold({ title, open, onPress }: { title: string; open: boolean; onPress: () => void }) {
+  return (
+    <Press haptic onPress={onPress} style={st.fold} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+      <T size={14} weight={600} muted style={{ flex: 1, fontVariant: ['tabular-nums'] }}>{title}</T>
+      <View style={open ? { transform: [{ rotate: '90deg' }] } : undefined}><Hi icon={ChevronRightIcon} size={16} color={colors.muted} /></View>
+    </Press>
   )
 }
 
@@ -65,12 +76,13 @@ export function Notice({ title, body, detail, action, icon, tone }: {
   )
 }
 
-const PILL: Record<ConnWord, string> = { Live: colors.green, Reconnecting: colors.amber, Offline: colors.red }
+const PILL: Record<ConnWord, string> = { Reconnecting: colors.amber, Offline: colors.red }
 
-/** .hm-conn: Live, Reconnecting or Offline. */
-export function ConnPill({ word, version }: { word: ConnWord; version?: string | null }) {
+/** .hm-conn: Reconnecting or Offline, and nothing while it works. */
+export function ConnPill({ word }: { word: ConnWord | null }) {
+  if (!word) return null
   return (
-    <View style={st.pill} accessibilityRole="text" accessibilityLabel={version && word === 'Live' ? `Live, Home Assistant ${version}` : word}>
+    <View style={st.pill} accessibilityRole="text" accessibilityLabel={word}>
       <View style={[st.dot, { backgroundColor: PILL[word] }]} />
       <T size={12} weight={600} muted>{word}</T>
     </View>
@@ -80,6 +92,7 @@ export function ConnPill({ word, version }: { word: ConnWord; version?: string |
 export const st = StyleSheet.create({
   card: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, borderRadius: 16, padding: 16, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },
+  fold: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   notice: { gap: 12 },
   warn: { borderColor: alpha(colors.amber, 0.4) },
   noticeLine: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },

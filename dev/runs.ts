@@ -11,6 +11,10 @@
 // not reported before. The same item is not pushed twice within DEDUPE_MS,
 // whatever the run does in between, so an ORCH that drops and re-adds a line
 // every tick buzzes once an hour at most. Both open the ORCH's T3 thread.
+//
+// Incidents are plain strings, so the ones the owner marked resolved are kept beside
+// them by exact text (resolvedIncidents). A reworded line is a new, unresolved one,
+// and so is one the ORCH dropped and reported again.
 import { mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
@@ -210,7 +214,8 @@ export function createRunStore({ file, notify, now = () => Date.now(), log = () 
     }
   }
 
-  const shown = (slug, r) => ({ slug, ...r, orchUrl: t3ThreadUrl(t3Url(), r.environmentId, r.orchThreadId) })
+  const resolvedOf = (r): string[] => (Array.isArray(r?.resolvedIncidents) ? r.resolvedIncidents : [])
+  const shown = (slug, r) => ({ slug, ...r, resolvedIncidents: resolvedOf(r), orchUrl: t3ThreadUrl(t3Url(), r.environmentId, r.orchThreadId) })
   const lastSeen = (r) => Date.parse(r.updatedAt || r.receivedAt) || 0
 
   async function list() {
@@ -240,6 +245,7 @@ export function createRunStore({ file, notify, now = () => Date.now(), log = () 
         finishedAt,
         archived,
         archivedAt: archived ? before?.archivedAt || receivedAt : null,
+        resolvedIncidents: resolvedOf(before).filter((text) => fields.incidents.includes(text)),
       }
 
       const fresh = []
@@ -276,18 +282,30 @@ export function createRunStore({ file, notify, now = () => Date.now(), log = () 
     })
   }
 
-  /** The owner's archive switch. A 404 for a slug never pushed. */
-  function setArchived(slug, archived) {
+  /** Change one stored run. A 404 for a slug never pushed. */
+  function update(slug, change: (run: any) => void) {
     return locked(async () => {
       const state = await read()
       const run = state.runs[slug]
       if (!run) { const e: Error & { status?: number } = new Error('no such run'); e.status = 404; throw e }
-      run.archived = Boolean(archived)
-      run.archivedAt = run.archived ? new Date(now()).toISOString() : null
+      change(run)
       await write(state)
       return { run: shown(slug, run) }
     })
   }
 
-  return { list, ingest, setArchived }
+  /** The owner's archive switch. */
+  const setArchived = (slug, archived) => update(slug, (run) => {
+    run.archived = Boolean(archived)
+    run.archivedAt = run.archived ? new Date(now()).toISOString() : null
+  })
+
+  /** The owner marks incidents resolved, or takes that back. A line the run no longer reports is ignored. */
+  const setIncidentsResolved = (slug, texts: string[], resolved) => update(slug, (run) => {
+    const marked = new Set(resolvedOf(run))
+    for (const text of texts) if (resolved) marked.add(text); else marked.delete(text)
+    run.resolvedIncidents = (run.incidents || []).filter((text) => marked.has(text))
+  })
+
+  return { list, ingest, setArchived, setIncidentsResolved }
 }

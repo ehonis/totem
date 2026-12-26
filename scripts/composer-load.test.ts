@@ -21,9 +21,14 @@ import { findChromium } from '../browser/manager.ts'
 const WEB = new URL('../web/', import.meta.url)
 const esbuild = (() => { try { return createRequire(new URL('package.json', WEB))('esbuild') } catch { return null } })()
 const executablePath = findChromium()
-const CHUNK_DELAY = 1200
 
+// The editor's chunk is held back until release(), called once per page: on a busy box a fixed
+// delay ran out while the test was still clicking and typing in the plain box.
 async function serve() {
+  const waiting: (() => void)[] = []
+  let owed = 0
+  const release = () => { const next = waiting.shift(); if (next) next(); else owed += 1 }
+  const released = () => new Promise<void>((r) => { if (owed) { owed -= 1; r() } else waiting.push(r) })
   const built = await esbuild.build({
     entryPoints: { harness: fileURLToPath(new URL('src/chat/ComposerLoad.harness.tsx', WEB)) },
     bundle: true, write: false, splitting: true, metafile: true, outdir: '/out', format: 'esm', jsx: 'automatic', target: 'es2022', logLevel: 'silent',
@@ -39,13 +44,14 @@ async function serve() {
     const path = req.url.split('?')[0]
     if (files.has(path)) {
       const send = () => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(files.get(path)) }
-      return path === editor ? setTimeout(send, CHUNK_DELAY) : send()
+      if (path !== editor) return send()
+      return void released().then(() => setTimeout(send, 300))
     }
     if (path.startsWith('/api/')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{}') }
     res.writeHead(200, { 'content-type': 'text/html' }); res.end(html)
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => server.close() }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => server.close(), release }
 }
 
 test('typing across the plain box handing over to the editor loses nothing and keeps the caret', { skip: !executablePath || !esbuild }, async () => {
@@ -61,6 +67,7 @@ test('typing across the plain box handing over to the editor loses nothing and k
       else await page.click('textarea.vc-ed-plain')
       await page.keyboard.type('hello world')
       for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft')
+      served.release()
       // One key every 40 ms until well after the chunk lands, so some fall on each side of the switch.
       let typed = 0
       while (!(await page.locator('.vc-ed[contenteditable]:visible').count()) || typed < 50) {
@@ -99,6 +106,7 @@ test('the editor never takes focus from another field, during the load or after 
     let { page, editorUp, value } = await opened(browser, served)
     await page.click('textarea.vc-ed-plain')
     await page.keyboard.type('hello world')
+    served.release()
     await page.waitForSelector('.vc-ed[contenteditable]:visible')
     await page.click('#other')
     await page.keyboard.type('find')
@@ -112,6 +120,7 @@ test('the editor never takes focus from another field, during the load or after 
     // During the load: he is typing elsewhere as the editor arrives, and it stays there.
     ;({ page, editorUp, value } = await opened(browser, served))
     await page.click('#other')
+    served.release()
     let typed = 0
     while (!(await editorUp()) || typed < 40) {
       await page.keyboard.type('a')
@@ -135,6 +144,7 @@ test('the editor takes over a selection, and waits for an IME word in progress',
     await page.click('textarea.vc-ed-plain')
     await page.keyboard.type('hello world')
     for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft')
+    served.release()
     await page.waitForSelector('.vc-ed[contenteditable]:visible')
     await page.keyboard.type('Z')
     assert.equal(await value(), 'hello Z', 'typing replaces the selection carried over')
@@ -146,6 +156,7 @@ test('the editor takes over a selection, and waits for an IME word in progress',
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
     // The chunk lands while the word is still being composed: the plain box stays.
+    served.release()
     await page.waitForTimeout(2000)
     assert.equal(await editorUp(), 0, 'the plain box stays while a word is composed')
     await cdp.send('Input.insertText', { text: 'にほん' })
@@ -173,6 +184,7 @@ test('a list typed in the plain box continues on Return, and is drawn as a list 
     assert.equal(await editorUp(), 0, 'the editor is still held back')
     assert.equal(await value(), '1. one\n2. two')
     for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowLeft')
+    served.release()
     await page.waitForSelector('.vc-ed[contenteditable] ol > li')
     assert.deepEqual(await page.$$eval('.vc-ed ol > li', (lis) => lis.map((li) => [li.dataset.marker, li.textContent])), [['1.', 'one'], ['2.', 'two']])
     await page.keyboard.type('Z')

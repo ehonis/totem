@@ -33,7 +33,7 @@ export { GroupPicker }
 const EXAMPLES = [
   { label: 'Restock alert', text: 'Watch a sold-out product page and tell me the moment it is back in stock.' },
   { label: 'Morning AI brief', text: 'Every weekday morning, research AI news and write me a one-page brief.' },
-  { label: 'Weekly training review', text: 'Every Sunday evening, analyse my Strava week against my goals and tell me what to change.' },
+  { label: 'Weekly training review', text: 'Every Sunday evening, analyse my Strava week against the month before and tell me what to change.' },
 ]
 const BUILT_IN_OPEN_KEY = 'totem.totems.builtInOpen'
 
@@ -94,7 +94,7 @@ function Row({ icon, title, meta, metaTone, sub, time, unread, off, onOpen, open
   return (
     <div className={`tm-row${off ? ' off' : ''}`}>
       <button type="button" className="tm-row-main" onClick={onOpen} title={openLabel}>
-        <span className="tm-icon">{icon}</span>
+        <span className={`tm-icon${metaTone === 'bad' ? ' bad' : ''}`}>{icon}</span>
         <span className="tm-row-text">
           <span className="tm-row-top">
             <span className="tm-row-name">{title}</span>

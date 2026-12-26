@@ -5,6 +5,15 @@ import assert from 'node:assert/strict'
 import { isApprovalRoute } from './approvalRoutes.ts'
 import { APPROVAL_ROUTES } from '../../../auth/approval-routes.ts'
 
+test('Money sends the approval code for setup, Link and credit entry only', () => {
+  for (const action of ['settings', 'link', 'finish', 'score']) {
+    assert.equal(isApprovalRoute(`/api/finance/${action}`, 'POST'), true)
+  }
+  assert.equal(isApprovalRoute('/api/finance/status', 'GET'), false)
+  assert.equal(isApprovalRoute('/api/finance/sync', 'POST'), false)
+  assert.equal(isApprovalRoute('/api/finance', 'GET'), false)
+})
+
 test('deleting a Home Assistant automation carries the code; reading, writing or running one does not', () => {
   assert.equal(isApprovalRoute('/api/home/automations/1700000000001', 'DELETE'), true)
   assert.equal(isApprovalRoute('/api/home/automations/totem_x', 'delete'), true)
@@ -22,7 +31,7 @@ test('the bridge lists the delete route as the app matches it', () => {
 })
 
 test('the other routes the app uses still carry it, and reads never do', () => {
-  for (const [path, method] of [['/api/inbox/resolve', 'POST'], ['/api/away/abc', 'PUT'], ['/api/recs/r1/decision', 'POST'], ['/api/chat/approvals', 'POST']]) {
+  for (const [path, method] of [['/api/inbox/resolve', 'POST'], ['/api/away/abc', 'PUT'], ['/api/feed/wrapped/suggestions/s1/apply', 'POST'], ['/api/feed/wrapped/suggestions/s1/decline', 'POST'], ['/api/chat/approvals', 'POST']]) {
     assert.equal(isApprovalRoute(path, method), true, `${method} ${path}`)
   }
   assert.equal(isApprovalRoute('/api/inbox/resolve', 'GET'), false)
@@ -45,4 +54,10 @@ test('every Home admin write carries the code, as the bridge gates each one; its
   assert.equal(isApprovalRoute('/api/home/admin/flows/01ABC', 'GET'), true)
   assert.equal(isApprovalRoute('/api/home/admin/flows/01ABC', 'HEAD'), false)
   assert.equal(isApprovalRoute('/api/home/admin/voice/voices?engine=tts.piper&language=en', 'GET'), false)
+})
+
+test('a Feed card saved to memory or as a task, and an applied Wrapped suggestion, carry it; explain and collapse never do', () => {
+  for (const route of APPROVAL_ROUTES.filter((r) => String(r.path).startsWith('/api/feed/'))) assert.equal(isApprovalRoute(route.example, route.method), true, route.path)
+  for (const path of ['/api/feed/cards/c1/memory', '/api/feed/cards/c1/task', '/api/feed/wrapped/suggestions/s1/apply']) assert.equal(isApprovalRoute(path, 'POST'), true, path)
+  for (const path of ['/api/feed/cards/c1/explain', '/api/feed/cards/c1/collapse', '/api/feed/wrapped', '/api/feed/refresh']) assert.equal(isApprovalRoute(path, 'POST'), false, path)
 })

@@ -5,6 +5,8 @@ import * as Haptics from 'expo-haptics'
 
 export const tap = () => { Haptics.selectionAsync().catch(() => {}) }
 export const impact = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}) }
+/** Something locked in: heavier than a tap. */
+export const thud = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}) }
 export const success = () => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}) }
 /** The faint tap under streaming text: the lightest impact iOS has. */
 export const typeTick = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft).catch(() => {}) }

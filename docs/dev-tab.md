@@ -8,39 +8,91 @@ workflow, nothing else.
 Code: `dev/` (`github.ts` the `gh` calls, `service.ts` config and cache, `issues.ts` the
 Issues list, `watcher.ts` the background check, `alerts.ts` the alert record, `runs.ts`
 the orchestrated runs, `ingest.ts` the public alert and run routes, `http.ts` the
-`/api/dev` routes), `web/src/components/DevView.tsx` and `web/src/dev/` (the Runs and Issues
-cards).
+`/api/dev` routes), `web/src/components/DevView.tsx` (the page and its order) and
+`web/src/dev/`: one file per card, `runs.ts` and `attention.ts` the rules for what is active,
+stale, resolved or failing, `Status.tsx` the one status style and `dev.css` the one table layout.
 
 ## What it shows
 
+The page is ordered by what needs the owner: Failing now, Runs (the ones waiting on him first),
+Open pull requests, then Issues, PRs per day, Recent alerts, Watched repositories and the
+folded All repositories. A card with nothing to say is not drawn.
+
+Every state on the page is a dot and a word in one style. **Red is only for what is broken
+now**; amber is running, blocked or waiting, green is good, and grey is everything else. So a
+review sent back for fixes is grey, and a merged thread's old CI result is never red.
+
+### Failing now
+
+Each workflow whose newest run on a watched repo's default branch failed, each runner that is
+offline and each health check that did not answer as expected. Gone when nothing is failing.
+
 ### Runs
 
-The first card: every multi-agent build run by the `orchestrate` skill whose ORCH thread
-pushes its status to Totem (see [Runs from orchestrators](#runs-from-orchestrators) for the
-route). The ORCH threads run on another machine and keep their state in a playbook there,
-so Totem only knows what they push. Nothing shows until a run has reported.
+Every multi-agent build run by the `orchestrate` skill whose ORCH thread pushes its status to
+Totem (see [Runs from orchestrators](#runs-from-orchestrators) for the route). The ORCH
+threads run on another machine and keep their state in a playbook there, so Totem only knows
+what they push. Nothing shows until a run has reported.
 
-- **One block per active run**, newest-updated first: the run's title (a link to the ORCH
-  thread in T3 Code when the body names `environmentId` and `orchThreadId`, built as
+- **What shows**: active runs, and any run with an unresolved incident. Order: runs waiting on
+  him, runs with an unresolved incident, the other active ones, then stopped runs still
+  holding an incident; newest post first inside each.
+- **What folds into History**, with a count: archived runs (a finished one archives itself),
+  **stale** runs (nothing posted for a day) and resolved incidents. Staleness is worked out on
+  every read from the last post and stored nowhere, so a run that posts again is active again
+  by itself. A stale run that was still waiting on him is said on the fold ("1 stale run still
+  waits on you").
+- **An unresolved incident never folds away**, whatever became of its run: a finished or stale
+  run stays up with just its incidents until each is resolved. A stale one also keeps its
+  Waiting on you lines and counts in the card's "waiting on you"; a finished run says
+  "2 waiting on you" in its heading instead. An incident is resolved when its text starts with
+  "Resolved" and the word ends there or is followed by `:` `.` `;` `#` or a spaced dash
+  ("Resolved #5: …", the wording the ORCH reports with), or when the owner presses
+  **Mark resolved** (or Mark all resolved). A sentence that goes on may say it is not over, so
+  "Resolved partly", "Resolved, but …", "Resolved by …", "Reverted" and "… , now resolved" all
+  stay up until he marks them. A mark belongs to that exact
+  text on that run: a reworded incident is a new one. Reopen, in History, takes a mark off.
+- **One table for every run**, with the same columns: thread, stage (a review shows its
+  round), PR, CI, Code and UX scores, and skipped council seats. The run's heading has its title (a link
+  to the ORCH thread in T3 Code when the body names `environmentId` and `orchThreadId`, built as
   `T3_CODE_URL/<environmentId>/<orchThreadId>`, the route T3 Code's web app opens a thread
   at), the repo, how many threads have merged and how many are blocked, and when it last
-  reported. Over two hours since then reads "Stale, updated 3h ago" in amber: the ORCH has
-  stopped ticking, or its pushes are failing.
-- **Waiting on you**: the run's `waitingOnEthan` lines, in an amber box. **Incidents** in red.
-- **Threads**: a table of each SUB thread's issue and title, stage (a review shows its round),
-  PR link with a dot for its CI state, Code and UX scores, and skipped council seats. At phone
-  width each thread is two lines: its name, then the rest.
-- **Archive** moves a run to **Finished**, a folded list under the active runs with each run's
-  handoff link and a Restore button (`PUT /api/dev/runs/<slug>` with `{ "archived": bool }`).
+  posted. Under it come its **Waiting on you** lines and its unresolved incidents, one line each
+  until clicked. Merged threads fold behind "9 merged"; a stopped run's threads fold behind
+  their count in its heading. In a narrow card each thread is two lines: its name, then the rest.
+- **Archive** and **Restore** move a run in and out of History by hand
+  (`PUT /api/dev/runs/<slug>` with `{ "archived": bool }`).
   A run that reports its finish line is archived on its own, once; after that only the owner's
   switch moves it, so restoring a finished run sticks, and so does archiving a live one.
+- **Mark resolved** is the same route with `{ "incidents": ["<text>"], "resolved": bool }`
+  (up to 128 KB). The marks are kept beside the run as `resolvedIncidents`; the incidents
+  themselves are never edited or removed, and a mark lasts as long as the run reports that
+  text. Both need the owner's sign-in or the bridge's own bearer, never the runs token.
 - The card asks again every minute while the tab is on screen, and on the page's Refresh
   (`GET /api/dev/runs`, behind the normal sign-in). The last answer is kept in localStorage
   for paint.
 
+### Open pull requests
+
+The open PRs of every watched repo (up to 20 per repo) in one table, failing checks and
+reviews first, ten at a time.
+
+- **State**: checks on the head commit summed up as passing, failing,
+  pending or none; the Claude review's state (queued, running, passed, failed or none) with a
+  link to its run; whether Codex reviewed (any comment or review by a login starting
+  `chatgpt-codex-connector`). The Claude state comes from the newest run of `review.yml` whose
+  run name is exactly `Review PR #<n>` (the workflow sets that `run-name` for both triggers);
+  older runs without it fall back to a check run on the head commit named `Review` or
+  containing `claude`.
+- **Review button** on each PR: starts `review.yml` for that PR now, whatever the AI review
+  switch says (`POST /api/dev/repos/:owner/:repo/pulls/:n/review`, which runs
+  `gh api -X POST repos/<repo>/actions/workflows/review.yml/dispatches -f ref=<default branch>
+  -f inputs[pr]=<n>`). The button says "Queued" for a moment; the run shows on the next
+  refresh. Only for watched repos that have the workflow.
+
 ### PRs per day
 
-The second card, shown whether or not any repo is watched: every pull request the server's
+Shown whether or not any repo is watched: every pull request the server's
 `gh` login authored and merged, in any repo it can see, as one stacked column per day split by
 repo. 14, 30 or 90 days. The line above it gives the total, the daily average, how many days
 had a merge and the busiest day.
@@ -54,6 +106,8 @@ had a merge and the busiest day.
 - **Colours**: the eight repos with the most PRs in the range get one colour each, in a fixed
   order checked for colour-blind separation on the card surface; every other repo is grey
   ("Other"). Colour follows rank, so it can change with the range.
+- **Analytics** asks for any two days instead (`shippedBetween` in `dev/service.ts`), in fixed
+  fortnights that are remembered once they are over: see [Analytics](analytics.md).
 - **Hiding a repo**: click its chip under the chart. The list is kept as `shippedHidden` in
   the config file (`PUT /api/dev/shipped/hidden` with `{ "repo", "hidden" }`). Use it for a
   public mirror whose PRs repeat a private repo's.
@@ -75,7 +129,7 @@ had a merge and the busiest day.
 
 ### Issues
 
-The third card: GitHub issues (never pull requests) in the watched repos plus every issue
+GitHub issues (never pull requests) in the watched repos plus every issue
 assigned to the server's `gh` login, in any repo it can see, in one list, newest-updated first.
 GitHub issues left the task list (the GitHub task connector was removed), so this is where they
 are seen now. Shown whether or not any repo is watched, as long as `gh` is signed in.
@@ -127,28 +181,17 @@ are seen now. Shown whether or not any repo is watched, as long as `gh` is signe
   assignees, comments, when it was updated); ↑/↓, Home and End move between rows, and Tab
   goes on to that row's label buttons. Enter opens the issue, and right-click, long press,
   the menu key or Shift+F10 on the row offer Chat about this (`dev.issue`), which names the issue
-  and tells the agent to read the body with `gh issue view`. Fifty rows at a time, then Show
-  more. The page's Refresh re-reads it too, and watching or unwatching a repo asks it again.
+  and tells the agent to read the body with `gh issue view`. Fifteen rows first, then fifty
+  more at a time. The page's Refresh re-reads it too, and watching or unwatching a repo asks it again.
   The last state and scope, and each one's last answer up to 500 issues, are kept in
   localStorage (`web/src/devCache.ts`) for paint.
 
-### Repo cards
+### Watched repositories
 
-Per configured repo, one card:
+One row per watched repo: CI, runners, the AI review switch and Unwatch (after a confirm). Open
+a row for what is behind it:
 
 - **CI on the default branch**: the newest run of each workflow, with its result, age and link.
-- **Open pull requests** (up to 20): checks on the head commit summed up as passing, failing,
-  pending or none; the Claude review's state (queued, running, passed, failed or none) with a
-  link to its run; whether Codex reviewed (any comment or review by a login starting
-  `chatgpt-codex-connector`). The Claude state comes from the newest run of `review.yml` whose
-  run name is exactly `Review PR #<n>` (the workflow sets that `run-name` for both triggers);
-  older runs without it fall back to a check run on the head commit named `Review` or
-  containing `claude`.
-- **Review button** on each PR: starts `review.yml` for that PR now, whatever the AI review
-  switch says (`POST /api/dev/repos/:owner/:repo/pulls/:n/review`, which runs
-  `gh api -X POST repos/<repo>/actions/workflows/review.yml/dispatches -f ref=<default branch>
-  -f inputs[pr]=<n>`). The button says "Queued" for a moment; the run shows on the next
-  refresh. Only for watched repos that have the workflow.
 - **Runners**: the repo's self-hosted runners, idle, busy or offline. Listing them needs admin
   on the repo; without it the card says so and shows the rest.
 - **AI review switch**: on means the repo variable `AI_REVIEW` is unset; off sets it to `off`.
@@ -158,19 +201,18 @@ Per configured repo, one card:
 - **Setup status**: whether the repo has the review workflow (a workflow whose path ends in
   `/review.yml`), at least one self-hosted runner, and the `CLIPROXY_API_KEY` Actions secret
   (names only; an unreadable secret list counts as unknown, not missing). If anything is
-  missing the card says "Not set up for AI review", lists it, and offers
+  missing the row says "Set up", lists it when opened, and offers
   `/review-ci-setup owner/repo` to copy and run in a T3 thread on the dev box (the
   `review-ci-setup` skill does the setup; Totem does not).
-- **Unwatch**, in the card head, after a confirm.
 
-Above the cards, the health checks; below them, the last alerts. GitHub results are cached in
-memory for 60 seconds; Refresh bypasses the cache.
+The health checks sit under the table. Recent alerts shows the last five, then the rest.
+GitHub results are cached in memory for 60 seconds; Refresh bypasses the cache.
 The browser keeps the last status and each range's PRs in localStorage (`web/src/devCache.ts`),
 so opening the tab paints them at once and swaps in the fresh answer when it arrives.
 
 ## Watching repos
 
-"All repositories", at the bottom of the tab, has a Watch / Watching toggle on every repo.
+"All repositories", folded at the bottom of the tab (open by itself while nothing is watched), has a Watch / Watching toggle on every repo.
 It calls `PUT /api/dev/repos` with `{ "repo": "owner/name", "watch": true | false }`, which
 rewrites `repos` in the config file (creating it if needed, keeping every other key, written
 atomically) and clears the 60-second cache. A repo is only added if `gh api repos/<repo>`

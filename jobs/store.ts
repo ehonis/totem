@@ -39,6 +39,7 @@ import { mkdir, readFile, rename, writeFile, stat, appendFile } from 'node:fs/pr
 import { normalizeSchedule, nextRunAfter, describeSchedule } from './schedule.ts'
 import { normalizeTrigger, describeTrigger, cleanWatchState, sourceKey } from './triggers.ts'
 import { ACCESS_MODES } from '../providers/claude-tools.ts'
+import { saysItFailed } from './outcome.ts'
 
 // 'agent' is a totem's own judgement: it notifies when its run says NOTIFY (and
 // on errors). See totems/core.ts.
@@ -277,19 +278,23 @@ export function createJobStore({
   const hydrateJob = (id, saved, raw?) =>
     hydrate(id, saved, seedDefs[id], tz, runners)
 
+  // Null only when there is no file yet. One that is there but cannot be read (or is
+  // damaged) still holds every job, so it fails the call rather than reads as empty.
   async function readRaw(): Promise<RawStore | null> {
     try {
       const parsed = JSON.parse(await readFile(file, 'utf8'))
+      if (![parsed, parsed?.jobs].every((x) => x && typeof x === 'object' && !Array.isArray(x))) throw new Error('it does not hold a list of jobs')
       return applyRenames({
-        jobs: parsed.jobs || {},
+        jobs: parsed.jobs,
         migratedFrom: parsed.migratedFrom || null,
         // Seeds the user deleted on purpose. Without this the backfill below
         // would put every built-in back on the next restart, which would read as
         // the app overruling you.
         deletedSeeds: Array.isArray(parsed.deletedSeeds) ? parsed.deletedSeeds : [],
       })
-    } catch {
-      return null
+    } catch (e) {
+      if (e?.code === 'ENOENT') return null
+      throw Object.assign(new Error(`${file} could not be read and was left as it is: ${e?.message || e}`), { code: 'JOBS_UNREADABLE' })
     }
   }
 
@@ -549,12 +554,19 @@ export function createJobStore({
   }
 
   // Record the outcome. Returns the updated job so the caller can decide whether
-  // the result is worth notifying about.
-  async function finish(id, result) {
+  // the result is worth notifying about. With `retryMs`, a jobs file that cannot be read
+  // is tried again until it can be: left unsaved, the job would read as running for good.
+  async function finish(id, result, { retryMs = 0 } = {}) {
+    const status = RUN_STATUSES.includes(result.status) ? result.status : 'ok'
+    // It finished, but did not do its job: the runner says so ('degraded', which is no
+    // status of its own), or the reply opens with it. Judged here, on the whole reply,
+    // and kept beside the status, which streaks and notifications go by.
+    const problem = status !== 'error' && (result.status === 'degraded' || saysItFailed(result.output))
     const record = {
       ts: nowMs(),
       jobId: id,
-      status: RUN_STATUSES.includes(result.status) ? result.status : 'ok',
+      status,
+      ...(problem ? { problem: true } : {}),
       startedAt: result.startedAt ?? null,
       ms: result.startedAt ? Math.max(0, nowMs() - result.startedAt) : null,
       trigger: result.trigger || 'schedule',
@@ -567,7 +579,7 @@ export function createJobStore({
       ...(result.event ? { event: cleanText(result.event, 400) } : {}),
     }
     await appendRun(record)
-    const job = await withLock(async () => {
+    const save = () => withLock(async () => {
       const raw = await ensureStore()
       const saved = raw.jobs[id]
       if (!saved) return null
@@ -587,7 +599,12 @@ export function createJobStore({
       await writeRaw(raw)
       return hydrateJob(id, saved)
     })
-    return { job, record }
+    for (;;) {
+      try { return { job: await save(), record } } catch (e) {
+        if (!retryMs || e?.code !== 'JOBS_UNREADABLE') throw e
+        await new Promise((resolve) => setTimeout(resolve, retryMs))
+      }
+    }
   }
 
   // Save what a watch check saw. Not an edit, so updatedAt stays put. Ignored if
@@ -605,10 +622,11 @@ export function createJobStore({
 
   // A run still marked running at boot was cut off by the restart (a deploy, a
   // crash). Left alone it blocks every later claim of that job for good, so it is
-  // recorded as failed. Call once at startup, before the first tick.
-  async function recoverInterrupted({ now = nowMs() } = {}) {
+  // recorded as failed. Called once the file can be read; `before` (when this process
+  // started) leaves alone a run it began itself.
+  async function recoverInterrupted({ now = nowMs(), before = Infinity } = {}) {
     const raw = await withLock(ensureStore)
-    const stuck = Object.entries(raw.jobs).filter(([, saved]) => saved?.lastRun?.status === 'running')
+    const stuck = Object.entries(raw.jobs).filter(([, saved]) => saved?.lastRun?.status === 'running' && !(saved.lastRun.startedAt >= before))
     for (const [id, saved] of stuck) {
       await finish(id, {
         status: 'error',

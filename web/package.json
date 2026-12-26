@@ -15,6 +15,7 @@
     "test": "pnpm run test:unit && pnpm run test:todos",
     "test:unit": "node --experimental-strip-types --test src/components/*.test.ts",
     "test:todos": "vitest run --config vitest.config.ts",
+    "test:changed": "pnpm run test:unit && vitest run --config vitest.config.ts --changed origin/main",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.sw.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vite preview"
   },

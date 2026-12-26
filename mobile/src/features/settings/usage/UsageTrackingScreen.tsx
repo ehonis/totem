@@ -98,12 +98,13 @@ function BackendSection({ backend, saving, onPatch }: { backend: any; saving: bo
       <Row title="Renews" description="YYYY-MM-DD." control={<CommitField label="Renewal date" width={130} value={(backend.renewsAt || '').slice(0, 10)} placeholder="auto" onCommit={(v) => patchProvider({ renewsAt: v === '' ? null : v })} />} />
       {backend.accounts.map((a: any) => {
         const failed = a.status && a.status !== 'ok'
+        const title = a.displayName || a.label
         return (
           <Row
             key={a.id}
-            title={a.displayName || a.label}
+            title={title}
             stacked
-            description={[a.email, a.plan, !a.discovered ? 'manual' : '', a.hidden ? 'hidden' : '', failed ? `${a.status}${a.error ? `: ${a.error}` : ''}` : ''].filter(Boolean).join(' · ') || undefined}
+            description={[a.email === title ? '' : a.email, a.plan, !a.discovered ? 'Added by hand' : '', a.hidden ? 'Hidden' : '', failed ? `Can’t read${a.error ? `: ${a.error}` : ''}` : ''].filter(Boolean).join(' · ') || undefined}
           >
             <View style={{ gap: 8 }}>
               <Code>{a.path || a.label}</Code>

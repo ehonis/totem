@@ -33,7 +33,7 @@ export function settingsFromSpec(spec) {
 }
 
 /**
- * The account and model a chat the bridge makes itself (threads__create) is
+ * The account and model a chat the bridge makes itself (chats__create) is
  * stored with: the folder's default, else its project's, else Settings → Providers,
  * always with the model named. A default that names no model gets the one a run
  * on that account would use (`resolveModel(provider, effort)`, resolveChatModel

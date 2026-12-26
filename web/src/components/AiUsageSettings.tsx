@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react'
 import { getAiUsageConfig, setAiUsageConfig, AuthError } from '../api'
-import { ProductIcon } from '../usageMeta'
+import { ProviderLogo } from '../chat/ui'
 import { Hi, EyeIcon, EyeSlashIcon, PlusIcon, TrashIcon, WarnIcon } from '../icons'
 
 type Backend = any
@@ -69,7 +69,6 @@ function AccountRow({ account, saving, onPatch }: { account: Account; saving: bo
   const failed = account.status && account.status !== 'ok'
   return (
     <div className={`usage-set-account ${account.hidden ? 'is-hidden' : ''}`}>
-      <span className={`provider-led ${account.status === 'ok' ? 'ok' : ''}`} />
       <CommitField
         value={account.displayName || ''}
         placeholder={account.label}
@@ -78,11 +77,12 @@ function AccountRow({ account, saving, onPatch }: { account: Account; saving: bo
       />
       <div className="usage-set-account-meta muted">
         <code>{account.path || account.label}</code>
-        {account.email && <span>{account.email}</span>}
-        {account.plan && <span className="pill">{account.plan}</span>}
-        {!account.discovered && <span className="pill">manual</span>}
-        {account.hidden && <span className="pill">hidden</span>}
-        {failed && <span className="inline-warn"><WarnIcon /> {account.status}</span>}
+        {/* The name field beside this already shows the email of a login that has no name of its own. */}
+        {account.email && account.email !== (account.displayName || account.label) && <span>{account.email}</span>}
+        {account.plan && <span>{account.plan}</span>}
+        {!account.discovered && <span>Added by hand</span>}
+        {account.hidden && <span>Hidden</span>}
+        {failed && <span className="lg-state bad">Can’t read</span>}
       </div>
       <div className="usage-set-account-actions">
         <HideButton
@@ -167,7 +167,7 @@ function BackendCard({ backend, saving, onPatch }: { backend: Backend; saving: b
   return (
     <section className={`usage-set-card ${backend.hidden ? 'is-hidden' : ''}`}>
       <div className="usage-set-card-head">
-        <ProductIcon id={backend.id} title={backend.name} />
+        <ProviderLogo driver={backend.id} name={backend.name} size={16} />
         <CommitField
           value={backend.name}
           placeholder={backend.defaultName}

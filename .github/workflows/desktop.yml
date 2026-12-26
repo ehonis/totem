@@ -213,11 +213,11 @@ jobs:
             > "$pc/ayatana-appindicator3-0.1.pc"
           echo "PKG_CONFIG_PATH=$pc${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
       - run: npm ci
-      # The Access sign-in's token transfer (src/access/transfer.rs) has unit
-      # tests, including one against a box sealed by tweetnacl. One OS is enough.
+      # The Access sign-in's token transfer (src/access/transfer.rs, including a box
+      # sealed by tweetnacl) and the runner's requests. One OS is enough.
       - name: Test
         if: runner.os == 'macOS'
-        run: ${YIELD:-} cargo test --manifest-path src-tauri/Cargo.toml --lib access::transfer
+        run: ${YIELD:-} cargo test --manifest-path src-tauri/Cargo.toml --lib
       - name: Build
         env:
           # The only step that sees the key. The ref check stays while the key

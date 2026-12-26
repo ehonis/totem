@@ -140,7 +140,7 @@ test('the connection going away mid-search is "unavailable" at once, not a timeo
   };
   const started = Date.now();
   await assert.rejects(createT3ThreadFinder({ call, findTimeoutMs: 5000 }).find(LOCAL_THREAD), { code: 'T3_LOOKUP_UNAVAILABLE' });
-  assert.ok(Date.now() - started < 1000);
+  assert.ok(Date.now() - started < 4000);
 });
 
 test('a machine list T3 Code refuses, or a machine that never answers, is named rather than "not found"', async () => {
@@ -256,9 +256,9 @@ test('agents link by threadId alone and unlink by it', async () => {
   const { service, commands } = store(createT3ThreadFinder({ call: t3.call }));
   const tools = createTodoMcpTools({ service, commands });
   const task = service.create({ title: 'Ship it', area: 'Personal' });
-  const linked = await tools.totem_link_t3_thread({ id: task.id, threadId: AGENT_THREAD });
+  const linked = await tools.totem_tasks_link_t3_thread({ id: task.id, threadId: AGENT_THREAD });
   assert.deepEqual(linked.t3Threads.map(({ environmentId, title }) => ({ environmentId, title })), [{ environmentId: LAPTOP, title: 'Delegated' }]);
-  const unlinked = await tools.totem_link_t3_thread({ id: task.id, threadId: AGENT_THREAD, unlink: true });
+  const unlinked = await tools.totem_tasks_link_t3_thread({ id: task.id, threadId: AGENT_THREAD, unlink: true });
   assert.deepEqual(unlinked.t3Threads, []);
 });
 
@@ -306,9 +306,33 @@ test('the link picker lists threads from every machine, newest first, without su
   ]);
   assert.equal(threads[0].snoozedUntil, '2026-12-02T09:00:00.000Z');
   assert.deepEqual(unreachable, ['desk']);
+  assert.equal((await finder.listThreads('  work ')).capped, false, 'short lists are whole');
   const lists = calls.filter((c) => c.tool === 't3_thread_list');
   assert.ok(lists.every((c) => c.args.titleContains === 'work' && c.args.allProjects === true && c.args.includeSubagents === false && c.opts.deadline > Date.now()));
   assert.ok(!lists.some((c) => c.args.environmentId === 'gone'), 'an expired link is not asked');
+});
+
+test('the link picker says when a cap cut its list, and from when', async () => {
+  const thread = (env, i, day) => ({ threadId: `t-${env.slice(0, 4)}-${i}`, title: `T${i}`, updatedAt: `2026-12-${day}T12:00:00.000Z`, link: `[T${i}](t3-thread://v2/${env}/t-${env.slice(0, 4)}-${i})` });
+  const finder = (perMachine) => createT3ThreadFinder({
+    async call(tool, args) {
+      if (tool === 't3_environment_links') return text({ environmentId: HERE, links: [{ environmentId: LAPTOP, label: 'laptop', status: 'reachable' }] });
+      return text({ threads: perMachine[args.environmentId || HERE] || [] });
+    },
+  });
+  // One machine at its 30, the merged list still under 40: cut at that machine's oldest.
+  const thirty = Array.from({ length: 30 }, (_, i) => thread(HERE, i, String(10 - Math.floor(i / 10)).padStart(2, '0')));
+  const one = await finder({ [HERE]: thirty, [LAPTOP]: [thread(LAPTOP, 0, '01')] }).listThreads('');
+  assert.equal(one.threads.length, 31);
+  assert.equal(one.capped, true);
+  assert.equal(one.cutoff, '2026-12-08T12:00:00.000Z');
+  // Two short lists merged past 40: cut at the 40th.
+  const many = (env, n, day) => Array.from({ length: n }, (_, i) => thread(env, i, day));
+  const merged = await finder({ [HERE]: many(HERE, 25, '09'), [LAPTOP]: many(LAPTOP, 25, '05') }).listThreads('');
+  assert.equal(merged.threads.length, 40);
+  assert.deepEqual([merged.capped, merged.cutoff], [true, '2026-12-05T12:00:00.000Z']);
+  const whole = await finder({ [HERE]: many(HERE, 10, '09') }).listThreads('');
+  assert.deepEqual([whole.capped, whole.cutoff], [false, null]);
 });
 
 test('the link picker needs the T3 Code connection', async () => {

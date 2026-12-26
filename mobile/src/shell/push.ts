@@ -9,6 +9,7 @@ import { useEffect } from 'react'
 import { AppState, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import * as Device from 'expo-device'
+import Constants from 'expo-constants'
 import { api, authHeaders } from '../lib/api'
 import { bridgeFetch, getBaseUrl } from '../lib/connection'
 import { openDashboardUrl } from '../features/notifications/openUrl'
@@ -49,15 +50,19 @@ export async function registerForPush({ prompt = false, turnOn = false } = {}): 
   if (status !== 'granted') return 'denied'
   try {
     const { data: token } = await Notifications.getDevicePushTokenAsync()
-    await api('/api/push/native', {
+    const answer = await api<{ device?: { id?: string } }>('/api/push/native', {
       method: 'POST',
       body: JSON.stringify({
         token,
         label: `${Device.deviceName || Device.modelName || 'iPhone'} (app)`,
         // TestFlight and App Store builds get production tokens; a debug build gets sandbox ones.
         environment: __DEV__ ? 'sandbox' : 'production',
+        // What tells two phones apart in Settings → Notifications › Devices.
+        model: Device.modelName || undefined,
+        appVersion: Constants.expoConfig?.version,
       }),
     })
+    registeredId = answer?.device?.id ?? null
     return 'registered'
   } catch {
     return 'failed'
@@ -73,6 +78,11 @@ export async function turnOffPush(): Promise<void> {
   await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: `apns:${token}` }) })
   try { localStorage.setItem(OFF_KEY, getBaseUrl()) } catch { /* nothing to remember it in */ }
 }
+
+let registeredId: string | null = null
+
+/** The bridge's id for this phone, once it has registered in this session. */
+export const thisPhoneId = () => registeredId
 
 let lastTapAt = 0
 

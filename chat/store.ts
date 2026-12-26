@@ -17,11 +17,13 @@ import { normalizeAgent } from './subagents.ts'
 import { normalizeMembers } from '../totems/core.ts'
 import { logoUrl } from './tools.ts'
 import { QUEUE_LIMIT } from './queue.ts'
+import { normalizeSecretPart } from './secrets.ts'
 import { APPROVAL_DECISIONS, APPROVAL_STATUSES } from './approvals.ts'
 import { inboxMarker, normalizeInboxPart } from './inbox-outcome.ts'
 import { validWakeMarker } from './waits.ts'
 import { normalizeCompactionPart, normalizeContextUsage } from './context.ts'
 import { plainRefs } from './refs.ts'
+import { correctReplies } from './stats.ts'
 import { MAX_TOOL_IMAGES } from './turn.ts'
 import { VOICE_THREAD_ID } from './voice-chat.ts'
 
@@ -34,7 +36,7 @@ const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
 
 const MESSAGE_STATUSES = new Set(['streaming', 'done', 'error', 'stopped'])
-const STAT_KEYS = ['ttftMs', 'input', 'cached', 'output', 'reasoning', 'apiMs', 'costUsd', 'tps', 'tools']
+const STAT_KEYS = ['ttftMs', 'input', 'cached', 'output', 'reasoning', 'apiMs', 'costUsd', 'costTotalUsd', 'apiTotalMs', 'tps', 'tools']
 const TOOL_STATUSES = new Set(['running', 'done', 'error'])
 const ATTACHMENT_KINDS = new Set(['image', 'file', 'text'])
 
@@ -127,6 +129,7 @@ export function normalizePart(p, i = 0) {
     return out
   }
   // A tool call waiting on the owner's approval, and what he decided (chat/approvals.ts).
+  if (p.type === 'secret') return normalizeSecretPart(p)
   if (p.type === 'approval') {
     const id = str(p.id, 64)
     if (!id) return null
@@ -136,6 +139,7 @@ export function normalizePart(p, i = 0) {
     if (APPROVAL_DECISIONS.includes(p.decision)) out.decision = p.decision
     if (p.subagent === true) out.subagent = true
     if (p.once === true) out.once = true
+    if (p.unsaved === true) out.unsaved = true
     if (num(p.decidedAt)) out.decidedAt = num(p.decidedAt)
     return out
   }
@@ -173,6 +177,16 @@ export function normalizePart(p, i = 0) {
   const agent = normalizeAgent(p.agent)
   if (agent) out.agent = agent
   return out
+}
+
+// False when a list that may name uploads is there as something else. normalizeThread would
+// drop it, and with it the only mention of those files.
+function wholeLists(raw) {
+  const ok = (list, each = (_: any) => true) => list == null || (Array.isArray(list) && list.every((x) => !x || each(x)))
+  // A questions part keeps its files by question id; a steer part, in one list.
+  const partFiles = (p) => (p.type === 'questions' ? Object.values(p.attachments || {}).every((list) => ok(list)) : p.type !== 'steer' || ok(p.attachments))
+  return ok(raw.messages, (m) => ok(m.attachments) && ok(m.parts, (p) => ok(p.images) && partFiles(p)))
+    && ok(raw.queue, (q) => ok(q.attachments))
 }
 
 // A message saved before ids existed gets one from its position, so it reads the
@@ -340,7 +354,7 @@ function applyMetadata(thread, body, now) {
     if (title) thread.title = title
     else delete thread.title
   }
-  // What an agent that made this chat (threads__create) called the thing it is
+  // What an agent that made this chat (chats__create) called the thing it is
   // about, e.g. a ticket number, so making it again finds this one instead.
   if ('sourceKey' in body) {
     const key = str(body.sourceKey, 200).trim()
@@ -455,7 +469,7 @@ export function wakeOnOwnerMessage(thread, now = Date.now()) {
 // open reply on each poll.
 
 // Parts a list needs from a chat it has not opened: what is waiting on the owner.
-const SUMMARY_PART_TYPES = new Set(['inbox', 'questions', 'approval'])
+const SUMMARY_PART_TYPES = new Set(['inbox', 'questions', 'approval', 'secret'])
 export const SUMMARY_TAIL = 3
 export const SUMMARY_TEXT = 400
 
@@ -547,7 +561,7 @@ export function threadWindow(messages, { before, turns = PAGE_TURNS, maxMessages
   return { messages: window, hasMore: start > 0, before: start > 0 ? window[0]?.id || null : null }
 }
 
-export function createThreadStore({ dir, log = () => {}, onDelete = async () => {} }: { dir?: string; log?: (...args: any[]) => void; onDelete?: (thread: any) => Promise<void> } = {}) {
+export function createThreadStore({ dir, log = () => {}, onDelete = async () => {}, onSave = () => {} }: { dir?: string; log?: (...args: any[]) => void; onDelete?: (thread: any) => Promise<void>; onSave?: (id: string) => void } = {}) {
   if (!dir) throw new TypeError('createThreadStore requires dir')
   const file = (id) => join(dir, `${id}.json`)
   const isExpired = (t) => t?.kind === 'temporary' && num(t.expiresAt) > 0 && num(t.expiresAt) <= Date.now()
@@ -564,9 +578,20 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
     return next
   }
 
+  const unreadable = (id, why) => Object.assign(new Error(`The file of chat ${id} could not be read, so it was left as it is: ${why}`), { code: 'CHAT_UNREADABLE' })
+
+  // Null only when the chat has no file. One that is there but cannot be read (or is
+  // damaged) throws, so nothing takes it for a new chat and writes over it.
   async function rawRead(id) {
     if (!validThreadId(id)) return null
-    try { return JSON.parse(await readFile(file(id), 'utf8')) } catch { return null }
+    let raw
+    try { raw = JSON.parse(await readFile(file(id), 'utf8')) } catch (e) {
+      if (e?.code === 'ENOENT') return null
+      throw unreadable(id, e?.message || e)
+    }
+    // One naming another chat is damaged too: acted on, it would change or delete that chat.
+    if (raw?.id !== id || !wholeLists(raw)) throw unreadable(id, 'it does not hold this chat')
+    return raw
   }
 
   // Summaries by file, kept while the file's mtime and size stay the same. Every
@@ -586,8 +611,13 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
     const tmp = file(`${thread.id}.${randomUUID()}.tmp`)
     await writeFile(tmp, JSON.stringify(thread))
     await rename(tmp, file(thread.id))
+    onSave(thread.id)
     return thread
   }
+
+  // Old Claude replies carry their session's running total as their own cost. The file
+  // keeps what it has; every reader outside this store sees the reply's own figures.
+  const corrected = (thread) => ({ ...thread, messages: correctReplies(thread.messages) })
 
   function normalizeThread(raw, id) {
     const now = Date.now()
@@ -622,7 +652,7 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
     // Under the chat's lock, so a write already in progress (a wake) lands before the delete,
     // never after it to bring the chat back. The cleanup runs after the lock is released.
     const existing = await withLock(id, async () => {
-      const t = await rawRead(id)
+      const t = await rawRead(id).catch(() => null) // a damaged chat can still be deleted
       summaryCache.delete(id)
       try { await unlink(file(id)) } catch {}
       return t
@@ -630,16 +660,29 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
     if (existing) await onDelete(existing).catch((e) => log('chat: thread cleanup failed', e?.message || e))
   }
 
-  async function list() {
+  /**
+   * Every chat in full, newest first. A chat that cannot be read is left out, or fails
+   * the list when `every` is set, for a caller that must not miss one. That caller also
+   * gets the expired ones: it is deciding what to delete, so its read deletes nothing.
+   */
+  async function list({ every = false }: { every?: boolean } = {}) {
     let names = []
-    try { names = await readdir(dir) } catch { return [] }
+    try { names = await readdir(dir) } catch (e) {
+      if (e?.code === 'ENOENT') return []
+      throw e
+    }
     const out = []
     for (const name of names) {
       if (!name.endsWith('.json')) continue
-      const t = await rawRead(name.slice(0, -5))
-      if (!t || !validThreadId(t.id)) continue
-      if (isExpired(t)) { await remove(t.id); continue }
-      out.push(normalizeThread(t, t.id))
+      const id = name.slice(0, -5)
+      let t
+      try { t = await rawRead(id) } catch (e) {
+        if (every) throw e
+        continue
+      }
+      if (!t) continue
+      if (!every && isExpired(t)) { await remove(id); continue }
+      out.push(corrected(normalizeThread(t, id)))
     }
     return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
@@ -668,13 +711,13 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
       const hit = summaryCache.get(id)
       let summary = hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size ? hit.summary : null
       if (!summary) {
-        const t = await rawRead(id)
-        if (!t || t.id !== id) {
+        const t = await rawRead(id).catch(() => null)
+        if (!t) {
           summaryCache.delete(id)
           out.push({ id, unreadable: true, title: 'Unreadable chat', kind: 'regular', summary: true, messageCount: 0, messages: [], createdAt: st.mtimeMs, updatedAt: st.mtimeMs })
           continue
         }
-        summary = threadSummary(normalizeThread(t, id))
+        summary = threadSummary(corrected(normalizeThread(t, id)))
         summaryCache.set(id, { mtimeMs: st.mtimeMs, size: st.size, summary })
       }
       if (isExpired(summary)) { await remove(id); continue }
@@ -699,7 +742,7 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
     const t = await rawRead(id)
     if (!t) return null
     if (isExpired(t)) { await remove(id); return null }
-    return normalizeThread(t, id)
+    return corrected(normalizeThread(t, id))
   }
 
   /**
@@ -711,17 +754,18 @@ export function createThreadStore({ dir, log = () => {}, onDelete = async () => 
   function put(id, body: Record<string, any> = {}) {
     if (!validThreadId(id)) throw new Error('bad thread id')
     return withLock(id, async () => {
-      const existing = await rawRead(id)
       // The Voice chat's id is the voice lane's: a client cannot make it first (and plant
       // messages in it), nor write it under another spelling, which a case-insensitive
-      // filesystem (APFS) reads as the same file.
-      const voiceId = id.toLowerCase() === VOICE_THREAD_ID
-      if (voiceId && (!existing || id !== VOICE_THREAD_ID)) throw Object.assign(new Error('the id voice is kept for the Voice chat'), { status: 403 })
+      // filesystem (APFS) reads as the same file (so asked before that file is read).
+      const kept = () => Object.assign(new Error('the id voice is kept for the Voice chat'), { status: 403 })
+      if (id !== VOICE_THREAD_ID && id.toLowerCase() === VOICE_THREAD_ID) throw kept()
+      const existing = await rawRead(id)
+      if (!existing && id === VOICE_THREAD_ID) throw kept()
       if (!existing) return rawWrite(normalizeThread({ ...body, ...(body.kind === 'voice' ? { kind: 'regular' } : {}), origin: null, sessions: null, queue: null, doneAt: null, host: null }, id))
       const thread = normalizeThread(existing, id)
       applyMetadata(thread, Object.fromEntries(METADATA_KEYS.filter((k) => k in body).map((k) => [k, body[k]])), Date.now())
       thread.updatedAt = Math.max(thread.updatedAt, num(body.updatedAt) || 0) || Date.now()
-      return rawWrite(thread)
+      return corrected(await rawWrite(thread))
     })
   }
 
