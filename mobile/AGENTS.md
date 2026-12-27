@@ -357,8 +357,8 @@ npm run start:tailscale                            # Metro on the Tailscale IP, 
 - **Over-the-air:** `npx eas-cli update --channel production -m "…"` ships JS-only changes to installed
   TestFlight builds. `runtimeVersion` uses the fingerprint policy, so an update only reaches binaries
   whose native code matches. If native code changed, build again instead.
-- **Which update is running:** the drawer shows the version and merge date beside TOTEM, as the web
-  rail does (`<major>.<minor>.<commits on main>`, `web/build-version.ts`). The refresh button checks
+- **Which update is running:** the drawer shows the version and merge date beside the lowercase
+  Space Grotesk Bold wordmark, as the web rail does (`<major>.<minor>.<commits on main>`, `web/build-version.ts`). The refresh button checks
   immediately for a compatible update and offers Restart once downloaded. Manual restarts skip the
   time away and keep the same page, draft, recording and navigation guards. The deploy stamps
   `src/lib/buildVersion.ts` with `node scripts/stamp-version.ts` (full history needed) right before

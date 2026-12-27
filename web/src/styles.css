@@ -98,16 +98,6 @@ a { color: var(--accent); }
 /* The mark is transparent, so it sits on the sidebar with no plate behind it —
    no border-radius to clip, and none wanted. */
 .brand-logo { width: 56px; height: 56px; flex: none; }
-.brand-name {
-  display: block; font-family: 'Unbounded Variable', system-ui, sans-serif;
-  font-weight: 600; font-size: 20px; text-transform: uppercase; letter-spacing: .12em;
-  /* The master is a 512px square whose ink spans x 46–465, so the PNG carries 9%
-     of its own width as transparent margin on each side — 5px at this box. A CSS
-     gap measures from the box edge, not the ink, so this cancels the padding on
-     the facing side; the gap then means what it says. Re-measure if the logo or
-     the logo script's framing changes. */
-  margin-left: -5px;
-}
 .nav-item {
   display: flex; align-items: center; gap: 10px;
   background: none; border: 0; color: var(--muted);

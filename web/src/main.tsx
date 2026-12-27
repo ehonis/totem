@@ -2,7 +2,7 @@
 import './legacyStorage'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter'
-// Display face, used only by the wordmark in the sidebar.
+import '@fontsource/space-grotesk/latin-700.css'
 import '@fontsource-variable/unbounded'
 import App from './App'
 import WindowControls from './components/WindowControls'

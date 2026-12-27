@@ -5,6 +5,7 @@
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
     "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@expo/ui": "~57.0.22",
     "@legendapp/list": "^3.9.0",

@@ -2,14 +2,14 @@
 // floating foot with the shelves, New chat and Settings. The main pages are the tab bar's
 // (app/(app)/(tabs)/_layout.tsx); More lists the ones it has no room for (more.ts).
 import React, { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MenuView } from '@react-native-menu/menu'
 import { router, usePathname } from 'expo-router'
 import { useDrawerStatus } from 'expo-router/drawer'
 import type { DrawerContentComponentProps } from 'expo-router/drawer'
 import { LinearGradient } from 'expo-linear-gradient'
-import { alpha, colors, radius, textAlpha } from '../theme'
+import { alpha, colors, fonts, radius, textAlpha } from '../theme'
 import { T } from '../ui/Text'
 import { IconBtn } from '../ui/kit'
 import { PRIMARY_TINT, GLASS, GlassButton, GlassGroup } from '../ui/glass'
@@ -108,7 +108,7 @@ export default function AppDrawer({ navigation }: DrawerContentComponentProps) {
     <View style={[st.drawer, { paddingTop: insets.top }]}>
       <View style={st.head}>
         <View style={st.brand}>
-          <T brand size={17} style={{ letterSpacing: 2, textTransform: 'uppercase' }}>Totem</T>
+          <Text style={st.wordmark} allowFontScaling={false}>totem</Text>
           <Version />
         </View>
         <IconBtn
@@ -180,6 +180,7 @@ const st = StyleSheet.create({
   // As the buttons beside it: three of 40 leave the version stamp room on a small phone.
   more: { width: 40, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 10, minWidth: 0 },
+  wordmark: { fontFamily: fonts.drawerWordmark, fontSize: 28, lineHeight: 40, letterSpacing: -1.54, color: colors.text, marginRight: 5 },
   // Floating over the scroll's end: the shelves on the left, New chat and Settings on the right.
   foot: { position: 'absolute', left: 8, right: 8, bottom: 0 },
   // Without glass the foot is a solid band, as before.
