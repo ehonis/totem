@@ -468,6 +468,11 @@ row counts, ids and foreign keys, and run it twice.
   clocks spring forward, "now + 24 h" lands two local days later, and the prompt's 14-day table
   once skipped a Sunday that way. Resolve today once (`todayKey(now, tz)` in
   `dates/day-keys.ts`) and step with `addDays`; format a key as a calendar date, not an instant.
+- **An event's time names its zone, or it is the owner's clock.** The bridge often runs on UTC, so
+  `new Date('2026-07-10T14:30')` there is hours off. The clients send exact instants
+  (`instantForApi`), and the bridge reads every event time through `eventInstant`
+  (`dates/event-time.ts`), which takes one with no zone as `MORNING_BRIEFING_TZ` and refuses
+  anything it cannot read exactly ("02:30 PM") rather than guess.
 - **The task export format is versioned** (`formatVersion` in `todos/db.ts`); a restore refuses
   an older format rather than restoring with tables silently missing. The one exception is a
   table marked `since` on `TABLES`: an export older than that version was taken before the

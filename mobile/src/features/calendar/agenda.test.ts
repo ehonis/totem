@@ -14,7 +14,7 @@ export async function resolve(spec, ctx, next) {
 }`))
 
 const { agendaDays } = await import('./agenda.ts')
-const { parseView, compactTitle } = await import('./time.ts')
+const { parseView, compactTitle, instantForApi } = await import('./time.ts')
 
 const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d) => d.toISOString()
@@ -101,4 +101,20 @@ test('compactTitle keeps the toolbar short and drops this year', () => {
   assert.equal(compactTitle('year', NOW, NOW), '2026')
   assert.equal(compactTitle('month', at(2027, 2, 3), NOW), at(2027, 2, 3).toLocaleDateString([], { month: 'long', year: 'numeric' }))
   assert.ok(!compactTitle('day', NOW, NOW).includes('2026'))
+})
+
+test("a saved event's times are exact, whatever zone the bridge is in", (t) => {
+  const tz = process.env.TZ
+  process.env.TZ = 'America/New_York'
+  t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
+  assert.equal(instantForApi('2026-07-10T14:30', '2026-07-10T14:30:00-04:00'), '2026-07-10T18:30:00.000Z')
+  // Moved over the clock change of 2026-03-08, and out of an all-day event.
+  assert.equal(instantForApi('2026-03-08T09:00', '2026-03-07T09:00:00-05:00'), '2026-03-08T13:00:00.000Z')
+  assert.equal(instantForApi('2026-07-10T00:00', '2026-07-10'), '2026-07-10T04:00:00.000Z')
+  // 1:30 happens twice on 2026-11-01: the event stays in the one it was in, moved or not.
+  assert.equal(instantForApi('2026-11-01T01:30', '2026-11-01T01:30:00-05:00'), '2026-11-01T06:30:00.000Z')
+  assert.equal(instantForApi('2026-11-01T01:50', '2026-11-01T01:40:00-05:00'), '2026-11-01T06:50:00.000Z')
+  assert.equal(instantForApi('2026-11-01T01:50', '2026-11-01T01:40:00-04:00'), '2026-11-01T05:50:00.000Z')
+  // Untouched, its seconds stay too.
+  assert.equal(instantForApi('2026-07-10T14:30', '2026-07-10T14:30:45-04:00'), '2026-07-10T18:30:45.000Z')
 })

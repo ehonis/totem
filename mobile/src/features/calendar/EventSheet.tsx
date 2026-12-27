@@ -17,7 +17,7 @@ import { Field, FieldInput, SheetFrame, actionStyle } from '../productivity/Shee
 import DateField from './DateField'
 import { emitEventSaved, getSelectedEvent } from './eventStore'
 import {
-  allDayEndForApi, allDayEndForInput, eventTimeLabel, fromInput, parseDate, toDateInput, toDateTimeInput, type CalEvent,
+  allDayEndForApi, allDayEndForInput, eventTimeLabel, instantForApi, parseDate, toDateInput, toDateTimeInput, type CalEvent,
 } from './dates'
 
 export default function EventSheet() {
@@ -38,18 +38,28 @@ function EventForm({ event }: { event: CalEvent }) {
     end: event.allDay ? allDayEndForInput(event.end || event.start) : toDateTimeInput(parseDate(event.end || event.start)),
   }), [event])
   const [form, setForm] = useState(initial)
+  // The exact times behind the form's start and end, which only read to the minute.
+  const [exact, setExact] = useState({ start: event.start, end: event.end || event.start })
   const [saving, setSaving] = useState(false)
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
 
   const set = (key: keyof typeof form, value: any) => setForm((f) => ({ ...f, [key]: value }))
   const fmt = (allDay: boolean, d: Date) => (allDay ? toDateInput(d) : toDateTimeInput(d))
+  const start = new Date(instantForApi(form.start, exact.start))
+  const end = new Date(instantForApi(form.end, exact.end))
+  // The two 1:30s of an autumn night read the same in the form, so compare the instants too.
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
+    || (!form.allDay && (+start !== +new Date(event.start) || +end !== +new Date(event.end || event.start)))
   // Moving the start carries the end with it, keeping the length (as iOS Calendar
   // does), so a moved event never ends before it starts and Google never refuses it.
-  const setStart = (d: Date) => setForm((f) => {
-    const length = Math.max(0, +fromInput(f.end) - +fromInput(f.start))
-    return { ...f, start: fmt(f.allDay, d), end: fmt(f.allDay, new Date(+d + length)) }
-  })
-  const setEnd = (d: Date) => setForm((f) => ({ ...f, end: fmt(f.allDay, d) }))
+  const setStart = (d: Date) => {
+    const moved = new Date(+d + Math.max(0, +end - +start))
+    setForm((f) => ({ ...f, start: fmt(f.allDay, d), end: fmt(f.allDay, moved) }))
+    setExact({ start: d.toISOString(), end: moved.toISOString() })
+  }
+  const setEnd = (d: Date) => {
+    setForm((f) => ({ ...f, end: fmt(f.allDay, d) }))
+    setExact((x) => ({ ...x, end: d.toISOString() }))
+  }
 
   const submit = async () => {
     setSaving(true)
@@ -60,8 +70,8 @@ function EventForm({ event }: { event: CalEvent }) {
         location: form.location,
         description: form.description,
         allDay: form.allDay,
-        start: form.start,
-        end: form.allDay ? allDayEndForApi(form.end || form.start) : form.end,
+        start: form.allDay ? form.start : start.toISOString(),
+        end: form.allDay ? allDayEndForApi(form.end || form.start) : end.toISOString(),
       }
       const { event: saved } = await updateCalendarEvent(payload)
       emitEventSaved(saved)
@@ -117,10 +127,10 @@ function EventForm({ event }: { event: CalEvent }) {
       {/* One per row, as .field-row is on a phone: two date-and-time pickers side
           by side don't fit 390pt. */}
       <Field label="Starts">
-        <DateField value={fromInput(form.start)} mode={form.allDay ? 'date' : 'datetime'} onChange={setStart} />
+        <DateField value={start} mode={form.allDay ? 'date' : 'datetime'} onChange={setStart} />
       </Field>
       <Field label={form.allDay ? 'Ends on' : 'Ends'}>
-        <DateField value={fromInput(form.end)} mode={form.allDay ? 'date' : 'datetime'} onChange={setEnd} />
+        <DateField value={end} mode={form.allDay ? 'date' : 'datetime'} onChange={setEnd} />
       </Field>
 
       <Field label="Location">
