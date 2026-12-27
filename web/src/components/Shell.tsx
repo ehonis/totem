@@ -295,7 +295,7 @@ function Version({ inline = false }: { inline?: boolean }) {
 }
 
 function Brand() {
-  return <span className="sh-brand"><span className="brand-name">Totem</span></span>
+  return <span className="sh-brand">totem</span>
 }
 
 export function SidePanel({ onOpenChat, onNotifications, unread, onCollapse, chatShowing }: {

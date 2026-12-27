@@ -81,8 +81,7 @@ export function alpha(hex: string, a: number) {
 
 export const radius = { sm: 8, md: 10, lg: 12, xl: 16, pill: 999 } as const
 
-// Inter for everything, Unbounded for the TOTEM wordmark. Custom fonts on iOS need
-// one family per weight; Text maps fontWeight onto these.
+// Custom fonts on iOS need one family per weight.
 export const fonts = {
   400: 'Inter_400Regular',
   500: 'Inter_500Medium',
@@ -90,6 +89,7 @@ export const fonts = {
   700: 'Inter_700Bold',
   italic: 'Inter_400Regular_Italic',
   brand: 'Unbounded_600SemiBold',
+  drawerWordmark: 'SpaceGrotesk_700Bold',
   mono: 'Menlo',
 } as const
 

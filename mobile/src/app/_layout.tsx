@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useFonts, Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_600SemiBold_Italic, Inter_700Bold } from '@expo-google-fonts/inter'
+import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold'
 import { Unbounded_600SemiBold } from '@expo-google-fonts/unbounded'
 import { loadConnection, useConnection, clearSecretStored } from '../lib/connection'
 import { initChat } from '../lib/chat/store'
@@ -118,7 +119,7 @@ const ROUTES: { name: string; options: object }[] = [
 ]
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_600SemiBold_Italic, Inter_700Bold, Unbounded_600SemiBold })
+  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_600SemiBold_Italic, Inter_700Bold, SpaceGrotesk_700Bold, Unbounded_600SemiBold })
   const [ready, setReady] = useState(false)
   const conn = useConnection()
   const connected = Boolean(conn.baseUrl && conn.secret)

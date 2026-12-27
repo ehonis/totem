@@ -149,8 +149,11 @@
   padding: 0 8px;
 }
 .sh-panel-head { display: flex; align-items: center; gap: 4px; height: 58px; padding: 0 0 0 10px; flex: none; }
-.sh-brand { flex: 1; min-width: 0; }
-.sh-brand .brand-name { margin-left: 0; font-size: 17px; }
+.sh-brand {
+  flex: 1; min-width: 0;
+  font: 700 28px/40px 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: -.055em;
+}
 .sh-panel-actions { display: flex; align-items: center; gap: 2px; }
 .sh-icon {
   position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;

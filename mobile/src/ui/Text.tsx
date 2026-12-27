@@ -8,7 +8,7 @@ export interface TProps extends TextProps {
   weight?: 400 | 500 | 600 | 700
   color?: string
   muted?: boolean
-  /** The Unbounded wordmark face. */
+  /** Unbounded for Connect and Feed. */
   brand?: boolean
   mono?: boolean
   align?: TextStyle['textAlign']
