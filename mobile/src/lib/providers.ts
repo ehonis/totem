@@ -35,15 +35,6 @@ export function driverOf(row: { driver?: string; id?: string } | null | undefine
   return row?.driver || row?.id || ''
 }
 
-export function driverLogo(row: { driver?: string; id?: string } | null | undefined): ImageSourcePropType | undefined {
-  return DRIVER_LOGOS[driverOf(row)]
-}
-
 export function driverAccent(row: { driver?: string; id?: string; accentColor?: string } | null | undefined): string {
   return row?.accentColor || DRIVER_ACCENTS[driverOf(row)] || '#8a91a3'
-}
-
-/** Two-letter-ish fallback mark for an account with no logo of its own. */
-export function providerInitial(row: { name?: string; id?: string } | null | undefined): string {
-  return (row?.name || row?.id || '?').slice(0, 1).toUpperCase()
 }

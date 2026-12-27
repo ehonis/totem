@@ -256,13 +256,6 @@ import { createAwayHold, releasedAfterAway } from './away/hold.ts'
 import { AWAY_KIND_LABELS, describeSpan as describeAwaySpan } from './away/days.ts'
 import { todoCommandFromInboxProposal } from './todos/proposals.ts'
 import { createTaskSheetFeed } from './todos/connectors/task-sheet-feed.ts'
-// createTaskSheetFeed's parameter is inferred without `drive` (it has no default) until
-// todos/connectors is typed; this overload lets the call to it keep its exact text,
-// which todos/prompt-surfaces.test.ts reads. Type-only: emits nothing. Delete this block
-// once #421 (todos/connectors typed) is in, if typecheck stays at 0 without it.
-declare module './todos/connectors/task-sheet-feed.ts' {
-  export function createTaskSheetFeed(options: { drive: any, runs?: any, env?: any, now?: () => number, cacheMs?: number, refreshMinMs?: number }): any
-}
 import { createIssueStates } from './todos/issue-states.ts'
 import { assertIssueRepo, createIssueFiler } from './todos/inbox-issue.ts'
 import {
@@ -3458,27 +3451,6 @@ function describeCursorToolComplete(event) {
   }
   const name = event.tool_call?.name || event.tool_call?.toolName || 'tool'
   return `Done: completed ${truncate(name, 180)}`
-}
-
-// Friendly titles for cursor's non-shell tools. Anything unmapped falls back to
-// a humanized form of the raw tool name.
-const TOOL_TITLES = {
-  read_file: 'Read file',
-  list_dir: 'Listed directory',
-  codebase_search: 'Searched codebase',
-  grep: 'Searched',
-  grep_search: 'Searched',
-  file_search: 'Searched files',
-  glob_file_search: 'Searched files',
-  edit_file: 'Edited file',
-  search_replace: 'Edited file',
-  write: 'Wrote file',
-  create_file: 'Wrote file',
-  delete_file: 'Deleted file',
-  web_search: 'Searched the web',
-  read_lints: 'Checked lints',
-  todo_write: 'Updated plan',
-  fetch_rules: 'Loaded rules',
 }
 
 // cursor nests typed args under a `<name>ToolCall` object; pull the first
@@ -17594,9 +17566,6 @@ xTools.attach(createXMcpTools({
 } as any))
 awayTools.attach(createAwayMcpTools({ store: awayStore, stage: (span, session) => queueInboxAway({ ...span, chat: session?.chat }), tz: MORNING_BRIEFING_TZ } as any))
 
-
-
-
 // In-memory, on purpose: this holds the partial output of things still running,
 // and a live run cannot outlive the process that spawned it. The durable record
 // goes to data/outputs/ and the action log when a run finishes.
@@ -17709,7 +17678,6 @@ const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || null
 // 30s, not 60s: with nextRunAt driving the decision the tick is just a poll, and a
 // tighter one keeps a job from starting up to a minute late.
 const JOB_TICK_MS = 30 * 1000
-
 
 // Notifications. The store owns the queue, the registered devices, the ledger the
 // bell reads, and the append-only feedback log; the notifier is the single place a

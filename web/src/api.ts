@@ -3,7 +3,7 @@
 
 import { createDayEditors } from './habits/dayEdit'
 import type {
-  IssueStatesResponse, SheetFeed, Todo, TodoBoardCounts, TodoExternalLink, TodoFollowUp, TodoOutcome, TodoPatch,
+  IssueStatesResponse, SheetFeed, Todo, TodoBoardCounts, TodoFollowUp, TodoOutcome, TodoPatch,
   TodoPreferences, TodoQuery, TodoStatus, T3SnoozeSent, T3ThreadSearch,
 } from './todos/types'
 import type { TotemList } from './lists/types'
@@ -185,7 +185,6 @@ export const getConnections = () => getJSON('/api/connections')
 // so a toggle here actually changes what the scheduler runs. Each mutation returns
 // the refreshed studio payload { workflows, dataConnections }.
 export const getStudio = () => getJSON('/api/studio')
-export const setStudioWorkflow = (id: string, patch: any) => sendJSON('/api/studio/workflow', 'POST', { id, ...patch })
 export const setStudioConnection = (id: string, patch: any) => sendJSON('/api/studio/connection', 'POST', { id, ...patch })
 export const getMcpSettings = ({ verify = false } = {}) => getJSON(verify ? '/api/mcp?verify=1' : '/api/mcp')
 
@@ -228,7 +227,6 @@ export const previewSkill = (id: string, body?: string) =>
 // enabled while it silently never ran.
 // Shared while in flight: the Overview and the totem directory both read it at boot.
 export const getJobs = ({ recheck = false } = {}) => getJSON(recheck ? '/api/jobs?recheck=1' : '/api/jobs', { share: !recheck })
-export const createJob = (job: any) => sendJSON('/api/jobs', 'POST', job)
 export const updateJob = (id: string, patch: any) => sendJSON('/api/jobs', 'PATCH', { id, ...patch })
 export const deleteJob = (id: string) => sendJSON('/api/jobs', 'DELETE', { id })
 // Put back a default you deleted. Deleting a built-in is allowed and is remembered
@@ -239,12 +237,6 @@ export const runJobNow = (id: string) => sendJSON('/api/jobs/run', 'POST', { id 
 export const getJobRuns = (id?: string, limit = 50) =>
   getJSON(`/api/jobs/runs?limit=${limit}${id ? `&id=${encodeURIComponent(id)}` : ''}`)
 
-// Is each AI actually logged in right now? `recheck` bypasses the server's cache
-// and re-runs each CLI's status command.
-export const getProviderHealth = ({ recheck = false } = {}) =>
-  getJSON(recheck ? '/api/providers/health?recheck=1' : '/api/providers/health')
-
-export const getNotifications = () => getJSON('/api/notifications')
 export const markNotificationsRead = (ids?: string[]) => sendJSON('/api/notifications/read', 'POST', ids ? { ids } : {})
 export const getAssistantUsage = () => getJSON('/api/assistant-usage')
 // Productivity activity: every todo/habit/calendar object created or completed
@@ -317,7 +309,6 @@ export async function setProviderConfig(patch: any) {
 export const addProviderInstance = (patch: any) => sendJSON('/api/providers/instances', 'POST', patch)
 export const removeProviderInstance = (id: string) => sendJSON('/api/providers/instances/remove', 'POST', { id })
 
-export const syncMcpProviders = (providers: any) => sendJSON('/api/mcp/sync', 'POST', { providers })
 // Flip between 'gateway' (one aggregator server per provider) and 'direct' (every
 // app server synced into every provider). Returns the refreshed MCP settings.
 export const setMcpMode = (mode: string) => sendJSON('/api/mcp/mode', 'POST', { mode })
@@ -338,15 +329,10 @@ export const finishSignIn = (kind: SignInKind, id: string, address: string) => s
 export const getSignInStatus = (id: string) => getJSON(`/api/mcp/gateway/oauth/status?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) })
 // Forget the gateway's stored tokens for a connection (sign it out).
 export const resetGatewayOAuth = (id: string) => sendJSON('/api/mcp/gateway/oauth/reset', 'POST', { id })
-export const runMcpAction = ({ provider, id, action }: { provider: string; id: string; action: string }) => sendJSON('/api/mcp/action', 'POST', { provider, id, action })
 
 // Static catalog of enable-once productivity connections. Cheap (manifest read
 // only) so the Connections tab can render the gallery without touching a CLI.
 export const getMcpCatalog = () => getJSON('/api/mcp/catalog')
-// Per-connection provider status, fetched lazily when a connection row is
-// expanded so the page itself loads instantly. verify=1 runs the live CLI probes.
-export const getMcpConnectionStatus = (id: string, { verify = true } = {}) =>
-  getJSON(`/api/mcp/connection?id=${encodeURIComponent(id)}&verify=${verify ? 1 : 0}`)
 // Enable a catalog connection (id + collected secret/field values) or a fully
 // custom MCP server ({ custom: { id, name, transport, url|command, args, env, headers } }).
 export const addMcpConnection = (body: any) => sendJSON('/api/mcp/add', 'POST', body)
@@ -574,25 +560,17 @@ export const updateBoardTodo = (id: string, fields: TodoPatch) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}`, 'PATCH', fields) as Promise<{ todo: Todo }>
 export const moveBoardTodo = (id: string, status: TodoStatus, outcome?: TodoOutcome) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/move`, 'POST', { status, outcome }) as Promise<{ todo: Todo }>
-export const reorderBoardTodos = (status: TodoStatus, orderedIds: string[]) =>
-  sendJSON('/api/todos/reorder', 'POST', { status, orderedIds }) as Promise<{ todos: Todo[] }>
 export const bulkBoardTodos = (ids: string[], operation: string, value?: unknown) =>
   sendJSON('/api/todos/bulk', 'POST', { ids, operation, ...(value === undefined ? {} : { value }) }) as Promise<{ todos: Todo[] }>
-export const archiveBoardTodo = (id: string) => todoAction(id, 'archive')
 export const unarchiveBoardTodo = (id: string) => todoAction(id, 'unarchive')
 export const deleteBoardTodo = (id: string) => todoAction(id, 'delete')
 export const restoreBoardTodo = (id: string) => todoAction(id, 'restore')
-export const refreshBoardTodo = (id: string) => todoAction(id, 'refresh')
 export const addTodoNote = (id: string, body: string) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/notes`, 'POST', { body }) as Promise<{ note: Todo['notes'][number] }>
 export const linkRelatedTodo = (id: string, relatedId: string) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/relations`, 'POST', { relatedId }) as Promise<{ todo: Todo }>
 export const unlinkRelatedTodo = (id: string, relatedId: string) =>
   sendJSON(`/api/todos/${encodeURIComponent(id)}/unlink-relation`, 'POST', { relatedId }) as Promise<{ todo: Todo }>
-export const attachTodoExternalLink = (id: string, link: Partial<TodoExternalLink>) =>
-  sendJSON(`/api/todos/${encodeURIComponent(id)}/external-links`, 'POST', link) as Promise<{ todo: Todo }>
-export const detachTodoExternalLink = (id: string, connector: 'github' | 'sheet') =>
-  api<{ todo: Todo }>(`/api/todos/${encodeURIComponent(id)}/external-links/${encodeURIComponent(connector)}`, { method: 'DELETE' })
 export const getTodoPreferences = () => getJSON<{ preferences: TodoPreferences }>('/api/todos/preferences')
 export const updateTodoPreferences = (patch: Partial<TodoPreferences>) =>
   sendJSON('/api/todos/preferences', 'PATCH', patch) as Promise<{ preferences: TodoPreferences }>
@@ -644,73 +622,8 @@ function todoAction(id: string, action: string) {
   return sendJSON(`/api/todos/${encodeURIComponent(id)}/${action}`, 'POST', {}) as Promise<{ todo: Todo }>
 }
 
-interface ChatStreamArgs {
-  text: string
-  history?: any[]
-  model?: string | null
-  provider?: string | null
-}
-
-interface ChatStreamHandlers {
-  onDelta?: (text: any) => void
-  onActivity?: (text: any) => void
-  onTool?: (tool: any) => void
-  onDone?: (text: any) => void
-  onError?: (err: any) => void
-}
-
-// Stream a chat turn. Calls handlers as Server-Sent Events arrive.
-// `history` is prior [{role, content}] turns so the agent has thread context.
-// Returns an AbortController so the caller can cancel.
-export function chatStream({ text, history = [], model = null, provider = null }: ChatStreamArgs, { onDelta, onActivity, onTool, onDone, onError }: ChatStreamHandlers = {}) {
-  const controller = new AbortController()
-  ;(async () => {
-    try {
-      const r = await fetch('/api/chat', {
-        method: 'POST',
-        headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ text, history, model, provider }),
-        signal: controller.signal,
-      })
-      if (r.status === 401) { onError?.(new AuthError('unauthorized')); return }
-      if (!r.ok || !r.body) {
-        // e.g. 409 AI_NOT_CONFIGURED: the server's message says what to do.
-        const body = await r.json().catch(() => null)
-        const message = typeof body?.error === 'object' ? body.error.message : body?.error
-        onError?.(new Error(message || `HTTP ${r.status}`))
-        return
-      }
-      const reader = r.body.getReader()
-      const decoder = new TextDecoder()
-      let buf = ''
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buf += decoder.decode(value, { stream: true })
-        const chunks = buf.split('\n\n')
-        buf = chunks.pop() // keep trailing partial
-        for (const chunk of chunks) {
-          const line = chunk.split('\n').find((l) => l.startsWith('data:'))
-          if (!line) continue
-          let evt
-          try { evt = JSON.parse(line.slice(5).trim()) } catch { continue }
-          if (evt.type === 'delta') onDelta?.(evt.text)
-          else if (evt.type === 'activity') onActivity?.(evt.text)
-          else if (evt.type === 'tool') onTool?.(evt.tool)
-          else if (evt.type === 'done') onDone?.(evt.text)
-          else if (evt.type === 'error') onError?.(new Error(evt.text))
-        }
-      }
-    } catch (e: any) {
-      if (e.name !== 'AbortError') onError?.(e)
-    }
-  })()
-  return controller
-}
-
 // ---- Lists (lists/http.ts) ------------------------------------------------
 export const getLists = () => getJSON<{ lists: TotemList[] }>('/api/lists')
-export const getList = (id: string) => getJSON<{ list: TotemList }>(`/api/lists/${encodeURIComponent(id)}`)
 export const createList = (input: { title: string; items?: Array<string | { text: string; checked?: boolean }>; todoIds?: string[] }) =>
   sendJSON('/api/lists', 'POST', input) as Promise<{ list: TotemList }>
 export const updateList = (id: string, patch: { title?: string; position?: number }) =>

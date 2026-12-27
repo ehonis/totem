@@ -2,8 +2,6 @@ import { assertSyncTarget, issueLinkRouteRequired, t3ThreadRouteRequired, TodoDo
 import { createT3ThreadFinder } from './t3-lookup.ts';
 import { notConnected } from './t3-snooze.ts';
 
-export { assertSyncTarget };
-
 function requireDependency(value, name) {
   if (!value) throw new TypeError(`createTodoCommands requires ${name}`);
   return value;

@@ -7,7 +7,6 @@
 // list's order is the shared one (due day, priority, tasks before sheet rows, then the
 // order you put them in). The "…" holds Select (bulk actions) and the lifecycle panels
 // (snoozed sheet rows when a sheet is set up, archive, recycle bin, retention), each with its count.
-import React from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
 import { router } from 'expo-router'

@@ -273,5 +273,3 @@ export function createHttpCache(storage: CacheStorage, {
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } },
   }
 }
-
-export type HttpCache = ReturnType<typeof createHttpCache>

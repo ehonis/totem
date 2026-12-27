@@ -27,12 +27,6 @@ export function folderLabel(id: string | null | undefined, projects: readonly Fo
   return parent ? `${parent.name} / ${own.name}` : own.name
 }
 
-/** Projects in the chats panel's order, each followed by its folders (web work/groups.ts folderOrder). */
-export function folderOrder<P extends Folder>(projects: readonly P[]): P[] {
-  const roots = projects.filter((p) => !p.parentId)
-  return roots.flatMap((p) => [p, ...projects.filter((f) => f.parentId === p.id)])
-}
-
 /** The names the composer's #folder reads (lib/todos/parse.ts). */
 export function folderNames(projects: readonly Folder[]): FolderName[] {
   return projects.map((p) => ({ id: p.id, name: p.name, parentId: p.parentId ?? null }))

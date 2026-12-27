@@ -3,7 +3,6 @@
 // value in the pane and the keyboard, not busier rows). A task sheet row
 // wears the sheet's mark where a task has its check circle; pressing it marks the
 // row done for the owner only, in Totem (the sheet is never written).
-import React from 'react'
 import {
   Hi, ArrowTopRightOnSquareIcon, CalendarDaysIcon, ChatBubbleLeftIcon, CheckIcon, LinkIcon, MinusIcon,
 } from '../icons'

@@ -602,7 +602,6 @@ export function createNotifyStore({
   }
 
   return {
-    queueFile, subscriptionsFile, ledgerFile, feedbackFile,
     enqueue, applyPlan, claimDue, finish, listQueue, cancel, prune,
     listSubscriptions, saveSubscription, expireSubscription, markDelivered, removeSubscription, removeDropped,
     record, ledger, markRead, noteSimilar,

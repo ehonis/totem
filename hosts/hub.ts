@@ -26,7 +26,6 @@ import { cleanHello, helloPaths, HOST_ID } from './store.ts'
 import type { HostStore } from './store.ts'
 
 export const HOSTS_CONNECT_PATH = '/api/hosts/connect'
-export const HOST_PROTOCOL = 1
 const PING_MS = 15_000
 const SILENT_MS = 45_000
 const REQUEST_MS = 30_000
@@ -68,8 +67,6 @@ export function createHostHub({ store, log = () => {}, spawnGateway = null, agen
     declare children: Map<string, RemoteChild>
     declare pipes: Map<string, any>
     declare relays: Map<string, AbortController>
-    declare ready: Promise<unknown>
-    declare _ready: (value?: unknown) => void
     declare skew: number
 
     constructor(hostId: string, ws) {
@@ -83,7 +80,6 @@ export function createHostHub({ store, log = () => {}, spawnGateway = null, agen
       this.children = new Map() // proc -> RemoteChild
       this.pipes = new Map() // pipe id -> gateway child
       this.relays = new Map() // relay id -> AbortController
-      this.ready = new Promise((resolve) => { this._ready = resolve })
     }
 
     send(frame) {
@@ -159,7 +155,6 @@ export function createHostHub({ store, log = () => {}, spawnGateway = null, agen
           this.skew = Number.isFinite(m.now) ? m.now - Date.now() : 0
           store.seen(this.hostId, m).catch(() => {})
           store.get(this.hostId).then((h) => { if (h && this.hello) this.hello.name = h.name }).catch(() => {})
-          this._ready()
           return
         }
         case 'pong': store.touch(this.hostId).catch(() => {}); return

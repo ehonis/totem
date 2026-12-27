@@ -1,4 +1,3 @@
-import React from 'react'
 import { Change, Choice, changes, Figures, Panel, Rows } from '../parts'
 import { DayChart, Spark } from '../Charts'
 import { amount, habitName, lineOf, rowsOf, type Line, type Report } from '../report'

@@ -180,7 +180,6 @@ export function statusLine(job: any) {
 /** Whether its row and page should stand out: it can't check, or its last run went wrong. A paused one stays quiet. */
 export const needsLook = (job: any): boolean => !!job.enabled && job.lastRun?.status !== 'running' && !!(job.watch?.error || lastRunTrouble(job.lastRun))
 
-/** A totem's chat is `totem-<id>`; the bridge makes it on first open. */
 /** The totem's own chat, made the first time it is needed. Null (and a toast) if that failed. */
 export async function ensureTotemChat(job: any): Promise<string | null> {
   try {

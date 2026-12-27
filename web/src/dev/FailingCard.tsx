@@ -1,4 +1,3 @@
-import React from 'react'
 import type { DevHealth, DevRepo } from '../api'
 import { failures } from './attention'
 import { ago, Dot } from './Status'

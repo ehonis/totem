@@ -1,4 +1,3 @@
-import React from 'react'
 import { toRoute } from '../../router'
 import { copyText } from '../../clipboard'
 import { googleReturnCopy, publicUrlNote } from '../../connections/signin'

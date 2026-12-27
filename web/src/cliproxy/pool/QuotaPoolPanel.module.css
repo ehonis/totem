@@ -383,22 +383,6 @@
   font-size: 14px;
 }
 
-.providerIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  flex-shrink: 0;
-
-  img {
-    width: 18px;
-    height: 18px;
-    object-fit: contain;
-  }
-}
-
 .cardBody {
   display: flex;
   flex-wrap: wrap;

@@ -1,6 +1,5 @@
 // Text in Inter, with fontWeight mapped onto the per-weight font family iOS needs.
 // Defaults match the web body (14px/1.5, --text); pass `muted` for --muted.
-import React from 'react'
 import { Text as RNText, StyleSheet, type TextProps, type TextStyle } from 'react-native'
 import { colors, fonts } from '../theme'
 

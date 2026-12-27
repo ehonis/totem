@@ -26,8 +26,6 @@ import { authHeaders, AuthError } from '../../lib/api'
 import { bridgeFetch } from '../../lib/connection'
 import { MicError, type RealtimeHandlers, type RtPhase, type ToolRecord } from './types'
 
-export type { RtPhase } from './types'
-
 // The web's fallback turn window (turn/controller.ts): the server's 300 ms pause
 // plus FALLBACK_WAIT_MS of silence before answering.
 const TURN_SILENCE_MS = 300 + 900

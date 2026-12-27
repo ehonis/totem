@@ -17,15 +17,10 @@ export type SignalKind =
   | ChipKind
   | 'seen' | 'opened' | 'turned' | 'read_end' | 'watched_half' | 'dwell' | 'reroll'
 
-export interface PostData { text?: string; handle?: string | null; platform?: string | null }
-export interface ReadData { site?: string | null; minutes?: number | null; points?: number | null; discussion?: string | null }
-export interface VideoData { provider?: 'youtube'; videoId?: string | null; channel?: string | null; durationSec?: number | null; worthFrom?: number | null }
 export interface RoundupLine { itemId: string; outlet: string | null; title: string; url: string | null }
-export interface RoundupData { label?: string; lines?: RoundupLine[]; icon?: string; discovery?: boolean; coverItem?: string }
 /** The same story seen on another platform (feed/sources/dedupe.ts): a link on this card, never a second card. */
 export interface AlsoOn { platform: string; url: string }
 export interface TrendingLine { itemId: string; name: string; description: string | null; url: string | null; stars: number | null; language: string | null }
-export interface TrendingData { label?: string; lines?: TrendingLine[] }
 export interface DigestLine { itemId: string; from: string; subject: string; snippet: string | null; url: string | null; messageId: string | null; archivable?: boolean }
 export interface DigestData { label?: string; summary?: string; lines?: DigestLine[]; archives?: boolean }
 

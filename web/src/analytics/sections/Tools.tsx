@@ -1,4 +1,3 @@
-import React from 'react'
 import { DayChart, HourChart } from '../Charts'
 import { duration, percent, rankTools, rate, sources, type Stats } from '../insights'
 import { Choice, changes, Figures, Panel, Rows } from '../parts'

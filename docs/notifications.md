@@ -4,8 +4,6 @@ Everything Totem interrupts you for: a reminder you set, a task due, the daily
 digest, a story in the news, a job that broke. One queue, one ledger, one
 place that says why something did or did not arrive.
 
-Design and rationale: [the push notifications spec](superpowers/specs/2026-09-11-totem-push-notifications-design.md).
-
 ## The one constraint everything else follows from
 
 **iOS only delivers push to a web app that has been added to the Home Screen.**
@@ -81,6 +79,15 @@ also sweeps whenever it comes to the front: a chat notification goes if its chat
 gone, or read with nothing running and no questions pending. That sweep also covers
 what the bridge forgot across a restart. Web Push has no silent push (Safari revokes a
 subscription that gets one), so Home Screen web app notifications are not taken back.
+
+## What your ratings change
+
+A thumb on a notification in the bell, and whether you open or ignore one, are appended to the
+feedback log. `notify/weights.ts` turns the log into one weight per kind of fact, which
+multiplies that kind's salience when the day is planned: it decides what makes the daily cap, not
+what a notification says. A weight stays between 0.25× and 2×, so a kind can become rare but never
+silent; it is exactly 1× until enough evidence has come in; and evidence fades with a 90-day
+half-life. Pinned categories ignore weights altogether.
 
 ## Where things live
 

@@ -2,7 +2,6 @@
 // (the web's expanded light row, web/src/home/Room.tsx). It reads the live store,
 // so it follows the light while it is open, and every change shows at once and
 // goes back to what HA last confirmed if HA refuses it.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { colors } from '../../theme'

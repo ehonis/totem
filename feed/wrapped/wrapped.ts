@@ -411,5 +411,3 @@ export function createWrapped({
 
   return { ask, sundayRun, state, apply, decline, suggestionByRecId, collect, tasteStats, bestCard }
 }
-
-export type Wrapped = ReturnType<typeof createWrapped>

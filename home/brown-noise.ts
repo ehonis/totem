@@ -69,9 +69,6 @@ export function sleepSoundOf(text) {
   return onlySound(text.slice(0, 200))
 }
 
-/** Whether `text` asks for brown noise by name, or is only a request for a sleep sound. */
-export const isNoiseRequest = (text) => sleepSoundOf(text) !== null
-
 const strings = (...vs) => vs.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((s) => typeof s === 'string')
 
 /**

@@ -17,7 +17,6 @@ export const SERVER_WRITE = 'server_write'
 export const SERVER_EDIT = 'server_edit'
 export const SERVER_LIST = 'server_list'
 export const SERVER_FETCH = 'server_fetch'
-export const SERVER_FILE_TOOL_NAMES = Object.freeze([SERVER_READ, SERVER_WRITE, SERVER_EDIT, SERVER_LIST, SERVER_FETCH])
 
 const READ_TEXT_MAX = 256 * 1024
 const WRITE_MAX = 1024 * 1024

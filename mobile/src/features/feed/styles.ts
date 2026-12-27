@@ -22,7 +22,6 @@ export const feedStyles = StyleSheet.create({
   whyText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.accent2 },
   acts: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 50 },
   act: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 48, minWidth: 46, paddingHorizontal: 10, borderRadius: 14 },
-  actText: { fontSize: 14, color: colors.muted },
   open: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, minHeight: 44, marginTop: 8 },
   thumb: { width: '100%', aspectRatio: 16 / 9, borderRadius: 14, marginBottom: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg3 },
   play: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(colors.text, 0.92) },

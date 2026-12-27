@@ -56,7 +56,6 @@ const HOLD_MAX_MS = 24 * 60 * 60_000
 const BROWSER_IDLE_MS = 10 * 60_000
 const DEFAULT_TIMEOUT = 15_000
 const MAX_TIMEOUT = 60_000
-const TEXT_CAP = 20_000
 const LOG_CAP = 200
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 }
 // What a 1080p monitor reports; a viewport bigger than its screen is a tell.
@@ -791,7 +790,6 @@ export function createBrowserManager({
     const s = sessions.get(key)
     const tab = s?.current && s.tabs.get(s.current)
     if (tab) await frame(key, tab)
-    return { tabId: tab?.id || null }
   }
 
   /**
@@ -888,7 +886,6 @@ export function createBrowserManager({
 
   return {
     available: () => !!executablePath,
-    executablePath,
     status, open, navigate, resize, setColorScheme, snapshot, click, type, fillPassword, press, scroll, evaluate, waitFor, look,
     watch, latestFrame, input, release,
     renderPage, storageState, closeSession, closeAll, keepOpen,

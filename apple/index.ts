@@ -23,8 +23,6 @@ import { createMedia } from './media.ts'
 import { createMessagesState } from './state.ts'
 import { createReactor, ReactError } from './react.ts'
 
-export { SendError, ReactError }
-
 export function applePaths(home = homedir(), env = process.env) {
   return {
     messages: env.APPLE_MESSAGES_DB || join(home, 'Library', 'Messages', 'chat.db'),
@@ -223,7 +221,6 @@ export function createApple({ enabled, platform = process.platform, home = homed
   return {
     enabled: on,
     sendFile: async (args) => { try { return await sendFile(args) } catch (e) { throw translate(e) } },
-    paths,
     status,
     listChats: guarded((opts) => messages.listChats(opts)),
     getChat: guarded((ref) => messages.getChat(ref)),
@@ -237,7 +234,6 @@ export function createApple({ enabled, platform = process.platform, home = homed
     serveFile: (req, res, file, opts) => media.serve(req, res, file, opts),
     // fn({ chats }) on every change to chat.db; returns an unsubscribe.
     subscribe: (fn) => { requireOn(); return live.subscribe(fn) },
-    reactionStatus: async (opts) => (on ? reactor.status(opts) : { available: false, reason: 'Apple data is off.' }),
     reactionStatusNow: async (opts) => (on ? reactor.statusNow(opts) : { available: false, reason: 'Apple data is off.' }),
     react: async (args) => { requireOn(); try { return await reactor.react(args) } catch (e) { throw translate(e) } },
     markSeen: guarded((chatRef, rowid) => {

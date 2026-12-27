@@ -114,5 +114,3 @@ export function ComputersSection() {
     </Section>
   )
 }
-
-export default ComputersSection

@@ -1008,5 +1008,3 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     </div>
   )
 }
-
-export { threadTitle }

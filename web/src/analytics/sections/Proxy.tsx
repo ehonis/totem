@@ -1,4 +1,3 @@
-import React from 'react'
 import CliproxyView from '../../cliproxy/CliproxyView'
 import { DayChart, Spark } from '../Charts'
 import { changes, Figures, Panel, Rows } from '../parts'

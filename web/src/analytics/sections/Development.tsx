@@ -1,4 +1,3 @@
-import React from 'react'
 import { DayChart, Spark } from '../Charts'
 import { Choice, changes, Failed, Figures, Panel, Refused, Rows, Waiting } from '../parts'
 import { longDayLabel } from '../range'

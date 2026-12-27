@@ -1,4 +1,3 @@
-import React from 'react'
 import { Pressable, View } from 'react-native'
 import IconChevronRight from '@tabler/icons-react-native/dist/esm/icons/IconChevronRight.mjs'
 import { colors } from '../../../theme'

@@ -1,4 +1,3 @@
-import React from 'react'
 import { Linking, StyleSheet, View } from 'react-native'
 import type { AlsoOn as AlsoOnLink, FeedCard } from '../../../lib/feed/types'
 import { colors } from '../../../theme'

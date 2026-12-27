@@ -1,4 +1,3 @@
-import React from 'react'
 import { DayChart } from '../Charts'
 import { EyeIcon, Hi } from '../../icons'
 import { useHideBalances } from '../../finance/privacy'

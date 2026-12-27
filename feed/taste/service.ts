@@ -455,5 +455,3 @@ export function createTasteService({
 
   return { settings, setEnabled, enabled, draftsFor, rate, imagePath, prepare, propose, curatorStep, rebuildFiles, poolCounts, dir }
 }
-
-export type TasteService = ReturnType<typeof createTasteService>

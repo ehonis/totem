@@ -37,10 +37,6 @@ const decode = (s: string) => {
   try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch { return s }
 }
 
-// The app's one origin rule (lib/links.ts): an authority iOS and WHATWG could read
-// differently is never the bridge.
-export { originOf }
-
 /**
  * Where `url` lands. `bridgeOrigins` are the addresses the bridge answers on
  * (the connection's base URL, PUBLIC_URL): an absolute link on one of them is a

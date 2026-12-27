@@ -1,4 +1,3 @@
-import React from 'react'
 import { Linking, Pressable, StyleSheet, View } from 'react-native'
 import type { TrendingLine } from '../../../lib/feed/types'
 import { alpha, colors } from '../../../theme'

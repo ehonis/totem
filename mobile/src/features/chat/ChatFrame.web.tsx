@@ -54,4 +54,3 @@ function Frame<T>({ listKey, data, keyExtractor, renderItem, extraData, empty, d
 }
 
 export default forwardRef(Frame) as <T>(p: ChatFrameProps<T> & { ref?: React.Ref<ChatFrameHandle> }) => React.ReactElement
-export type { ChatFrameHandle, ChatFrameProps }

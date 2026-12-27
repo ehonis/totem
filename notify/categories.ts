@@ -19,12 +19,9 @@ export interface CategoryDef {
   label: string
   away?: string
   quietHours: string
-  defaultEnabled?: boolean
   pinned?: boolean
   dedupeWindowMinutes?: number
   slot?: string | null
-  deferred?: boolean
-  leadMinutes?: number
   passive?: boolean
   textDedupe?: boolean
   timeSensitive?: boolean
@@ -38,7 +35,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Reminders you set',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null, // has its own time
@@ -47,31 +43,23 @@ export const CATEGORIES: CategoryTable = {
     label: 'Task reminders',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
-    // Deferred until the local task core lands; declared here so the queue, the
-    // settings UI and the feedback log already know the shape.
-    deferred: true,
   },
   'task.due': {
     label: 'Tasks due today',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 12 * HOUR,
     slot: 'morning',
-    deferred: true,
   },
   'task.overdue': {
     label: 'Overdue tasks',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 24 * HOUR,
     slot: 'morning',
-    deferred: true,
   },
   // The phone's two halves of a Shortcut request. Both override quiet hours and
   // are pinned, because he is standing there holding the phone: a receipt that
@@ -81,7 +69,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Request received',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
@@ -90,7 +77,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Answers to your requests',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
@@ -99,8 +85,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Before an event',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
-    leadMinutes: 10,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -108,7 +92,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Morning digest',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 12 * HOUR,
     slot: 'morning',
   },
@@ -116,7 +99,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Evening digest',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 12 * HOUR,
     slot: 'night',
   },
@@ -124,7 +106,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Birthdays',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 24 * HOUR,
     slot: 'morning',
@@ -135,7 +116,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Habits slipping',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 24 * HOUR,
     slot: 'evening',
   },
@@ -146,7 +126,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Shared habits',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     dedupeWindowMinutes: 36 * HOUR,
     slot: null,
   },
@@ -156,7 +135,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Metrics off target',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 7 * 24 * HOUR,
     slot: 'night',
   },
@@ -168,7 +146,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'New releases',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -176,7 +153,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'AI models',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -184,7 +160,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'People you follow',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -192,7 +167,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Big news',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -205,7 +179,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'World news',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     // Bundles carry an explicit dedupe key (one per delivery hour), which always
     // replaces. A time window on top of that would collapse the morning bundle
     // into the evening one.
@@ -219,7 +192,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Good news',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: 'midday',
   },
@@ -229,7 +201,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Feed edition ready',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: false,
     dedupeWindowMinutes: 20 * HOUR,
     slot: null,
     passive: true,
@@ -239,7 +210,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Timex collabs',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -251,7 +221,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'AI quota running low',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 12 * HOUR,
     slot: 'afternoon',
   },
@@ -259,7 +228,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'AI quota spent',
     away: 'hold',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 6 * HOUR,
     slot: 'midday',
   },
@@ -269,7 +237,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'AI quota going unused',
     away: 'hold',
     quietHours: 'suppress',
-    defaultEnabled: true,
     dedupeWindowMinutes: 24 * HOUR,
     slot: 'evening',
   },
@@ -277,7 +244,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Something broke',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 60,
     // The one category whose repeats are recognised by their words alone: a job
     // that fails twice in the hour with the same message has said nothing new.
@@ -295,7 +261,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'External alerts',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     dedupeWindowMinutes: 60,
     slot: null,
   },
@@ -306,7 +271,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Orchestrated run incidents',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 60,
     slot: null,
   },
@@ -318,7 +282,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Threads that need you',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 60,
     slot: null,
@@ -331,7 +294,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Thread updates',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     passive: true,
     dedupeWindowMinutes: 15,
     slot: null,
@@ -342,7 +304,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Machine offline',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 60,
     slot: null,
   },
@@ -354,7 +315,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Home Assistant settings changed',
     away: 'send',
     quietHours: 'defer',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
@@ -366,7 +326,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Alarm ringing (per alarm, off by default)',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     timeSensitive: true,
     dedupeWindowMinutes: 0,
@@ -377,7 +336,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Alarm missed by Home Assistant',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     timeSensitive: true,
     dedupeWindowMinutes: 0,
@@ -389,7 +347,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Alarm skipped by voice',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     dedupeWindowMinutes: 0,
     slot: null,
   },
@@ -400,7 +357,6 @@ export const CATEGORIES: CategoryTable = {
     label: "Tomorrow's alarm may not ring",
     away: 'send',
     quietHours: 'suppress',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 12 * HOUR,
     slot: null,
@@ -409,7 +365,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Approval codes',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
@@ -418,7 +373,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Queued proposals',
     away: 'hold',
     quietHours: 'suppress',
-    defaultEnabled: true,
     dedupeWindowMinutes: 2 * HOUR,
     slot: null,
   },
@@ -429,7 +383,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Chat answers you walked away from',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
@@ -440,7 +393,6 @@ export const CATEGORIES: CategoryTable = {
     label: 'Chats waiting on your answers',
     away: 'send',
     quietHours: 'override',
-    defaultEnabled: true,
     pinned: true,
     dedupeWindowMinutes: 0,
     slot: null,
@@ -460,18 +412,9 @@ export function categoryDef(name, table: CategoryTable = CATEGORIES): CategoryDe
   return table[name] || {
     label: name,
     quietHours: 'defer',
-    defaultEnabled: true,
     dedupeWindowMinutes: 60,
     slot: null,
   }
 }
 
 export const isPinned = (name, table: CategoryTable = CATEGORIES) => Boolean(categoryDef(name, table).pinned)
-
-export function defaultCategorySettings(table: CategoryTable = CATEGORIES) {
-  const out: Record<string, any> = {}
-  for (const [name, def] of Object.entries(table)) {
-    out[name] = { enabled: def.defaultEnabled, ...(def.leadMinutes ? { leadMinutes: def.leadMinutes } : {}) }
-  }
-  return out
-}

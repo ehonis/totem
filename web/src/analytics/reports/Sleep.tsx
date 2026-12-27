@@ -1,4 +1,3 @@
-import React from 'react'
 import { DayChart } from '../Charts'
 import { Figures, Panel, Rows } from '../parts'
 import { WEEKDAYS } from '../range'

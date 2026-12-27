@@ -2,7 +2,6 @@
 // uncaught render error closes the whole app; with this, only that screen
 // fails, says why, and can be retried or left (the drawer and back still work).
 // The usual cause is the bridge's data changing shape before the app caught up.
-import React from 'react'
 import { ScrollView, View } from 'react-native'
 import { router, type ErrorBoundaryProps } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'

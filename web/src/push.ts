@@ -243,20 +243,6 @@ export type Upcoming = {
   source: string | null
 }
 
-export type WeightRow = {
-  kind: string
-  category: string | null
-  multiplier: number
-  up: number
-  down: number
-  opened: number
-  ignored: number
-  acted: number
-  delivered: number
-  pinned: boolean
-  because: string
-}
-
 const json = async (url: string) => {
   const r = await fetch(url, { headers: authHeaders() })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
@@ -287,11 +273,6 @@ export const rateNotification = (
   vote,
   reasons,
 })
-
-export const getWeights = (): Promise<{ weights: WeightRow[]; categories: Record<string, string> }> =>
-  json('/api/push/weights')
-
-export const resetWeights = (factKind?: string) => post('/api/push/weights/reset', factKind ? { factKind } : {})
 
 // ---------------------------------------------------------------------------
 // Duplicates: the dedupe gate every notification passes (notify/dedupe.ts)

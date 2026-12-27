@@ -1,5 +1,4 @@
 // Over the deck: how far through it he is, his score, and the two ways off it (Kept, Ask).
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import IconHeart from '@tabler/icons-react-native/dist/esm/icons/IconHeart.mjs'
 import IconSparkles from '@tabler/icons-react-native/dist/esm/icons/IconSparkles.mjs'

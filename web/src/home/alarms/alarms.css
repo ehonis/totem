@@ -98,7 +98,6 @@
 .al-set-row + .al-set-row { border-top: 1px solid var(--line); padding-top: 12px; }
 .al-set-row .hm-light-text { flex: 1 1 240px; }
 .al-wrap { white-space: normal; }
-.al-nw { white-space: nowrap; }
 .al-playlist { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .al-playing { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .al-hits { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }

@@ -1,6 +1,6 @@
 // The pure half of web/src/components/MetricChart.tsx: the metric a habit carries,
 // the per-day series and the stats strip's numbers. The drawing lives with the
-// native chart (features/habits/MetricChart.tsx); this stays verbatim so both
+// native chart (features/habits/MetricChart.tsx); the sums stay as the web's so both
 // sides compute the same "7-day avg" from the same days.
 export interface MetricPart { key: string; label: string; color: string }
 
@@ -24,16 +24,11 @@ export interface MetricConfig {
   parts: MetricPart[]
 }
 
-export interface MetricWindow { start: string; end: string }
-export type MetricStatMap = Record<string, number>
-
 export interface MetricEntry {
   count?: number
   note?: string
   value?: number | null
   parts?: Record<string, number>
-  stats?: MetricStatMap
-  window?: MetricWindow | null
 }
 export interface MetricDay {
   date: string
@@ -41,8 +36,6 @@ export interface MetricDay {
   parts: Record<string, number>
   partsTotal: number
   note?: string
-  stats?: MetricStatMap
-  window?: MetricWindow | null
 }
 
 const toDate = (iso: string): Date => {
@@ -83,8 +76,6 @@ export function metricSeries(
       parts,
       partsTotal: Object.values(parts).reduce((a, b) => a + b, 0),
       note: entry?.note,
-      stats: entry?.stats,
-      window: entry?.window ?? null,
     })
   }
   return out
@@ -92,13 +83,9 @@ export function metricSeries(
 
 export interface MetricStats {
   latest: MetricDay | null
-  logged: number
   avg: number | null
   recentAvg: number | null
-  priorAvg: number | null
   delta: number | null
-  best: number | null
-  worst: number | null
 }
 
 // The trend compares the last 7 calendar days to the 7 before them (not the last
@@ -113,13 +100,9 @@ export function metricStats(series: MetricDay[]): MetricStats {
   const priorAvg = mean(series.slice(-14, -7))
   return {
     latest: values.length ? values[values.length - 1] : null,
-    logged: values.length,
     avg: mean(series),
     recentAvg,
-    priorAvg,
     delta: recentAvg != null && priorAvg != null ? recentAvg - priorAvg : null,
-    best: values.length ? Math.max(...values.map((d) => d.value as number)) : null,
-    worst: values.length ? Math.min(...values.map((d) => d.value as number)) : null,
   }
 }
 

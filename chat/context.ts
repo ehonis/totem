@@ -38,8 +38,6 @@ export const COMPACT_UNSUPPORTED = 'This provider does not support /compact. Sta
 export const COMPACTION_MIN_TOKENS = 200_000
 /** Idle compaction starts this long before the prompt cache expires, while it is still warm. */
 export const IDLE_COMPACT_LEAD_MS = 2 * 60_000
-/** When the cache lifetime is unknown, how long before a chat counts as gone cold (T3). */
-export const CACHE_TTL_FALLBACK_MS = 70 * 60_000
 /**
  * Claude compacts this many tokens short of its auto-compact window: Claude Code
  * 2.1.305 reports a 150,000 window as a 117,000 threshold, for every model (T3).

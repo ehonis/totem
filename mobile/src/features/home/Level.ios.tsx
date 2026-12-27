@@ -10,8 +10,6 @@ import { accessibilityValue, disabled as disabledModifier, labelsHidden, tint } 
 import { colors } from '../../theme'
 import { LevelHead, snapLevel, spokenValue, type LevelProps } from './LevelHead'
 
-export type { LevelProps }
-
 export default function Level({ label, value, min, max, step = 1, disabled, format, valueText, onCommit, tone }: LevelProps) {
   const [local, setLocal] = useState<number | null>(null)
   const dragging = useRef(false)

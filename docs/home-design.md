@@ -337,13 +337,6 @@ Speech-to-Phrase, Piper) with memory limits, the Totem host's Wyoming whisper se
 Voice PE ESPHome config and the "Hey Totem" wake-word model, the conversation integration,
 and backup, restore and move-to-a-new-box runbooks.
 
-## 9. Build order
-
-1. Infra stack · wake word + Voice PE · HA client and tools (contract)
-2. Home tab (web) · alarm engine · voice lane · conversation integration
-3. Home in the app · alarm editor (web + app) · admin (web + app)
-4. Setup checklist, smoke e2e, release PR
-
 ## 10. Testing
 
 Tests never reach the network: HA, ESPHome and the model are fakes injected into the module.

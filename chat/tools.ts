@@ -9,13 +9,6 @@
 
 import { FIND_TOOLS, isStandIn, realCall } from '../mcp/registry/on-demand.ts'
 
-const APP_LABELS = {
-  tasks: 'Tasks', goals: 'Goals', lists: 'Lists', strava: 'Strava', plaud: 'Plaud', github: 'GitHub',
-  'google-calendar': 'Calendar', calendar: 'Calendar', krakatoa: 'Krakatoa', vercel: 'Vercel', habits: 'Habits',
-  'youtube-transcript': 'YouTube', notion: 'Notion', gmail: 'Gmail', drive: 'Drive', slack: 'Slack', linear: 'Linear',
-  'computer-use': 'Computer', computer_use: 'Computer', browser: 'Browser', playwright: 'Browser', totems: 'Totems', chats: 'Chats',
-}
-
 const VERBS: [RegExp, string][] = [
   [/^(get|list|read|fetch|search|find|query|lookup|view|show|check|status)$/, 'Looked up'],
   [/^(create|add|new|insert|log|save|post|send|upload|start)$/, 'Added'],
@@ -29,11 +22,6 @@ const OBJECT_FIXES = { 'free busy': 'availability', 'freebusy': 'availability', 
 export const truncate = (s, n) => {
   const t = String(s ?? '')
   return t.length > n ? `${t.slice(0, n - 1)}…` : t
-}
-
-export function appLabel(app) {
-  if (!app) return ''
-  return APP_LABELS[app] || app.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
 }
 
 /**

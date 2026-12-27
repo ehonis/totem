@@ -1,4 +1,3 @@
-import React from 'react'
 import { THREAD_ICONS } from './threadIcons.gen'
 import { TI } from './ui'
 import { IconGhost2, IconMessage } from './icons'

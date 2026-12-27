@@ -1,4 +1,3 @@
-import React from 'react'
 import { DayChart, Spark } from '../Charts'
 import { changes, Figures, Rows } from '../parts'
 import { amount, inDays, largest, lineOf, REST_HUE, rowsOf, type Report } from '../report'

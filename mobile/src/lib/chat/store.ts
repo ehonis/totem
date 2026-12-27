@@ -1180,11 +1180,6 @@ function patchAssistant(threadId: string, fn: (m: ChatMessage) => ChatMessage) {
   })
 }
 
-// Listeners for voice mode, which wants to hear text as it arrives.
-type Listener = (threadId: string, e: StreamEvent) => void
-const listeners = new Set<Listener>()
-export function onStreamEvent(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
-
 // Events that end a reply or put something in front of the owner: drawn at once, not a frame or OTHER_RUN_MS later.
 const URGENT_EVENTS = new Set<StreamEvent['type']>(['start', 'steer', 'done', 'end', 'error', 'approval', 'secret', 'questions', 'inbox', 'queue', 'handoff'])
 
@@ -1206,7 +1201,6 @@ function noteSeq(threadId: string, seq: number) {
 
 function applyRunEvent(threadId: string, e: StreamEvent) {
   if (typeof e.seq === 'number') noteSeq(threadId, e.seq)
-  listeners.forEach((fn) => { try { fn(threadId, e) } catch {} })
   switch (e.type) {
     case 'start':
       outboxDrop(threadId)

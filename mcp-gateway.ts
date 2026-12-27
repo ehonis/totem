@@ -532,19 +532,6 @@ export function runHeader(env = process.env) {
   return token ? { 'x-totem-run': token } : {}
 }
 
-function unavailableConnector(name) {
-  const fail = async () => { throw new Error(`${name} task sync is not configured`) }
-  return {
-    create: fail,
-    rename: fail,
-    updateLinked: fail,
-    appendNote: fail,
-    bulk: fail,
-    refreshTask: fail,
-    share: fail,
-  }
-}
-
 /**
  * `t3Call`: T3 Code's tools, for linking a thread by its id alone (todos/t3-lookup.ts);
  * the gateway passes its own `t3code` connection.
@@ -566,7 +553,6 @@ function defaultTaskClient({ t3Call }: any = {}) {
   } as any)
   const commands = createTodoCommands({
     service,
-    sheet: unavailableConnector('Google Sheet'),
     maintenance: { async purgeDeleted() { throw new Error('Task maintenance is unavailable through MCP') } },
     t3Finder: createT3ThreadFinder({ call: t3Call } as any),
   } as any)

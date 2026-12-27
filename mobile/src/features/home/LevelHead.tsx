@@ -1,7 +1,6 @@
 // What both levels share (Level.tsx off iOS, Level.ios.tsx on it): the props, the
 // label-and-value line above the slider, and snapping to a step. In its own file
 // because on iOS Metro resolves `./Level` to Level.ios.tsx itself.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'

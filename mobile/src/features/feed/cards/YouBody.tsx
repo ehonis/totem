@@ -1,4 +1,3 @@
-import React from 'react'
 import IconArrowRight from '@tabler/icons-react-native/dist/esm/icons/IconArrowRight.mjs'
 import type { YouData } from '../../../lib/feed/types'
 import { pageOf, typeSize } from '../deckPlay'

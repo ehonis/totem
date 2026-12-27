@@ -1,4 +1,3 @@
-import React from 'react'
 import { TI } from '../chat/ui'
 import { IconChecklist, IconCircleCheck, IconTable } from '../chat/icons'
 import { useChat } from '../chat/store'

@@ -10,8 +10,6 @@
 // the turn. Crude next to a neural VAD, and entirely good enough for "I talk,
 // then I stop".
 
-export const micSupported = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'
-
 /** Why the microphone can't be used here, or null when it can. */
 export function micUnavailableReason(): string | null {
   if (!window.isSecureContext) return 'The microphone needs HTTPS. Open Totem at its https:// address.'

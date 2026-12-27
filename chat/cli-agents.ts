@@ -151,7 +151,6 @@ export function createCliAgentWatch({ emit, emitTool = null, env = process.env, 
   function track(p) {
     finishing.add(p)
     p.finally(() => finishing.delete(p))
-    return p
   }
 
   /** A steer interrupted the parent: the command it was running is cut off. */

@@ -40,7 +40,6 @@ export function createRunRegistry({
   maxChunkBytes?: number
   maxRuns?: number
 } = {}) {
-  /** @type {Map<string, object>} */
   const runs = new Map<string, any>()
   let seq = 0
 

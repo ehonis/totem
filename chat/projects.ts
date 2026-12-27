@@ -214,7 +214,6 @@ export function createProjectStore({ dir }: { dir?: string } = {}) {
     const tmp = join(folder(project.id), `project.${randomUUID()}.tmp`)
     await writeFile(tmp, JSON.stringify(project, null, 2))
     await rename(tmp, join(folder(project.id), 'project.json'))
-    return project
   }
 
   async function get(id) {

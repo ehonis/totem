@@ -1,4 +1,3 @@
-import React from 'react'
 import { providerById } from './store'
 import { ProviderLogo, TI } from './ui'
 import { IconArrowRight } from './icons'

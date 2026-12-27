@@ -15,7 +15,6 @@
  */
 import { createHash } from 'node:crypto'
 import { describeDevice, isDropped } from './device-name.ts'
-import { generateVapidKeys } from './push.ts'
 import { deriveWeights } from './weights.ts'
 import { CATEGORIES } from './categories.ts'
 import { DEDUPE_DEFAULTS } from './dedupe.ts'
@@ -367,6 +366,3 @@ export function createPushHttpHandler({ store, notifier, vapidPublicKey = null, 
     }
   }
 }
-
-// Exported so `node notify/cli.ts keys` and the bridge share one implementation.
-export { generateVapidKeys }

@@ -74,7 +74,6 @@ export const getLoginStatus = (state: string) =>
 export const cancelLogin = (state: string) => post('/api/cliproxy/login/cancel', { state })
 export const getGrants = (name: string) => api<GrantInfo>(`/api/cliproxy/grants${q(name)}`)
 export const claimGrant = (name: string, grantId?: string | null) => post<{ result: string; retryable?: boolean }>('/api/cliproxy/grants/claim', { name, grantId: grantId || undefined })
-export const getCredits = (name: string) => api<{ available: number; credits: { expiresAt: string }[] }>(`/api/cliproxy/credits${q(name)}`)
 export const consumeCredit = (name: string) => post<{ result: string; retryable?: boolean }>('/api/cliproxy/credits/consume', { name })
 
 /** Fired by Settings → Providers › CLIProxy after a save. */

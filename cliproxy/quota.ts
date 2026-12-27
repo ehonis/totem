@@ -161,7 +161,6 @@ export async function fetchActiveQuota(client, { provider, authIndex, accountId 
     return {
       meters: metersFromWham(body),
       plan: codexPlanLabel(body.plan_type),
-      limitReached: body?.rate_limit?.limit_reached === true,
       resetCredits: count,
     }
   }

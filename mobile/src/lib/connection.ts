@@ -179,7 +179,6 @@ export const getConnection = () => current
 export const getBaseUrl = () => current.baseUrl
 export const getStoredSecret = () => current.secret
 export const getStoredApprovalCode = () => current.approvalCode || ''
-export const isConnected = () => Boolean(current.baseUrl && current.secret)
 
 /** An absolute URL for a bridge path. Absolute URLs pass through untouched. */
 export function bridgeUrl(path: string): string {

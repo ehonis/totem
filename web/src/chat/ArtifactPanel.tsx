@@ -8,7 +8,6 @@ import { VISUAL_SANDBOX } from './visuals'
 import { useChat, openArtifact, showFiles, type Artifact } from './store'
 import { usePanelEscape } from './escape'
 import { TI, useDismiss, formatBytes } from './ui'
-export { downloadUrl } from '../downloads'
 import { downloadUrl } from '../downloads'
 import { IconChevronDown, IconX, IconArrowDown, IconFileText, IconFileTypePdf, IconWorld, IconClipboardText, IconCopy, IconCheck, IconLayoutSidebar, IconFileSpreadsheet, IconFileWord, IconPresentation, IconFileZip, IconFile, IconFolder, IconPhoto, IconHeadphones, IconPlayerPlay, IconMinus, IconPlus } from './icons'
 

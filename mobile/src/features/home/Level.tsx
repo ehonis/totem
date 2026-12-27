@@ -7,8 +7,6 @@ import { PanResponder, StyleSheet, View, type LayoutChangeEvent } from 'react-na
 import { colors } from '../../theme'
 import { LevelHead, snapLevel as snap, spokenValue, type LevelProps } from './LevelHead'
 
-export type { LevelProps }
-
 export default function Level({ label, value, min, max, step = 1, disabled, format, valueText, onCommit, tone }: LevelProps) {
   const [local, setLocal] = useState<number | null>(null)
   const width = useRef(1)

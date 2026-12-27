@@ -1,7 +1,6 @@
 // A habit a sibling app fills in (Krakatoa, Bushido) is never ticked or typed by
 // hand here: in place of the check mark, stepper or number box it gets a link to
 // that app (HabitsView.tsx LinkedAppButton). Its numbers and history still show.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'

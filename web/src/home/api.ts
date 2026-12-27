@@ -2,16 +2,14 @@
 // Home Assistant is not set up, so a surface asks getHomeStatus() first.
 import { api, authHeaders, AuthError } from '../api'
 import type {
-  HomeAutomation, HomeAutomationConfig, HomeEvent, HomeServiceCall, HomeServiceResult, HomeSnapshot, HomeStatus,
+  HomeAutomationConfig, HomeEvent, HomeServiceCall, HomeServiceResult, HomeStatus,
 } from './types'
 
 export const getHomeStatus = () => api<HomeStatus>('/api/home/status')
-export const getHomeSnapshot = () => api<HomeSnapshot>('/api/home/snapshot')
 export const callHomeService = (call: HomeServiceCall) =>
   api<HomeServiceResult>('/api/home/call', { method: 'POST', body: JSON.stringify(call) })
 
 const automationPath = (id: string) => `/api/home/automations/${encodeURIComponent(id)}`
-export const listHomeAutomations = () => api<{ automations: HomeAutomation[] }>('/api/home/automations')
 export const getHomeAutomation = (id: string) => api<{ id: string; config: HomeAutomationConfig }>(automationPath(id))
 /** `id` null creates one (the bridge picks a `totem_` id). */
 export const saveHomeAutomation = (id: string | null, config: HomeAutomationConfig) =>

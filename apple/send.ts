@@ -125,5 +125,3 @@ export function createSender({ exec = execFile, platform = process.platform }: {
     },
   }
 }
-
-export const SEND_SCRIPT = SCRIPT

@@ -1,4 +1,3 @@
-import React from 'react'
 import { View } from 'react-native'
 import IconArrowsShuffle from '@tabler/icons-react-native/dist/esm/icons/IconArrowsShuffle.mjs'
 import { WILDCARD_LABEL, WILDCARD_NOTE, drawnType } from '../../../lib/feed/extras/model'

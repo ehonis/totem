@@ -1,5 +1,3 @@
-import React from 'react'
-
 // Totem's "working" mark. Two ideas from the AI products that do this best,
 // combined and drawn in CSS only (chat.css › .vc-spark):
 //   - Gemini's loader: a four-point star that morphs (clip-path) as it turns —

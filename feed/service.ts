@@ -1068,5 +1068,3 @@ export function createFeedService({
     sourceLabel: (id: string) => allSources().find((s) => s.id === id)?.label || null,
   }
 }
-
-export type FeedService = ReturnType<typeof createFeedService>

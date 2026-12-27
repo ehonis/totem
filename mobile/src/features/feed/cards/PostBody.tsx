@@ -1,4 +1,3 @@
-import React from 'react'
 import { T } from '../../../ui/Text'
 import { feedStyles as fs } from '../styles'
 import type { BodyProps } from './index'

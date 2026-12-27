@@ -118,7 +118,6 @@ export function createTerminalSessions(options) {
     now = Date.now,
   } = options
 
-  /** @type {Map<string, object>} */
   const sessions = new Map()
 
   function publish(session, event) {

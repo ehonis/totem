@@ -41,7 +41,6 @@ export const SERVICES = Object.freeze({
   assist_satellite: ['announce', 'start_conversation', 'ask_question'],
 })
 export const CONTROL_DOMAINS = Object.freeze(Object.keys(SERVICES))
-export const AUTOMATION_SERVICES = SERVICES.automation
 const NAME = /^[a-z0-9_]{1,64}$/
 const TARGET_KEYS = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id']
 const MAX_DATA_BYTES = 16 * 1024

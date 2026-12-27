@@ -33,8 +33,6 @@ const VARIABLE_HELP: Record<string, string> = {
   weather: 'Today’s weather snapshot. Costs a network call, so only ask when you use it.',
   news: 'Recent AI and world headlines. Also a network call.',
   inboxFile: 'Path to the brain’s inbox.md, where confirm-only proposals are staged.',
-  since: 'Where the last run left off, as an exact instant. Empty on a first run.',
-  sinceDate: 'The same watermark as YYYY-MM-DD, for Plaud’s whole-day filter.',
   stateFile: 'Path to the Plaud meetings state file.',
   processedSummary: 'The Plaud recordings already processed, as a skip list.',
 }

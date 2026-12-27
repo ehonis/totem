@@ -32,7 +32,6 @@ export {
   ExclamationCircleIcon,
   LockClosedIcon,
   Bars3Icon,
-  BarsArrowDownIcon,
   BeakerIcon,
   BellAlertIcon,
   BookOpenIcon,
@@ -85,7 +84,6 @@ export {
   HandThumbUpIcon,
   HeartIcon,
   HomeIcon,
-  InboxArrowDownIcon,
   InboxStackIcon,
   InformationCircleIcon,
   LinkIcon,
@@ -104,7 +102,6 @@ export {
   PlayIcon,
   PlusIcon,
   PuzzlePieceIcon,
-  RadioIcon,
   RocketLaunchIcon,
   ServerStackIcon,
   ShoppingCartIcon,
@@ -130,9 +127,7 @@ export {
 
 // Solid variants where a filled glyph reads better (send/stop, warnings, active star).
 export {
-  ArrowUpIcon as ArrowUpSolidIcon,
   CheckBadgeIcon as CheckBadgeSolidIcon,
-  ExclamationTriangleIcon as ExclamationTriangleSolidIcon,
   StarIcon as StarSolidIcon,
   StopIcon as StopSolidIcon,
 } from '@heroicons/react/24/solid'
