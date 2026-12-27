@@ -42,6 +42,7 @@ import { chatHostId, clearHostPick, getHostsState, hostStatus, pickHost, useHost
 import HandoffMark from '../chat/HandoffMark'
 import VoiceMode from '../chat/VoiceMode'
 import ArtifactPanel from '../chat/ArtifactPanel'
+import BrowserPreview from '../chat/BrowserPreview'
 import BrowserPanel from '../chat/BrowserPanel'
 import AgentsPanel from '../chat/AgentsPanel'
 import ChatHeader, { MembersPop } from '../chat/ChatHeader'
@@ -960,6 +961,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       </div>
       {activeId && !empty && !pending && (
         <React.Fragment key={`tools:${activeId}`}>
+          {run && <BrowserPreview threadId={activeId} />}
           {!narrow && <ChatMinimap scroller={scrollRef} threadId={activeId} messages={messages} onJump={onJump} />}
           <ChatFind scroller={scrollRef} earlier={earlier} onLoadEarlier={onLoadEarlier} onOpenChange={onFindOpen} />
         </React.Fragment>
@@ -1004,7 +1006,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     {artifact && <ArtifactPanel threadId={activeId} expanded={artifactWide} onExpand={setArtifactWide} />}
     {!artifact && <AgentsPanel threadId={activeId} />}
     {!artifact && <FilesPanel threadId={activeId} />}
-    {!artifact && <BrowserPanel threadId={activeId} />}
+    {browserShown && !artifact && <BrowserPanel key={activeId} threadId={activeId} />}
     </div>
   )
 }

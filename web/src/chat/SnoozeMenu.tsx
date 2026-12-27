@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react'
-import { useDismiss } from './ui'
+import { createPortal } from 'react-dom'
+import { useDismiss, usePopoverPlacement } from './ui'
 import { customSnooze, HOUR_MS } from './settle'
 import { pickSnoozePreset, resolveSnoozePresets, snoozePassedMessage } from '../snooze/presets'
 import { pushError } from '../toast'
@@ -54,14 +55,25 @@ function CustomForm({ onSnooze, onCancel }: { onSnooze: (until: number) => void;
   )
 }
 
+export function useRowMenuFocus(ref: React.RefObject<HTMLDivElement>, anchor: React.RefObject<HTMLElement> | undefined, placed: boolean, onClose: () => void) {
+  useDismiss(true, ref, how => {
+    if (how === 'escape') anchor?.current?.querySelector<HTMLElement>('.vc-thread-more')?.focus()
+    onClose()
+  })
+  React.useLayoutEffect(() => {
+    if (placed) ref.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [placed])
+}
+
 /** The snooze popover: Settings → Chat › Snooze options with their wake times, then Custom…. */
-export default function SnoozeMenu({ onSnooze, onClose }: { onSnooze: (until: number) => void; onClose: () => void }) {
+export default function SnoozeMenu({ anchor, onSnooze, onClose }: { anchor?: React.RefObject<HTMLElement>; onSnooze: (until: number) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  const placement = usePopoverPlacement(!!anchor, anchor || ref, { width: 268, height: 480, gap: 3, align: 'end', fit: true, narrow: 0 })
   const [custom, setCustom] = useState(false)
   const settings = useChatSnoozePresets()
   // Worked out when the menu opens; a duration is worked out again on the pick (pickSnoozePreset).
   const presets = useMemo(() => resolveSnoozePresets(new Date(), settings), [settings])
-  useDismiss(true, ref, onClose)
+  useRowMenuFocus(ref, anchor, !!placement, onClose)
   const pick = (until: number) => { onClose(); onSnooze(until) }
   const pickPreset = (id: string) => {
     const chosen = pickSnoozePreset({ shown: presets, id, now: new Date(), presets: settings })
@@ -71,8 +83,8 @@ export default function SnoozeMenu({ onSnooze, onClose }: { onSnooze: (until: nu
     if (row) pushError(snoozePassedMessage(row.until))
     onClose()
   }
-  return (
-    <div className="vc-menu vc-thread-menu vc-snooze-menu" ref={ref} role="menu" onClick={(e) => e.stopPropagation()}>
+  const menu = (
+    <div className={`vc-menu vc-snooze-menu ${anchor ? 'sb-options' : 'vc-thread-menu'}`} style={placement?.style} ref={ref} role="menu" onClick={(e) => e.stopPropagation()}>
       {custom ? <CustomForm onSnooze={pick} onCancel={() => setCustom(false)} /> : (
         <>
           {presets.map((p) => (
@@ -87,4 +99,5 @@ export default function SnoozeMenu({ onSnooze, onClose }: { onSnooze: (until: nu
       )}
     </div>
   )
+  return anchor ? createPortal(menu, document.body) : menu
 }

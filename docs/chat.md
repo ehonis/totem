@@ -1258,6 +1258,17 @@ tell. If a host's checks still refuse headless, `BROWSER_HEADED=true` runs a rea
 instead. It needs a display (on macOS, Totem under launchd in the owner's GUI session has
 one) and shows a Chrome window on that screen. It is off by default.
 
+**Floating preview.** During a browser run, hiding the panel leaves a small preview
+over the chat log. Drag its title or resize from the corner. Both handles also take the
+arrow keys. Click the picture to return to the panel. Dismissing the preview leaves
+the browser running. The header still opens it. A new handoff opens the full panel.
+An ordinary frame leaves an open file, artifact or agent log in place.
+
+The preview, the details of a background chat and the expanded running-chats list
+use the latest JPEG sent with the run. They update after browser actions. Only the
+full panel streams motion between actions. It skips superseded frames between paints
+and removes the fallback image once the canvas has drawn a frame.
+
 **Live view.** While the panel is open and the dashboard is visible, it holds one WebSocket
 per chat, `/api/chat/browser/ws?threadId=` (`browser/socket.ts`). The bridge then runs CDP's
 `Page.startScreencast` on the chat's current tab (`watch` in `browser/manager.ts`) and sends
@@ -1761,6 +1772,14 @@ chat started three folders down is never out of sight. The rules are pure, in
   there in its place (`placedAt`), in the same order as Working.
 - **Snoozed** and **Settled**, folded, at the bottom: one of each for the whole panel, not one
   per project, left out while empty. Settled shows ten, then Show more.
+
+Hover over a chat or focus its row with the keyboard to see its full title, project,
+computer, model and effort. Right Arrow moves into the details and Escape closes them.
+The task opens its card, an agent opens its log, and the browser image opens that chat's
+browser. The GitHub issue comes from the linked task. A PR link is a mention in the
+latest available reply, with no claim about ownership or merge state. The panel uses
+the loaded chat window or summary, so older agents and links can be absent. Right-click
+the row for the same actions as its options button.
 
 **By task** (`web/src/tasksnav/`, the pure part in `lists.ts`, `playByTask`) keeps that
 list but folds Working into it, and gathers the chats in play that work on one open task under

@@ -63,10 +63,14 @@ export function useBrowserStream(threadId: string | null, enabled: boolean, revi
     let retry = 0
     let waiting: ArrayBuffer | null = null
     let decoding = false
+    let paint = 0
     let shown: FrameHeader | null = null
 
     const draw = async () => {
-      if (decoding || !waiting) return
+      if (decoding || paint || !waiting || document.hidden || stopped) return
+      // A burst between paints only needs its first frame and the newest one.
+      paint = requestAnimationFrame(() => { paint = 0; void draw() })
+      const source = socket.current
       decoding = true
       const buf = waiting
       waiting = null
@@ -76,17 +80,19 @@ export function useBrowserStream(threadId: string | null, enabled: boolean, revi
         if (frame && el) {
           const bitmap = await createImageBitmap(new Blob([frame.jpeg as BlobPart], { type: 'image/jpeg' }))
           // Decoded after a switch to another chat (or the panel closed): not this one's to show.
-          if (stopped) { bitmap.close?.(); return }
+          if (stopped || document.hidden || source !== socket.current) { bitmap.close?.(); return }
           if (el.width !== bitmap.width || el.height !== bitmap.height) { el.width = bitmap.width; el.height = bitmap.height }
           el.getContext('2d')?.drawImage(bitmap, 0, 0)
           bitmap.close?.()
           const h = frame.header
           if (!shown || shown.url !== h.url || shown.title !== h.title || shown.width !== h.width || shown.height !== h.height || shown.tabId !== h.tabId) setHeader(h)
+          if (!shown) setDrawn(true)
           shown = h
-          setDrawn(true)
         }
-      } catch {} finally { decoding = false }
-      if (waiting) void draw()
+      } catch {} finally {
+        decoding = false
+        if (waiting) void draw()
+      }
     }
 
     const connect = () => {
@@ -99,8 +105,9 @@ export function useBrowserStream(threadId: string | null, enabled: boolean, revi
       ws.binaryType = 'arraybuffer'
       socket.current = ws
       let ended = false
-      ws.onopen = () => { attempt = 0; setStatus('open') }
+      ws.onopen = () => { if (stopped) return; attempt = 0; setStatus('open') }
       ws.onmessage = (e) => {
+        if (stopped || socket.current !== ws) return
         if (typeof e.data !== 'string') { waiting = e.data as ArrayBuffer; void draw(); return }
         let m: any
         try { m = JSON.parse(e.data) } catch { return }
@@ -108,11 +115,14 @@ export function useBrowserStream(threadId: string | null, enabled: boolean, revi
         if (m.t === 'closed') { ended = true; closedAt.current = Number(m.at) || Date.now() }
       }
       ws.onclose = () => {
-        if (socket.current === ws) socket.current = null
+        if (stopped || socket.current !== ws) return
+        socket.current = null
+        waiting = null
+        shown = null
         driveRef.current = false
         setDrawn(false)
         // The chat's browser closed: nothing to come back to.
-        if (ended || stopped) { setStatus(ended ? 'closed' : 'off'); return }
+        if (ended) { setStatus('closed'); return }
         setStatus('connecting')
         retry = window.setTimeout(connect, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)])
       }
@@ -127,6 +137,9 @@ export function useBrowserStream(threadId: string | null, enabled: boolean, revi
     return () => {
       stopped = true
       window.clearTimeout(retry)
+      if (paint) cancelAnimationFrame(paint)
+      waiting = null
+      driveRef.current = false
       document.removeEventListener('visibilitychange', onVisible)
       socket.current?.close(1000, 'panel closed')
       socket.current = null

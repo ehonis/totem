@@ -271,7 +271,7 @@ export default function BrowserPanel({ threadId }: { threadId: string | null }) 
               <TI icon={IconPlayerStopFilled} size={15} />
             </button>
           )}
-          <button type="button" className="vc-icon-btn" onClick={() => showBrowser(false)} aria-label="Hide" title="Hide">
+          <button type="button" className="vc-icon-btn" onClick={() => showBrowser(false)} aria-label="Hide" title={frame.live ? 'Minimize to preview' : 'Hide'}>
             <TI icon={IconX} size={17} />
           </button>
         </div>
@@ -287,7 +287,7 @@ export default function BrowserPanel({ threadId }: { threadId: string | null }) 
         )}
         <figure className={`vc-browser-frame ${frame.live ? 'live' : ''} ${drive.typing ? 'typing' : ''} ${yours && !watchOnly ? 'yours' : ''} ${stream.drawn ? 'streaming' : ''}`}>
           <div ref={drive.screenRef} className="vc-browser-screen" {...drive.pointer}>
-            <img src={frame.image} alt={title ? `Screenshot of ${title}` : 'What the browser is showing'} draggable={false} hidden={stream.drawn} />
+            {!stream.drawn && <img src={frame.image} alt={title ? `Screenshot of ${title}` : 'What the browser is showing'} draggable={false} />}
             <canvas ref={stream.canvas} aria-label={title ? `Live view of ${title}` : 'Live view of the browser'} hidden={!stream.drawn} />
           </div>
           {yours && !watchOnly && drive.textarea}

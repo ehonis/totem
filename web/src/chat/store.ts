@@ -77,7 +77,7 @@ export interface ChatState {
   /** Chats whose title is being rewritten right now (they shimmer). */
   retitling: Record<string, boolean>
   /** Each chat's browser, as last seen (live while its run is going). */
-  browser: Record<string, BrowserFrame & { live: boolean }>
+  browser: Record<string, BrowserFrame & { live: boolean; runStart?: number; previewHidden?: boolean }>
   /** The browser panel is open beside the active chat. */
   browserOpen: boolean
   /** Chats whose agent has handed the browser to the owner and is waiting. */
@@ -998,9 +998,8 @@ export async function moveThread(threadId: string, projectId: string | null) {
 }
 
 // --- the chat's browser -------------------------------------------------------
-// A browsing agent streams a frame per page change. The panel opens by itself
-// the first time a chat's browser shows something while you're looking at that
-// chat; closing it is remembered until the chat browses again in a later turn.
+// Only the first frame of a turn can open an empty desktop slot automatically.
+// A chat already browsing in the background comes back with its preview.
 const browserDismissed = new Set<string>()
 
 async function loadBrowser(threadId: string) {
@@ -1045,11 +1044,17 @@ function takeHandoffs(threads: ChatThread[], sentAt: number) {
 }
 
 function onBrowserFrame(threadId: string, frame: BrowserFrame) {
-  set((s) => ({ browser: { ...s.browser, [threadId]: { ...frame, live: true } } }))
-  const waiting = !!state.handoffs[threadId]
-  if (state.activeId === threadId && !state.browserOpen && (waiting || (!browserDismissed.has(threadId) && !narrowScreen()))) {
-    set({ browserOpen: true, artifact: null, agentsOpen: false })
-  }
+  set(s => {
+    const previous = s.browser[threadId]
+    const runStart = s.runs[threadId]?.startedAt
+    const first = !previous?.live || previous.runStart !== runStart
+    const reveal = s.activeId === threadId && !s.browserOpen && (s.handoffs[threadId] ||
+      (first && !s.artifact && !s.agentsOpen && !s.filesOpen && !browserDismissed.has(threadId) && !narrowScreen()))
+    return {
+      browser: { ...s.browser, [threadId]: { ...frame, live: true, runStart, previewHidden: !first && previous.previewHidden } },
+      ...(reveal ? { browserOpen: true, artifact: null, agentsOpen: false, filesOpen: false } : {}),
+    }
+  })
 }
 
 // A handoff opens the panel even if it was closed, phone included: the owner has
@@ -1064,7 +1069,7 @@ function onHandoff(threadId: string, handoff: BrowserHandoff | null) {
   })
   if (handoff && state.activeId === threadId && state.browser[threadId]) {
     browserDismissed.delete(threadId)
-    set({ browserOpen: true, artifact: null, agentsOpen: false })
+    set({ browserOpen: true, artifact: null, agentsOpen: false, filesOpen: false })
   }
 }
 
@@ -1107,11 +1112,27 @@ export async function answerHandoff(threadId: string, action: 'done' | 'skip') {
 
 const narrowScreen = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches
 
+/** A browser read can return the last page from an earlier turn. Only a frame
+ * sent by this run means the agent is browsing now. */
+export function browsingFrame(s: ChatState, id: string) {
+  const frame = s.browser?.[id]
+  return frame?.live && frame.runStart !== undefined && frame.runStart === s.runs[id]?.startedAt ? frame : null
+}
+
+export function hideBrowserPreview() {
+  const id = state.activeId
+  if (id && state.browser[id]) set(s => ({ browser: { ...s.browser, [id]: { ...s.browser[id], previewHidden: true } } }))
+}
+
 export function showBrowser(open: boolean) {
   const id = state.activeId
   if (id && !open) browserDismissed.add(id)
   if (id && open) browserDismissed.delete(id)
-  set({ browserOpen: open, ...(open ? { artifact: null, agentsOpen: false, filesOpen: false } : {}) })
+  set(s => ({
+    browserOpen: open,
+    ...(open ? { artifact: null, agentsOpen: false, filesOpen: false } : {}),
+    ...(open && id && s.browser[id]?.previewHidden ? { browser: { ...s.browser, [id]: { ...s.browser[id], previewHidden: false } } } : {}),
+  }))
 }
 
 /** Open the Agents panel (on one sub-agent, by its tool card id) or close it. */
@@ -1483,6 +1504,11 @@ function setRun(id: string, patch: Partial<RunState> | null) {
     const runs = { ...s.runs }
     if (patch === null) delete runs[id]
     else runs[id] = { ...(runs[id] || { seq: 0, activity: '', startedAt: now(), handle: null }), ...patch }
+    const frame = s.browser[id]
+    if (!cur && patch && frame?.live && frame.runStart !== runs[id].startedAt) {
+      browserDismissed.delete(id)
+      return { runs, browser: { ...s.browser, [id]: { ...frame, live: false, previewHidden: false } } }
+    }
     return { runs }
   })
 }
@@ -1879,9 +1905,9 @@ function startRun(threadId: string, args: SendArgs, onRefused?: () => void, onSt
     if (state.runs[threadId]?.handle === handle) {
       // Detached without an `end` — the connection dropped mid-run. The run is
       // still going on the bridge, so attach again from where we were.
-      const seq = state.runs[threadId].seq
+      const { seq, startedAt } = state.runs[threadId]
       setRun(threadId, null)
-      if (seq > 0) watchRun(threadId, seq, now())
+      if (seq > 0) watchRun(threadId, seq, startedAt)
     }
   })
   return threadId

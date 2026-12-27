@@ -946,6 +946,32 @@ test('the chats panel lists a task\'s T3 Code threads as links to T3 Code', { sk
   }
 })
 
+test('chat details and both row menus keep keyboard focus in reach', { skip: !executablePath || !esbuild }, async () => {
+  const served = await serveHarness({ entry: 'chat/ChatsPanel.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'work/work.css', 'tasksnav/tasksnav.css'], api: panelApi })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 540 } })
+    await page.addInitScript(() => localStorage.setItem('totem.chats.order', 'recent'))
+    await page.goto(served.url)
+    const row = page.locator('.sh-panel .vc-thread.sb-card').first()
+    await row.locator('.sb-task').waitFor({ timeout: 5000 })
+    await row.locator('.vc-thread-main').focus()
+    await page.keyboard.press('ArrowRight')
+    await page.waitForSelector('.sb-detail-title:focus', { timeout: 3000 })
+    await page.keyboard.press('Escape')
+    assert.ok(await row.locator('.vc-thread-main:focus').count())
+    await row.locator('.vc-thread-more').press('Enter')
+    await page.waitForSelector('.sb-options [role=menuitem]:focus', { timeout: 3000 })
+    await page.getByRole('menuitem', { name: 'Snooze…' }).press('Enter')
+    await page.waitForSelector('.vc-snooze-menu [role=menuitem]:focus', { timeout: 3000 })
+    await page.keyboard.press('Escape')
+    assert.ok(await row.locator('.vc-thread-more:focus').count())
+  } finally {
+    await browser.close()
+    served.close()
+  }
+})
+
 // The panel's Search row opens T3 Code's search over every chat (chat/ThreadSearch.tsx):
 // a dialog that fits the window, lists the latest chats, narrows as he types, and
 // opens the highlighted chat on Enter.

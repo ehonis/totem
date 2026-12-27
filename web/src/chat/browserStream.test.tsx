@@ -49,6 +49,30 @@ function Harness({ threadId, revive = 1, owner = '' }: { threadId: string; reviv
 }
 
 describe('the browser stream', () => {
+  it('coalesces a burst between paints and discards a late decode after disconnect', async () => {
+    const paints: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => paints.push(fn))
+    const { getByTestId } = render(<Harness threadId="chat" />)
+    const ws = FakeSocket.all[0]
+    act(() => ws.open())
+    for (let i = 0; i < 10; i++) {
+      act(() => ws.frame({ url: String(i) }))
+      await act(async () => { if (decodes[i]) decodes[i](bitmap()) })
+    }
+    expect(decodes).toHaveLength(1)
+    act(() => paints.shift()!(0))
+    expect(decodes).toHaveLength(2)
+    await act(async () => decodes[1](bitmap()))
+    expect(getByTestId('url').textContent).toBe('9')
+    act(() => paints.shift()!(1))
+    act(() => ws.frame({ url: 'late' }))
+    act(() => ws.close())
+    const late = bitmap()
+    await act(async () => decodes[2](late))
+    expect(late.close).toHaveBeenCalled()
+    expect(drawImage).toHaveBeenCalledTimes(2)
+  })
+
   it('drops a frame that finishes decoding after a switch to another chat', async () => {
     const { rerender, getByTestId } = render(<Harness threadId="chat-a" />)
     const a = FakeSocket.all[0]
