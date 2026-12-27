@@ -160,7 +160,8 @@ camera/mac/install-mac.sh --local-only # only cards plugged into this Mac
 
 No root. It needs **node** (`brew install node`) and checks for it up front
 rather than failing the first time a card goes in. It installs two launchd
-agents, copies the engine into `~/.local/lib/totem-camera`, and sets up
+agents, copies the engine into `~/.local/lib/totem-camera` (checking that
+each copied script starts, and stopping there if one does not), and sets up
 passwordless ssh to the Linux box unless you passed `--local-only`.
 
 If the ssh step fails because the Linux box is asleep, that is **not** fatal —

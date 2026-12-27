@@ -130,11 +130,35 @@ say "node:    $resolved_node"
 
 # ---- the engine --------------------------------------------------------------
 # Copied rather than referenced, so the agents don't break if this checkout is
-# moved or deleted.
+# moved or deleted. Built and checked beside the installed engine and only then
+# moved over it, so an install that fails leaves a working one alone.
+STAGE="$LIB_DIR.new"
+trap 'rm -rf "$STAGE"' EXIT
+rm -rf "$STAGE"
+mkdir -p "$STAGE/check" || exit 1
+# The one file from outside camera/. It goes in the same directory, so the copies
+# import it from there.
+install -m 644 "$REPO/scripts/is-entry.ts" "$STAGE/is-entry.ts" || exit 1
 for module in paths.ts exif.ts ledger.ts volumes.ts sync.ts ack.ts; do
-  install -m 644 "$REPO/camera/$module" "$LIB_DIR/$module"
+  sed "s|'../scripts/is-entry.ts'|'./is-entry.ts'|" "$REPO/camera/$module" > "$STAGE/$module" || exit 1
 done
-chmod 755 "$LIB_DIR/sync.ts" "$LIB_DIR/ack.ts" "$LIB_DIR/volumes.ts"
+chmod 755 "$STAGE/sync.ts" "$STAGE/ack.ts" "$STAGE/volumes.ts"
+
+# Start each script once with nothing to do. When volumes.ts cannot start, the
+# pull agent takes that for "no camera" and logs nothing.
+check_engine() {
+  local out
+  out="$(cd "$STAGE" && env -i HOME="$HOME" CAMERA_STATE_DIR="$STAGE/check" \
+    "$LIB_DIR/with-node.sh" "$@" 2>&1 </dev/null)" && return
+  printf '%s\n' "$out" >&2
+  echo "the camera engine does not start; fix the error above and run this again." >&2
+  exit 1
+}
+# Loaded, not run: a run reads every mounted volume, and a dead share would hang it.
+check_engine -e "import('./volumes.ts')"
+check_engine ack.ts
+check_engine sync.ts --path "$STAGE/check" --dry-run
+mv -f "$STAGE"/*.ts "$LIB_DIR/" || exit 1
 say "engine:  $LIB_DIR"
 
 mkdir -p "$BIN_DIR" "$AGENT_DIR" "$(dirname "$LOG")" \
