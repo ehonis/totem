@@ -1,15 +1,17 @@
 import React, { useCallback, useRef, useState } from 'react'
-import { useChat, getState, linkTask, threadTitle, renameThread, setPinned, keepThread, removeThread, regenerateTitle, moveThread, markRead, markUnread, setProjectContext, unsettleThread, snoozeThread, wakeThread } from './store'
+import { createPortal } from 'react-dom'
+import { useChat, getState, browsingFrame, linkTask, threadTitle, renameThread, setPinned, keepThread, removeThread, regenerateTitle, moveThread, markRead, markUnread, setProjectContext, unsettleThread, snoozeThread, wakeThread } from './store'
 import { settleByOwner } from './settleOpen'
 import { setShelfOpen, shelfOpen, type ShelfKind } from './shelves'
 import { attentionOf, attentionBadge, attentionTitle } from './attention'
 import type { ChatThread } from './types'
-import { TI, useDismiss } from './ui'
-import { IconDots, IconPinned, IconPencil, IconTrash, IconCheck, IconSparkles, IconFolder, IconFolderOff, IconMail, IconMailOpened, IconClock, IconAlarmOff, IconArrowBackUp, IconChevronUp, IconChevronDown, IconPlus, IconLink, IconX, IconHome, IconCircleCheck, IconHourglass } from './icons'
+import { ProviderLogo, TI, usePopoverPlacement } from './ui'
+import { IconDots, IconPinned, IconPencil, IconTrash, IconCheck, IconSparkles, IconFolder, IconFolderOff, IconMail, IconMailOpened, IconClock, IconAlarmOff, IconArrowBackUp, IconChevronUp, IconChevronDown, IconPlus, IconLink, IconX, IconHome, IconCircleCheck, IconHourglass, IconWorld, IconDeviceDesktop } from './icons'
 import { useRowOnScreen } from './onScreen'
 import { pushToast } from '../toast'
+import ThreadDetails, { RunTime, useThreadDetails } from './ThreadDetails'
 import ThreadIcon from './ThreadIcon'
-import SnoozeMenu from './SnoozeMenu'
+import SnoozeMenu, { useRowMenuFocus } from './SnoozeMenu'
 import { discardDraft, useHasDraft } from './draftsWeb'
 import { FolderPicker, TaskPicker } from '../work/pickers'
 import { nextWake, wokeAt, countdown, ago, settledAt, activeAt, wakeDescription, offersSettle, taskDoneSince, isWaiting, type Shelf } from './settle'
@@ -19,14 +21,15 @@ import ProjectIcon from './ProjectIcon'
 import TaskBadge from '../work/TaskBadge'
 import Spark from './Spark'
 
-function ThreadMenu({ t, shelf, live, unsent, onRename, onSnooze, onMove, onLinkTask, onClose }: { t: ChatThread; shelf: Shelf; live: boolean; unsent: boolean; onRename: () => void; onSnooze: () => void; onMove: () => void; onLinkTask: () => void; onClose: () => void }) {
+function ThreadMenu({ anchor, t, shelf, live, unsent, onRename, onSnooze, onMove, onLinkTask, onClose }: { anchor: React.RefObject<HTMLElement>; t: ChatThread; shelf: Shelf; live: boolean; unsent: boolean; onRename: () => void; onSnooze: () => void; onMove: () => void; onLinkTask: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const inProject = useChat((s) => !!(t.projectId && s.projects.some((p) => p.id === t.projectId)))
-  useDismiss(true, ref, onClose)
+  const placement = usePopoverPlacement(true, anchor, { width: 248, height: 540, gap: 3, align: 'end', fit: true, narrow: 0 })
+  useRowMenuFocus(ref, anchor, !!placement, onClose)
   // The Voice chat: the bridge refuses a delete, a new title, a move and totems (docs/home.md → Voice).
   const voice = t.kind === 'voice'
-  return (
-    <div className="vc-menu vc-thread-menu" ref={ref} role="menu" onClick={(e) => e.stopPropagation()}>
+  return createPortal(
+    <div className="vc-menu sb-options" style={placement?.style || { visibility: 'hidden' }} ref={ref} role="menu" onClick={(e) => e.stopPropagation()}>
       {t.needsReply
         ? <button type="button" role="menuitem" onClick={() => { onClose(); markRead(t.id) }}><TI icon={IconMailOpened} size={16} /><span>Mark as read</span></button>
         : <button type="button" role="menuitem" onClick={() => { onClose(); markUnread(t.id) }}><TI icon={IconMail} size={16} /><span>Mark as unread</span></button>}
@@ -68,7 +71,7 @@ function ThreadMenu({ t, shelf, live, unsent, onRename, onSnooze, onMove, onLink
       >
         <TI icon={IconTrash} size={16} /><span>Delete</span>
       </button>}
-    </div>
+    </div>, document.body
   )
 }
 
@@ -101,8 +104,12 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
   const closePicker = useCallback(() => setPicking(null), [])
   const autoDays = useChat((s) => s.prefs.autoSettleDays ?? 3)
   const retitling = useChat((s) => !!s.retitling[t.id])
+  const started = useChat(s => live && s.runs[t.id]?.startedAt)
+  const browsing = useChat(s => live && !!browsingFrame(s, t.id))
+  const provider = useChat(s => t.provider && s.providers?.find(p => p.id === t.provider))
   const handoff = useChat((s) => s.handoffs[t.id])
   const [editing, setEditing] = useState(false)
+  const details = useThreadDetails(menu || snoozing || !!picking || editing)
   const [draft, setDraft] = useState('')
   const rowRef = useRowOnScreen(t.id)
   // Words or files left unsent in it; the chat on screen shows its own in the composer.
@@ -147,7 +154,7 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
   // for, Working, Woke, Done (finished and unread), else how long since it last moved.
   const status = !card ? null
     : needs ? <span className={`sb-status sb-needs ${needs.kind}`} title={attentionTitle(needs)}>{attentionBadge(needs)}</span>
-      : live ? <span className="sb-status sb-working" title="A reply is running"><Spark size={11} />Working</span>
+      : live ? <span className="sb-status sb-working" title="A reply is running"><Spark size={11} />{browsing ? 'Browsing' : 'Working'}{!!started && <RunTime start={started} />}</span>
         : waiting ? <span className="sb-status sb-waiting" title={waitsTitle(t.waits, now)}><TI icon={IconHourglass} size={12} />Waiting</span>
         : woke ? <span className="sb-status sb-woke" title={`Woke ${wakeDescription(wokeAt(t, now), now)}`}><TI icon={IconAlarmOff} size={12} />Woke</span>
           : unread && !offersSettle(t, shelf, live) ? <span className="sb-status sb-done" title="Finished: waiting for you to read it"><TI icon={IconCircleCheck} size={12} />Done</span>
@@ -159,9 +166,15 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
     </button>
   )
   return (
-    <div ref={setRow} className={`vc-thread shelf-${shelf} ${card ? 'sb-card' : ''} ${card && offered ? 'has-settle' : ''} ${active ? 'active' : ''} ${menu || snoozing ? 'menu-open' : ''} ${unread || woke ? 'waiting' : ''} ${card && !active && !unread && !woke && !needs ? 'receded' : ''}`}>
+    <div ref={setRow} onContextMenu={e => {
+      if (!(e.target as Element).closest('.vc-thread-main')) return
+      e.preventDefault()
+      details.close()
+      setSnoozing(false)
+      setMenu(true)
+    }} className={`vc-thread shelf-${shelf} ${card ? 'sb-card' : ''} ${card && offered ? 'has-settle' : ''} ${active ? 'active' : ''} ${menu || snoozing ? 'menu-open' : ''} ${unread || woke ? 'waiting' : ''} ${card && !active && !unread && !woke && !needs ? 'receded' : ''}`}>
       {card ? (
-        <button type="button" className="vc-thread-main sb-card-main" onClick={() => onOpen(t.id)} title={place?.label ? `${title}\n${place.label}` : title}>
+        <button type="button" className="vc-thread-main sb-card-main" onClick={() => onOpen(t.id)} {...details.trigger}>
           <span className="sb-line sb-place">
             {place?.project ? <ProjectIcon p={place.project} size={12} /> : <TI icon={IconHome} size={12} className="vc-proj-icon" />}
             <span className="sb-place-name">{place?.label || 'Home'}</span>
@@ -172,10 +185,12 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
             <ThreadIcon t={t} size={15} busy={retitling} />
             <span className={`vc-thread-title ${retitling ? 'vc-shimmer vc-retitling' : ''}`}>{title}</span>
             {pen}
+            {t.host && <TI icon={IconDeviceDesktop} size={13} className="sb-pin" />}
+            {provider && <ProviderLogo driver={provider.driver} name={provider.name} size={14} />}
           </span>
         </button>
       ) : (
-        <button type="button" className="vc-thread-main" onClick={() => onOpen(t.id)} title={place ? `${title}\n${place.label || 'Home'}` : title}>
+        <button type="button" className="vc-thread-main" onClick={() => onOpen(t.id)} {...details.trigger}>
           <ThreadIcon t={t} size={16} busy={retitling} />
           {place ? (
             // On a shelf every project's chats are mixed: where this one lives, dim, under its title.
@@ -186,7 +201,7 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
           ) : <span className={`vc-thread-title ${retitling ? 'vc-shimmer vc-retitling' : ''}`}>{title}</span>}
           {pen}
           {needs ? <span className="vc-asking" title={attentionTitle(needs)}>{attentionBadge(needs)}</span>
-            : live ? <span className="vc-live-dot" aria-label="Answering" />
+            : live && browsing ? <TI icon={IconWorld} size={15} className="sb-working" /> : live ? <span className="vc-live-dot" aria-label="Answering" />
             : waiting ? <span className="vc-waiting" title={waitsTitle(t.waits, now)}>Waiting</span>
             : woke ? <span className="vc-woke" title={`Woke ${wakeDescription(wokeAt(t, now), now)}`}>Woke</span>
             : t.needsReply && !offersSettle(t, shelf, live) && <span className="vc-reply-dot" aria-label="Waiting on you" title="Waiting on you" />}
@@ -238,10 +253,11 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
           </button>
         )}
       </div>
-      <button type="button" className="vc-thread-more" onClick={(e) => { e.stopPropagation(); setSnoozing(false); setMenu((m) => !m) }} aria-label={`Options for ${title}`}>
+      <button type="button" className="vc-thread-more" onClick={(e) => { e.stopPropagation(); setSnoozing(false); setMenu((m) => !m) }} aria-haspopup="menu" aria-expanded={menu} aria-label={`Options for ${title}`}>
         <TI icon={IconDots} size={16} />
       </button>
-      {menu && <ThreadMenu t={t} shelf={shelf} live={live} unsent={unsent} onRename={() => { setDraft(title); setEditing(true) }} onSnooze={() => { setMenu(false); setSnoozing(true) }} onMove={() => setPicking('folder')} onLinkTask={() => setPicking('task')} onClose={close} />}
+      {details.open && <ThreadDetails t={t} anchor={anchorRef} details={details} onOpen={() => onOpen(t.id)} />}
+      {menu && <ThreadMenu anchor={anchorRef} t={t} shelf={shelf} live={live} unsent={unsent} onRename={() => { setDraft(title); setEditing(true) }} onSnooze={() => { setMenu(false); setSnoozing(true) }} onMove={() => setPicking('folder')} onLinkTask={() => setPicking('task')} onClose={close} />}
       {picking === 'folder' && <FolderPicker
         open anchor={anchorRef as React.RefObject<HTMLElement>} onClose={closePicker}
         value={t.projectId || null} noneLabel="Home (no project)" label={`Move “${title}”`}
@@ -257,7 +273,7 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
         value={t.taskId || null} projectId={t.projectId || null}
         onPick={(ref) => linkTask(t.id, ref)}
       />}
-      {snoozing && <SnoozeMenu onSnooze={(until) => snoozeThread(t.id, until)} onClose={closeSnooze} />}
+      {snoozing && <SnoozeMenu anchor={anchorRef} onSnooze={(until) => snoozeThread(t.id, until)} onClose={closeSnooze} />}
     </div>
   )
 })

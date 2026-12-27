@@ -229,7 +229,7 @@ function AgentAvatar({ a, dot }: { a: AgentInfo; dot?: boolean }) {
  * them: overlapping avatars, how many are working and the time since the first
  * started, folding open to one row per agent. A row opens it in the Agents panel.
  */
-export function AgentGroup({ tools }: { tools: ToolPart[] }) {
+export function AgentGroup({ tools, onOpen }: { tools: ToolPart[]; onOpen?: () => void }) {
   const agents = tools.map((t) => t.agent!)
   const running = agents.filter((a) => a.status === 'running').length
   const failed = agents.filter((a) => a.status === 'error').length
@@ -254,27 +254,27 @@ export function AgentGroup({ tools }: { tools: ToolPart[] }) {
       </button>
       {open && (
         <div className="vc-agent-rows">
-          {tools.map((t) => <GroupRow key={t.id} tool={t} />)}
+          {tools.map((t) => <GroupRow key={t.id} tool={t} onOpen={onOpen} />)}
         </div>
       )}
     </div>
   )
 }
 
-function GroupRow({ tool }: { tool: ToolPart }) {
+function GroupRow({ tool, onOpen }: { tool: ToolPart; onOpen?: () => void }) {
   const a = tool.agent!
   const running = a.status === 'running'
   const ms = elapsedOf(a)
   const now = running ? agentNow(a) : firstLine(a.summary) || agentHeading(a)
   return (
-    <button type="button" className={`vc-agent-row ${a.status}`} onClick={() => showAgents(true, tool.id)} title="Open in the Agents panel">
+    <button type="button" className={`vc-agent-row ${a.status}`} onClick={() => { onOpen?.(); showAgents(true, tool.id) }} title="Open in the Agents panel">
       <AgentAvatar a={a} dot />
       <span className="vc-agent-row-main">
         <span className="vc-agent-row-top">
           <span className="vc-agent-row-name">{a.title || firstLine(a.prompt) || tool.title || agentHeading(a)}</span>
           <span className="vc-agent-row-state">{ROW_STATE[a.status]}</span>
         </span>
-        <span className="vc-agent-row-now">{running ? `Running ${now}` : now}</span>
+        <span className="vc-agent-row-now">{now}</span>
       </span>
       {ms >= 1500 && <span className="vc-agent-time">{formatDuration(ms)}</span>}
       <TI icon={IconChevronRight} size={15} />

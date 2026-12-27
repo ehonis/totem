@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isCompactionTurn } from './context'
-import { useChat, getState, setActive, stop, snoozeThread, markRead, threadTitle, type RunState } from './store'
+import { useChat, getState, setActive, browsingFrame, showBrowser, stop, snoozeThread, markRead, threadTitle, type RunState } from './store'
 import { settleByOwner } from './settleOpen'
 import { useOnScreen, getOnScreen } from './onScreen'
 import { useLiveIds } from './liveIds'
@@ -93,6 +93,7 @@ function RowView({ t, run, handoff, now, onOpen, onSnooze }: {
   onSnooze: () => void
 }) {
   const title = threadTitle(t)
+  const preview = useChat(s => browsingFrame(s, t.id))
   const failed = !run && failedReply(t)
   const needs = attentionOf(t, handoff)
   const status = needs
@@ -111,6 +112,11 @@ function RowView({ t, run, handoff, now, onOpen, onSnooze }: {
           <span className={`vc-runs-status ${run ? '' : failed ? 'failed' : 'done'}`}>{status}</span>
         </span>
       </button>
+      {preview && (
+        <button type="button" className="vc-runs-preview" onClick={() => { onOpen(); showBrowser(true) }} aria-label={`Open browser for ${title}`}>
+          <img src={preview.image} alt="" decoding="async" />
+        </button>
+      )}
       {run && (
         <button type="button" className="vc-runs-act" onClick={() => stop(t.id)} aria-label={`Stop ${title}`} title="Stop">
           <TI icon={IconPlayerStopFilled} size={14} />

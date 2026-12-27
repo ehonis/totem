@@ -4,8 +4,8 @@
    none of it leaks into the rest of the dashboard.
    ========================================================================== */
 
-/* The model picker is portalled to <body>, outside .vc, so it shares the colours here. */
-.vc, .vc-picker-pop, .vc-picker-access-menu, .vc-top-menu {
+/* Popovers portalled to <body> share the chat palette. */
+.vc, .vc-picker-pop, .vc-picker-access-menu, .vc-top-menu, .sb-details, .sb-options {
   --vc-text: color-mix(in srgb, var(--text) 94%, transparent);
   --vc-soft: color-mix(in srgb, var(--text) 62%, transparent);
   --vc-faint: color-mix(in srgb, var(--text) 40%, transparent);
@@ -1170,7 +1170,6 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .vc-snooze-menu { min-width: 230px; }
 .vc-proj-chat.settled:not(:hover) { opacity: .6; }
 /* The shelves are at the bottom of the panel: their menus open upward. */
-.vc-shelf .vc-thread-menu { top: auto; bottom: calc(100% + 2px); }
 .vc-snooze-label { flex: 1; }
 .vc-snooze-when { margin-left: 16px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--vc-soft); }
 .vc-snooze-custom { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
@@ -2569,3 +2568,50 @@ button.vc-file-row:hover, .vc-file-row:hover { background: var(--vc-raise); }
   .vc-secret a { display: flex; align-items: center; min-height: 44px; }
   .vc-secret .vc-approval-btn { height: 44px; }
 }
+
+.sb-options { z-index: 220; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sb-details {
+  --vc-surface: var(--surface);
+  position: fixed; z-index: 210; width: min(320px, 100vw - 16px); max-height: calc(100dvh - 16px);
+  overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 9px;
+  padding: 14px; border-radius: 14px; border: 1px solid var(--line-strong);
+  background: var(--surface); box-shadow: 0 10px 36px #0005, 0 2px 6px #0002;
+  font-size: 13px; line-height: 1.4; color: var(--vc-text); overflow-wrap: anywhere;
+}
+.sb-details > * { flex: none; }
+.sb-detail { display: flex; align-items: center; gap: 8px; color: var(--vc-text); min-width: 0; }
+.sb-detail .ti { flex: none; color: var(--vc-soft); }
+.sb-detail-title, .sb-detail-page { border: 0; padding: 0; background: none; text-align: left; color: var(--text); }
+.sb-detail-title { font-size: 14px; font-weight: 600; }
+.sb-detail-title:hover, .sb-detail-page:hover .sb-detail, a.sb-detail:hover { text-decoration: underline; }
+.sb-details .sb-task { height: auto; font-size: 13px; align-self: flex-start; gap: 8px; }
+.sb-details .sb-task-title { white-space: normal; overflow-wrap: anywhere; }
+.sb-details .sb-task .ti { width: 16px; height: 16px; }
+.sb-detail-error { color: #ff8aa0; }
+.sb-elapsed { font-variant-numeric: tabular-nums; }
+.sb-detail-page img { margin-top: 7px; display: block; width: 100%; max-height: 170px; object-fit: contain; border-radius: 6px; }
+.sb-details .vc-agent-group { padding-top: 5px; border-top: 1px solid var(--line); }
+.sb-details .vc-agent-rows { padding: 0; border: 0; }
+.sb-details .vc-agent-row, .sb-details .vc-agent-group-head { padding: 5px 2px; }
+.sb-details .vc-agent-row-state, .sb-details .vc-agent-row-now { color: var(--vc-soft); }
+
+.vc-mini {
+  position: absolute; z-index: 3; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px;
+  box-shadow: 0 8px 30px #0005, 0 2px 6px #0003;
+}
+.vc-mini header, .vc-mini-grip { display: flex; align-items: center; gap: 4px; }
+.vc-mini header { padding: 2px 4px; }
+.vc-mini-grip, .vc-mini-size, .vc-mini-page { padding: 0; background: none; border: none; color: var(--vc-text); }
+.vc-mini-grip, .vc-mini-size { touch-action: none; user-select: none; }
+.vc-mini-grip { min-width: 0; flex: 1; height: 30px; cursor: grab; font-size: 13px; }
+.vc-mini-grip:active { cursor: grabbing; }
+.vc-mini-grip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vc-mini-grip .ti { flex: none; color: var(--vc-soft); }
+.vc-mini-page { flex: 1; min-height: 0; background: var(--bg); }
+.vc-mini-page img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.vc-mini-size { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 24px; height: 24px; cursor: nwse-resize; background: var(--surface); border-radius: 8px 0 0; }
+.vc-mini button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vc-runs-preview { flex: none; padding: 0; border: 0; background: none; }
+.vc-runs-preview img { display: block; width: 48px; height: 32px; object-fit: contain; border-radius: 4px; }
+.sb-title-line .vc-logo { opacity: .75; }
