@@ -589,12 +589,19 @@ export function createJobStore({
         ? (Number(saved.consecutiveFailures) || 0) + 1
         : 0
       // claim() already advanced the schedule for a scheduled run, and left it
-      // alone for a manual one. The only gap to close is an enabled job that
+      // alone for a manual one. One gap to close is an enabled job that
       // somehow has no next run — never leave one in that state, since that's a
       // job that silently stops firing.
       const hydrated = hydrateJob(id, saved)
       if (hydrated.enabled && saved.nextRunAt == null) {
         saved.nextRunAt = nextFor(hydrated, nowMs(), tz, null)
+      }
+      // The other: nothing claimed a missed slot, so it is given up here. Left in the past,
+      // it would read as missed on every tick and the job would never run again. Only that
+      // slot (a missed record's startedAt), not one an edit has set since; an interval keeps
+      // the times it had.
+      if (hydrated.enabled && record.errorKind === 'missed' && saved.nextRunAt === record.startedAt) {
+        saved.nextRunAt = nextFor(hydrated, nowMs(), tz, saved.nextRunAt)
       }
       await writeRaw(raw)
       return hydrateJob(id, saved)

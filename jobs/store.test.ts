@@ -5,7 +5,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createJobStore } from './store.ts'
-import { localParts } from './schedule.ts'
+import { dueState, localParts } from './schedule.ts'
 
 const TZ = 'America/New_York'
 
@@ -263,6 +263,50 @@ test('a scheduled claim advances the slot; a manual run leaves it alone', async 
 
   await store.claim(job.id, { trigger: 'schedule' })
   assert.ok((await store.get(job.id)).nextRunAt > slot, 'a scheduled run moves to the next slot')
+})
+
+// What the tick does with a slot past the catch-up window (runDueJobs in bridge.ts).
+const missSlot = (store, job) => store.finish(job.id, { status: 'skipped', startedAt: job.nextRunAt, errorKind: 'missed', error: 'missed its slot' })
+
+test('a missed slot is recorded once and the job moves on to its next time', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 5, 1, 4) }) // midnight in New York
+  const store = await freshStore()
+  const at = (day, hour, minute = 0) => Date.UTC(2026, 5, day, hour + 4, minute)
+  const everyDay = [0, 1, 2, 3, 4, 5, 6]
+  const make = (schedule) => store.create({ name: 'x', prompt: 'y', schedule })
+  const jobs = [
+    [await make({ type: 'daily', time: '09:00' }), at(4, 9)],
+    [await make({ type: 'weekly', time: '09:00', days: [1] }), at(8, 9)], // June 1 is a Monday
+    [await make({ type: 'window', from: '07:00', to: '23:00', everyMinutes: 60, days: everyDay }), at(3, 21)],
+    // Stays on the times it had (00:45, 01:30, ...), not 45 minutes from when Totem came back.
+    [await make({ type: 'interval', everyMinutes: 45 }), at(3, 21)],
+  ] as [any, number][]
+
+  const now = at(3, 20, 20) // Totem was off for almost three days
+  t.mock.timers.setTime(now)
+  for (const [job, next] of jobs) {
+    assert.equal(dueState(job.nextRunAt, now, job.catchUpMinutes * 60_000), 'missed')
+    const { job: after } = await missSlot(store, job)
+    assert.equal(new Date(after.nextRunAt).toISOString(), new Date(next).toISOString(), job.schedule.type)
+    assert.equal(after.lastRun.errorKind, 'missed')
+  }
+})
+
+test('recording a missed slot leaves a job edited, switched off or made a watch meanwhile alone', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 5, 1, 4) })
+  const store = await freshStore()
+  const make = () => store.create({ name: 'x', prompt: 'y', schedule: { type: 'interval', everyMinutes: 60 } })
+  const [edited, off, watch] = [await make(), await make(), await make()]
+  t.mock.timers.setTime(Date.now() + 10 * 60 * 60_000)
+  const { nextRunAt } = await store.update(edited.id, { schedule: { type: 'interval', everyMinutes: 1 } })
+  await store.update(off.id, { enabled: false })
+  await store.update(watch.id, { trigger: WATCH })
+  t.mock.timers.setTime(nextRunAt + 1) // the edit's own time comes before the old slot is recorded
+  assert.equal((await missSlot(store, edited)).job.nextRunAt, nextRunAt)
+  assert.equal((await missSlot(store, off)).job.nextRunAt, null)
+  const { job } = await missSlot(store, watch)
+  assert.ok(job.trigger)
+  assert.equal(job.nextRunAt, null)
 })
 
 test('failures accumulate and successes reset the counter', async () => {

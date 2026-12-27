@@ -139,7 +139,8 @@ The tick runs every **30 seconds** and asks each enabled job whether its
   code dropped.*
 - **missed** — past the catch-up window. Deliberately abandoned, but recorded as
   `skipped` with the reason, so a box that slept for a week doesn't wake up and
-  fire a week of backlogged agent prompts in silence.
+  fire a week of backlogged agent prompts in silence. It is recorded once, and
+  the job moves on to its next time after *now*.
 - **pending** — not yet.
 
 `claim()` is exclusive and advances `nextRunAt` *before* running, so a long agent
