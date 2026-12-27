@@ -1,9 +1,9 @@
 // Date and layout helpers for Productivity → Calendar, ported from the top of
 // web/src/components/CalendarView.tsx. Pure: no React, no fetch.
 import { colors } from '../../theme'
-import { addDays, parseDate, sameDay, startOfDay, type CalViewId } from './time'
+import { addDays, fromInput, instantForApi, parseDate, sameDay, startOfDay, toDateInput, toDateTimeInput, type CalViewId } from './time'
 
-export { addDays, parseDate, sameDay, startOfDay, type CalViewId }
+export { addDays, fromInput, instantForApi, parseDate, sameDay, startOfDay, toDateInput, toDateTimeInput, type CalViewId }
 
 // Loosely-shaped bridge JSON.
 export type CalEvent = any
@@ -31,19 +31,6 @@ export const VIEWS: { id: CalViewId; label: string }[] = [
 ]
 
 export const fmtTime = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-const pad2 = (n: number) => String(n).padStart(2, '0')
-export const toDateInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-export const toDateTimeInput = (d: Date) => `${toDateInput(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-/** "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" (local wall time) back to a Date. */
-export const fromInput = (value: string): Date => {
-  const [date, time] = value.split('T')
-  const d = parseDate(date)
-  if (time) {
-    const [h, m] = time.split(':').map(Number)
-    d.setHours(h || 0, m || 0, 0, 0)
-  }
-  return d
-}
 export const allDayEndForInput = (value?: string) => {
   if (!value) return ''
   const d = parseDate(value)

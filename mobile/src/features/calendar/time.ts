@@ -24,6 +24,33 @@ export const parseDate = (s: string | number | Date): Date => {
   return new Date(s)
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0')
+export const toDateInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+export const toDateTimeInput = (d: Date) => `${toDateInput(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+/** "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" (local wall time) back to a Date. */
+export const fromInput = (value: string): Date => {
+  const [date, time] = value.split('T')
+  const d = parseDate(date)
+  if (time) {
+    const [h, m] = time.split(':').map(Number)
+    d.setHours(h || 0, m || 0, 0, 0)
+  }
+  return d
+}
+/**
+ * A time on the form as an exact instant, since the bridge may be in another time zone.
+ * `was` is the last exact time the field had, kept while the form still reads the same. When
+ * clocks go back an hour happens twice and reads the same here: a changed time is taken on
+ * the side of the change `was` is on.
+ */
+export const instantForApi = (value: string, was: string) => {
+  const own = parseDate(was)
+  if (toDateTimeInput(own) === value) return own.toISOString()
+  const first = fromInput(value)
+  const same = new Date(+first + (own.getTimezoneOffset() - first.getTimezoneOffset()) * 60_000)
+  return (toDateTimeInput(same) === value ? same : first).toISOString()
+}
+
 export const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
 export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 export const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()

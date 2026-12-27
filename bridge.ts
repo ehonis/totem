@@ -38,6 +38,8 @@ import { resolvePnpmAsync, NO_PNPM } from './scripts/pnpm.ts'
 import { totemRunPrompt, parseRunReply, totemChatBlock, totemsRule, parseProposals, appendMemoryNote, builderPrompt, parseBuilderReply, costTier, askableTotem, normalizeMembers, totemsChatRule, totemAskPrompt } from './totems/core.ts'
 import { createDraftStore, DRAFT_ID, isPending } from './totems/drafts.ts'
 import { dueState } from './jobs/schedule.ts'
+import { addDays, isDayKey } from './dates/day-keys.ts'
+import { eventInstant } from './dates/event-time.ts'
 import { normalizeTrigger, isCompleteTrigger, checkWatch, checkSource as checkWatchSource, describeChanges, describeSource, watchDue } from './jobs/triggers.ts'
 import { createSkillStore } from './skills/store.ts'
 import { readShippedVersions } from './skills/shipped.ts'
@@ -5663,13 +5665,16 @@ async function updateCalendarEvent({ id, title, location, description, start, en
   const { account, eventId } = calendarEventId(id)
   if (!title || typeof title !== 'string') throw new Error('missing title')
   if (!start || !end) throw new Error('missing start/end')
+  const from = allDay ? null : eventInstant(start, MORNING_BRIEFING_TZ)
+  const to = allDay ? null : eventInstant(end, MORNING_BRIEFING_TZ)
+  if (!allDay && (!from || !to)) throw new Error(`couldn't read a time from "${from ? end : start}": use an ISO datetime, or allDay with dates`)
   const token = await gcalAccessToken(account)
   const body = {
     summary: title,
     location: location || '',
     description: description || '',
-    start: allDay ? { date: start } : { dateTime: new Date(start).toISOString() },
-    end: allDay ? { date: end } : { dateTime: new Date(end).toISOString() },
+    start: allDay ? { date: start } : { dateTime: from.toISOString() },
+    end: allDay ? { date: end } : { dateTime: to.toISOString() },
   }
   const params = new URLSearchParams({ sendUpdates: 'all' })
   const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}?${params}`, {
@@ -5687,39 +5692,16 @@ async function updateCalendarEvent({ id, title, location, description, start, en
   return { event: normalizeCalendarEvent(account, await r.json()) }
 }
 
-// Parse an inbox proposal's `when:` value into a calendar start/end. Handles a
-// bare date (all-day) and "YYYY-MM-DD[ T]HH:MM" (1h timed event). Returns null
-// for free-form natural language we can't safely place on the calendar.
-// Bug (#424): toRfc3339WithOffset was removed in 5404d8f4 but is still called below,
-// so a proposal with a time of day throws a ReferenceError. Declared for the type
-// check only; this line emits nothing. Remove it when the function is restored.
-declare function toRfc3339WithOffset(local: string): string
-function parseProposalWhen(when) {
+// Read an event's `when` (an inbox proposal's, or totem_create_event's) as a calendar
+// start/end: a bare date is all-day, a date and time (dates/event-time.ts) a 1h event.
+// Throws on anything else, which we can't safely place on the calendar.
+function eventSlot(when) {
   const s = String(when || '').trim()
-  // A real calendar date (Y,M,D) that round-trips — rejects 2026-02-31 etc.
-  const realDate = (y, mo, d, h = 0, mi = 0) => {
-    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null
-    const dt = new Date(Date.UTC(y, mo - 1, d, h, mi))
-    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null
-    return dt
-  }
-  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (m) {
-    if (!realDate(+m[1], +m[2], +m[3])) return null
-    // All-day: Google's end date is exclusive, so it's the next day.
-    const next = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1))
-    return { allDay: true, start: m[0], end: next.toISOString().slice(0, 10) }
-  }
-  m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/)
-  if (m) {
-    if (!realDate(+m[1], +m[2], +m[3], +m[4], +m[5])) return null
-    const startISO = toRfc3339WithOffset(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`)
-    const start = new Date(startISO)
-    if (Number.isNaN(start.getTime())) return null
-    const endISO = new Date(start.getTime() + 3_600_000).toISOString()
-    return { allDay: false, start: startISO, end: endISO }
-  }
-  return null
+  // All-day: Google's end date is exclusive, so it's the next day.
+  if (isDayKey(s)) return { allDay: true, start: s, end: addDays(s, 1) }
+  const start = eventInstant(s, MORNING_BRIEFING_TZ)
+  if (!start) throw new Error(`couldn't read a date from "${when || 'none'}" — confirm this one in chat instead`)
+  return { allDay: false, start: start.toISOString(), end: new Date(start.getTime() + 3_600_000).toISOString() }
 }
 
 // Create a Google Calendar event from an accepted proposal. Defaults to the
@@ -5728,8 +5710,7 @@ async function createCalendarEvent({ title, when, description = '', account = 'n
   if (!title || typeof title !== 'string') throw new Error('missing title')
   // Fall back to the first connected account if the default label was renamed away.
   if (!readGcalTokens()[account]) account = gcalAccountLabels()[0] || account
-  const slot = parseProposalWhen(when)
-  if (!slot) throw new Error(`couldn't read a date from "${when || 'none'}" — confirm this one in chat instead`)
+  const slot = eventSlot(when)
   const token = await gcalAccessToken(account)
   const body = {
     summary: title,
@@ -7130,6 +7111,7 @@ async function actionInboxItem(item, today, actor = OWNER_ACTOR, mode = 'accept'
     return `confirmed ${today} → Totem task ${todo.id} (${dest})`
   }
   if (item.kind === 'calendar') {
+    eventSlot(item.when) // one it can't read is refused while nothing has been sent
     dispatching()
     const { event } = await createCalendarEvent({
       title: item.title,

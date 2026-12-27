@@ -52,6 +52,16 @@ const fmtTime = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute:
 const pad2 = (n: number) => String(n).padStart(2, '0')
 const toDateInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 const toDateTimeInput = (d: Date) => `${toDateInput(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+// A time on the form as an exact instant, since the bridge may be in another time zone.
+// Untouched, it is the event's own (`was`). When clocks go back an hour happens twice and
+// reads the same here: a changed time is taken on the side of the change `was` is on.
+const instantForApi = (value: string, was: string) => {
+  const own = parseDate(was)
+  if (toDateTimeInput(own) === value) return own.toISOString()
+  const first = new Date(value)
+  const same = new Date(+first + (own.getTimezoneOffset() - first.getTimezoneOffset()) * 60_000)
+  return (toDateTimeInput(same) === value ? same : first).toISOString()
+}
 const allDayEndForInput = (value?: string) => {
   if (!value) return ''
   const d = parseDate(value)
@@ -481,8 +491,8 @@ function EventModal({ event, onClose, onSave, onAuthError }: EventModalProps) {
         location: form.location,
         description: form.description,
         allDay: form.allDay,
-        start: form.start,
-        end: form.allDay ? allDayEndForApi(form.end || form.start) : form.end,
+        start: form.allDay ? form.start : instantForApi(form.start, event.start),
+        end: form.allDay ? allDayEndForApi(form.end || form.start) : instantForApi(form.end, event.end || event.start),
       }
       const { event: saved } = await updateCalendarEvent(payload)
       onSave(saved)
