@@ -343,8 +343,6 @@ export function createCliproxySource({ client, now = () => Date.now(), runs = nu
   return {
     configured: () => client.configured(),
     read,
-    status: () => status,
-    backends: () => backends,
   }
 }
 

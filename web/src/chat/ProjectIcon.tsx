@@ -1,4 +1,3 @@
-import React from 'react'
 import { THREAD_ICONS } from './threadIcons.gen'
 import type { Project } from './types'
 import { TI } from './ui'

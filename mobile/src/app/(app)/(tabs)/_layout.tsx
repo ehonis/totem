@@ -7,7 +7,6 @@
 // FAB_CLEARANCE (shell/Screen.tsx), so iOS's automatic scroll insets are off, and darken
 // their foot behind the bar (BAR_SCRIM). Inside a tab, the safe-area bottom inset includes
 // the bar (shell/Screen.tsx useTabBarSpace).
-import React from 'react'
 import { router } from 'expo-router'
 import { NativeTabs } from 'expo-router/unstable-native-tabs'
 import { newChat } from '../../../shell/nav'

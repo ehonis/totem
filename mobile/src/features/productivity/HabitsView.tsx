@@ -225,7 +225,6 @@ export default function HabitsView({ active: shown }: { active: boolean }) {
         group={p ? {
           done: p.done,
           total: p.total,
-          // A group whose sub-habits are all filled by apps has nothing for its check to write.
           action: groupWords(h.name, gt!, p.done, p.total).action,
           // Nothing for the check to write (all filled by apps, or nothing to clear): it rests.
           busy: busy || !gt!.changes,

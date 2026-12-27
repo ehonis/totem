@@ -168,8 +168,6 @@ export async function transcribe(audio: Blob): Promise<string> {
   return (body.text || '').trim()
 }
 
-export const uploadUrl = (id: string, att?: { url?: string }) => att?.url || `/api/chat/uploads/${id}`
-
 // --- projects -------------------------------------------------------------------
 const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
 

@@ -11,7 +11,7 @@ import {
   isFiltering, leftToday, linkParts, listRows, scopedTodos, sheetAsTaskPriority, nextDue, orderNeighbours, sheetName, sheetNote, sheetOnlyEmpty, spokenState, swipeRight, taskQuery, visibleSheet,
 } from './list.ts'
 import {
-  folderActions, folderLabel, folderNames, folderOrder, folderPicked, inScope, liveScope, rowFolder, scopeChips, scopeFolder,
+  folderActions, folderLabel, folderNames, folderPicked, inScope, liveScope, rowFolder, scopeChips, scopeFolder,
 } from './folders.ts'
 import { parseQuickAdd } from '../../lib/todos/parse.ts'
 import { UNDO_MS, UNDO_READER_MS, once, undoLineTimeout, undoText } from './undo.ts'
@@ -183,7 +183,6 @@ test('a task is filed in a project or folder; unfiled, or filed in a deleted one
   assert.equal(folderLabel('p2', PROJECTS), 'Climbing')
   assert.equal(folderLabel(null, PROJECTS), 'Personal')
   assert.equal(folderLabel('gone', PROJECTS), 'Personal')
-  assert.deepEqual(folderOrder([PROJECTS[2], PROJECTS[1], PROJECTS[0]]).map((p) => p.id), ['p2', 'p1', 'f1'])
   assert.deepEqual(folderNames(PROJECTS)[1], { id: 'f1', name: 'Site', parentId: 'p1' })
 })
 

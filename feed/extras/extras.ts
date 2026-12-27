@@ -263,5 +263,3 @@ export function createFeedExtras({
 
   return { extrasOf, explain, collapse, saveToMemory, saveAsTask }
 }
-
-export type FeedExtras = ReturnType<typeof createFeedExtras>

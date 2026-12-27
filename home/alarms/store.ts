@@ -45,7 +45,6 @@ export function createAlarmStore({ file, log = () => {} }: { file: string; log?:
   const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)))
 
   return {
-    unreadable: () => unreadable,
     list: () => clone(data.alarms),
     get: (id) => clone(data.alarms.find((a) => a.id === id) || null),
     /** Commit a spoken list and arm all its backups in the same file replacement. */
@@ -72,7 +71,6 @@ export function createAlarmStore({ file, log = () => {} }: { file: string; log?:
       data.alarms = data.alarms.filter((a) => a.id !== id)
       delete data.rings[id]
       if (data.alarms.length !== before) save()
-      return data.alarms.length !== before
     },
     installed: () => [...data.installed],
     setInstalled(ids) {

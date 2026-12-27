@@ -1,4 +1,3 @@
-import React from 'react'
 import { useChat, answerHandoff, showBrowser } from './store'
 import { TI } from './ui'
 import { IconHandClick } from './icons'

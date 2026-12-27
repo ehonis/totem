@@ -183,10 +183,6 @@ Google OAuth apps in External testing mode only work for users listed under
 Google Auth Platform → Audience → Test users, and refresh tokens may expire while
 the app remains in testing.
 
-## Phase 2+ (later)
-
-- Google Calendar routing rules
-
 ## 7. Morning briefing
 
 The bridge can generate the owner's morning overview on demand or on a daily schedule. The scheduled

@@ -1,5 +1,4 @@
 // chat/turn.ts — what one chat turn sends, and how its reply accumulates.
-
 //
 // Pure functions, so the rules are testable without spawning an agent:
 //
@@ -23,7 +22,6 @@ export const MAX_TOOL_IMAGES = 20
 
 // How the owner's lines are labelled when a transcript is replayed to an agent.
 const OWNER_LABEL = String(process.env.OWNER_NAME || '').trim() || 'Owner'
-
 
 export function planHistory(thread, provider, userIndex) {
   const messages = thread?.messages || []

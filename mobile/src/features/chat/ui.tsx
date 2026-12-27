@@ -1,6 +1,5 @@
 // The chat's shared bits (web chat/ui.tsx and the --vc-* tokens at the top of
 // chat.css): Tabler at Heroicons' weight, provider logos, what a tool call is.
-import React from 'react'
 import { Image, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Hi, type IconType } from '../../lib/icons'
 import { DRIVER_LOGOS } from '../../lib/providers'

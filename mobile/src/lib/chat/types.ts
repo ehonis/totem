@@ -509,7 +509,6 @@ export interface DraftAttachment {
   mime: string
   size: number
   kind: 'image' | 'file' | 'text'
-  previewUrl?: string
   textPreview?: string
   status: 'uploading' | 'ready' | 'error'
   error?: string

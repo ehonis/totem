@@ -231,7 +231,6 @@
 .tm-cost.c2 { color: var(--amber); }
 .tm-cost.c3 { color: var(--red); }
 .tm-model-pick { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.tm-model-pick .vc-model-trigger { height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
 .tm-view .tm-effort { min-width: 0; }
 
 .tm-icon-btn {

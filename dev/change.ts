@@ -702,8 +702,6 @@ export interface ChangeFlowOptions {
   maxOutputBytes?: number
 }
 
-export type ChangeFlow = ReturnType<typeof createChangeFlow>
-
 /**
  * The flow. `liveRoot` is the checkout the bridge runs from, `agentCwd` where
  * agents start, `cwd` the bridge's own cwd; the worktree stays out of all three.

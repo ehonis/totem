@@ -308,8 +308,3 @@ export function nextRing(alarms, from, tz, { awayDays = [], horizonDays = 8 } = 
   }
   return best
 }
-
-/** The day this alarm next rings on (for skip-next), or null. */
-export function nextRingDay(alarm, from, tz, opts = {}) {
-  return nextRing([alarm], from, tz, opts)?.dayKey ?? null
-}

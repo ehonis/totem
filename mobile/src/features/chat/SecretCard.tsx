@@ -1,4 +1,3 @@
-import React from 'react'
 import { Linking, StyleSheet, TextInput, View } from 'react-native'
 import { outcome, useSecret, type SecretProps } from '../../lib/chat/useSecret'
 import { alpha, colors } from '../../theme'

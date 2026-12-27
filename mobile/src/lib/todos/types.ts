@@ -2,7 +2,6 @@
 // both, for older clients; nothing here draws them.
 export type TodoArea = 'Personal' | 'Ventures'
 export type VentureTag = string
-export interface VentureTagConfig { name: string; color: string | null }
 // A task is open or done. The bridge still accepts 'doing' on input for old clients
 // and stores it as 'todo'; nothing here names it (board.ts folds a cached one into open).
 export type TodoStatus = 'todo' | 'done'
@@ -14,7 +13,6 @@ export type DueWhen = 'morning' | 'midday' | 'night'
 export type TodoSort = 'manual' | 'priority' | 'due' | 'created' | 'updated'
 export type TodoSortOrder = readonly TodoSort[]
 export type TodoDueFilter = 'overdue' | 'today' | 'upcoming' | 'none'
-export type SyncTarget = TodoSource
 
 export interface TodoTag { id: string; name: string }
 export interface TodoNote { id: string; body: string; createdAt: string }
@@ -201,28 +199,6 @@ export type TodoPatch = Partial<Pick<Todo,
   'title' | 'description' | 'area' | 'ventureTag' | 'priority' | 'dueDate' | 'dueWhen' |
   'recurrence' | 'position'
 >> & { tags?: string[]; folderId?: string | null; parentId?: string | null }
-
-export interface TodoConflict {
-  id?: string
-  todoId: string
-  source: Exclude<TodoSource, 'local'>
-  fields: string[]
-  local?: Record<string, unknown>
-  remote?: Record<string, unknown>
-  message?: string
-}
-
-export interface ConnectorHealth {
-  source: Exclude<TodoSource, 'local'>
-  status: 'unavailable' | 'idle' | 'healthy' | 'ok' | 'syncing' | 'error' | 'conflict'
-  pending: number
-  exhausted: number
-  conflicts: TodoConflict[] | number
-  missing: number
-  lastSuccessAt: string | null
-  lastError: string | null
-  recovery?: string | null
-}
 
 /**
  * One open row of the owner's shared action-items sheet (GET /api/todos/sheet): read

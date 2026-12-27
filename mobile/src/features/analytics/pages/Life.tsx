@@ -1,5 +1,4 @@
 // Health, Money and Machines.
-import React from 'react'
 import { monthLabel, WEEKDAYS } from '../../../lib/analytics/range'
 import { amount, habitName, inDays, largest, lineOf, REST_HUE, rowsOf, type Line, type Report } from '../../../lib/analytics/report'
 import { namesMissing, shortMonths, type Month } from '../../../lib/analytics/reports/grids'

@@ -48,10 +48,9 @@ test('the moved categories are exactly the sources the Feed reads itself', () =>
   for (const c of ['news.release', 'ci.failed', 'usage.limit', 'job.failed', 'reminder.adhoc']) assert.equal(NEWS_TO_FEED_CATEGORIES.has(c), false, c)
 })
 
-test('the edition-ready push is its own category, off by default, held while away', () => {
+test('the edition-ready push is its own category, held while away', () => {
   const def = CATEGORIES['feed.edition']
   assert.ok(def)
-  assert.equal(def.defaultEnabled, false)
   assert.equal(def.away, 'hold')
   assert.equal(def.quietHours, 'defer')
 })

@@ -1,5 +1,4 @@
 // The same glyphs as Overview and the web Productivity strip.
-import React from 'react'
 import { IconChecklist, IconCalendarEvent, IconFlame, IconListCheck } from '../lib/components/overview/icons'
 import { colors } from '../theme'
 import type { ProductivityApp } from './routes'

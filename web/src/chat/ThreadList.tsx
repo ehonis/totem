@@ -282,7 +282,6 @@ export function useNow(threads: ChatThread[]) {
 const SETTLED_FIRST = 10
 const SETTLED_PAGE = 25
 
-export type { ShelfKind }
 const SHELF_LABEL: Record<ShelfKind, string> = { working: 'Working', snoozed: 'Snoozed', settled: 'Settled' }
 
 /**

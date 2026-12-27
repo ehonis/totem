@@ -1,7 +1,6 @@
 // Settings → General (web components/settings/GeneralPane.tsx): where the app
 // opens, whether it polls, the address other devices reach Totem at, and which
 // build is running.
-import React from 'react'
 import { View } from 'react-native'
 import Constants from 'expo-constants'
 import * as Updates from 'expo-updates'

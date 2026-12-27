@@ -216,5 +216,3 @@ export function createReport(range: DateRange, { since = null, until = null, rec
     },
   }
 }
-
-export type ReportBuilder = ReturnType<typeof createReport>

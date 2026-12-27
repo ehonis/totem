@@ -131,46 +131,6 @@ a { color: var(--accent); }
 .inline-warn { display: inline-flex; align-items: center; gap: 6px; }
 .sidebar-foot { margin-top: auto; }
 
-/* Collapsible "More" group for secondary nav tabs (Chat, Brain, Studio). */
-.nav-more { position: relative; }
-.nav-more-toggle {
-  /* Push the chevron to the right edge of the sidebar row. */
-  justify-content: flex-start;
-}
-.nav-more-chevron {
-  margin-left: auto;
-  opacity: .55;
-  transition: transform .15s ease;
-}
-.nav-more-toggle.open .nav-more-chevron,
-.nav-more-toggle.active .nav-more-chevron { transform: rotate(180deg); }
-.nav-more-items {
-  display: none;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 8px;
-  margin-top: 2px;
-}
-.nav-more-items.open { display: flex; }
-.nav-subitem {
-  /* Indent sub-tabs so they read as children of "More". */
-  padding-left: 18px;
-  font-size: 13px;
-}
-.nav-more-flyout {
-  /* Mobile-only popover; hidden on desktop via the media query below. */
-  display: none;
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 6px);
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 6px;
-  box-shadow: 0 8px 24px #00000055;
-  z-index: 20;
-}
 .linkish { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 8px 12px; text-align: left; }
 .linkish:hover { color: var(--text); }
 
@@ -229,106 +189,12 @@ a { color: var(--accent); }
 .empty { color: var(--muted); padding: 40px 0; text-align: center; }
 
 /* ---------- Overview ---------- */
-/* The Home board: every overview tile in one grid, rendered in the user's saved
-   order. `min(380px, 100%)` keeps the track from overflowing a phone, so the same
-   grid collapses to a single column without a breakpoint. */
-.ov-board {
-  display: grid; gap: 16px; align-items: start;
-  grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
-}
-
-/* Headline KPI strip above the card grid. */
-.kpi-strip {
-  display: grid; gap: 12px; margin-bottom: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-}
-.kpi {
-  position: relative; background: var(--bg-2); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 14px 16px;
-  display: flex; align-items: center; gap: 12px;
-  text-align: left; font: inherit; color: inherit; cursor: pointer; width: 100%;
-  transition: border-color .15s ease, transform .15s ease;
-}
-.kpi:hover { border-color: #39405266; transform: translateY(-1px); }
-.kpi-ico {
-  width: 30px; height: 30px; flex: none; border-radius: 8px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--bg-3); color: var(--muted);
-}
-.kpi.red .kpi-ico { background: #f0506e1f; color: var(--red); }
-.kpi.green .kpi-ico { background: #22c55e1f; color: var(--green); }
-.kpi-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.kpi-value { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
-.kpi.red .kpi-value { color: var(--red); }
-.kpi.green .kpi-value { color: var(--green); }
-.kpi-label { font-size: 11.5px; color: var(--muted); }
-.kpi-sub {
-  position: absolute; top: 12px; right: 14px;
-  font-size: 11px; color: var(--muted); text-align: right; max-width: 45%;
-}
-
-/* Overview card shell. */
-.ov-card {
-  background: var(--bg-2); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 16px 18px;
-  display: flex; flex-direction: column;
-}
-/* The activity chart earns the full width of the board wherever it's dropped. */
-.ov-card.ov-activity { grid-column: 1 / -1; }
-
-/* --- drag-to-rearrange (desktop only; the handle isn't rendered elsewhere) --- */
-.ov-drag-handle {
-  width: 22px; height: 26px; margin-left: -6px; padding: 0; flex: none;
-  display: inline-grid; place-items: center;
-  background: none; border: 0; border-radius: 6px; color: var(--muted);
-  opacity: .3; cursor: grab; transition: opacity .12s, background .12s, color .12s;
-}
-.ov-card:hover .ov-drag-handle { opacity: .75; }
-.ov-drag-handle:hover { opacity: 1; color: var(--text); background: var(--bg-3); }
-.ov-drag-handle:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
-.ov-drag-handle:active { cursor: grabbing; }
-.ov-card.dragging { opacity: .4; }
-/* Dim the rest of the board while dragging so the landing slot reads clearly. */
-.ov-board.dragging .ov-card:not(.dragging) { transition: outline-color .12s; }
-.ov-card.drop-target {
-  outline: 2px dashed var(--accent); outline-offset: 3px;
-}
-.ov-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
-.ov-card-title { font-weight: 600; display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
-.ov-card-ico {
-  width: 26px; height: 26px; flex: none; border-radius: 7px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-}
-.ov-card-count {
-  font-size: 12px; font-weight: 600; color: var(--muted);
-  background: var(--bg-3); border-radius: 999px; padding: 2px 9px;
-}
 .ov-card-link {
   display: inline-flex; align-items: center; gap: 1px;
   background: none; border: 0; color: var(--muted); font-size: 12px; font-weight: 500;
   padding: 4px 6px; border-radius: 7px; flex: none;
 }
 .ov-card-link:hover { color: var(--text); background: var(--bg-3); }
-.ov-card-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-
-/* Refresh + the layout reset, kept together on the right of the greeting. */
-.ov-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-
-/* Habit check-in rows on the overview reuse the Habits-tab row styling, but sit
-   flush with the card edges (the card already supplies the horizontal padding). */
-.ov-habit-list { display: flex; flex-direction: column; }
-.ov-habit-list .habit-row { padding: 9px 0; }
-.ov-habit-list .habit-row + .habit-row { border-top: 1px solid var(--line); }
-.ov-habit-list .habit-row-name { font-size: 14px; }
-
-/* Small "details →" affordance inside the activity legend. */
-.ov-inline-link {
-  background: none; border: 0; color: var(--muted); font-size: 12px; font-weight: 500;
-  padding: 0 4px; cursor: pointer;
-}
-.ov-inline-link:hover { color: var(--text); }
 
 /* Activity hero - big numbers, the shared chart, and channel legend. */
 .ov-activity-stats { display: flex; flex-wrap: wrap; gap: 28px; }
@@ -340,73 +206,7 @@ a { color: var(--accent); }
 .ov-bignum.down small { color: color-mix(in srgb, var(--green) 60%, var(--muted)); }
 .ov-activity-legend { display: flex; flex-direction: column; gap: 8px; }
 
-/* Stat pills + segmented toggles used across cards. */
-.ov-pills { display: flex; gap: 8px; }
-.ov-stat-pill {
-  font-size: 12px; font-weight: 600; color: var(--muted);
-  background: var(--bg-3); border-radius: 999px; padding: 4px 11px;
-}
-.ov-stat-pill.red { color: var(--red); background: #f0506e1f; }
-.ov-seg {
-  display: inline-flex; gap: 2px; padding: 3px; align-self: flex-start;
-  background: var(--bg-3); border-radius: 9px;
-}
-.ov-seg .seg {
-  background: none; border: 0; color: var(--muted); font-size: 12px; font-weight: 500;
-  padding: 4px 12px; border-radius: 7px;
-}
-.ov-seg .seg:hover { color: var(--text); }
-.ov-seg .seg.active { background: var(--bg); color: var(--text); }
 .ov-empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
-
-/* Interactive todo rows (inline complete + click-to-open). */
-.ov-todo-list { display: flex; flex-direction: column; }
-.ov-todo { display: flex; align-items: center; gap: 11px; padding: 7px 0; border-top: 1px solid var(--line); }
-.ov-todo:first-child { border-top: 0; }
-.ov-check {
-  width: 17px; height: 17px; flex: none; border-radius: 50%;
-  border: 2px solid var(--muted); background: none; position: relative;
-  transition: border-color .15s ease, background .15s ease;
-}
-.ov-check.p1 { border-color: var(--red); }
-.ov-check.p2 { border-color: var(--amber); }
-.ov-check:hover { background: var(--green); border-color: var(--green); }
-.ov-check:hover::after {
-  content: ''; position: absolute; inset: 0;
-  background: no-repeat center/10px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E");
-}
-.ov-todo-open {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
-  background: none; border: 0; color: var(--text); text-align: left; padding: 0;
-}
-.ov-todo-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.ov-todo-open:hover .ov-todo-text { color: var(--accent); }
-
-/* Interactive event rows. */
-.ov-event-list { display: flex; flex-direction: column; }
-.ov-event {
-  display: flex; align-items: center; gap: 10px; padding: 8px 0;
-  border-top: 1px solid var(--line); background: none; border-left: 0; border-right: 0; border-bottom: 0;
-  color: var(--text); text-align: left; width: 100%;
-}
-.ov-event:first-child { border-top: 0; }
-.ov-event:hover .ov-event-title { color: var(--accent); }
-.ov-event .bar { width: 3px; align-self: stretch; min-height: 26px; border-radius: 3px; flex: none; }
-.ov-event-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ov-event-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-event-loc { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-event-when { font-size: 12px; color: var(--muted); flex: none; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.ov-next-tag {
-  font-size: 11.5px; font-weight: 700;
-  color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-radius: 999px; padding: 2px 7px;
-}
-.ov-event.is-next .ov-event-when { color: var(--text); font-weight: 600; }
-.ov-more {
-  background: none; border: 0; color: var(--muted); font-size: 12px;
-  padding: 8px 0 2px; text-align: left;
-}
-.ov-more:hover { color: var(--text); }
 
 /* Per-provider block inside the Providers card. */
 .prov-block { padding: 10px 0; border-top: 1px solid var(--line); }
@@ -421,11 +221,8 @@ a { color: var(--accent); }
 /* Big-number stat column - shared with the Usage cards. */
 .stat { display: flex; flex-direction: column; font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
 .stat small { font-size: 11.5px; font-weight: 500; color: var(--muted); margin-top: 4px; }
-.stat.red { color: var(--red); }
 .mini-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .mini-row .mini-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.mini-map { width: 100%; border-radius: 10px; overflow: hidden; background: radial-gradient(circle at 50% 40%, #1a1f2b, var(--bg)); border: 1px solid var(--line); }
-.mini-map canvas { display: block; }
 
 /* ---------- Shared interactive activity graph (Overview + Settings › Usage) ---------- */
 .activity-chart { position: relative; margin: 6px 0 2px; }
@@ -494,11 +291,9 @@ a { color: var(--accent); }
 
 /* ---------- Cards / lists ---------- */
 .card { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
-.group-title { font-size: 12px; color: var(--muted); margin: 20px 0 8px; }
 
 .pill { background: var(--bg-3); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 11px; }
 .pill.due-overdue { color: var(--red); border-color: #f0506e44; }
-.pill.due-today { color: var(--amber); border-color: #e3b34144; }
 
 /* ---------- Calendar ---------- */
 .acct-0 { background: var(--accent); }
@@ -561,7 +356,6 @@ a { color: var(--accent); }
 .month-cell .away-band.start { margin-left: 0; }
 .month-cell .away-band.end { margin-right: 0; }
 .month-cell.away { background: color-mix(in srgb, var(--away) 5%, transparent); }
-.away-tag { font-size: 11.5px; font-weight: 600; color: var(--away); }
 .tg-allday { display: flex; border-bottom: 1px solid var(--line); max-height: 92px; overflow-y: auto; }
 .tg-allday .tg-gutter { padding: 4px 6px; text-align: right; }
 .tg-allday-col { flex: 1; border-left: 1px solid var(--line); padding: 3px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -695,16 +489,8 @@ a { color: var(--accent); }
 @keyframes sheet-up { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- Shared head actions and forms (Habits, CLIProxy) ---------- */
-.todo-head-actions { display: flex; align-items: center; gap: 8px; }
 .btn { display: inline-flex; align-items: center; gap: 6px; justify-content: center; cursor: pointer; }
 .btn.danger { color: var(--red); border-color: #f0506e33; }
-
-.pill-btn {
-  background: var(--bg-3); border: 1px solid var(--line); color: var(--muted);
-  border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.pill-btn:hover { color: var(--text); border-color: #39405240; }
-.pill-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 .link-btn { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; text-decoration: underline; margin-left: auto; }
 
@@ -734,11 +520,6 @@ a { color: var(--accent); }
   color: var(--muted); font-size: 11.5px; font-weight: 700;
 }
 .settings-section-title span { width: 12px; height: 1px; background: var(--line); }
-.provider-panel {
-  overflow: hidden; border: 1px solid var(--line); border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-2) 68%, transparent);
-  box-shadow: 0 18px 60px rgba(0, 0, 0, .25);
-}
 /* Shared provider chrome: the status LED, the logo tile, the little state badge
    and the toggle switch. Used by the Providers workbench, the MCP settings and
    the data-connection rows, so these stay driver-agnostic. */
@@ -799,8 +580,6 @@ a { color: var(--accent); }
 .provider-rail-text span {
   color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.provider-rail-add { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
-.provider-rail-add .btn { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
 .provider-rail-item .provider-switch, .provider-setting-control .provider-switch { position: static; flex: none; }
 
 .provider-detail-pane { min-width: 0; }
@@ -911,34 +690,6 @@ a { color: var(--accent); }
 }
 .model-add input:focus { outline: none; border-color: var(--accent); }
 .model-add .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.provider-defaults {
-  margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px;
-  background: color-mix(in srgb, var(--bg-2) 68%, transparent); display: grid; gap: 10px;
-}
-.provider-defaults-row { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.provider-defaults-row span { color: var(--muted); }
-.provider-defaults-row b { color: var(--text); }
-.provider-defaults p.muted { margin: 0; font-size: 12px; }
-.default-model-field { max-width: 320px; }
-.default-model-field .model-select { width: 100%; }
-.settings-form { display: grid; gap: 16px; }
-.settings-field { display: grid; gap: 6px; }
-.settings-field span { color: var(--text); font-size: 11px; font-weight: 700; }
-.settings-field code {
-  display: block; min-height: 28px; padding: 7px 9px; border: 1px solid #30333a;
-  border-radius: 8px; background: rgba(255, 255, 255, .035); color: var(--text);
-  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
-}
-.settings-field code.muted-code { color: var(--muted); }
-.mcp-standard-note {
-  margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
-  background: rgba(255, 255, 255, .025); color: var(--muted); font-size: 12px;
-}
-.mcp-standard-note strong { color: var(--text); }
-.mcp-source-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 11px; }
-.mcp-source-row span { border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; background: rgba(255, 255, 255, .025); }
-.mcp-source-row b { color: var(--text); font-weight: 500; }
-.settings-note { margin-bottom: 12px; font-size: 12px; }
 .mcp-sync-result {
   display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px;
   border: 1px solid var(--line); border-radius: 10px;
@@ -1410,38 +1161,6 @@ a { color: var(--accent); }
     position: absolute; top: 6px; left: 50%; margin: 0; transform: translateX(3px);
     min-width: 16px; line-height: 16px; font-size: 9px;
   }
-  /* The flyout is the same material as the capsule it springs from. It is also
-     no longer as wide as one tab: hung off the dock's right edge it has room for
-     a real row per item, instead of five 47px columns with the labels clipped. */
-  .nav-more-flyout {
-    left: auto; right: -6px; width: 176px;
-    bottom: calc(100% + 10px);
-    padding: 6px;
-    background: color-mix(in srgb, var(--bg-2) 94%, transparent);
-    border-color: #ffffff24;
-    border-radius: 18px;
-    box-shadow: 0 12px 34px #00000080, inset 0 1px 0 #ffffff1f;
-  }
-  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .nav-more-flyout {
-      background: color-mix(in srgb, var(--bg-2) 82%, transparent);
-      -webkit-backdrop-filter: blur(20px) saturate(180%);
-      backdrop-filter: blur(20px) saturate(180%);
-    }
-  }
-  /* Rows, not dock chips — the column layout above belongs to the bar itself. */
-  .nav-more-flyout .nav-item {
-    flex-direction: row; justify-content: flex-start; flex: none;
-    height: auto; gap: 10px; padding: 9px 11px; font-size: 13px;
-    border-radius: 12px;
-  }
-  .nav-more-toggle { border-radius: 20px; }
-  /* On the bottom bar, secondary tabs live in the flyout instead of inline. */
-  .nav-more-items { display: none !important; }
-  .nav-more-flyout { display: flex; flex-direction: column; gap: 2px; }
-  .nav-more { flex: 1; }
-  .nav-more-toggle { flex-direction: column; justify-content: center; gap: 2px; height: 100%; font-size: 11px; font-weight: 600; padding: 0 10px; }
-  .nav-more-chevron { display: none; }
   .main { grid-row: 1; min-height: 0; }
   /* Every bottom-anchored surface pays --dock-clear, since the dock no longer
      takes a grid row: without this the last row of a list, or the composer,
@@ -1453,7 +1172,6 @@ a { color: var(--accent); }
      "the page will not scroll any further", because visibly it does not. */
   .view { padding: 16px 16px calc(var(--dock-clear) + 56px); }
   .settings-pane { margin-bottom: var(--dock-clear); }
-  .event .time { width: 88px; }
   .model-select { width: 112px; min-width: 0; padding-right: 8px; }
 }
 
@@ -1566,7 +1284,6 @@ a { color: var(--accent); }
 .density-compact .view { padding: 14px 18px; }
 .density-compact .settings-shell { margin-top: 14px; }
 .density-compact .settings-pane { margin-top: 14px; }
-.density-compact .group-title { margin: 12px 0 6px; }
 .density-compact .setting-row { padding: 9px 4px; }
 
 @media (max-width: 720px) {
@@ -1604,7 +1321,6 @@ a { color: var(--accent); }
    Editing chrome, so it reads quieter than the quota cards it configures:
    flat rows, no shadow, and hidden entries dimmed rather than removed. */
 .view-head-actions { display: flex; align-items: center; gap: 8px; }
-.settings-section-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .btn.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 22%, var(--bg-3)); }
 
 .usage-settings { display: flex; flex-direction: column; gap: 12px; }
@@ -1821,55 +1537,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 }
 .habits-view .card { margin-bottom: 14px; }
 
-/* Nightly check-in list */
-.habit-checkin { padding: 4px 0 6px; }
-.habit-checkin-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 12px 16px 10px; border-bottom: 1px solid var(--line);
-}
-.habit-checkin-title { font-weight: 600; font-size: 14px; }
-.habit-checkin-sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
-.habit-dayswitch .seg { padding: 5px 12px; font-size: 12px; }
-/* The check-in's day: step back and forward a day at a time, "Today" to jump back. */
-.habit-daynav { display: flex; align-items: center; gap: 4px; flex: none; }
-.habit-daynav-step {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer;
-}
-.habit-daynav-step:hover:not(:disabled) { background: var(--bg-3); }
-.habit-daynav-step:disabled { opacity: .35; cursor: default; }
-.habit-daynav-label { min-width: 96px; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.habit-daynav-today {
-  height: 30px; padding: 0 10px; margin-right: 4px; border-radius: 8px; border: 1px solid var(--line);
-  background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.habit-daynav-today:hover { background: var(--bg-3); }
-
-.habit-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 16px; }
-.habit-row + .habit-row { border-top: 1px solid var(--line); }
-.habit-row.dragging { opacity: .42; }
-.habit-row.drop-target { box-shadow: inset 0 2px 0 var(--accent); }
-.habit-drag-handle {
-  width: 24px; height: 36px; margin: -4px 0; padding: 0; flex: none;
-  display: inline-grid; place-items: center; color: var(--muted); background: transparent;
-  border: 0; border-radius: 4px; cursor: grab; touch-action: none;
-}
-.habit-drag-handle:hover { color: var(--text); background: var(--bg-3); }
-.habit-drag-handle:active { cursor: grabbing; }
-.habit-row-main { flex: 1; min-width: 0; }
-.habit-row-name {
-  font-size: 15px; font-weight: 500;
-  /* Keep the quota chip and the check button anchored right in narrow cards. */
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.habit-row.done .habit-row-name { color: var(--muted); }
-.habit-row-sub {
-  color: var(--muted); font-size: 12px; margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.habit-row.archived { padding: 8px 14px 8px 16px; }
-.habit-row.archived .habit-row-name { color: var(--muted); }
-
 .habit-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* Yes/no habits: one big round toggle. Tapping a filled check undoes it. */
@@ -1928,8 +1595,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 .habit-stepper.big .habit-step { width: 44px; height: 44px; }
 .habit-stepper.big .habit-count { font-size: 22px; min-width: 56px; }
 
-.habit-note-btn { width: 34px; height: 34px; }
-
 /* Weekly/monthly quota in a row or card header: the history tube laid on its side. */
 .habit-quota { display: inline-flex; align-items: center; gap: 7px; flex: none; }
 .habit-quota-bar {
@@ -1945,7 +1610,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
   font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap;
 }
 .habit-quota.met .habit-quota-num { font-weight: 600; }
-.habit-note-btn.has-note { color: var(--accent); }
 
 /* ---------- Habit metrics: the number a habit carries, and its graph ---------- */
 
@@ -1995,7 +1659,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 
 /* Metric block under a habit's contribution grid (and inside a pinned tile). */
 .habit-metric { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.ov-card .habit-metric { margin-top: 0; padding-top: 0; border-top: 0; }
 .habit-metric-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .habit-metric-label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .habit-metric-actions { display: flex; align-items: center; gap: 8px; }
@@ -2073,17 +1736,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
   display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted);
 }
 .habit-part-input .habit-dot { width: 8px; height: 8px; border-radius: 999px; }
-
-/* Contribution grid card */
-.habit-card { padding: 12px 14px 14px; }
-.habit-card-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
-.habit-card-name { font-weight: 600; font-size: 14px; }
-.habit-card-stats {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
-  font-size: 12px; overflow: hidden; white-space: nowrap;
-}
-.habit-streak { display: inline-flex; align-items: center; gap: 3px; color: var(--amber); font-weight: 600; }
-.habit-card-head .icon-btn { width: 32px; height: 32px; }
 
 /* The grid itself scrolls sideways (anchored to the newest week on mount) so a
    full year works on a phone without shrinking the cells below tappable size. */
@@ -2187,9 +1839,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 .habit-day-row .habit-count { min-width: 20px; font-size: 14px; }
 .habit-period-hint { flex: 1; font-size: 12px; }
 
-.habit-archived { margin-top: 4px; }
-.habit-archived > .link-btn { display: block; margin-bottom: 8px; }
-
 /* Add/edit habit modal bits */
 .habit-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .habit-swatch {
@@ -2212,9 +1861,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
   .habits-view { --hab-cell: 13px; }
   .habit-check { width: 46px; height: 46px; }
   .habit-step { width: 42px; height: 42px; }
-  .habit-row { padding: 12px 12px 12px 14px; gap: 8px; }
-  .habit-drag-handle { display: none; }
-  .habit-checkin-head { flex-wrap: wrap; }
   /* The row is tight on a phone: keep the number box, drop its unit caption. */
   .habit-metric-input input { width: 46px; padding: 7px 5px; }
   .habit-metric-input small { display: none; }
@@ -2440,7 +2086,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 .gh-watch { cursor: pointer; }
 .gh-watch.on { color: var(--text); border-color: var(--accent); }
 .dev-switch-label { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
-.dev-pre { background: var(--bg-3); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; overflow-x: auto; }
 .dev-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; min-width: 0; }
 .dev-row a { color: var(--text); text-decoration: none; }
 .dev-row a:hover { text-decoration: underline; }
@@ -2496,7 +2141,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 .ov-repo-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-repo-owner { color: var(--muted); font-weight: 400; }
 .ov-repo-lang { color: var(--muted); font-size: 11px; flex: none; }
-.ov-repo-when { color: var(--muted); font-size: 11px; flex: none; white-space: nowrap; }
 
 /* ---------------------------------------------------------------------------
    Jobs — the scheduled-work pane and its Overview tile.
@@ -2658,30 +2302,6 @@ span.inbox-source::first-letter { text-transform: uppercase; }
   background: var(--bg-3); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
 }
 .skill-diff-gap:first-child { border-top: 0; }
-
-/* Legacy import banner */
-.legacy-banner {
-  display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px;
-  padding: 12px 13px; border-radius: 10px;
-  background: color-mix(in srgb, var(--amber) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
-}
-.legacy-banner > .hi { color: var(--amber); margin-top: 2px; }
-.legacy-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
-.legacy-body span { color: var(--muted); }
-.legacy-actions { display: flex; gap: 7px; flex: none; }
-
-/* Overview jobs tile */
-.ov-job-list { display: flex; flex-direction: column; gap: 8px; }
-.ov-job { display: flex; align-items: center; gap: 9px; font-size: 12.5px; }
-.ov-job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-job.off .ov-job-name { color: var(--muted); }
-.ov-job-when { flex: none; color: var(--muted); font-size: 11.5px; }
-.ov-job-err {
-  font-size: 11.5px; color: var(--red); padding-left: 26px; margin-top: -4px;
-  overflow-wrap: anywhere;
-}
-.ov-job-run { flex: none; }
 
 /* The spin the Re-check button borrows while a check is in flight. */
 @keyframes totem-spin { to { transform: rotate(360deg); } }
@@ -2978,8 +2598,6 @@ body.panel-resizing .panel-resize.dragging { pointer-events: auto; }
 .shortcut-sheet-foot { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; margin-right: auto; }
 
 /* Binding editor (Settings -> Shortcuts) */
-.shortcut-row.conflict { background: #f0506e10; border-radius: 8px; }
-.shortcut-row .setting-copy .inline-warn { color: var(--amber); font-size: 11.5px; }
 .seq-input-wrap {
   display: inline-flex; align-items: center; gap: 2px; position: relative;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
@@ -3013,14 +2631,6 @@ body.panel-resizing .panel-resize.dragging { pointer-events: auto; }
 /* A hotkey's field: the same box as a sequence, holding the chord's keycaps. */
 .hotkey-input-wrap .seq-display { gap: 3px; }
 .hotkey-input-wrap.taken { border-color: #f0b42966; }
-
-.shortcut-warn {
-  display: flex; align-items: flex-start; gap: 8px; margin: 8px 0;
-  padding: 9px 11px; border-radius: 9px; font-size: 12.5px; color: var(--muted);
-  background: var(--bg-2); border: 1px solid var(--line);
-}
-.shortcut-warn.error { border-color: #f0506e44; color: var(--text); }
-.shortcut-warn .keycap { vertical-align: -4px; }
 
 @media (max-width: 720px) {
   /* Phones have no leader key to press, and the panel would cover the nav bar. */

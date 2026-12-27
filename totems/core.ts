@@ -43,8 +43,6 @@ export function costTier(modelId = '', driver = '') {
   return 2
 }
 
-export const COST_LABEL = { 1: 'Low cost', 2: 'Medium cost', 3: 'High cost' }
-
 // --- runs -------------------------------------------------------------------
 
 const NOTIFY_RULES = `HOW TO END THIS RUN: finish your reply with exactly one of these as the last line:

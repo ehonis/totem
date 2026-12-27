@@ -234,7 +234,6 @@ export function createXReader({
 
   return {
     status,
-    limit,
     profile,
 
     /** Copy the X sign-in from a chat's browser state, then check it with one read. */

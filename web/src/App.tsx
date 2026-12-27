@@ -120,12 +120,7 @@ const SETTINGS_TAB_DEF: TabDef = { id: SETTINGS_TAB, label: 'Settings', icon: NA
 // Inbox sits at the rail's foot, just above Settings; in the drawer it keeps its place after Productivity.
 const INBOX_TAB_DEF: TabDef = { id: 'inbox', label: 'Inbox', icon: NAV_ICONS.inbox }
 
-// The bottom bar fits five items with a readable label under each; past that the
-// row silently scrolled and the last tabs sat off the right edge where nothing
-// suggested they existed. On a phone only the first four are inline and the rest
-// — Inbox included — live in the More flyout.
 const NARROW_QUERY = '(max-width: 720px)'
-const MOBILE_INLINE_TABS = 4
 
 function useNarrow() {
   const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW_QUERY).matches ?? false)

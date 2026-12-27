@@ -477,5 +477,3 @@ export function createDeckSession({ api, why, textOf, say, done }: DeckDeps) {
     },
   }
 }
-
-export type DeckSession = ReturnType<typeof createDeckSession>

@@ -96,7 +96,6 @@ export interface Speaker {
   /** Speak one standalone text now (read aloud). */
   say: (text: string) => void
   stop: () => void
-  speaking: () => boolean
 }
 
 export function createSpeaker({ onStart, onIdle }: { onStart?: () => void; onIdle?: () => void } = {}): Speaker {
@@ -148,7 +147,6 @@ export function createSpeaker({ onStart, onIdle }: { onStart?: () => void; onIdl
     finish,
     say: (text) => { cancelled = false; finished = true; spokenUpTo = 0; utter(speakable(text)) },
     stop: () => { cancelled = true; queue = 0; if (speechSupported()) speechSynthesis.cancel() },
-    speaking: () => queue > 0,
   }
 }
 

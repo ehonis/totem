@@ -2,7 +2,7 @@
 // an error path - and <ToastHost/> (mounted once in App) renders them in the
 // bottom-left corner. This is a tiny external store so non-React code (and
 // components without a shared parent) can raise toasts without prop drilling.
-import { useSyncExternalStore, useEffect, type ComponentType } from 'react'
+import { useSyncExternalStore, type ComponentType } from 'react'
 import { isWakeNetworkError } from './wake'
 
 export type ToastKind = 'error' | 'success' | 'info'
@@ -121,13 +121,4 @@ function getSnapshot(): Toast[] {
 
 export function useToasts(): Toast[] {
   return useSyncExternalStore(subscribe, getSnapshot)
-}
-
-// Surface a component's local `error` state as a toast: fires whenever `message`
-// transitions to a truthy value. Lets existing views keep their error state and
-// catch logic untouched while replacing the inline banner with a toast.
-export function useErrorToast(message: any, kind: ToastKind = 'error') {
-  useEffect(() => {
-    if (message) pushToast(message, kind)
-  }, [message, kind])
 }

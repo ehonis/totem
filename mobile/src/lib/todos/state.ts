@@ -1,6 +1,6 @@
 // Search and sort over the task list (the grouping is lib/todos/board.ts buildList,
 // shared with the web). A task is open or done; the status board's helpers went with Doing.
-import type { Todo, TodoDueFilter, TodoQuery, TodoSort, TodoSortOrder, TodoStatus } from './types'
+import type { Todo, TodoDueFilter, TodoQuery, TodoSort, TodoSortOrder } from './types'
 import { todoSource } from './types'
 
 function githubIdentifiers(todo: Todo): string[] {
@@ -64,28 +64,4 @@ export function sortTodos(todos: readonly Todo[], sort: TodoSort | TodoSortOrder
     }
     return a.position - b.position || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
   })
-}
-
-export interface MoveRollback { before: Todo[] }
-
-export function optimisticMove(todos: readonly Todo[], id: string, status: TodoStatus, index: number) {
-  const before = [...todos]
-  const moving = todos.find(todo => todo.id === id)
-  if (!moving) return { todos: [...todos], rollback: { before } }
-  const remaining = todos.filter(todo => todo.id !== id)
-  const statusItems = remaining.filter(todo => todo.status === status)
-  const bounded = Math.max(0, Math.min(index, statusItems.length))
-  const previous = statusItems[bounded - 1]?.position
-  const next = statusItems[bounded]?.position
-  const position = previous === undefined
-    ? (next === undefined ? 0 : next - 1024)
-    : (next === undefined ? previous + 1024 : (previous + next) / 2)
-  return {
-    todos: remaining.concat({ ...moving, status, position }),
-    rollback: { before },
-  }
-}
-
-export function rollbackMove(_todos: readonly Todo[], rollback: MoveRollback): Todo[] {
-  return rollback.before
 }

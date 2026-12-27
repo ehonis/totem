@@ -2,7 +2,6 @@
 // T3 Code shows a thread's pull request: a glyph coloured by the task's state, its
 // title and its due day. A tap opens the task's page (the phone's task card). Done
 // reads green with a check, struck through.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import IconTable from '@tabler/icons-react-native/dist/esm/icons/IconTable.mjs'
 import { colors, textAlpha } from '../../theme'

@@ -381,7 +381,7 @@ by name ("brown noise", "Brown_Noise", "brownian noise", anywhere in the name;
 ("background noise", "white noise for sleep", "the noise machine", "airplane noise", "sleep
 sounds"; `onlyNoise`, counted only when it is the whole name with no artist or album beside it,
 so "Make Some Noise" and "White Noise" by Disclosure are still songs): there is one noise here,
-the loop, and it answers all of them (`isNoiseRequest`). Music Assistant's
+the loop, and it answers all of them (`sleepSoundOf`). Music Assistant's
 `media_id`, `artist` and `album` (and the artist or album with the name), or a player's
 `media_content_id` in either of HA's forms (flat, or nested under `media`), unless it is a
 file in HA's media folder. The refusal is a 400 `local_brown_noise` that names the script and

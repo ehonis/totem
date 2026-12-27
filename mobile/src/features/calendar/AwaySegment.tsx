@@ -1,7 +1,6 @@
 // A visible slice of an away span (.away-band in the web's styles.css): a band that
 // rounds off at the span's own ends and names it where it starts, or where the
 // visible row picks it up.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { alpha, colors } from '../../theme'
 import { T } from '../../ui/Text'

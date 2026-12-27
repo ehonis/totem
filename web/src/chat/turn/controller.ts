@@ -26,7 +26,6 @@ export const COMPLETE_GRACE_MS = 350
 export const INCOMPLETE_WAIT_MS = 2200
 export const FALLBACK_WAIT_MS = 900
 const THRESHOLD = 0.5
-const KEEP_SECONDS = 12
 
 function pickMime() {
   const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']

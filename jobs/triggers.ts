@@ -24,7 +24,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 
-export const WATCH_KINDS = ['git', 'url']
 const MIN_MINUTES = { git: 1, url: 5 }
 const MAX_MINUTES = 24 * 60
 const DEFAULT_MINUTES = 5

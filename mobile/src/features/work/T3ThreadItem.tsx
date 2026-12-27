@@ -5,7 +5,6 @@
 // Totem cannot see what the thread is doing, so where a chat's card says that, this
 // one says "T3 Code ↗". A long-press offers Snooze (here and in T3 Code, which takes it
 // out of the list until it wakes), the web, its link and Unlink.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { colors, textAlpha } from '../../theme'

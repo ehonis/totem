@@ -726,7 +726,6 @@ export default function ProvidersView({ onAuthError }: ProvidersViewProps) {
     try {
       const next = await setProviderConfig(patch)
       setData(next)
-      return next
     } catch (e: any) {
       if (e instanceof AuthError) return onAuthError()
       setError(e.message)

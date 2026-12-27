@@ -1,4 +1,3 @@
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { providerById } from '../../lib/chat/store'
 import type { Switch } from '../../lib/chat/handoff'

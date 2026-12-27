@@ -20,11 +20,8 @@ export const tone = {
   red: { color: '#ff7f95', borderColor: '#f0506e45', backgroundColor: '#f0506e12' },
   amber: { color: '#efc765', borderColor: '#e3b34145', backgroundColor: '#e3b34112' },
   blue: { color: '#86aaff', borderColor: '#5b8cff45', backgroundColor: '#5b8cff12' },
-  grey: { color: '#aeb5c4', borderColor: colors.line, backgroundColor: 'rgba(29, 33, 44, 0.72)' },
   sheet: { color: '#79cf91', borderColor: '#3fb95045', backgroundColor: '#3fb95012' },
 } as const
-export type Tone = (typeof tone)[keyof typeof tone]
-
 
 /** .field: a muted label over its control. */
 export function Field({ label, children, style }: { label: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -215,16 +212,6 @@ export const SheetFrame = React.forwardRef<KeyboardAwareScrollViewRef, {
   )
 })
 
-/** .todo-detail-heading */
-export function SectionHead({ title, aside }: { title: string; aside?: string | number }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-      <T size={13} weight={600}>{title}</T>
-      {aside !== undefined ? <T size={11.5} muted style={{ marginLeft: 'auto' }}>{String(aside)}</T> : null}
-    </View>
-  )
-}
-
 export const st = StyleSheet.create({
   frame: { flex: 1, backgroundColor: colors.bg2 },
   // Room above for the grabber; the rule is inset like the other Productivity sheets'.
@@ -243,7 +230,6 @@ export const st = StyleSheet.create({
   },
   error: { padding: 10, borderWidth: 1, borderColor: '#f0506e55', borderRadius: 8, backgroundColor: '#f0506e0f' },
   notice: { padding: 10, borderWidth: 1, borderColor: '#3fb95055', borderRadius: 8, backgroundColor: '#3fb9500f' },
-  section: { gap: 9, paddingTop: 13, borderTopWidth: 1, borderTopColor: colors.line },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   pickSheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0, gap: 14, padding: 18,

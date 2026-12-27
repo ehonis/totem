@@ -4,7 +4,6 @@
 // `compact` (the month grid) drops the start time: a phone's month cell is about
 // 48pt wide, and the web's "8:00 AM Work" there reads "8:0…" on every chip. The
 // title is what tells days apart, as in iOS Calendar's month view.
-import React from 'react'
 import { StyleSheet } from 'react-native'
 import { colors } from '../../theme'
 import { T } from '../../ui/Text'

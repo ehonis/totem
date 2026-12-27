@@ -2,7 +2,6 @@
 // (/productivity/todos…) and the hub at /productivity. A tab navigator with no bar of its
 // own keeps each page mounted once opened (scroll, drafts); the switcher at the top of each page (features/productivity/ToolSwitcher.tsx)
 // moves between them.
-import React from 'react'
 import { Tabs } from 'expo-router'
 import { colors } from '../../../../theme'
 

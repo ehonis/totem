@@ -1,7 +1,6 @@
 // The composer's chips: a pill that names a field until it is set, then shows its
 // value in the accent. Behind each, a native menu. The pill is
 // drawn 34pt tall inside a 44pt touch area.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { MenuView, type MenuAction } from '@react-native-menu/menu'
 import { colors } from '../../../theme'

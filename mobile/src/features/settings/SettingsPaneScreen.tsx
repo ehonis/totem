@@ -1,6 +1,5 @@
 // One Settings pane, pushed from the grouped list with the system back button.
 // `row` (a search hit, a /settings/<pane>#<row> link) scrolls to that setting.
-import React from 'react'
 import { View } from 'react-native'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { colors } from '../../theme'

@@ -1,4 +1,3 @@
-import React from 'react'
 import { compactionLabel } from './context'
 import type { CompactionPart } from './types'
 import { TI } from './ui'

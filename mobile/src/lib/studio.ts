@@ -50,7 +50,6 @@ import {
   ServerStackIcon,
   ShoppingCartIcon,
   SparklesIcon,
-  Squares2X2Icon,
   SquaresPlusIcon,
   StarIcon,
   SunIcon,
@@ -133,15 +132,6 @@ export function iconFor(name: string, fallback = 'sparkles') {
   return STUDIO_ICONS[name] || STUDIO_ICONS[fallback] || SparklesIcon
 }
 
-export function commandSlug(name: string): string {
-  return String(name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32)
-}
-
 // ---- chat command catalog --------------------------------------------------
 //
 // The composer's "/" and "$" menu. Commands are whatever the skills on the bridge
@@ -171,7 +161,6 @@ export interface ChatCommand {
 }
 
 let commandCache: ChatCommand[] = []
-let commandsLoaded = false
 const commandListeners = new Set<() => void>()
 
 function emitCommands() {
@@ -215,12 +204,10 @@ export function setChatCommands(skills: any[], agentSkills: any[] = []) {
   const taken = new Set(own.map((c) => c.cmd.slice(1).toLowerCase()))
   const agent = (agentSkills || []).filter((s) => s?.command && !taken.has(String(s.command).slice(1).toLowerCase())).map(toAgentCommand)
   commandCache = [...own, ...agent]
-  commandsLoaded = true
   emitCommands()
 }
 
 export const getChatCommands = () => commandCache
-export const chatCommandsLoaded = () => commandsLoaded
 
 export function subscribeChatCommands(fn: () => void) {
   commandListeners.add(fn)

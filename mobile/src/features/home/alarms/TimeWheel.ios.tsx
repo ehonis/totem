@@ -1,7 +1,6 @@
 // The alarm's time on iOS: SwiftUI's wheel, as the Clock app sets an alarm. The value
 // is "HH:MM" on Home Assistant's clock; the wheel only edits the hour and minute.
 // Off iOS: TimeWheel.tsx.
-import React from 'react'
 import { Host, DatePicker } from '@expo/ui/swift-ui'
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers'
 import { colors } from '../../../theme'

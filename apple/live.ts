@@ -134,7 +134,6 @@ export function createLive({ file, debounceMs = 300, watchFn = watch, log = () =
       }
     },
     watching: () => !!watcher,
-    tick,
     probe,
   }
 }

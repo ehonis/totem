@@ -111,9 +111,7 @@ export function createDigest({
       output: `${counted(plan.entries.length, 'notification')} planned${plan.dropped.length ? `, ${plan.dropped.length} left out` : ''}.`,
       planned: plan.entries.length,
       voiced,
-      dropped: plan.dropped.length,
       superseded: applied.superseded,
-      plan,
     }
   }
 }

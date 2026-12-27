@@ -1,4 +1,3 @@
-import React from 'react'
 import { Change, changes } from '../parts'
 import { addUp, amount, rowsOf, type Report } from '../report'
 import { byProject, type Cell } from './grids'

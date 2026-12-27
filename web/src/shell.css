@@ -177,7 +177,6 @@
   font: inherit; font-size: 10.5px; line-height: 16px; color: color-mix(in srgb, var(--muted) 90%, transparent); background: none;
 }
 .sh-panel .vc-threads { flex: 1; min-height: 0; }
-.sh-panel .vc-threads-head { padding-top: 14px; }
 
 /* --- phone --------------------------------------------------------------------- */
 .sh-mbar {

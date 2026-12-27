@@ -112,13 +112,9 @@ export function metricSeries(
 
 export interface MetricStats {
   latest: MetricDay | null
-  logged: number
   avg: number | null
   recentAvg: number | null // last 7 logged-days window
-  priorAvg: number | null // the 7 days before that
   delta: number | null
-  best: number | null
-  worst: number | null
 }
 
 // Stats for the header strip. The trend compares the last 7 calendar days to the
@@ -134,13 +130,9 @@ export function metricStats(series: MetricDay[]): MetricStats {
   const priorAvg = mean(series.slice(-14, -7))
   return {
     latest: values.length ? values[values.length - 1] : null,
-    logged: values.length,
     avg: mean(series),
     recentAvg,
-    priorAvg,
     delta: recentAvg != null && priorAvg != null ? recentAvg - priorAvg : null,
-    best: values.length ? Math.max(...values.map((d) => d.value as number)) : null,
-    worst: values.length ? Math.min(...values.map((d) => d.value as number)) : null,
   }
 }
 

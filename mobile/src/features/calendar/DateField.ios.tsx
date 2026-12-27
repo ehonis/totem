@@ -1,7 +1,6 @@
 // A start/end field on iOS: SwiftUI's compact DatePicker, the pill that opens the
 // system calendar and time wheel. Replaces the web's <input type="date"> and
 // <input type="datetime-local">.
-import React from 'react'
 import { Host, DatePicker } from '@expo/ui/swift-ui'
 import { labelsHidden } from '@expo/ui/swift-ui/modifiers'
 import { colors } from '../../theme'

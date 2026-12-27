@@ -232,9 +232,5 @@ export function createHomeStore(deps: HomeDeps) {
       sync()
       void loadStatus()
     },
-    /** Every entity's last confirmed state, for tests. */
-    confirmed: () => confirmed,
   }
 }
-
-export type HomeStore = ReturnType<typeof createHomeStore>

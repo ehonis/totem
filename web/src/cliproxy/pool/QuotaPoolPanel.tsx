@@ -54,8 +54,6 @@ import {
 } from "./poolCards";
 import styles from "./QuotaPoolPanel.module.css";
 
-export type { PoolCardData };
-
 export interface QuotaPoolPanelProps {
   settings: PoolSettings;
   onSettingsChange: (

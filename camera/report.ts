@@ -187,8 +187,6 @@ export function summarize({
     // not read as a broken one on the Overview tile.
     status: copied || notifications.length ? 'ok' : 'skipped',
     notifications,
-    copied,
-    duplicates,
     stale,
     // The caller persists this when true, so the throttle survives a restart.
     nagged,

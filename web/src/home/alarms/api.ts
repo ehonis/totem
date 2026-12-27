@@ -2,12 +2,11 @@
 // Assistant is not set up; the Home tab asks status first. Test backup is an approval
 // route (a session or the approval code), which api() sends the code with.
 import { api } from '../../api'
-import type { AlarmSpec, AlarmsPayload, AlarmView, AlarmWriteResult, MusicSearch } from './types'
+import type { AlarmSpec, AlarmsPayload, AlarmWriteResult, MusicSearch } from './types'
 
 const one = (id: string) => `/api/home/alarms/${encodeURIComponent(id)}`
 
 export const listAlarms = () => api<AlarmsPayload>('/api/home/alarms')
-export const getAlarm = (id: string) => api<{ alarm: AlarmView }>(one(id))
 /** A new alarm (no id: the bridge makes one) or an edit of `id`. */
 export const saveAlarm = (id: string | null, spec: Partial<AlarmSpec>) => id
   ? api<AlarmWriteResult>(one(id), { method: 'PUT', body: JSON.stringify(spec) })

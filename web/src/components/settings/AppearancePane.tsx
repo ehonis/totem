@@ -1,4 +1,3 @@
-import React from 'react'
 import { CHAT_BACKGROUNDS_LABEL, DEFAULTS, setSetting, useSettings } from '../../settings'
 import { BACKGROUNDS, findBackground } from '../../backgrounds'
 import { SettingsPage, SettingsRow, SettingsSection, Switch } from './ui'

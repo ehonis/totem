@@ -221,13 +221,11 @@ function ForecastSettings({ graphs, bandsLabel }: { graphs: PoolGraphs; bandsLab
           <Row
             title={bandsLabel}
             description={settings.mode !== 'remaining' ? t('quota_management.pool_bands_remaining_only') : undefined}
-            disabled={settings.mode !== 'remaining'}
             control={<Switch label={bandsLabel} value={settings.showAccounts} disabled={settings.mode !== 'remaining'} onChange={(showAccounts) => patch({ showAccounts })} />}
           />
           <Row
             title={t('quota_management.pool_settings_reset')}
             tone={changed ? 'accent' : undefined}
-            disabled={changed === 0}
             onPress={changed ? () => { tap(); patch(FORECAST_DEFAULTS) } : undefined}
           />
         </>

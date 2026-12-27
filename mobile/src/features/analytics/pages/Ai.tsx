@@ -1,4 +1,3 @@
-import React from 'react'
 import { View } from 'react-native'
 import { duration, percent, rankTools, rate, sources, type Stats } from '../../../lib/analytics/insights'
 import { addUp, amount, HUES, inDays, inHours, largest, lineOf, REST_HUE, rowsOf, type Line, type Report } from '../../../lib/analytics/report'

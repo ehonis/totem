@@ -768,7 +768,6 @@ export function createJobStore({
   }
 
   return {
-    file, runsFile, notificationsFile,
     list, get, create, update, remove, restore,
     reschedule, claim, finish, recordWatch, recoverInterrupted,
     runs, notify, notifications, markNotificationsRead,

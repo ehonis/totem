@@ -1,7 +1,6 @@
 // Productivity's own switch, at the top of each of its pages: Habits, Tasks, Calendar
 // and All tools (the hub, lit on the tools without a place of their own). The tab bar
 // is iOS's and keeps the app's four tabs, so the tools are switched here.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'

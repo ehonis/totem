@@ -67,12 +67,3 @@ export function awayStatus(span: AwaySpan, today: string): string {
   const inDays = daysBetween(today, span.start)
   return `${inDays === 1 ? 'tomorrow' : `in ${inDays} days`} · ${awayRange(span)}`
 }
-
-/** The away days in [from, to), as local Dates: for lists that show a day only when it has something. */
-export function awayDaysIn(spans: AwaySpan[], from: Date, to: Date): Date[] {
-  const out: Date[] = []
-  for (let d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d < to; d.setDate(d.getDate() + 1)) {
-    if (awayOn(spans, dayKey(d))) out.push(new Date(d))
-  }
-  return out
-}

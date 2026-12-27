@@ -464,7 +464,6 @@ export function resolveInstances(instances, { drivers, defs, home = homedir() }:
         cli: entry.config?.binaryPath || def.cli,
         authPaths: instanceAuthPaths({ driver, config: entry.config || {} }, def, home),
         usageHome: instanceUsageHome({ driver, config: entry.config || {} }, home),
-        configured: Boolean(stored[id]),
       })
     }
   }

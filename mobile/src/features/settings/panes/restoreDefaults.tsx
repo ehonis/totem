@@ -1,6 +1,5 @@
 // T3's "Restore device defaults" (web SettingsView.tsx), at the foot of General
 // and Appearance: each resets only its own pane's device preferences.
-import React from 'react'
 import { DEFAULTS, setSetting, useSettings, type Settings } from '../../../lib/settings'
 import { pushSuccess } from '../../../lib/toast'
 import { confirm } from '../../../ui/menu'

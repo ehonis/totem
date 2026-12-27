@@ -190,5 +190,4 @@ export function attachVoiceTestSocket(server, { voiceTest, configured, secret, a
   }, heartbeatMs)
   heartbeat.unref?.()
   server.on('close', () => clearInterval(heartbeat))
-  return { close: () => { clearInterval(heartbeat); wss.close() } }
 }

@@ -34,7 +34,6 @@ const APPLE_MS = (col) => `((CASE WHEN ${col} > 100000000000 THEN ${col} / 10000
 
 const TAPBACKS = { 2000: 'loved', 2001: 'liked', 2002: 'disliked', 2003: 'laughed at', 2004: 'emphasized', 2005: 'questioned', 2006: 'reacted to', 2007: 'reacted with a sticker to' }
 export const TAPBACK_TYPES = { 2000: 'love', 2001: 'like', 2002: 'dislike', 2003: 'laugh', 2004: 'emphasize', 2005: 'question', 2006: 'emoji', 2007: 'sticker' }
-export const TAPBACK_CODES = Object.fromEntries(Object.entries(TAPBACK_TYPES).map(([code, type]) => [type, Number(code)]))
 const isTapback = (amt) => amt >= 2000 && amt < 4000
 const tapbackVerb = (amt, emoji) => (amt % 1000 === 6 && emoji ? `reacted ${emoji} to` : TAPBACKS[2000 + (amt % 1000)] || 'reacted to')
 const URL_BALLOON = 'com.apple.messages.URLBalloonProvider'

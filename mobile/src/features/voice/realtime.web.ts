@@ -5,8 +5,6 @@
 // dictation the way a bridge without realtime voice does. iOS never loads this.
 import type { RealtimeHandlers, RtPhase } from './types'
 
-export type { RtPhase } from './types'
-
 const PHASES: RtPhase[] = ['connecting', 'listening', 'hearing', 'thinking', 'working', 'speaking', 'paused', 'error']
 
 export class RealtimeVoice {

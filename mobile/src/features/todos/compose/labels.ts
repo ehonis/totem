@@ -14,5 +14,3 @@ export const PRIORITY_COLOR = { P1: tone.red.color, P2: tone.amber.color, P3: to
 export function sheetPriorityColor(priority: NonNullable<SheetItem['priority']>): string {
   return priority === 3 ? colors.muted : PRIORITY_COLOR[priorityLabel(sheetAsTaskPriority(priority))]
 }
-/** A GitHub repository as owner/name, as the web checks it. */
-export const REPO_PATTERN = /^[^/\s]+\/[^/\s]+$/

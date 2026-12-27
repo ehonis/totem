@@ -1,7 +1,6 @@
 // A connection's logo, everywhere the Connections pane draws one: the owner's own pick
 // first, then a bundled full-colour logo, a brand mark (marks.gen.ts), or its first
 // letter on a colour that never changes for that id.
-import React from 'react'
 import { THREAD_ICONS } from '../chat/threadIcons.gen'
 import { TI } from '../chat/ui'
 import { useConnectionIcon } from './icons'

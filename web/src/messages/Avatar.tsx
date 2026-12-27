@@ -50,5 +50,3 @@ export function ChatAvatar({ chat, size = 40 }: { chat: Pick<ChatSummary, 'id' |
     </span>
   )
 }
-
-export default ChatAvatar

@@ -1,4 +1,3 @@
-import React from 'react'
 import { Hi, ArrowPathIcon } from '../../icons'
 import { SettingsRow as Row, SettingsSection } from './ui'
 

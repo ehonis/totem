@@ -8,9 +8,6 @@
 // spring forward, "now + 24 h" lands two calendar days later.
 import type { DueWhen, TodoStatus } from './types'
 
-export const STATUS_LABEL: Record<TodoStatus, string> = { todo: 'To Do', done: 'Done' }
-export const SOURCE_LABEL = { local: 'Private', github: 'GitHub', sheet: 'Sheet' } as const
-
 const pad = (value: number) => String(value).padStart(2, '0')
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/
 

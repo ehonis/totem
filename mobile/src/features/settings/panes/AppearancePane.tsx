@@ -2,7 +2,6 @@
 // looks on this phone. Every value is kept on this device only (settings.ts).
 // A background repaints every screen, and the app's colours are fixed when it
 // starts (theme.ts), so a new one applies on a restart the pane offers.
-import React from 'react'
 import { DevSettings, StyleSheet, View } from 'react-native'
 import * as Updates from 'expo-updates'
 import { BACKGROUNDS, findBackground } from '../../../lib/backgrounds'

@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSettings } from './settings'
 import {
-  ACTIONS_BY_ID,
   bindingIndex,
   hotkeyFromEvent,
   hotkeyIndex,
@@ -256,11 +255,4 @@ export function useCommand(command: string, handler: () => void) {
   const ref = useRef(handler)
   useEffect(() => { ref.current = handler })
   useEffect(() => onCommand(command, () => ref.current()), [command])
-}
-
-/** The bound sequence for an action, leader included, or null if unbound. */
-export function sequenceFor(config: ShortcutConfig, actionId: string): string[] | null {
-  const seq = config.bindings[actionId]
-  if (!seq || !ACTIONS_BY_ID[actionId]) return null
-  return [config.leader, ...Array.from(seq)]
 }

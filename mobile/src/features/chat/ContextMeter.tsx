@@ -1,4 +1,3 @@
-import React from 'react'
 import { Alert, StyleSheet, View } from 'react-native'
 import { contextLabel, contextTooltip, contextValue, formatContextTokens, type ContextSnapshot } from '../../lib/chat/context'
 import { colors } from '../../theme'

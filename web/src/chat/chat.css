@@ -167,17 +167,6 @@
 .vc-btn:disabled { opacity: .45; cursor: default; }
 
 /* --- model picker ----------------------------------------------------------- */
-.vc-model { position: relative; min-width: 0; }
-.vc-model-trigger {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-  height: 38px; padding: 0 10px 0 10px; border-radius: 12px;
-  background: none; border: 0; color: var(--text);
-  font-size: 15px; font-weight: 600;
-}
-.vc-model-trigger:hover { background: var(--vc-raise); }
-.vc-model-name { white-space: nowrap; }
-.vc-model-sub { color: var(--vc-soft); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.vc-model-caret { color: var(--vc-faint); }
 .vc-logo { display: block; border-radius: 4px; object-fit: contain; flex: none; }
 .vc-logo-codex, .vc-logo-cursor, .vc-logo-opencode { filter: invert(1) brightness(.92); }
 .vc-logo-fallback { display: inline-grid; place-items: center; background: var(--vc-raise); font-size: 10px; font-weight: 700; color: var(--vc-soft); }
@@ -209,7 +198,6 @@
 .vc-menu-check { margin-left: auto; color: var(--text) !important; }
 .vc-menu-label { padding: 8px 10px 4px; font-size: 12px; color: var(--vc-faint); }
 .vc-menu-sep { height: 1px; margin: 6px 4px; background: var(--vc-line); }
-.vc-model-menu { top: calc(100% + 6px); left: 0; width: 300px; max-height: min(70vh, 560px); overflow-y: auto; }
 .vc-model-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
 .vc-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; margin: 2px 4px 6px; background: var(--bg); border-radius: 10px; }
 .vc-seg button {
@@ -501,10 +489,6 @@ body.panel-resizing .vc-assistant-body > .md, :root.window-resizing .vc-assistan
 .vc-map-asked { color: var(--text); font-weight: 500; }
 .vc-map-answer { color: var(--vc-soft); }
 @media (prefers-reduced-motion: reduce) { .vc-map-mark { transition: none; } }
-
-/* No blinking cursor while streaming: the word-by-word reveal and the working
-   spark (Spark.tsx) already say the reply is alive. */
-
 
 .vc-thinking { display: flex; align-items: center; gap: 10px; color: var(--vc-soft); font-size: 15px; min-height: 26px; }
 .vc-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text); animation: vc-breathe 1.4s ease-in-out infinite; }
@@ -883,7 +867,6 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
 }
 .vc-new:hover { background: var(--bg-3); }
 .vc-threads { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.vc-threads-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 6px 2px 12px; font-size: 12.5px; color: var(--muted); }
 .vc-threads-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 12px; display: flex; flex-direction: column; }
 .vc-threads-list > * { flex-shrink: 0; }
 /* While a panel is dragged, the chats list lays out only the rows near the screen:
@@ -1276,9 +1259,6 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 
 @media (max-width: 720px) {
   .vc-top { height: 52px; padding: 0 8px; }
-  .vc-model-trigger { font-size: 15px; padding: 0 8px; }
-  .vc-model-sub { display: none; }
-  .vc-model-menu { position: fixed; left: 10px; right: 10px; top: calc(56px + env(safe-area-inset-top)); width: auto; }
   .vc-log { padding: 8px 16px 24px; }
   .vc-bubble { max-width: 86%; }
   .vc-assistant-body { font-size: 16px; }
@@ -2149,7 +2129,6 @@ button.vc-file-row:hover, .vc-file-row:hover { background: var(--vc-raise); }
 .vc-proj-favicon { display: inline-flex; gap: 6px; }
 .vc-proj-favicon input { width: 180px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--vc-line); background: none; color: var(--text); font: inherit; font-size: 13px; }
 .vc-proj-model { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.vc-proj-model .vc-model-trigger { border: 1px solid var(--vc-line); }
 
 @media (max-width: 720px) {
   .vc-proj-page { padding: 18px 16px 30px; }

@@ -1,4 +1,3 @@
-import React from 'react'
 import type { ChangePart } from './types'
 import { TI } from './ui'
 import { IconGitPullRequest, IconAlertTriangle, IconExternalLink } from './icons'

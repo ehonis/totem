@@ -3,7 +3,6 @@
 // while it speaks. Animated from the call's phase, never from the audio (the
 // web learned that the hard way; on the phone there is no mic level to read).
 // Reanimated's CSS animations take the web's keyframes nearly as written.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { type CSSAnimationKeyframes } from 'react-native-reanimated'
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg'

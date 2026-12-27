@@ -1,4 +1,3 @@
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useChat, answerHandoff } from '../../lib/chat/store'
 import { T } from '../../ui/Text'

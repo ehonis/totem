@@ -3,7 +3,8 @@
  * the all-in-one `@import "tailwindcss"`) so Tailwind's Preflight base reset is NOT
  * pulled in. That keeps the hand-written styles.css fully intact while we migrate
  * components to utilities incrementally. Once everything is on utilities, switch to
- * `@import "tailwindcss";` to re-enable Preflight and drop styles.css.
+ * `@import "tailwindcss";` to re-enable Preflight and drop styles.css. While it is off, a
+ * `border` utility needs `border-solid` beside it: the browser's default style is none.
  */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);

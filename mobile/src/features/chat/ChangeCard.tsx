@@ -1,6 +1,5 @@
 // The pull request a chat's change-totem flow opened (web chat/ChangeCard.tsx).
 // Links only: merging is the owner's, on GitHub, and merging deploys.
-import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as WebBrowser from 'expo-web-browser'
 import type { ChangePart } from '../../lib/chat/types'
