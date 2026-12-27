@@ -246,6 +246,8 @@ class StdioClient {
     })
     this.child.on('error', (e) => this.fail(e))
     this.child.on('exit', (code) => this.fail(new Error(`exited (code ${code})`)))
+    // Writing to a server that has quit errors on the pipe; unhandled, that ends this process.
+    this.child.stdin.on('error', (e) => this.fail(new Error(`closed its input (${e.code || e.message})`)))
     // Surface downstream stderr into our stderr for debugging, prefixed.
     createInterface({ input: this.child.stderr }).on('line', (l) => {
       if (l.trim()) logErr(`<${this.id}>`, l)
@@ -298,6 +300,7 @@ class StdioClient {
   }
 
   onMessage(text) {
+    if (this.closed) return // answering a late request would throw
     let msg
     try { msg = JSON.parse(text) } catch { return }
     // Response to one of our requests.

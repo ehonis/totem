@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { gatewayT3Call } from './todos/t3-lookup.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs'
@@ -241,6 +242,37 @@ test('a tools/call given a deadline is cancelled on the server when it passes', 
   assert.equal(typeof note.params.requestId, 'number')
   gateway.closeAll()
   assert.ok(await waitFor(() => readPids(pidFile).every((pid) => !alive(pid))))
+})
+
+test('a stdio server that quits at once only fails its own connection', { timeout: 10_000 }, async (t) => {
+  const sh = (script) => ({ transport: 'stdio', command: '/bin/sh', args: ['-c', script] })
+  const servers = {
+    quits: sh('exit 3'),
+    // Its input is already closed when it answers, so the gateway's next write always hits a broken pipe.
+    deaf: sh(`read -r line; exec 0<&-; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 5`),
+    good: { client: fakeBuiltin('echo') },
+  }
+  const gateway = new Gateway({ servers }, { builtins: false, timeouts: STARTS })
+  t.after(() => gateway.closeAll())
+  await gateway.connectAll()
+
+  assert.match(gateway.health.get('quits').error, /^(closed its input \(EPIPE\)|exited \(code 3\))$/)
+  assert.equal(gateway.health.get('deaf').error, 'closed its input (EPIPE)')
+  assert.deepEqual(gateway.tools.map((tool) => tool.name), ['good__echo'])
+  assert.equal((await gateway.callTool('good__echo', {})).content[0].text, 'echo')
+})
+
+test('a request that arrives after its stdio server quit is dropped', { timeout: 10_000 }, async (t) => {
+  // The background process holds the server's stdout open and pings once the server is gone.
+  const quitsThenPings = '(while kill -0 $$ 2>/dev/null; do sleep 0.05; done; sleep 0.2; echo \'{"jsonrpc":"2.0","id":1,"method":"ping"}\') & read -r line; exit 3'
+  const gateway = new Gateway({ servers: { quits: { transport: 'stdio', command: '/bin/sh', args: ['-c', quitsThenPings] } } }, { builtins: false, timeouts: STARTS })
+  t.after(() => gateway.closeAll())
+  const connected = gateway.connectAll()
+  const [client] = gateway.connecting
+  const allRead = once(client.child.stdout, 'end')
+  await connected
+  assert.equal(gateway.health.get('quits').error, 'exited (code 3)')
+  await allRead
 })
 
 // The time the gateway takes to report and exit once it has given up on a server.
