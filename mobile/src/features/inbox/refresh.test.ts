@@ -5,7 +5,7 @@ import { refreshInbox } from './refresh.ts'
 const page = (items = []) => {
   const p = { items, failed: '', said: [] }
   const refresh = (read) => refreshInbox({
-    read, listed: () => p.items.length > 0, show: (x) => { p.items = x; p.failed = '' }, fail: (m) => { p.failed = m }, say: (m) => { p.said.push(m) },
+    read, newest: () => true, listed: () => p.items.length > 0, show: (x) => { p.items = x; p.failed = '' }, fail: (m) => { p.failed = m }, say: (m) => { p.said.push(m) },
   })
   return { p, refresh }
 }

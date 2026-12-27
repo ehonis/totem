@@ -2,10 +2,10 @@
 // On a phone a card also swipes: right to accept, left to deny, each confirmed
 // first, because a swipe is easier to do by accident than a tap on a button.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Linking, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { AppState, Linking, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import IconBrandLinkedin from '@tabler/icons-react-native/dist/esm/icons/IconBrandLinkedin.mjs'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
 import { ApiError, AuthError, getApprovalCodeStatus, getInbox, releaseInboxItem, resolveInboxItem } from '../../lib/api'
 import { approvalBanner, useHasApprovalCode, APPROVAL_REFUSALS, type ApprovalCodeStatus } from '../../lib/approvalCode'
@@ -342,9 +342,15 @@ export default function InboxScreen() {
 
   const listed = useRef(false)
   listed.current = items.length > 0
+  // Reads overlap, and only the newest counts: an older one may lack a new proposal, or still
+  // hold one he has decided since, so a decision reads again too.
+  const latest = useRef(0)
   const load = useCallback(async () => {
+    const mine = ++latest.current
+    const newest = () => mine === latest.current
     await refreshInbox({
       read: getInbox,
+      newest,
       listed: () => listed.current,
       show: (list) => {
         setItems(list)
@@ -355,11 +361,19 @@ export default function InboxScreen() {
       fail: setFailed,
       say: pushError,
     })
+    if (!newest()) return
     setLoading(false)
     setRefreshing(false)
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  // This page stays mounted behind the others, so its first read is not enough. A notification
+  // tapped with the Inbox already in view changes only `focusId`.
+  useFocusEffect(useCallback(() => {
+    if (!listed.current) setLoading(true)
+    void load()
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void load() })
+    return () => sub.remove()
+  }, [load, focusId])) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Scroll the deep-linked proposal into view once it has laid out. Keyed on the
   // id, so a later refresh doesn't yank the list back to it.
@@ -379,7 +393,9 @@ export default function InboxScreen() {
       if (action === 'accept') success(); else warn()
       // Drop the resolved item out of the list; it won't come back from the API.
       setItems((prev) => prev.filter((it) => it.id !== item.id))
+      setFailed('')
       notifyInboxChanged()
+      void load()
       setNotice(action === 'accept'
         ? `Accepted “${item.title}” - ${res?.note || `added to ${item.destination}`}`
         : `Skipped “${item.title}”`)
@@ -400,12 +416,13 @@ export default function InboxScreen() {
       await releaseInboxItem(item.id)
       setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, held: null } : it)))
       notifyInboxChanged()
+      void load()
     } catch (e: any) {
       if (!(e instanceof AuthError)) pushError(`Couldn't show “${item.title}”: ${e.message}`)
     } finally {
       setBusyId(null)
     }
-  }, [])
+  }, [load])
 
   const waiting = items.filter((it) => !it.held)
   const held = items.filter((it) => it.held)

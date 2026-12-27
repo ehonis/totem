@@ -72,7 +72,7 @@ before(async () => {
       const bridge = readFileSync(join(repo, name), 'utf8')
       writeFileSync(join(root, name), bridge + `
         import { appendFileSync } from 'node:fs'
-        cliPresenceCache.set('codex', { at: Date.now(), present: true })
+        for (const cli of ['codex', 'opencode']) cliPresenceCache.set(cli, { at: Date.now(), present: true })
         BACKENDS.opencode = async prompt => {
           if (prompt.includes('HABIT_EDITS_')) throw new Error('Marker leaked into fallback')
           return 'Synthetic fallback'

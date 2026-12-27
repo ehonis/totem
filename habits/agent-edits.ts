@@ -79,5 +79,5 @@ export function habitReply(save: (edits: Edit[]) => Promise<string[]>) {
     const saved = await save(edits)
     return [`Saved habit changes for ${saved.join(', ')}.`, answer].filter(Boolean).join('\n')
   }
-  return { rules, finish, hasMarker: (reply: string) => reply.includes(marker) }
+  return { rules, finish }
 }

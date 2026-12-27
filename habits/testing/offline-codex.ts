@@ -26,6 +26,10 @@ assert.throws(() => new Socket().connect(Number(process.env.BRIDGE_PORT), '127.0
 writeFileSync('agent-ready', '')
 for (let i = 0; existsSync('hold-agent') && i < 500; i++) await delay(10)
 assert.ok(!existsSync('hold-agent'))
-const reply = limit ? 'Usage limit reached. Try again later.' : marker + JSON.stringify(edits)
+if (limit) {
+  console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'Usage limit reached. Try again later.' } }))
+  process.exit(0)
+}
+const reply = marker + JSON.stringify(edits)
 console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: reply } }))
 if (!incomplete) console.log(JSON.stringify({ type: 'turn.completed' }))

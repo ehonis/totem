@@ -91,6 +91,8 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   one set elsewhere; the Inbox shows a banner when this phone cannot approve. It is stored with the base
   URL it was entered for and dropped when the app connects to another server; signing out forgets it.
   An accept sends back the inbox item's `digest`, so a proposal that changed since it was listed is refused.
+  The Inbox stays mounted behind other pages, so it reads its list again each time it is shown, when the
+  app comes back to the front and when a notification names a proposal (`screen.test.ts` runs the screen).
   The approval card in a chat (`features/chat/InboxCardRow.tsx`, the web's twin; `docs/chat.md` → Approval
   cards) accepts the same way, through the same `resolveInboxItem`, with the owner's optional note.
 - `src/theme.ts` holds the web's CSS variables (`--bg` → `colors.bg`). `src/ui/` holds the building blocks:

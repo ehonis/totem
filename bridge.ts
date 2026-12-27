@@ -614,8 +614,8 @@ const GITHUB_CACHE_TTL_MS = Number(process.env.GITHUB_CACHE_TTL_MS) || 10 * 60 *
 // "sidecar is down" failure mode the dashboard used to have to render.
 const PROVIDER_IDS = ['cursor', 'codex', 'claude', 'antigravity', 'opencode']
 // opencode is the free platform default. Paid providers (cursor/codex/claude)
-// have usage limits, so when one of them reports a limit we automatically retry
-// the request on opencode rather than failing. See runAgent().
+// have usage limits, so when one of them reports a limit before it has used a tool
+// we retry the request on opencode rather than failing. See runAgent().
 const FALLBACK_PROVIDER = 'opencode'
 
 const PROVIDER_DEFS = {
@@ -3849,6 +3849,7 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
     args.push('--', text)
   }
   let result = ''
+  let limitError = '' // the last turn ended on a usage limit, in Claude Code's words
   let sessionId = ''
   // How full the context is (chat/context.ts): each top-level request's usage,
   // against the model's window, with Claude's compaction point when one is set.
@@ -3997,6 +3998,7 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
       }
       if (event.type === 'system' && event.subtype === 'status' && 'compact_result' in event) return
       if (event.type === 'result') {
+        limitError = event.is_error && (event.api_error_status === 429 || looksLikeUsageLimit(event.result)) ? String(event.result || 'usage limit') : ''
         // The window Claude Code compacts against, for a model outside the catalog.
         for (const [id, size] of Object.entries(reportedClaudeWindows(event))) claudeReportedWindows.set(id, size)
         if (lastContext && !lastContext.max) {
@@ -4086,7 +4088,7 @@ async function spawnClaudeStream(text, { label = 'request', onActivity, onTool, 
         }
       }
     },
-  }).then((res) => ({ ...res, result, sessionId, agentsOut: backgroundAgents.size }))
+  }).then((res) => ({ ...res, result, limitError, sessionId, agentsOut: backgroundAgents.size }))
 }
 
 // The web chat card for a Codex `item.*` event; null for item types that are
@@ -4412,7 +4414,7 @@ async function runCodex(text, options: any = {}) {
   if (options.restrictedHabits && res.result.includes('HABIT_EDITS_') && (!res.finalAnswer || res.timedOut || res.code !== 0)) {
     throw new Error('Incomplete habit request. No habit changes saved.')
   }
-  if (res.turnFailed) throw new Error(`codex failed — ${truncate(failureText(res.turnError, 'Codex') || `exited ${res.code}`, 600)}`)
+  if (res.turnFailed) throw new (looksLikeUsageLimit(res.turnError) ? UsageLimitError : Error)(`codex failed — ${truncate(failureText(res.turnError, 'Codex') || `exited ${res.code}`, 600)}`)
   const reply = res.result.trim()
   if (reply) return reply
   if (res.timedOut) throw new Error(`codex timed out after ${Math.round(budget / 1000)}s without answering. Try a narrower request.`)
@@ -4421,7 +4423,7 @@ async function runCodex(text, options: any = {}) {
 
 async function runCursor(text, options: any = {}) {
   const budget = agentBudget(options)
-  const res = await spawnCursorStream(text, { label: 'agent request', onActivity: options.onActivity, onText: options.onText, cursorModel: options.cursorModel, instance: options.instance, access: options.access || null, browser: options.browser || null, timeoutMs: budget })
+  const res = await spawnCursorStream(text, { label: 'agent request', onActivity: options.onActivity, onTool: options.onTool, onText: options.onText, cursorModel: options.cursorModel, instance: options.instance, access: options.access || null, browser: options.browser || null, timeoutMs: budget })
   if (res.stopped) return 'Stopped the running request.'
   // A killed run that produced *some* stdout used to fall through to the generic
   // "finished without a final response" line below, which reads like a shrug and
@@ -4430,6 +4432,8 @@ async function runCursor(text, options: any = {}) {
   if (res.timedOut && !res.result.trim()) {
     return `Agent timed out after ${Math.round(budget / 1000)} seconds. Try a narrower request.`
   }
+  // Grok Build ends a failed run with no result, the error on stderr and exit 1.
+  if (!res.result.trim() && res.code === 1 && looksLikeUsageLimit(res.stderr)) throw new UsageLimitError(`Grok Build failed — ${truncate(res.stderr.trim(), 600)}`)
   return res.result.trim() || res.stderr.trim() || 'Agent finished without a final response.'
 }
 
@@ -4439,6 +4443,7 @@ async function runClaude(text, options: any = {}) {
   if (res.stopped) return 'Stopped the running request.'
   // A read-tools run's answer is acted on (voice scoping): only a clean finish counts.
   if (options.readTools && (res.timedOut || res.code !== 0)) throw new Error(`claude scoping did not finish (${res.timedOut ? 'timed out' : `exited ${res.code}`})`)
+  if (res.limitError) throw new UsageLimitError(`claude failed — ${truncate(res.limitError, 600)}`)
   const reply = res.result.trim()
   if (reply) return reply
   if (res.timedOut) throw new Error(`claude timed out after ${Math.round(budget / 1000)}s without answering. Try a narrower request.`)
@@ -4554,7 +4559,7 @@ async function runAntigravity(text, options: any = {}) {
   const budget = agentBudget(options)
   const res = await spawnAntigravityStream(text, { label: 'agent request', onActivity: options.onActivity, onTool: options.onTool, onText: options.onText, model: options.model, effort: options.effort, readOnly: options.readOnly, access: options.access || null, instance: options.instance, allowWrite: options.allowWrite || [], browser: options.browser || null, timeoutMs: budget })
   if (res.stopped) return 'Stopped the running request.'
-  if (res.turnFailed) throw new Error(`agy failed — ${truncate(res.turnError || res.stderr.trim() || `exited ${res.code}`, 600)}`)
+  if (res.turnFailed) throw new (looksLikeUsageLimit(res.turnError) ? UsageLimitError : Error)(`agy failed — ${truncate(res.turnError || res.stderr.trim() || `exited ${res.code}`, 600)}`)
   const reply = res.result.trim()
   if (reply) return reply
   if (res.timedOut) throw new Error(`agy timed out after ${Math.round(budget / 1000)}s without answering. Try a narrower request.`)
@@ -4566,12 +4571,15 @@ const BACKENDS = { codex: runCodex, cursor: runCursor, claude: runClaude, antigr
 // so tokens + tool activity arrive live; mirrors how spawnCursorStream is wired.
 const STREAMERS = { cursor: spawnCursorStream, codex: spawnCodexStream, claude: spawnClaudeStream, antigravity: spawnAntigravityStream, opencode: spawnOpenCodeStream }
 
-// Heuristic: did a provider's reply indicate it hit a usage/rate/quota limit?
-// The backends surface CLI errors as the reply string (stderr/stdout passthrough),
-// so we sniff that text for the phrases the agent CLIs use when they're throttled.
+// The provider stopped the run on a usage limit. Thrown only on the CLI's own failure
+// signal (a failed turn, an error result, a failed exit with no answer).
+class UsageLimitError extends Error {}
+
+// Whether a failed run's error text is a usage limit, in the phrases the agent CLIs use.
+// Never judge an answer by it: a good one can say "quota" or "429" too.
 function looksLikeUsageLimit(text) {
   if (!text) return false
-  return /\b(usage limit|rate[ -]?limit|rate[ -]?limited|quota|too many requests|429|out of (?:credits|tokens|quota)|insufficient (?:credits|quota|balance|funds)|limit reached|reached your .*limit|plan limit|monthly limit|daily limit|upgrade your plan)\b/i.test(text)
+  return /\b(usage limit|rate[ -]?limit|rate[ -]?limited|quota|too many requests|429|out of (?:credits|tokens|quota|(?:extra )?usage)|credit balance is too low|insufficient (?:credits|quota|balance|funds)|limit reached|(?:reached|hit) your [^\n]{0,60}limit|resource_exhausted|exhausted your capacity|plan limit|monthly limit|daily limit|upgrade your plan)\b/i.test(text)
 }
 
 async function runAgent(text, channel = 'http', options: any = {}) {
@@ -4621,37 +4629,39 @@ async function runAgent(text, channel = 'http', options: any = {}) {
   const rules = habits ? `HABITS: ${HABITS_FILE} is read-only for you. ${habits.rules} ${HABIT_SHARING_RULES}` : HABIT_RULES
   const prompt = buildPrompt(text, channel, undefined, rules)
   const t0 = Date.now()
+  // The fallback starts over with no record of this run, so it may only follow a run
+  // that used no tool: a second go would create the same task, or send it, twice.
+  let usedTool = false
+  opts.onTool = (tool) => { usedTool = true; return options.onTool?.(tool) }
   // Tokens may have been spent even if the turn throws or we fall back, so the
   // quota poller is notified from `finally` rather than only on a clean reply.
   let ranFallback = false
   try {
     const reply = await fn(prompt, opts)
     log(`agent(${provider}/${channel}) replied in ${Date.now() - t0}ms`)
-
-    // A note or reading in a structured edit can itself say "quota" or 429.
-    // Validate the whole reply before considering any prose fallback.
-    if (habits?.hasMarker(reply)) return await habits.finish(reply)
-
+    return habits ? await habits.finish(reply) : reply
+  } catch (e) {
     // Usage-limit fallback: if a paid provider is throttled, retry once on the free
     // platform default (opencode) so the request still gets answered.
     // `noFallback` exists for callers whose safety depends on which CLI ran — the
     // skill reviser runs read-only, and opencode has no equivalent switch, so
     // silently retrying there would quietly drop the guarantee.
-    if (!options.noFallback && provider !== FALLBACK_PROVIDER && BACKENDS[FALLBACK_PROVIDER] && looksLikeUsageLimit(reply)) {
-      log(`agent(${provider}) looks rate-limited; falling back to ${FALLBACK_PROVIDER}`)
-      // Drop provider-specific model overrides so opencode uses its own default.
-      // `fallbackPrompt`: the request reworded for opencode (the writing skill pasted, skills/writing.ts).
-      const fbOpts: any = { ...limitReach(channel, options), instance: instanceFor(FALLBACK_PROVIDER) }
-      delete fbOpts.model
-      delete fbOpts.cursorModel
-      delete fbOpts.effort
-      const t1 = Date.now()
-      const fbReply = await BACKENDS[FALLBACK_PROVIDER](options.fallbackPrompt || habits ? buildPrompt(options.fallbackPrompt || text, channel) : prompt, fbOpts)
-      log(`agent(${FALLBACK_PROVIDER}/${channel}) fallback replied in ${Date.now() - t1}ms`)
-      ranFallback = true
-      return `_⚠️ ${providerLabel(provider)} hit its usage limit — answered with ${FALLBACK_PROVIDER} instead._\n\n${fbReply}`
-    }
-    return habits ? await habits.finish(reply) : reply
+    if (!(e instanceof UsageLimitError) || options.noFallback || provider === FALLBACK_PROVIDER) throw e
+    if (usedTool) throw new UsageLimitError(`${providerLabel(provider)} hit its usage limit part-way, after it had started on the request, so it was not run again. Check what it already did before asking again. (${e.message})`)
+    const fallback = instanceFor(FALLBACK_PROVIDER)
+    if (!(await cliInstalled(fallback.cli))) throw e
+    log(`agent(${provider}) hit its usage limit; falling back to ${FALLBACK_PROVIDER}`)
+    // Drop provider-specific model overrides so opencode uses its own default.
+    // `fallbackPrompt`: the request reworded for opencode (the writing skill pasted, skills/writing.ts).
+    const fbOpts: any = { ...limitReach(channel, options), instance: fallback }
+    delete fbOpts.model
+    delete fbOpts.cursorModel
+    delete fbOpts.effort
+    const t1 = Date.now()
+    ranFallback = true
+    const fbReply = await BACKENDS[FALLBACK_PROVIDER](options.fallbackPrompt || habits ? buildPrompt(options.fallbackPrompt || text, channel) : prompt, fbOpts)
+    log(`agent(${FALLBACK_PROVIDER}/${channel}) fallback replied in ${Date.now() - t1}ms`)
+    return `_⚠️ ${providerLabel(provider)} hit its usage limit — answered with ${FALLBACK_PROVIDER} instead._\n\n${fbReply}`
   } finally {
     noteAiUsage(provider)
     if (ranFallback) noteAiUsage(FALLBACK_PROVIDER)
