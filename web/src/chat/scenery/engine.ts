@@ -1,7 +1,6 @@
 import { tideGeometry } from './geometry'
 import type { Layout } from './geometry'
 import { gradientPainter } from './gradient'
-import { sceneHash } from './scenes'
 import type { Scene } from './scenes'
 import { buildTide, drawTide } from './tide'
 
@@ -14,7 +13,7 @@ interface Painter {
   paint(time: number): void
 }
 
-function tidePainter(ctx: CanvasRenderingContext2D, [a, b]: readonly string[]): Painter {
+function tidePainter(ctx: CanvasRenderingContext2D, { colors: [, , a, b], mirrored }: Scene): Painter {
   let geometry: ReturnType<typeof tideGeometry>
   let cache: ReturnType<typeof buildTide>
   return {
@@ -23,7 +22,7 @@ function tidePainter(ctx: CanvasRenderingContext2D, [a, b]: readonly string[]): 
       geometry = tideGeometry(width, height, layout)
       cache = buildTide(geometry)
     },
-    paint: (time) => drawTide(ctx, geometry, time, cache, { a, b }),
+    paint: (time) => drawTide(ctx, geometry, time, cache, mirrored ? { a: b, b: a } : { a, b }, mirrored),
   }
 }
 
@@ -42,14 +41,14 @@ function gpuContext(canvas: HTMLCanvasElement) {
   return hasGpu ? canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'low-power' }) : null
 }
 
-export function startScenery(canvas: HTMLCanvasElement, scene: Scene, threadId: string) {
+export function startScenery(canvas: HTMLCanvasElement, scene: Scene) {
   const gl = scene.name === 'tide' ? null : gpuContext(canvas)
   const ctx = !gl && window.CanvasRenderingContext2D ? canvas.getContext('2d') : null
   if (!gl && !ctx) return
   const makePainter = (): Painter | undefined => {
-    if (gl && scene.name !== 'tide') return gradientPainter(gl, scene)
-    // With no GPU the chat gets Tide in the gradient's strong colours.
-    return ctx ? tidePainter(ctx, scene.name === 'tide' ? scene.colors : [scene.colors[2], scene.colors[3]]) : undefined
+    const { name } = scene
+    // With no GPU a gradient's chat gets Tide in the same colours.
+    return gl && name !== 'tide' ? gradientPainter(gl, { ...scene, name }) : ctx ? tidePainter(ctx, scene) : undefined
   }
   let painter = makePainter()
   // A driver that refuses the shader: this chat stays plain, the next ones get Tide.
@@ -62,7 +61,7 @@ export function startScenery(canvas: HTMLCanvasElement, scene: Scene, threadId: 
   let raf = 0
   let lastFrame = 0
   let nextFrame = 0
-  let ambient = 40 + (sceneHash(threadId) % 600) // chats that share a scene are not in step
+  let ambient = scene.start
   let painterKey = ''
   let lastRatio = 0
 

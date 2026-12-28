@@ -1,6 +1,5 @@
 // Every chat gets its own glow: a pair of colours picked from the thread id, so
 // it looks random across chats but stays the same each time one is opened.
-// A copy of web/src/chat/glow.ts.
 
 export const CHAT_GLOWS: { a: string; b: string }[] = [
   { a: '#6633ee', b: '#4f46e5' }, // violet, indigo

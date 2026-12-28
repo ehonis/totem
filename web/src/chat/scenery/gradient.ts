@@ -3,7 +3,7 @@
 // Everything else is transparent, so a scene fades into whatever background the page has.
 import { toRgb } from './math'
 import type { Layout } from './geometry'
-import type { GradientScene } from './scenes'
+import type { Scene } from './scenes'
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -12,6 +12,7 @@ uniform vec2 size;   // CSS px
 uniform float scale; // device px per CSS px
 uniform float time;
 uniform float low;   // 1 in an open chat, where only the bottom of the canvas shows
+uniform float mirrored; // 1 to run right to left
 uniform vec3 list[6];
 out vec4 color;
 
@@ -44,6 +45,8 @@ vec3 ramp(float t) {
 }
 // Clear at both dark ends of the list.
 float cover(float t) { return smoothstep(0.0, 0.17, t) * (1.0 - smoothstep(0.86, 1.0, t)); }
+// This pixel, in CSS px from the bottom of the side the scene runs from.
+vec2 spot() { vec2 p = gl_FragCoord.xy / scale; return vec2(mix(p.x, size.x - p.x, mirrored), p.y); }
 // The scene's top edge, in px from the bottom: one long swell and a shorter, faster one, both travelling.
 float swell(float x) {
   float rise = mix(size.y * 0.33, 92.0, low), tall = mix(size.y * 0.1, 24.0, low);
@@ -55,32 +58,33 @@ float depth(vec2 p) { return 1.0 - p.y / swell(p.x); }
 void show(vec3 c, float a) {
   // Under a visible step of noise, so the dark parts do not band.
   c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
-  a = clamp(a, 0.0, 1.0) * 0.44; // about as quiet as Tide
+  a = clamp(a, 0.0, 1.0) * 0.58; // subtle, without washing the colours out
   color = vec4(clamp(c, 0.0, 1.0) * a, a);
 }
 `
 
-const SCENES: Record<GradientScene['name'], string> = {
+const SHADERS = {
   // A fade up from the horizon in grain that scatters the colours into each other.
   sunrise: `
 void main() {
-  vec2 p = gl_FragCoord.xy / scale;
+  vec2 p = spot();
   float t = depth(p) * 0.62;
   t += (hash(floor(p / 1.25)) - 0.5) * 0.24 * smoothstep(0.0, 0.2, t);
   show(ramp(t), smoothstep(0.0, 0.24, t));
 }`,
-  // The list folded back on itself about four times, bent by noise into loops and pools.
+  // The list repeated in wide bands, bent by noise into loops and pools.
   chrome: `
 void main() {
-  vec2 p = gl_FragCoord.xy / scale;
+  vec2 p = spot();
   float t = depth(p);
   if (t < -0.05) { color = vec4(0.0); return; }
   // Measured from the swell and stretched along it, so the folds run with the wave.
-  vec2 q = vec2(p.x / 460.0 - time * 0.04, (p.y - swell(p.x)) / 150.0);
+  float zoom = clamp(size.x / 900.0, 0.5, 1.0); // smaller in a narrow window, or one band fills it
+  vec2 q = vec2(p.x / 900.0, (p.y - swell(p.x)) / 300.0) / zoom - vec2(time * 0.03, 0.0);
   vec2 w = vec2(noise(q * vec2(1.0, 0.7) + vec2(3.1, time * 0.03)), noise(q * vec2(1.3, 0.8) + vec2(17.4, 40.0 - time * 0.025))) - 0.5;
   vec2 r = vec2(noise(q + 2.3 * w + vec2(8.3, 2.8)), noise(q + 2.3 * w + vec2(1.7, time * 0.02))) - 0.5;
   float n = noise(q * vec2(0.8, 0.6) + 2.0 * r + vec2(7.0, 5.0));
-  float f = fract(t * 1.3 + n * 4.6);
+  float f = fract((swell(p.x) - p.y) / (260.0 * zoom) + n * 4.6);
   // A third of each repeat is clear, the strong colours are wide, the palest is a thin line.
   float k = f < 0.34 ? 0.0 : f < 0.84 ? 0.62 * smoothstep(0.34, 0.8, f) : f < 0.92 ? mix(0.62, 0.8, (f - 0.84) / 0.08) : mix(0.8, 1.0, (f - 0.92) / 0.08);
   float body = smoothstep(-0.05, 0.4, t);
@@ -94,7 +98,7 @@ float fold(vec2 p) {
   return sin((swell(p.x) - p.y) / 46.0 + n * 9.0 + m * 6.0 + p.x / 240.0) * 0.5 + 0.5;
 }
 void main() {
-  vec2 p = gl_FragCoord.xy / scale;
+  vec2 p = spot();
   if (depth(p) < -0.12) { color = vec4(0.0); return; }
   float h = fold(p), rise = (h - fold(p + vec2(1.2, 3.0))) * 5.0;
   float t = depth(p) + (h - 0.5) * 0.24;
@@ -120,7 +124,7 @@ function lab(hex: string) {
   ]
 }
 
-export function gradientPainter(gl: WebGL2RenderingContext, scene: GradientScene) {
+export function gradientPainter(gl: WebGL2RenderingContext, { name, colors, mirrored }: Scene & { name: keyof typeof SHADERS }) {
   if (gl.isContextLost()) return
   const program = gl.createProgram()!
   const add = (type: number, source: string) => {
@@ -132,15 +136,16 @@ export function gradientPainter(gl: WebGL2RenderingContext, scene: GradientScene
   }
   add(gl.VERTEX_SHADER, `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }`)
-  const body = add(gl.FRAGMENT_SHADER, COMMON + SCENES[scene.name])
+  const body = add(gl.FRAGMENT_SHADER, COMMON + SHADERS[name])
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    if (!gl.isContextLost()) console.warn(`Chat background "${scene.name}" did not compile`, gl.getShaderInfoLog(body))
+    if (!gl.isContextLost()) console.warn(`Chat background "${name}" did not compile`, gl.getShaderInfoLog(body))
     return
   }
   gl.useProgram(program)
-  const at = (name: string) => gl.getUniformLocation(program, name)
-  gl.uniform3fv(at('list'), scene.colors.flatMap(lab))
+  const at = (uniform: string) => gl.getUniformLocation(program, uniform)
+  gl.uniform3fv(at('list'), colors.flatMap(lab))
+  gl.uniform1f(at('mirrored'), mirrored ? 1 : 0)
   const [size, scale, time, low] = ['size', 'scale', 'time', 'low'].map(at)
   return {
     resize(width: number, height: number, ratio: number, layout: Layout) {
