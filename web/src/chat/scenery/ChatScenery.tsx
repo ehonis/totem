@@ -16,7 +16,7 @@ export const ChatScenery = memo(function ChatScenery({ threadId, layout }: Props
     let stop: (() => void) | undefined
     void import('./engine').then(
       ({ startScenery }) => {
-        if (!cancelled) stop = startScenery(canvas, chatScene(threadId), threadId)
+        if (!cancelled) stop = startScenery(canvas, chatScene(threadId))
       },
       () => {
         /* An unavailable decorative chunk leaves the plain chat background. */
