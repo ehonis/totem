@@ -2406,11 +2406,12 @@ button.vc-file-row:hover, .vc-file-row:hover { background: var(--vc-raise); }
 .vc-approval-menu { bottom: calc(100% + 6px); left: auto; right: 0; min-width: 220px; }
 .vc-approval-gone { color: var(--vc-soft); }
 .vc-approval.settled { display: flex; align-items: center; gap: 8px; color: var(--vc-soft); min-width: 0; }
-.vc-approval-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; }
+.vc-approval-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.vc-approval-line, .vc-approval-line > *, .vc-approval-outcome { flex: 1; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 .vc-approval-line .vc-approval-title { color: var(--vc-soft); }
-.vc-approval-line code { overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
-.vc-approval-outcome { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vc-approval-outcome.unsaved { white-space: normal; }
+.vc-approval-line code { font-size: 12px; }
+.vc-approval-outcome { flex-basis: 2em; white-space: nowrap; }
+.vc-approval-outcome.unsaved { white-space: normal; overflow-wrap: anywhere; }
 .vc-approval.settled.approved .vc-approval-icon { color: var(--green); }
 .vc-approval.settled.declined .vc-approval-icon, .vc-approval.settled.cancelled .vc-approval-icon { color: var(--red); }
 /* An inbox proposal the agent staged (InboxCardRow.tsx): the approval box, with the Inbox's details and a note. */
