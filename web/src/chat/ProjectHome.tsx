@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat, loadProject, setActive, threadTitle, groupThreads, openProject, foldersOf } from './store'
 import { attentionOf } from './attention'
 import ProjectCard, { openProjectSection, sectionLandKey } from './ProjectCard'
@@ -126,6 +126,43 @@ function ProjectChats({ project }: { project: Project }) {
   )
 }
 
+const BOTTOM_FADE = 28
+
+function useProjectMenuRoom(projectId?: string) {
+  const anchor = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = anchor.current
+    const view = el?.closest('.vc-scroll')
+    if (!projectId || !el || !view || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const pane = view.getBoundingClientRect()
+      const plus = el.querySelector<HTMLElement>('.vc-plus-wrap')
+      for (const target of [el, plus]) {
+        if (!target) continue
+        const box = target.getBoundingClientRect()
+        const above = box.top - pane.top - 8
+        const below = pane.bottom - box.bottom - 10 - BOTTOM_FADE
+        const up = below < 320 && above > below
+        const room = Math.max(0, Math.min(320, up ? above : below))
+        target.toggleAttribute('data-menu-up', up)
+        target.style.setProperty('--vc-menu-room', Math.floor(room) + 'px')
+      }
+    }
+    measure()
+    const resize = new ResizeObserver(measure)
+    resize.observe(view)
+    resize.observe(el.parentElement!)
+    const list = view.querySelector('.vc-proj-chats')
+    if (list) resize.observe(list)
+    view.addEventListener('scroll', measure)
+    return () => {
+      resize.disconnect()
+      view.removeEventListener('scroll', measure)
+    }
+  }, [projectId])
+  return anchor
+}
+
 /** `cardInline`: the project's card goes in the page (a phone); otherwise ChatView pins it. */
 export default function ProjectHome({ projectId, composer, maxUploadBytes, cardInline = false }: { projectId: string; composer: React.ReactNode; maxUploadBytes?: number; cardInline?: boolean }) {
   const summary = useChat((s) => s.projects.find((p) => p.id === projectId))
@@ -142,6 +179,7 @@ export default function ProjectHome({ projectId, composer, maxUploadBytes, cardI
   })
   const parent = useChat((s) => (summary?.parentId ? s.projects.find((p) => p.id === summary.parentId) : undefined))
   const project = detail || (summary ? { ...summary, files: undefined } : null)
+  const anchor = useProjectMenuRoom(cardInline ? undefined : project?.id)
   if (!project) return <div className="vc-proj-page loading"><p className="vc-proj-blank">Loading the project…</p></div>
 
   return (
@@ -154,7 +192,7 @@ export default function ProjectHome({ projectId, composer, maxUploadBytes, cardI
         )}
         <h1><ProjectIcon p={project} size={26} />{project.name}</h1>
         {parent && <p className="vc-proj-sub">A folder in {parent.name}. Its chats read {parent.name}’s instructions, memory and files, but what they learn stays here.</p>}
-        <div className="vc-proj-composer">{composer}</div>
+        <div className="vc-proj-composer" ref={anchor}>{composer}</div>
       </div>
       {cardInline && <ProjectCard projectId={project.id} mode="inline" maxUploadBytes={maxUploadBytes} />}
       <ProjectChats key={project.id} project={project} />

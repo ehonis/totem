@@ -1872,7 +1872,9 @@ do (`chat/projects.ts`, `web/src/chat/Project*.tsx`):
 
 A project's or folder's page (the chat pane with the place open and no chat) is its
 composer over its folders and chats. On desktop the composer sits in the middle of the
-pane, as Home's does, rising only as far as the list under it needs. The list shows the
+pane, as Home's does, rising only as far as the list under it needs. Its `$`, `/` and `+`
+menus open below the composer by default. When space below is tight and there's
+more room above, they open above it. The list shows the
 first five chats (`FIRST_CHATS` in `web/src/chat/ProjectHome.tsx`), the open ones under one
 "Chats" heading and any snoozed or settled under theirs, with the place's chat count and
 Show more, which adds twenty at a time and brings back the date headings; Show fewer folds
