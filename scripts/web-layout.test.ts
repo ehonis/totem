@@ -1220,6 +1220,63 @@ async function openFixture(browser, served, { width, query = '' }) {
   return page
 }
 
+test('desktop project and folder menus fit beside long lists and multiline drafts', { skip: !executablePath || !esbuild }, async () => {
+  const projects = [{ id: 'root', name: 'Sample project' }, ...Array.from({ length: 24 }, (_, i) => ({ id: 'f' + i, name: 'Folder ' + i, parentId: 'root', chatCount: i ? 0 : 20 }))]
+  const threads = Array.from({ length: 20 }, (_, i) => ({
+    id: 'chat' + i, projectId: 'f0', title: 'Chat ' + i, kind: 'regular', updatedAt: Date.now(), summary: true,
+    messages: [{ id: 'reply' + i, role: 'assistant', content: 'A sample reply' }],
+  }))
+  const api = (url) => {
+    if (url === '/api/chat/projects') return { projects }
+    if (url.startsWith('/api/chat/projects/')) return { project: projects.find((p) => url.endsWith('/' + p.id)) }
+    if (url.startsWith('/api/threads?view=summary')) return { threads }
+    return null
+  }
+  const served = await serveHarness({ entry: 'chat/ChatView.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'work/work.css'], api })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage()
+    const composer = page.locator('.vc-proj-composer')
+    const checkMenu = async (selector: string) => {
+      const bounds = await composer.locator(selector).evaluate(async (menu) => {
+        await Promise.all(menu.getAnimations().map((a) => a.finished))
+        const view = menu.closest('.vc-scroll')!.getBoundingClientRect()
+        const box = menu.getBoundingClientRect()
+        return { top: box.top, bottom: box.bottom, start: view.top, end: view.bottom - 28, overflow: menu.scrollHeight - menu.clientHeight }
+      })
+      assert.ok(bounds.top >= bounds.start && bounds.bottom <= bounds.end, page.url() + ' ' + selector + ' ' + JSON.stringify(bounds))
+      return bounds
+    }
+    for (const [id, width, height] of [['f1', 1440, 800], ['root', 1152, 540], ['f0', 1152, 600]] as const) {
+      await page.setViewportSize({ width, height })
+      await page.goto(served.url + '?project=' + id)
+      if (id === 'f0') await page.locator('.vc-proj-more button').first().click()
+      if (id !== 'f1') {
+        await page.locator('.vc-proj-chat').nth(19).waitFor()
+        await page.locator('.vc-scroll').evaluate((view) => { view.scrollTop = 0 })
+      }
+      const editor = composer.locator('.vc-ed[contenteditable]')
+      if (id !== 'f0') {
+        for (let line = 0; line < 6; line++) {
+          await editor.press('x')
+          await editor.press('Shift+Enter')
+        }
+      }
+      await editor.press('$')
+      const commands = await checkMenu('.vc-cmd-menu')
+      const box = await composer.boundingBox()
+      assert.ok(box && (id === 'f1' ? commands.bottom <= box.y : commands.top >= box.y + box.height), id + ' opens on the roomier side')
+      await editor.press('Backspace')
+      await editor.press('/')
+      await checkMenu('.vc-cmd-menu')
+      await page.keyboard.press('Escape')
+      await composer.getByRole('button', { name: 'Add files and more' }).click()
+      const plus = await checkMenu('.vc-plus-menu')
+      assert.equal(plus.overflow, 0, id + ' has room for the entire add menu')
+    }
+  } finally { await browser.close(); served.close() }
+})
+
 test('a settled approval keeps the title clear of the command and the decision readable', { skip: !executablePath || !esbuild }, async () => {
   const approval = {
     type: 'approval', id: 'check', tool: 'Bash', status: 'approved', decision: 'accept',
