@@ -58,7 +58,7 @@ import './settings/settings.css'
  */
 
 const WEB_SEARCH_ITEMS = SEARCH_ITEMS.map((item) => item.key === 'appearance:chat-glow'
-  ? { ...item, title: CHAT_BACKGROUNDS_LABEL, keywords: `${item.title} ${item.keywords} scenery tide tiles` }
+  ? { ...item, title: CHAT_BACKGROUNDS_LABEL, keywords: `${item.title} ${item.keywords} scenery tide tiles waves gradient sunrise random` }
   : item)
 
 const ICONS: Record<SettingsSection, Parameters<typeof TI>[0]['icon']> = {

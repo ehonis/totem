@@ -37,7 +37,7 @@ export default function AppearancePane() {
         <SettingsRow
           id="chat-glow"
           title={CHAT_BACKGROUNDS_LABEL}
-          description="Show a moving landscape behind each chat on this device."
+          description="Give each chat its own moving background, picked at random, on this device."
           onReset={s.chatGlow !== DEFAULTS.chatGlow ? () => setSetting('chatGlow', DEFAULTS.chatGlow) : undefined}
           control={<Switch label={CHAT_BACKGROUNDS_LABEL} checked={s.chatGlow} onChange={(v) => setSetting('chatGlow', v)} />}
         />

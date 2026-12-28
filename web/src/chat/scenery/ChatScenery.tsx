@@ -1,13 +1,13 @@
 import { memo, useEffect, useRef } from 'react'
-import type { Layout, Palette } from './geometry'
+import type { Layout } from './geometry'
+import { chatScene } from './scenes'
 
 interface Props {
   threadId: string
-  palette: Readonly<Palette>
   layout: Layout
 }
 
-export const ChatScenery = memo(function ChatScenery({ threadId, palette, layout }: Props) {
+export const ChatScenery = memo(function ChatScenery({ threadId, layout }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -16,7 +16,7 @@ export const ChatScenery = memo(function ChatScenery({ threadId, palette, layout
     let stop: (() => void) | undefined
     void import('./engine').then(
       ({ startScenery }) => {
-        if (!cancelled) stop = startScenery(canvas, palette)
+        if (!cancelled) stop = startScenery(canvas, chatScene(threadId), threadId)
       },
       () => {
         /* An unavailable decorative chunk leaves the plain chat background. */
@@ -26,7 +26,7 @@ export const ChatScenery = memo(function ChatScenery({ threadId, palette, layout
       cancelled = true
       stop?.()
     }
-  }, [threadId, palette])
+  }, [threadId])
 
   return (
     <div className="vc-scenery" data-layout={layout} aria-hidden="true">

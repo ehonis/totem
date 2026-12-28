@@ -33,11 +33,13 @@ export function buildTide(g: Geometry) {
     back: new Float32Array(cols),
   }
 }
+/** A swell that leans the way it travels: a long back and a steep face. */
+const roller = (a: number) => Math.sin(a - 0.5 * Math.sin(a))
+
 export function drawTide(ctx: CanvasRenderingContext2D, g: Geometry, t: number, C: Tide, P: Palette) {
   const { W, H, lift } = g,
     { size, cols, rows } = C
-  ctx.fillStyle = '#0b0b0c'
-  ctx.fillRect(0, 0, W, H)
+  ctx.clearRect(0, 0, W, H)
   const A = toRgb(P.a),
     B = toRgb(P.b)
   const wash = (x: number, color: string, opacity: number) => {
@@ -54,17 +56,14 @@ export function drawTide(ctx: CanvasRenderingContext2D, g: Geometry, t: number, 
   }
   wash(0.04, P.a, 0.1)
   wash(0.96, P.b, 0.1)
-  const phase = (t * TAU) / 18
+  // Two layers of water rolling left to right. Lengths are in px, so a wave keeps its size in any
+  // window; the parts of a layer travel at their own speeds, so crests catch each other, rise and
+  // flatten instead of bobbing in place. A big one takes about 14 s to pass a point.
   for (let col = 0; col < cols; col++) {
-    const u = ((col + 0.5) * size) / W
+    const x = (col + 0.5) * size
     C.crest[col] =
-      0.26 +
-      0.15 * Math.cos(u * 5.9 + 0.4 + 0.38 * Math.sin(phase)) +
-      0.1 * Math.sin(u * 10.8 + 0.4 - 0.62 * Math.sin(phase)) +
-      0.056 * Math.sin(phase - 6.28 * u) +
-      0.018 * Math.sin(u * 31 - phase * 2)
-    C.back[col] =
-      0.18 + 0.17 * Math.cos(u * 6.4 + 1.85 + 0.55 * Math.sin(phase * 0.8)) + 0.22 * u + 0.038 * Math.sin(phase + 9 * u)
+      0.25 + 0.13 * roller(x / 150 - t * 0.46) * (1 + 0.45 * Math.sin(x / 520 - t * 0.23)) + 0.04 * Math.sin(x / 61 - t * 0.74 + 1.1) + 0.012 * Math.sin(x / 24 - t * 1.3)
+    C.back[col] = 0.37 + 0.12 * roller(x / 215 - t * 0.27 + 2.4) + 0.045 * Math.sin(x / 92 - t * 0.44)
   }
   const pixel = Math.max(1, Math.round(size * 0.63))
   const line = (d: number) => Math.exp(-Math.abs(d) * 16)
@@ -76,11 +75,11 @@ export function drawTide(ctx: CanvasRenderingContext2D, g: Geometry, t: number, 
       const x = (col + 0.5) * size,
         u = x / W
       const edge = Math.pow(Math.abs(u * 2 - 1), 1.6)
-      const seaTop = C.back[col] + lift
+      const seaTop = Math.max(C.back[col], C.crest[col]) + lift
       if (v > seaTop + 0.01) continue
       const falloff = clamp((0.82 + 0.24 * edge - v) * 1.55)
       const mask = falloff * falloff * (3 - 2 * falloff)
-      const value = line(C.crest[col] + lift - v) + 0.72 * line(seaTop - v)
+      const value = line(C.crest[col] + lift - v) + 0.72 * line(C.back[col] + lift - v)
       const lv = C.level[i]
       if (C.random[i] > 0.44 + 0.6 * value) continue
       let alpha = (0.032 + value * 0.425) * (0.42 + lv * 0.87) * mask * (1 + 0.32 * Math.sin(t * 0.9 + C.twinkle[i]))
