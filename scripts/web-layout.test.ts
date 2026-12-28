@@ -1173,7 +1173,7 @@ test('the task and the queue share one tab that sits on the composer, never unde
 // over a fictional long chat whose replies carry a full set of stats: each reply's
 // details card is laid out while invisible, and under the last reply it once hung
 // ~200px past the end of the log, which the chat scrolled to.
-const chatFixture = ({ queue = false } = {}) => {
+const chatFixture = ({ queue = false, lastParts = undefined } = {}) => {
   const at = Date.parse('2026-11-20T10:00:00Z')
   const para = Array.from({ length: 4 }, (_, i) => `Paragraph ${i + 1}: a fictional answer that runs long enough to wrap across the reading column more than once.`).join('\n\n')
   const messages = []
@@ -1185,6 +1185,7 @@ const chatFixture = ({ queue = false } = {}) => {
       stats: { tps: 85, ttftMs: 2100, input: 306_000, cached: 290_000, output: 1800, reasoning: 400, tools: 6, costUsd: 0.42 },
     })
   }
+  if (lastParts) messages.at(-1).parts = lastParts
   const thread = { id: 'fixture', title: 'A long fictional chat', kind: 'regular', createdAt: at, updatedAt: at + 400e3, messageCount: messages.length, needsReply: false,
     ...(queue ? { queue: [{ id: 'q1', text: 'Then check the second share too', createdAt: at + 500e3 }] } : {}) }
   return (url) => {
@@ -1218,6 +1219,44 @@ async function openFixture(browser, served, { width, query = '' }) {
   await page.waitForTimeout(1200)
   return page
 }
+
+test('a settled approval keeps the title clear of the command and the decision readable', { skip: !executablePath || !esbuild }, async () => {
+  const approval = {
+    type: 'approval', id: 'check', tool: 'Bash', status: 'approved', decision: 'accept',
+    title: 'Check the list of available downloads and find the latest archive',
+    detail: 'curl -fsSL https://example.org/' + 'releases/'.repeat(25) + 'index.json',
+  }
+  const api = chatFixture({ lastParts: [approval, { ...approval, id: 'grant', decision: 'acceptForSession', unsaved: true }] })
+  const served = await serveHarness({ entry: 'chat/ChatView.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'work/work.css'], api })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage()
+    await page.goto(served.url)
+    const rows = page.locator('.vc-approval.settled')
+    await rows.nth(1).waitFor()
+    for (const width of [1100, 390, 180]) {
+      await page.setViewportSize({ width: width === 180 ? 1100 : width, height: 800 })
+      if (width === 180) await page.locator('.vc-log').evaluate((log) => { log.style.width = '180px' })
+      const results = await rows.evaluateAll((els) => els.map((el) => {
+        const title = el.querySelector('.vc-approval-title')
+        const command = el.querySelector('code')
+        const outcome = el.querySelector('.vc-approval-outcome')
+        return {
+          overlap: title.getBoundingClientRect().left + (getComputedStyle(title).overflowX === 'visible' ? title.scrollWidth : title.clientWidth) > command.getBoundingClientRect().left,
+          overflow: el.scrollWidth > el.clientWidth,
+          titleWidth: title.clientWidth, commandWidth: command.clientWidth,
+          clipped: outcome.scrollWidth > outcome.clientWidth,
+        }
+      }))
+      for (const result of results) {
+        assert.equal(result.overlap, false, `${width}px: title overlaps command`)
+        assert.equal(result.overflow, false, `${width}px: approval row overflows`)
+        assert.ok(result.titleWidth > 0 && result.commandWidth > 0, `${width}px: title or command disappeared`)
+        assert.equal(result.clipped, false, `${width}px: decision cut off`)
+      }
+    }
+  } finally { await browser.close(); served.close() }
+})
 
 test('a chat scrolled to its end leaves a normal gap above the composer, at desktop and phone width', { skip: !executablePath || !esbuild }, async () => {
   const browser = await chromium.launch({ executablePath })
