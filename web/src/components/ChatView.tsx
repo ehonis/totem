@@ -59,7 +59,6 @@ import HandoffBar from '../chat/HandoffBar'
 import WaitsBar from '../chat/WaitsBar'
 import type { Attachment, ChatMessage, ModelSettings, QueuedMessage } from '../chat/types'
 import '../chat/chat.css'
-import { chatGlow } from '../chat/glow'
 import { ChatScenery } from '../chat/scenery/ChatScenery'
 import { useSettings } from '../settings'
 import { useOwnerName } from '../useOwnerName'
@@ -311,8 +310,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
     slot: !visible ? '' : empty && project ? 'project' : empty && !narrow ? 'empty' : 'dock',
   })
   const [previewVersion, setPreviewVersion] = useState(0)
-  // Reserve the thread id before sending: the background's colours come from it, so the
-  // pair a new chat previews is the one it keeps.
+  // Reserve the thread id before sending: the background comes from it, so the
+  // one a new chat previews is the one it keeps.
   const preview = useMemo(() => visible && !activeId ? { id: newId() } : null,
     [visible, activeId, draftKey, previewVersion])
   const sceneryId = activeId || preview?.id
@@ -840,7 +839,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   return (
     <div className={`vc-split${artifact || browserShown || agentsShown || filesShown ? ' has-artifact' : ''}${artifact && artifactWide ? ' artifact-wide' : ''}`}>
     <div ref={vcRef} className={`vc${sceneryOn ? '' : ' no-glow'}${home ? ' has-empty' : ''}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {sceneryOn && sceneryId && <ChatScenery threadId={sceneryId} palette={chatGlow(sceneryId)} layout={home ? 'empty' : 'chat'} />}
+      {sceneryOn && sceneryId && <ChatScenery threadId={sceneryId} layout={home ? 'empty' : 'chat'} />}
       {sceneryOn && <div className="vc-veil" aria-hidden />}
       <ChatHeader
         start={narrow ? 'menu' : !panelOpen ? 'panel' : null}

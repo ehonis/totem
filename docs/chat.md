@@ -26,13 +26,25 @@ when the page is hidden or closed (see A window open for days).
 
 ## Chat backgrounds
 
-The web dashboard and desktop app draw Tide behind every chat: an abstract
-field of tiles rising in slow waves from the bottom of the page. Its two
-colours are the chat's own glow pair (`chatGlow` in `web/src/chat/glow.ts`),
-picked from the thread ID, so they look random across chats and stay the same
-every time a chat opens, on every device, with nothing stored. A new chat
-reserves its ID before the first message, so the colours it previews are the
-ones it keeps. The time of day changes nothing. Turn off **Animated chat backgrounds** in
+The web dashboard and desktop app draw one of four moving backgrounds behind each
+chat, all low along the bottom of the page and dim enough to read over (`web/src/chat/scenery/`):
+
+| Background | What it is | Colours |
+|---|---|---|
+| Tide | tiles in two layers of rolling waves | the chat's glow pair (`chatGlow`) |
+| Sunrise | a fade in coarse grain under a rolling horizon | sunset |
+| Chrome | liquid metal | cobalt |
+| Silk | folds of satin | sunset or cobalt |
+
+`chatScene` (`scenes.ts`) picks the background and its colours from the thread ID, each
+background as likely as the next, so they look random across chats and stay the same
+every time a chat opens, on every device, with nothing stored. A new chat reserves its ID
+before the first message, so the background it previews is the one it keeps. The time of
+day changes nothing. An open chat draws them lower than the new-chat page.
+
+Tide is a 2D canvas; the rest are one WebGL2 fragment shader each (`gradient.ts`), and a
+browser without a GPU gets Tide in the gradient's colours. To add one, write its shader
+in `SCENES` and list it in `GRADIENTS`; that reshuffles which chat has which. Turn off **Animated chat backgrounds** in
 **Settings → Appearance** for a plain chat surface on this device. Reduce motion
 shows a still scene. The iPhone app’s Colour glow setting controls its own glow.
 
