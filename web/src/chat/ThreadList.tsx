@@ -2,11 +2,10 @@ import React, { useCallback, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useChat, getState, browsingFrame, linkTask, threadTitle, renameThread, setPinned, keepThread, removeThread, regenerateTitle, moveThread, markRead, markUnread, setProjectContext, unsettleThread, snoozeThread, wakeThread } from './store'
 import { settleByOwner } from './settleOpen'
-import { setShelfOpen, shelfOpen, type ShelfKind } from './shelves'
 import { attentionOf, attentionBadge, attentionTitle } from './attention'
 import type { ChatThread } from './types'
 import { ProviderLogo, TI, usePopoverPlacement } from './ui'
-import { IconDots, IconPinned, IconPencil, IconTrash, IconCheck, IconSparkles, IconFolder, IconFolderOff, IconMail, IconMailOpened, IconClock, IconAlarmOff, IconArrowBackUp, IconChevronUp, IconChevronDown, IconPlus, IconLink, IconX, IconHome, IconCircleCheck, IconHourglass, IconWorld, IconDeviceDesktop } from './icons'
+import { IconDots, IconPinned, IconPencil, IconTrash, IconCheck, IconSparkles, IconFolder, IconFolderOff, IconMail, IconMailOpened, IconClock, IconAlarmOff, IconArrowBackUp, IconLink, IconX, IconHome, IconCircleCheck, IconHourglass, IconWorld, IconDeviceDesktop } from './icons'
 import { useRowOnScreen } from './onScreen'
 import { pushToast } from '../toast'
 import ThreadDetails, { RunTime, useThreadDetails } from './ThreadDetails'
@@ -89,11 +88,13 @@ function ThreadMenu({ anchor, t, shelf, live, unsent, onRename, onSnooze, onMove
 export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOpen, shelf = 'active', now = Date.now(), card = false, place }: {
   t: ChatThread; active: boolean; live: boolean; onOpen: (id: string) => void; shelf?: Shelf; now?: number
   /**
-   * T3 Code's card (the chats panel's live list): where the chat lives and what it is doing
-   * on the first line, its title on the second, its linked task under them.
+   * A live chat in the chats panel: led by the logo of the model answering it (a task there is
+   * led by a square box, so the two never look alike), then its title, then in words what it
+   * is doing. With a `place`, where it lives and its linked task go under the title; without
+   * one it sits under its task's row, and its details (on hover) say where it lives.
    */
   card?: boolean
-  /** The chat's project or folder, for a card's first line; null is Home. */
+  /** The chat's project or folder; null is Home. */
   place?: { project: Project | null; label: string }
 }) {
   const [menu, setMenu] = useState(false)
@@ -158,7 +159,7 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
         : waiting ? <span className="sb-status sb-waiting" title={waitsTitle(t.waits, now)}><TI icon={IconHourglass} size={12} />Waiting</span>
         : woke ? <span className="sb-status sb-woke" title={`Woke ${wakeDescription(wokeAt(t, now), now)}`}><TI icon={IconAlarmOff} size={12} />Woke</span>
           : unread && !offersSettle(t, shelf, live) ? <span className="sb-status sb-done" title="Finished: waiting for you to read it"><TI icon={IconCircleCheck} size={12} />Done</span>
-            : <span className="sb-status sb-time" title={new Date(activeAt(t, now)).toLocaleString()}>{ago(activeAt(t, now), now)}</span>
+            : offersSettle(t, shelf, live) ? null : <span className="sb-status sb-time" title={new Date(activeAt(t, now)).toLocaleString()}>{ago(activeAt(t, now), now)}</span>
   const offered = offersSettle(t, shelf, live)
   const settleChip = offered && (
     <button type="button" className="vc-thread-done" onClick={stop(() => settleByOwner(t.id))} aria-label={`Settle ${title}`} title="Done: settles by itself once you've read it">
@@ -172,22 +173,25 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
       details.close()
       setSnoozing(false)
       setMenu(true)
-    }} className={`vc-thread shelf-${shelf} ${card ? 'sb-card' : ''} ${card && offered ? 'has-settle' : ''} ${active ? 'active' : ''} ${menu || snoozing ? 'menu-open' : ''} ${unread || woke ? 'waiting' : ''} ${card && !active && !unread && !woke && !needs ? 'receded' : ''}`}>
+    }} className={`vc-thread shelf-${shelf} ${card ? 'sb-card' : ''} ${active ? 'active' : ''} ${menu || snoozing ? 'menu-open' : ''} ${unread || woke ? 'waiting' : ''} ${card && !active && !unread && !woke && !needs ? 'receded' : ''}`}>
       {card ? (
         <button type="button" className="vc-thread-main sb-card-main" onClick={() => onOpen(t.id)} {...details.trigger}>
-          <span className="sb-line sb-place">
-            {place?.project ? <ProjectIcon p={place.project} size={12} /> : <TI icon={IconHome} size={12} className="vc-proj-icon" />}
-            <span className="sb-place-name">{place?.label || 'Home'}</span>
-            {t.pinned && <TI icon={IconPinned} size={11} className="sb-pin" />}
-            {status}
+          <span className="sb-who">{provider ? <ProviderLogo driver={provider.driver} name={provider.name} size={15} /> : <ThreadIcon t={t} size={15} busy={retitling} />}</span>
+          <span className="sb-text">
+            <span className="sb-line sb-title-line">
+              <span className={`vc-thread-title ${retitling ? 'vc-shimmer vc-retitling' : ''}`}>{title}</span>
+              {pen}
+              {t.pinned && <TI icon={IconPinned} size={12} className="sb-pin" />}
+              {t.host && <TI icon={IconDeviceDesktop} size={13} className="sb-pin" />}
+            </span>
+            {place && (
+              <span className="sb-line sb-place">
+                {place.project ? <ProjectIcon p={place.project} size={12} /> : <TI icon={IconHome} size={12} className="vc-proj-icon" />}
+                <span className="sb-place-name">{place.label || 'Home'}</span>
+              </span>
+            )}
           </span>
-          <span className="sb-line sb-title-line">
-            <ThreadIcon t={t} size={15} busy={retitling} />
-            <span className={`vc-thread-title ${retitling ? 'vc-shimmer vc-retitling' : ''}`}>{title}</span>
-            {pen}
-            {t.host && <TI icon={IconDeviceDesktop} size={13} className="sb-pin" />}
-            {provider && <ProviderLogo driver={provider.driver} name={provider.name} size={14} />}
-          </span>
+          {status}
         </button>
       ) : (
         <button type="button" className="vc-thread-main" onClick={() => onOpen(t.id)} {...details.trigger}>
@@ -209,14 +213,13 @@ export const ThreadItem = React.memo(function ThreadItem({ t, active, live, onOp
         </button>
       )}
       {/* The chat's task, as T3 Code shows a thread's pull request: under the title, one click to its card. */}
-      {card && t.taskId && (
+      {card && place && t.taskId && (
         <div className="sb-meta">
           <TaskBadge taskRef={t.taskId} />
         </div>
       )}
       {/* The agent called the request finished (mark_chat_done): Settle in plain sight.
-          On a card it sits at the end of the title line (over it, since the card is a button)
-          and stays put on hover, standing in for the hover actions' own Settle. */}
+          On a card it stays put on hover, standing in for the hover actions' own Settle. */}
       {settleChip}
       <div className="vc-thread-actions">
         {unsent && (
@@ -293,59 +296,4 @@ export function useNow(threads: ChatThread[]) {
     return () => clearTimeout(id)
   }, [wake])
   return now
-}
-
-const SETTLED_FIRST = 10
-const SETTLED_PAGE = 25
-
-const SHELF_LABEL: Record<ShelfKind, string> = { working: 'Working', snoozed: 'Snoozed', settled: 'Settled' }
-
-/**
- * Working, Snoozed or Settled: a folding heading over its chats, remembered per scope
- * ('all', 'home' or a project id). Working starts open, so what is running is in sight;
- * Snoozed and Settled start folded. Settled shows ten at a time.
- */
-export function ShelfSection({ kind, scope, threads, activeId, first, more = [], children }: {
-  kind: ShelfKind
-  scope: string
-  threads: ChatThread[]
-  activeId: string | null
-  /** The first shelf in its list, which pushes the shelves to the bottom. */
-  first: boolean
-  children: (rows: ChatThread[]) => React.ReactNode
-  /** Rows after the chats that count in the shelf too (the Snoozed shelf's T3 Code threads); shown while it is open. */
-  more?: React.ReactNode[]
-}) {
-  const [open, setOpen] = useState(() => shelfOpen(scope, kind))
-  const [shown, setShown] = useState(SETTLED_FIRST)
-  React.useEffect(() => {
-    setShown(SETTLED_FIRST)
-    setOpen(shelfOpen(scope, kind))
-  }, [scope]) // eslint-disable-line react-hooks/exhaustive-deps
-  const toggle = () => {
-    setShelfOpen(scope, kind, !open)
-    setOpen(!open)
-  }
-  const label = SHELF_LABEL[kind]
-  // Folded, the open chat still shows, so it never vanishes from under him.
-  const rows = open ? (kind === 'settled' ? threads.slice(0, shown) : threads) : threads.filter((t) => t.id === activeId)
-  const hidden = open && kind === 'settled' ? threads.length - rows.length : 0
-  return (
-    <div className={`vc-shelf vc-shelf-${kind} ${first ? 'first' : ''}`}>
-      <button type="button" className="vc-shelf-head" onClick={toggle} aria-expanded={open}>
-        {kind === 'working' && threads.length > 0 && <Spark size={11} />}
-        <span>{label}</span>
-        <span className="vc-shelf-count">{threads.length + more.length}</span>
-        <span className="vc-shelf-rule" aria-hidden />
-        <TI icon={open ? IconChevronUp : IconChevronDown} size={13} />
-      </button>
-      {children(rows)}
-      {open && more}
-      {hidden > 0 && (
-        <button type="button" className="vc-shelf-more" onClick={() => setShown((n) => n + SETTLED_PAGE)}>
-          <TI icon={IconPlus} size={14} /><span>Show {Math.min(hidden, SETTLED_PAGE)} more</span>
-        </button>
-      )}
-    </div>
-  )
 }

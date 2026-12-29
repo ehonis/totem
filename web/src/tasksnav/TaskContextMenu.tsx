@@ -1,4 +1,4 @@
-// A task row's right-click menu in the chats panel's By task order: the task card's
+// A task row's right-click menu in the chats panel: the task card's
 // settings one click away (rename, due date, priority, repeat, folder; snooze on a sheet row), done,
 // delete, and the ways out (its card, the Tasks page, the sheet, a new chat). A choice
 // with options of its own (due date, priority, repeat, folder, a sheet row's snooze) flies out beside

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { nestSections, parentOf, progressLabel, subtasksOf } from './subtasks'
+import { familiesOf, familyRefs, familyRows, nestSections, parentOf, progressLabel, subtasksOf } from './subtasks'
 import type { WorkTask } from './groups'
+import { playByTask } from '../tasksnav/lists'
+import type { ChatThread } from '../chat/types'
 
 const task = (ref: string, over: Partial<WorkTask> & { parentId?: string | null; subtasks?: { total: number; done: number } | null; createdAt?: string } = {}): WorkTask => {
   const { parentId = null, subtasks = null, createdAt = '2026-12-01T00:00:00Z', ...rest } = over
@@ -37,13 +39,39 @@ describe('sub-tasks in the work store', () => {
     expect([...under].sort()).toEqual(['a', 'c'])
   })
 
-  it('leaves a sub-task where it was when its parent is drawn as a group (skipped) or not listed', () => {
-    const sections = [{ id: 'today', tasks: [parent, a] }, { id: 'soon', tasks: [task('lonely', { parentId: 'gone' })] }]
-    const skipped = nestSections(sections, new Set(['p']))
-    expect(skipped.sections.map((s) => s.tasks.map((t) => t.ref))).toEqual([['p', 'a'], ['lonely']])
-    expect(skipped.under.size).toBe(0)
-    const plain = nestSections(sections)
-    expect(plain.sections[0].tasks.map((t) => t.ref)).toEqual(['p', 'a'])
-    expect([...plain.under]).toEqual(['a'])
+  it('leaves a sub-task whose parent is not listed where its own due day put it', () => {
+    const { sections, under } = nestSections([{ id: 'today', tasks: [parent, a] }, { id: 'soon', tasks: [task('lonely', { parentId: 'gone' })] }])
+    expect(sections.map((s) => s.tasks.map((t) => t.ref))).toEqual([['p', 'a'], ['lonely']])
+    expect([...under]).toEqual(['a'])
+  })
+})
+
+describe('a family among the chats', () => {
+  const chat = (id: string, taskId?: string) => ({ id, taskId, messages: [], createdAt: 0, updatedAt: 0 }) as unknown as ChatThread
+  const tasks = [
+    task('p', { subtasks: { total: 3, done: 1 } }), task('late', { parentId: 'p', dueDate: '2026-12-12' }), task('soon', { parentId: 'p', dueDate: '2026-12-11' }),
+    task('old', { parentId: 'p', done: true }), task('x'),
+  ]
+  // As the panel gives them: each chat in its place, latest first.
+  const drawn = (chats: ChatThread[], list = tasks) => familiesOf(playByTask(chats, list), list)
+  const shape = (items: ReturnType<typeof familiesOf>) => items.map((i) => (i.kind === 'chat' ? i.chat.id
+    : `${i.group.task.ref}[${i.group.chats.map((c) => c.id)}]${i.group.subs.map((s) => ` ${s.task.ref}[${s.chats.map((c) => c.id)}]`).join('')}`))
+
+  it('gathers a sub-task’s chats under its parent, where the first of them stood', () => {
+    const items = drawn([chat('1', 'late'), chat('2'), chat('3', 'p'), chat('4', 'x')])
+    // Every open sub-task is listed, by due day; the finished one only counts.
+    expect(shape(items)).toEqual(['p[3] soon[] late[1]', '2', 'x[4]'])
+    expect([...familyRefs(items)].sort()).toEqual(['late', 'p', 'soon', 'x'])
+    expect(familyRows(items).map((r) => (r.kind === 'chat' ? r.chat.id : r.group.chats.map((c) => c.id)))).toEqual([['3', '1'], '2', ['4']])
+  })
+
+  it('leaves out a chatless sub-task filed outside the panel’s scope, never one with a chat', () => {
+    const items = familiesOf(playByTask([chat('1', 'late')], tasks), tasks, () => false)
+    expect(shape(items)).toEqual(['p[] late[1]'])
+  })
+
+  it('heads a group with the sub-task itself once its parent is finished', () => {
+    const list = tasks.map((t) => (t.ref === 'p' ? { ...t, done: true } : t))
+    expect(shape(drawn([chat('1', 'late'), chat('2', 'soon')], list))).toEqual(['late[1]', 'soon[2]'])
   })
 })

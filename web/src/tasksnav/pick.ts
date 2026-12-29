@@ -1,4 +1,4 @@
-// A task picked in the chats panel starts a chat for it. The chat view, while it
+// New chat on a task in the chats panel starts a chat for it. The chat view, while it
 // shows a new chat's composer, takes the pick itself, so what he has typed goes
 // with the task (useChatDrafts.startForTask, the same move `$` makes); anywhere
 // else the task gets a fresh draft in its folder.

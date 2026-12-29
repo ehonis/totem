@@ -8,7 +8,6 @@ import type { WorkTask } from './groups'
 
 const state = vi.hoisted(() => ({ unlinkT3: vi.fn(async () => true), linkT3: vi.fn(async () => ({ ok: true })), snoozeT3: vi.fn(async () => ({ ok: true })) }))
 vi.mock('./state', () => state)
-vi.mock('./TaskBadge', () => ({ default: ({ taskRef }: { taskRef: string }) => <span data-testid="badge">{taskRef}</span> }))
 
 import T3ThreadItem from './T3ThreadItem'
 
@@ -27,14 +26,11 @@ const row: T3Row = { key: 't3:task-1:l1', task, thread, at: Date.parse(thread.li
 afterEach(() => { cleanup(); vi.restoreAllMocks(); state.unlinkT3.mockClear(); state.linkT3.mockClear(); state.snoozeT3.mockClear() })
 
 describe('T3ThreadItem', () => {
-  it('is a card like a chat’s, whose click goes to T3 Code’s app on a computer', () => {
+  it('is a row like a chat’s, whose click goes to T3 Code’s app on a computer', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(MAC)
-    render(<T3ThreadItem row={row} card place={{ project: { id: 'p', name: 'Acme' } as any, label: 'Acme' }} />)
-    const link = screen.getByRole('link', { name: /Fix the login page, T3 Code thread, Acme/ })
+    render(<T3ThreadItem row={row} />)
+    const link = screen.getByRole('link', { name: /Fix the login page, T3 Code thread/ })
     expect(link.getAttribute('href')).toBe(thread.appUrl)
-    expect(link.textContent).toContain('Acme')
-    expect(link.textContent).toContain('T3 Code')
-    expect(screen.getByTestId('badge').textContent).toBe('task-1')
   })
 
   it('opens the universal link in a new tab on a phone', () => {
@@ -46,10 +42,9 @@ describe('T3ThreadItem', () => {
     expect(screen.queryByRole('button', { name: /on the web/ })).toBeNull()
   })
 
-  it('unlinks from its task from its "…" menu, there on a phone as on a chat\u2019s card', async () => {
+  it('unlinks from its task from its "…" menu, there on a phone as on a chat\u2019s row', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(IPHONE)
-    render(<T3ThreadItem row={row} card />)
-    expect(screen.getByRole('link').textContent).toContain('Home')
+    render(<T3ThreadItem row={row} />)
     fireEvent.click(screen.getByRole('button', { name: 'Options for Fix the login page' }))
     expect(screen.getByRole('menuitem', { name: /Copy link/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('menuitem', { name: /Unlink from “Ship login”/ }))
@@ -59,7 +54,7 @@ describe('T3ThreadItem', () => {
 
   it('snoozes from its "…" menu, here and in T3 Code', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(MAC)
-    render(<T3ThreadItem row={row} card />)
+    render(<T3ThreadItem row={row} />)
     fireEvent.click(screen.getByRole('button', { name: 'Options for Fix the login page' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /Snooze…/ }))
     const menu = screen.getByRole('menu', { name: 'Snooze Fix the login page' })

@@ -23,10 +23,8 @@ window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListene
 const store = await import('./store')
 const { settleByOwner } = await import('./settleOpen')
 const { setSidebarScope } = await import('./chatsScope')
-const { setChatsOrder } = await import('../tasksnav/order')
 const { getWork } = await import('../work/state')
 const { ThreadItem } = await import('./ThreadList')
-const { SHELVES_KEY } = await import('./shelves')
 screenNow.active = () => store.getState().activeId
 
 const HOUR = 3_600_000
@@ -57,9 +55,7 @@ beforeEach(() => {
   s.openedSettled = null
   s.projectId = null
   screenNow.chatPage = false
-  localStorage.removeItem(SHELVES_KEY)
   setSidebarScope('all')
-  setChatsOrder('recent')
   ;(getWork() as any).tasks = []
   toasts.pushToast.mockClear()
 })
@@ -93,11 +89,10 @@ describe('settling the open chat', () => {
     expect(store.getState().projectId).toBeNull()
   })
 
-  it('follows By task', () => {
+  it('follows the task groups', () => {
     const s = store.getState() as any
     s.threads = [chat('a', 1, { taskId: 'T' }), chat('b', 2), chat('c', 3, { taskId: 'T' })]
     ;(getWork() as any).tasks = [{ ref: 'T', kind: 'local', title: 'T', dueDate: null, priority: 1, done: false, status: '', updatedAt: 0, folderId: null }]
-    setChatsOrder('task')
     openOnScreen('a')
     settleByOwner('a')
     expect(active()).toBe('c')
@@ -143,23 +138,24 @@ describe('settling the open chat', () => {
     expect(active()).toBe('c')
   })
 
-  it('skips the Working shelf while it is folded, and moves onto it while it is open', () => {
-    // a and b in the list; run is answering, under Working.
-    const seed = () => {
-      const s = store.getState() as any
-      s.threads = [chat('a', 1), chat('b', 2), chat('run', 3)]
-      s.runs = { run: { threadId: 'run' } }
-      s.openedSettled = null
-    }
-    seed()
+  it('follows a sub-task’s chats to their place under its parent', () => {
+    const s = store.getState() as any
+    // b works on P's sub-task, so the panel draws it under P, over the loose chat a.
+    s.threads = [chat('p', 1, { taskId: 'P' }), chat('a', 2), chat('b', 3, { taskId: 'S' })]
+    const task = (ref: string, parentId: string | null) => ({ ref, kind: 'local', title: ref, dueDate: null, priority: 1, done: false, status: '', updatedAt: 0, folderId: null, todo: { id: ref, parentId, createdAt: '', deletedAt: null } })
+    ;(getWork() as any).tasks = [task('P', null), task('S', 'P')]
+    openOnScreen('p')
+    settleByOwner('p')
+    expect(active()).toBe('b')
+  })
+
+  it('moves onto a running chat where the list has it', () => {
+    const s = store.getState() as any
+    s.threads = [chat('a', 1), chat('b', 2), chat('run', 3)]
+    s.runs = { run: { threadId: 'run' } }
     openOnScreen('b')
     settleByOwner('b')
     expect(active()).toBe('run')
-    seed()
-    localStorage.setItem(SHELVES_KEY, JSON.stringify(['all:working:closed']))
-    openOnScreen('b')
-    settleByOwner('b')
-    expect(active()).toBe('a')
   })
 
   it('from its row’s Settle in the panel', () => {

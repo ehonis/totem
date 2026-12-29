@@ -1,7 +1,7 @@
 // Settling by hand, T3 Code's way: settle the chat open in the main view and the view
 // moves on to the next chat he can see in the chats panel, as the panel draws it right now
-// (its scope, Recent or By task, the Working shelf only while it is open; sidebar.ts
-// drawnOrder and nextAfterSettle): the row below, else the one above, else the scope's new
+// (its scope, each task's chats where the task sits; sidebar.ts drawnOrder and
+// nextAfterSettle): the row below, else the one above, else the scope's new
 // chat (Home, or the scoped project's page). Undo always un-settles it, and brings him back
 // to it while the view is still where the settle put it. Settling any other chat moves nothing.
 //
@@ -16,10 +16,9 @@ import { attentionOf } from './attention'
 import { keptOpenId } from './settle'
 import { drawnOrder, inPlay, nextAfterSettle, sidebarLists, type SidebarScope } from './sidebar'
 import { getSidebarScope } from './chatsScope'
-import { shelfOpen } from './shelves'
-import { getChatsOrder } from '../tasksnav/order'
 import { playByTask, t3InPlay } from '../tasksnav/lists'
 import { getWork } from '../work/state'
+import { familiesOf, familyRows } from '../work/subtasks'
 
 /** The chats he can see in the panel's list right now, top to bottom, with the open chat in its place. */
 export function panelOrder(scope: SidebarScope = getSidebarScope(), now = Date.now()): string[] {
@@ -28,10 +27,10 @@ export function panelOrder(scope: SidebarScope = getSidebarScope(), now = Date.n
     now, autoDays: s.prefs.autoSettleDays ?? 3, live: (id) => !!s.runs[id], needsYou: (t) => !!attentionOf(t, s.handoffs[t.id]),
     openId: keptOpenId(s.activeId, s.openedSettled), activeId: s.activeId, scope, projects: s.projects,
   })
-  // By task places each task's group where its latest chat or T3 Code thread is, as the panel does.
+  // Each task's group sits where its latest chat or T3 Code thread is, its sub-tasks inside it, as the panel draws them.
   const tasks = getWork().tasks
-  const play = getChatsOrder() === 'task' ? playByTask(inPlay(lists, now), tasks, t3InPlay(tasks, scope, s.projects, now), now) : null
-  return drawnOrder(lists, play, { working: shelfOpen(scope, 'working') })
+  const play = playByTask(inPlay(lists, now), tasks, t3InPlay(tasks, scope, s.projects, now), now)
+  return drawnOrder(lists, familyRows(familiesOf(play, tasks)))
 }
 
 /** The chat is the one open in the main view, on screen (ChatView's useViewing). */

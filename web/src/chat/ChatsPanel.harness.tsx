@@ -2,7 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { NAV_ICONS } from '../navIcons'
 import { MobileDrawer, SidePanel } from '../components/Shell'
-import { syncThreads } from './store'
+import { loadProjects, loadProviders, syncThreads } from './store'
 import { drafts } from './draftsWeb'
 import ThreadSearchHost from './ThreadSearch'
 
@@ -43,5 +43,7 @@ function Harness() {
   )
 }
 
+void loadProjects()
+void loadProviders()
 void syncThreads()
 createRoot(document.getElementById('root')!).render(<Harness />)

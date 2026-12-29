@@ -209,7 +209,8 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   closed drawer stays mounted off screen and a line there runs out unseen. The line's state is `features/work/undoDockState.ts`
   (pure, node-tested): the drawer says whether it is open (`setDrawerOpen`), and `dockOf` draws a chat line in the drawer's
   foot while it is open, so the one line follows what he can see.
-  Recent / By task at the top (`features/chat/chatsOrder.ts`, By task by default) is the web's order:
+  Recent / By task at the top (`features/chat/chatsOrder.ts`, By task by default) is the app's alone; the web
+  dropped the switch, its Working shelf and its chat cards, and always draws tasks with their chats.
   `lib/tasksnav/lists.ts` is the web's `tasksnav/lists.ts` byte for byte (`features/work/shared.test.ts`), and
   `features/chat/TaskRows.tsx` draws a task's group and the next tasks (ring = Done, tap = new chat for it, swipe
   right = Done, swipe left = Open (and Snooze on a sheet row; a task is not snoozed), long-press = all of those;

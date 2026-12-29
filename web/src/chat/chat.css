@@ -874,8 +874,8 @@ button.vc-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1
    a drag's cost. Never at rest (WebKit has no scroll anchoring; see the replies' rule
    below `.vc-assistant-body`). Each row's real height is remembered at all times
    (`auto`), so a skipped row holds exactly the room it had. */
-.vc-threads-list .vc-thread, .vc-threads-list .st-task { contain-intrinsic-size: auto 40px; }
-body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads-list .st-task { content-visibility: auto; }
+.sb-panel :is(.vc-thread, .st-task) { contain-intrinsic-size: auto 40px; }
+body.panel-resizing .sb-panel :is(.vc-thread, .st-task) { content-visibility: auto; }
 .vc-threads-empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
 .vc-thread-group { margin-top: 8px; }
 .vc-thread-group-label { padding: 6px 12px 4px; font-size: 12px; color: var(--muted); }
@@ -910,15 +910,6 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .vc-thread-more:hover { color: var(--text); background: #ffffff10; }
 /* Reached with Tab, it shows itself. */
 .vc-thread-more:focus-visible { opacity: 1; }
-/* On a touch screen a card's "…" takes a finger: a 44 px target around the 26 px button,
-   grown left rather than right, so it stays inside the card (the list must not scroll
-   sideways). Not on a card with a Settle chip, whose top it would cover. */
-@media (hover: none) {
-  .sb-card:not(.has-settle) .vc-thread-more::after { content: ''; position: absolute; inset: -9px -2px -9px -16px; }
-  /* The status words and the title's end stop where that target begins, so a tap on them opens the row. */
-  .vc-thread.sb-card:not(.has-settle) .sb-place, .vc-thread.sb-card:not(.has-settle):hover .sb-place,
-  .vc-thread.sb-card:not(.has-settle) .sb-title-line { padding-right: 38px; }
-}
 @media (hover: none) { .vc-thread-more { opacity: 1; } }
 .vc-thread-menu { top: calc(100% + 2px); right: 0; min-width: 180px; }
 /* --- settled and snoozed (settle.ts) ----------------------------------------------- */
@@ -984,22 +975,6 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .vc-thread.shelf-settled:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main { color: var(--muted); }
 .vc-thread.shelf-settled:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main > :first-child,
 .vc-thread.shelf-snoozed:not(:hover):not(:focus-within):not(.active):not(.menu-open) .vc-thread-main > :first-child { color: var(--muted); filter: grayscale(1); }
-.vc-shelf { margin-top: 10px; }
-/* The shelves sit at the bottom of the panel, under whatever is still in play. */
-.vc-threads-list > .vc-shelf.first { margin-top: auto; padding-top: 14px; }
-.vc-shelf-head {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px 5px 10px; border-radius: 8px;
-  background: none; border: 0; font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--text) 80%, transparent); text-align: left;
-}
-.vc-shelf-snoozed .vc-shelf-head { color: var(--accent); }
-.vc-shelf-head:hover { color: var(--text); background: var(--bg-3); }
-.vc-shelf-rule { flex: 1; height: 1px; background: var(--line); }
-.vc-shelf-snoozed .vc-shelf-rule { background: color-mix(in srgb, var(--accent) 30%, transparent); }
-.vc-shelf-more {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 12px;
-  background: none; border: 0; border-radius: 9px; color: var(--muted); font-size: 13px; text-align: left;
-}
-.vc-shelf-more:hover { color: var(--text); background: var(--bg-3); }
 /* --- Search chats (ThreadSearch.tsx), T3 Code's command palette over every chat --- */
 .ts-scrim {
   position: fixed; inset: 0; z-index: 85; display: flex; justify-content: center; align-items: flex-start;
@@ -1036,22 +1011,16 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 /* --- the chats panel, T3 Code's sidebar (ChatsNav.tsx, sidebar.ts) ---------------- */
 /* Keep the task rows and the chats on the same scale inside the shell. */
 .vc-threads.sb-panel { --vc-faint: var(--muted); }
-.sb-panel .tn-top { padding: 0 4px; }
-.sb-panel .tn-seg { background: var(--bg); }
-.sb-panel .tn-seg button { min-height: 30px; font-size: 13px; }
-.sb-panel .tn-seg button.on { background: var(--bg-hover); font-weight: 600; box-shadow: none; }
-.sb-panel .tn-next { border: 0; margin-top: 4px; padding-top: 0; }
 .sb-panel .st-task .st-task-name { font-size: 13.5px; }
 .sb-panel .st-task .st-task-sub, .sb-panel .st-task .wk-due { font-size: 12.5px; }
 .sb-panel .wk-due:not(.today, .overdue) { background: none; padding-inline: 0; }
-.sb-panel .tn-group-chats { border-color: var(--line-strong); }
 @media (hover: hover) {
   /* Reserve space for the quick actions even on rows without a due date. */
   .sb-panel .st-task:is(:hover, :focus-within, .menu-open) > .wk-due { display: none; }
   .sb-panel .st-task:is(:hover, :focus-within, .menu-open) .st-task-acts { position: static; transform: none; }
 }
 @media (pointer: coarse) {
-  .sb-panel .tn-seg button, .sb-panel .vc-shelf-head, .sb-panel .sb-scope-btn { min-height: 40px; }
+  .sb-panel :is(.tn-section-head, .sb-away, .sb-scope-btn) { min-height: 40px; }
 }
 
 /* The scope button over the list: every chat, Home, or one project. */
@@ -1067,18 +1036,22 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .sb-scope-chev { color: var(--muted); }
 .sb-list { padding-top: 2px; gap: 1px; }
 .sb-divider { height: 1px; margin: 5px 10px; background: color-mix(in srgb, var(--line) 80%, transparent); }
-/* A card: where it lives and what it is doing, then its title, then its task. */
-.vc-thread.sb-card { flex-direction: column; align-items: stretch; padding: 7px 8px 7px 10px; gap: 3px; }
-.sb-card .vc-thread-main.sb-card-main { flex-direction: column; align-items: stretch; height: auto; gap: 3px; padding: 0; }
+/* A live chat: the logo of the model answering it, in the column a task's box stands in, its
+   title over where it lives, and what it is doing at the right. Its task goes under all that. */
+.vc-thread.sb-card { flex-wrap: wrap; padding: 0 4px 0 5px; }
+.sb-card .vc-thread-main.sb-card-main { gap: 8px; height: auto; min-height: 34px; padding: 4px 4px 4px 0; }
+.sb-card .sb-card-main:has(.sb-place) { min-height: 46px; }
+.sb-who { flex: none; display: grid; place-items: center; width: 18px; }
+.sb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sb-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.sb-place { height: 16px; font-size: 12.5px; color: var(--muted); }
-.sb-place .vc-proj-icon { color: var(--muted); }
+.sb-place { font-size: 12.5px; color: var(--muted); }
+.sb-place .vc-proj-icon { flex: none; color: var(--muted); }
 .sb-place-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-pin { flex: none; color: var(--muted); }
-.sb-title-line { height: 20px; font-size: 14px; font-weight: 500; color: var(--text); }
-.sb-title-line .vc-thread-icon { margin-left: -1px; }
+.sb-title-line { color: var(--text); }
+.sb-title-line .vc-thread-title { flex: 0 1 auto; }
 .sb-status { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.sb-time, .sb-panel .sb-status.sb-t3-status { font-weight: 400; color: var(--muted); }
+.sb-time { font-weight: 400; color: var(--muted); }
 .sb-working { color: #8ec5ff; }
 .sb-done { color: #6fdd8b; }
 .sb-woke { color: var(--amber); }
@@ -1086,28 +1059,48 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .sb-needs.questions { color: #a5b4fc; }
 .sb-needs.browser { color: #a5b4fc; }
 /* Read, and not waiting on anything: it recedes, as T3's read threads do. */
-.vc-thread.sb-card.receded:not(:hover):not(:focus-within):not(.menu-open) .sb-title-line { font-weight: 400; color: color-mix(in srgb, var(--text) 84%, transparent); }
-.sb-meta { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 21px; }
-/* Settle on a card: at the title line's right end, over the card's button (a button can't
-   hold one). It stays on hover, so the card never changes height under the pointer. */
-.sb-card.has-settle .sb-title-line { padding-right: 66px; }
-.sb-card .vc-thread-done { position: absolute; top: 26px; right: 8px; height: 20px; margin: 0; }
+.vc-thread.sb-card.receded:not(:hover):not(:focus-within):not(.menu-open) .sb-title-line { color: color-mix(in srgb, var(--text) 86%, transparent); }
+.sb-meta { order: 2; flex: 0 0 100%; display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -4px; padding: 0 0 4px 26px; }
+/* Settle stays put on hover, at the row's end: the quick actions open to its left. */
 .vc-thread.sb-card:hover .vc-thread-done, .vc-thread.sb-card.menu-open .vc-thread-done { display: inline-flex; }
-/* The hover actions and "…" sit over the first line's right end, where the status was. */
-.sb-card .vc-thread-actions { position: absolute; top: 3px; right: 32px; }
-.sb-card .vc-thread-more { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; margin: 0; }
+.sb-panel .vc-thread-more { width: 26px; height: 26px; margin: 0; }
+.sb-dock .vc-thread { padding-right: 10px; }
 @media (hover: hover) {
+  /* The quick actions and "…" take the status's place under the pointer or the keyboard. */
   .sb-card:is(:hover, :focus-within, .menu-open) .sb-status { display: none; }
-  .sb-card:is(:hover, :focus-within, .menu-open) .sb-place { padding-right: 84px; }
-  /* Discard draft adds a third quick action. */
-  .sb-card:is(:hover, :focus-within, .menu-open):has(.vc-thread-act:nth-child(3)) .sb-place { padding-right: 111px; }
+  .sb-card .vc-thread-done { order: 1; }
+  .sb-panel .vc-thread:focus-within .vc-thread-more { opacity: 1; }
+  .sb-panel .vc-thread:not(:hover, :focus-within, .menu-open) :is(.vc-thread-more, .sb-t3-go) { display: none; }
 }
-/* The open chat's "…" waits for the pointer like the rest, so its status stays readable. */
-.sb-card.active:not(:hover):not(:focus-within):not(.menu-open) .vc-thread-more { opacity: 0; }
+/* On a touch screen the "…" is always there, on a live chat a 44 px target that stops short of the row's
+   words, so a tap on them opens the chat. */
 @media (hover: none) {
-  .sb-card .sb-place, .sb-card:hover .sb-place { padding-right: 26px; }
-  .sb-card.active .vc-thread-more { opacity: 1 !important; }
+  .sb-card .vc-thread-main.sb-card-main { min-height: 44px; }
+  .sb-card .vc-thread-more { position: relative; width: 36px; }
+  .sb-card .vc-thread-more::after { content: ''; position: absolute; inset: -9px -4px; }
+  .sb-card .vc-thread-done { margin-right: 6px; }
 }
+
+/* The panel's foot (PanelDock.tsx), under the scrolling chats: the Tasks card, then Snoozed
+   and Settled as quiet lines. An open one scrolls in what the folded card leaves. */
+.sb-panel .vc-threads-list { padding-bottom: 8px; }
+.sb-dock { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 62%; padding-bottom: 8px; }
+.sb-dock .tn-card { margin-bottom: 8px; }
+.sb-away {
+  flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 14px 0 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.sb-away:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.sb-away:hover, .sb-away[aria-expanded="true"] { color: var(--text); }
+.sb-away .ti { flex: none; }
+.sb-away-name { flex: 1; min-width: 0; }
+.sb-away-list { flex: none; }
+.sb-away-list.open { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.sb-away-more {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 12px;
+  background: none; border: 0; border-radius: 9px; color: var(--muted); font-size: 13px; text-align: left;
+}
+.sb-away-more:hover { color: var(--text); background: var(--bg-3); }
 /* The chat's task (TaskBadge.tsx), T3's pull-request badge. */
 .sb-task {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 20px; padding: 0 6px 0 4px; margin-left: -4px;
@@ -1132,10 +1125,6 @@ body.panel-resizing .vc-threads-list .vc-thread, body.panel-resizing .vc-threads
 .sb-task-due { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
 .sb-task-due.today { color: #f3c969; }
 .sb-task-due.overdue { color: #ff9aac; }
-/* Shelf heads say how many they hold, open or folded. */
-.vc-shelf-count { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
-.vc-shelf-working .vc-shelf-head { color: #8ec5ff; }
-.vc-shelf-working .vc-shelf-rule { background: color-mix(in srgb, #8ec5ff 28%, transparent); }
 
 /* The top of a chat loaded a window at a time (history.ts), and a chat whose window is on its way. */
 .vc-history { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 30px; color: var(--vc-faint); font-size: 13px; }

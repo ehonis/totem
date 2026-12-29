@@ -725,15 +725,14 @@ test('a page under More opens from the keyboard and marks More', { skip: !execut
   } finally { await browser.close(); served.close() }
 })
 
-// The chats panel (chat/ChatsNav.tsx) is one list of every chat, as cards, with
-// the scope button pinned above it. It must scroll inside the panel, or a list
-// longer than the window is cut off with no way down (the desktop app has no page
+// The chats panel (chat/ChatsNav.tsx) is one list of every chat, with the scope button
+// pinned above it and the Tasks card, Snoozed and Settled pinned under it (PanelDock.tsx).
+// The list must scroll inside the panel, or one longer than the window is cut off with no way down (the desktop app has no page
 // scroll to fall back on): the old Tasks and Totems faces once put their rows
 // straight into the non-scrolling .vc-threads. This draws the real SidePanel and
 // MobileDrawer (web/src/chat/ChatsPanel.harness.tsx) with fictional chats, some
-// linked to fictional tasks, and scrolls with the mouse wheel, as the owner does,
-// in both orders: Recent (each linked chat a card with its task's badge) and By task
-// (tasksnav/: linked chats gathered under their task's row, the next tasks below).
+// linked to fictional tasks (gathered under their task's row, the other tasks in the
+// card), and scrolls with the mouse wheel, as the owner does.
 // On a phone the drawer stays one scroll, with no list scrolling on its own inside it.
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
 const panelApi = (url) => {
@@ -761,28 +760,27 @@ test('the chats panel scrolls to its last chat, its cards fit, and the phone dra
   const lastTitle = 'Fictional chat 59'
   try {
     const layouts: { name: string; desktop?: string; phone?: boolean }[] = [{ name: 'desktop' }, { name: 'macOS app', desktop: 'macos' }, { name: 'Windows app', desktop: 'windows' }, { name: 'phone', phone: true }]
-    for (const [layout, order] of layouts.flatMap((l) => [[l, 'recent'], [l, 'task']] as [typeof l, string][])) {
+    for (const layout of layouts) {
       const page = await browser.newPage({ viewport: layout.phone ? { width: 390, height: 700 } : { width: 1200, height: 600 } })
-      await page.addInitScript((order) => localStorage.setItem('totem.chats.order', order), order)
       await page.goto(`${served.url}?${new URLSearchParams({ ...(layout.phone ? { phone: '1' } : {}), ...(layout.desktop ? { desktop: layout.desktop } : {}) })}`)
       const frame = layout.phone ? '.sh-drawer' : '.sh-panel'
-      const where = `${layout.name}, ${order === 'task' ? 'by task' : 'recent'}`
-      // Tasks load after the chats: wait for a card's task badge, or a group's task row, too.
-      const taskSel = order === 'task' ? '.tn-group .st-task-name' : '.sb-task-title'
-      await page.waitForFunction(([frame, sel]) => [...document.querySelectorAll(`${frame} ${sel}`)].some((e) => e.textContent.startsWith('Fictional task')), [frame, taskSel], { timeout: 10000 })
-        .catch(() => assert.fail(`${where}: no ${order === 'task' ? 'group showed its task' : 'card showed its linked task'}`))
-      if (order === 'task') {
-        const shape = await page.evaluate((frame) => ({
-          groups: document.querySelectorAll(`${frame} .tn-group`).length,
-          pairs: [...document.querySelectorAll(`${frame} .tn-group-chats`)].filter((g) => g.children.length === 2).length,
-          badges: document.querySelectorAll(`${frame} .sb-task-title`).length,
-          next: !!document.querySelector(`${frame} .vc-threads-list > .tn-next`),
-        }), frame)
-        // 20 linked chats on 15 tasks (k0–k42 by 3, then k0–k12 again): five tasks hold two chats.
-        assert.deepEqual([shape.groups, shape.pairs], [15, 5], `${where}: one group per task, its chats under it`)
-        assert.equal(shape.badges, 0, `${where}: a grouped chat drops the badge its group's row already shows`)
-        assert.ok(shape.next, `${where}: the next tasks sit inside the scrolling list`)
-      }
+      const where = layout.name
+      // Tasks load after the chats: wait for a group's task row and the card, too.
+      await page.waitForFunction((frame) => !!document.querySelector(`${frame} .tn-group .st-task-name`) && !!document.querySelector(`${frame} .tn-card .tn-section-head`), frame, { timeout: 10000 })
+        .catch(() => assert.fail(`${where}: no group showed its task, or no Tasks card`))
+      const shape = await page.evaluate((frame) => ({
+        groups: document.querySelectorAll(`${frame} .tn-group`).length,
+        pairs: [...document.querySelectorAll(`${frame} .tn-group-chats`)].filter((g) => g.children.length === 2).length,
+        badges: document.querySelectorAll(`${frame} .sb-task-title`).length,
+        left: document.querySelector(`${frame} .tn-card .tn-section.undated .tn-count`)?.textContent,
+        rows: document.querySelectorAll(`${frame} .tn-card .st-task`).length,
+        inList: !!document.querySelector(`${frame} .vc-threads-list .tn-card`),
+      }), frame)
+      // 20 linked chats on 15 tasks (k0–k42 by 3, then k0–k12 again): five tasks hold two chats, 30 tasks have none.
+      assert.deepEqual([shape.groups, shape.pairs], [15, 5], `${where}: one group per task, its chats under it`)
+      assert.equal(shape.badges, 0, `${where}: a grouped chat has no badge for the task its group's row already shows`)
+      assert.deepEqual([shape.left, shape.rows], ['30', 0], `${where}: the card counts the tasks not drawn above, folded`)
+      assert.equal(shape.inList, false, `${where}: the card stays out of the chats' scroll`)
       await page.waitForFunction(([frame, lastTitle]) => [...document.querySelectorAll(`${frame} .vc-thread-title`)].some((e) => e.textContent === lastTitle), [frame, lastTitle], { timeout: 10000 })
         .catch(async () => assert.fail(`${where}: the harness never drew "${lastTitle}" (drew ${JSON.stringify(await page.evaluate((frame) => [...document.querySelectorAll(`${frame} .vc-thread-title`)].map((e) => e.textContent).slice(-3), frame))})`))
       const box = await page.locator(frame).boundingBox()
@@ -792,16 +790,32 @@ test('the chats panel scrolls to its last chat, its cards fit, and the phone dra
       const got = await page.evaluate(([frame, lastTitle]) => {
         const f = document.querySelector(frame).getBoundingClientRect()
         const last = [...document.querySelectorAll(`${frame} .vc-thread-title`)].find((e) => e.textContent === lastTitle).getBoundingClientRect()
+        const dock = document.querySelector(`${frame} .sb-dock`).getBoundingClientRect()
         const scrollers = [...document.querySelectorAll(`${frame} *`)].filter((e) => e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.className)
         const scope = document.querySelector(`${frame} .sb-scope`)?.getBoundingClientRect()
         const wide = [...document.querySelectorAll(`${frame} .sb-card`)].filter((c) => c.scrollWidth > c.clientWidth + 1 || c.getBoundingClientRect().right > f.right + 1).length
-        return { frameTop: f.top, frameBottom: f.bottom, lastTop: last.top, lastBottom: last.bottom, scrollers, scopeTop: scope ? scope.top : null, wide, pageGrew: document.documentElement.scrollHeight > innerHeight }
+        return { frameTop: f.top, frameBottom: f.bottom, lastTop: last.top, lastBottom: last.bottom, dockTop: dock.top, dockBottom: dock.bottom, scrollers, scopeTop: scope ? scope.top : null, wide, pageGrew: document.documentElement.scrollHeight > innerHeight }
       }, [frame, lastTitle])
       assert.ok(got.lastTop >= got.frameTop && got.lastBottom <= got.frameBottom + 1, `${where}: the wheel brings "${lastTitle}" into view (row ${got.lastTop}–${got.lastBottom}, panel ${got.frameTop}–${got.frameBottom})`)
       assert.equal(got.pageGrew, false, `${where}: the page itself does not grow`)
       if (layout.phone) assert.deepEqual(got.scrollers, ['sh-drawer-scroll'], `${where}: the drawer is the only scroller`)
       else assert.ok(got.scopeTop !== null && got.scopeTop >= got.frameTop && got.scopeTop < got.frameTop + 200, `${where}: the scope button stays at the top while the chats scroll (${got.scopeTop})`)
       assert.equal(got.wide, 0, `${where}: every card fits the panel`)
+      assert.ok(got.lastBottom <= got.dockTop + 1 && got.dockBottom <= got.frameBottom + 1, `${where}: the foot sits under the last chat, inside the panel (${JSON.stringify(got)})`)
+      // Thirty tasks opened in the card scroll inside it, and leave the chats their room; on the phone they join the one scroll.
+      await page.locator(`${frame} .tn-section.undated .tn-section-head`).click()
+      const opened = await page.evaluate((frame) => {
+        const r = (sel) => document.querySelector(`${frame} ${sel}`).getBoundingClientRect()
+        return {
+          panel: r('.sb-panel').height, dock: r('.sb-dock').height, list: r('.vc-threads-list').height, dockBottom: r('.sb-dock').bottom, frameBottom: document.querySelector(frame).getBoundingClientRect().bottom,
+          scrollers: [...document.querySelectorAll(`${frame} *`)].filter((e) => e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.className),
+        }
+      }, frame)
+      if (layout.phone) assert.deepEqual(opened.scrollers, ['sh-drawer-scroll'], `${where}: still the only scroller with the card open`)
+      else {
+        assert.ok(opened.dock <= opened.panel * 0.62 + 1 && opened.list > opened.panel * 0.25, `${where}: an open card leaves the chats their room (${JSON.stringify(opened)})`)
+        assert.ok(opened.scrollers.includes('tn-card-body') && opened.dockBottom <= opened.frameBottom + 1, `${where}: the card's tasks scroll inside it`)
+      }
       await page.close()
     }
   } finally {
@@ -819,7 +833,7 @@ test('a task row\'s right-click menu opens at the pointer, fits the window, and 
   const browser = await chromium.launch({ executablePath })
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
-    await page.addInitScript(() => { localStorage.setItem('totem.chats.order', 'task'); localStorage.setItem('totem.nav.folded', '[]') })
+    await page.addInitScript(() => localStorage.setItem('totem.tasks.openDue', '["undated"]'))
     await page.route(/\/api\/todos\/k\d+$/, async (route) => {
       if (route.request().method() === 'PATCH') patches.push(JSON.parse(route.request().postData() || '{}'))
       await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"fictional"}' })
@@ -828,6 +842,8 @@ test('a task row\'s right-click menu opens at the pointer, fits the window, and 
     const row = page.locator('.sh-panel .tn-group .st-task').nth(1)
     await row.waitFor({ timeout: 10000 })
     const name = (await row.locator('.st-task-name').textContent())!
+    // The open Tasks card leaves the list a short window: the row may start below it.
+    await row.scrollIntoViewIfNeeded()
     const box = (await row.boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' })
     const menu = page.getByRole('menu', { name: `Task: ${name}` })
@@ -853,7 +869,7 @@ test('a task row\'s right-click menu opens at the pointer, fits the window, and 
     assert.deepEqual(patches.at(-1), { priority: 4 }, 'Priority › P1 saves the task')
     assert.equal(await page.getByRole('menu').count(), 0, 'a pick closes the whole menu')
 
-    const last = page.locator('.sh-panel .tn-next .st-task').last()
+    const last = page.locator('.sh-panel .tn-card .st-task').last()
     await last.scrollIntoViewIfNeeded()
     const lb = (await last.boundingBox())!
     await page.mouse.click(lb.x + 40, Math.min(lb.y + lb.height / 2, 590), { button: 'right' })
@@ -866,16 +882,15 @@ test('a task row\'s right-click menu opens at the pointer, fits the window, and 
   }
 })
 
-// A T3 Code thread linked to an open task is listed among the chats as a card (Recent),
-// or under its task with the task's chats (By task), and is a link to T3 Code, not a
-// chat. A task whose only work is in T3 Code still heads a group.
+// A T3 Code thread linked to an open task is listed under it with the task's chats, and
+// is a link to T3 Code, not a chat. A task whose only work is in T3 Code still heads a group.
 const T3_ENV = '0f3c9a52-7d1e-4b6a-9c2d-5e8f1a2b3c4d'
 const t3Api = (url) => {
   const body: any = panelApi(url)
   if (url.split('?')[0] !== '/api/todos/board') return body
   const thread = (n, linkedAt) => ({
-    // Thread 1's title runs past the card's width, to the "…" beside it.
-    id: `l${n}`, environmentId: T3_ENV, threadId: `thread-${n}`, title: `Fictional T3 thread ${n}${n === 1 ? ' with a title long enough to reach the edge of the card' : ''}`,
+    // Thread 1's title runs past the row's width, to the "…" beside it.
+    id: `l${n}`, environmentId: T3_ENV, threadId: `thread-${n}`, title: `Fictional T3 thread ${n}${n === 1 ? ' with a title long enough to reach the edge of the row' : ''}`,
     appUrl: `t3code://threads/${T3_ENV}/thread-${n}`, webUrl: `https://app.t3.codes/threads/${T3_ENV}/thread-${n}`, linkedAt,
   })
   body.todos[0].t3Threads = [thread(1, new Date(Date.now() - 90e3).toISOString())]
@@ -887,25 +902,21 @@ test('the chats panel lists a task\'s T3 Code threads as links to T3 Code', { sk
   const served = await serveHarness({ entry: 'chat/ChatsPanel.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'work/work.css', 'tasksnav/tasksnav.css'], api: t3Api })
   const browser = await chromium.launch({ executablePath })
   try {
-    for (const [phone, order] of [[false, 'recent'], [false, 'task'], [true, 'recent'], [true, 'task']] as [boolean, string][]) {
-      // The phone as a touch screen (hover: none), where every card's "…" shows with its 44 px target.
+    for (const phone of [false, true]) {
+      // The phone as a touch screen (hover: none), where every chat's "…" shows with its 44 px target.
       const page = await browser.newPage(phone ? { viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true } : { viewport: { width: 1200, height: 600 } })
-      await page.addInitScript((order) => localStorage.setItem('totem.chats.order', order), order)
       await page.goto(`${served.url}${phone ? '?phone=1' : ''}`)
       const frame = phone ? '.sh-drawer' : '.sh-panel'
-      const where = `${phone ? 'phone' : 'desktop'}, ${order}`
+      const where = phone ? 'phone' : 'desktop'
       await page.waitForSelector(`${frame} .sb-t3 a`, { timeout: 10000 }).catch(() => assert.fail(`${where}: no T3 Code thread was listed`))
       const got = await page.evaluate((frame) => {
         const f = document.querySelector(frame).getBoundingClientRect()
         const rows = [...document.querySelectorAll(`${frame} .sb-t3`)]
-        const list = [...document.querySelectorAll(`${frame} .vc-threads-list .vc-thread-title, ${frame} .vc-threads-list .st-task-name`)].map((e) => e.textContent)
         return {
           titles: rows.map((r) => r.querySelector('.vc-thread-title').textContent),
           hrefs: rows.map((r) => r.querySelector('a').getAttribute('href')),
-          cards: rows.filter((r) => r.classList.contains('sb-card')).length,
           wide: rows.filter((r) => r.scrollWidth > r.clientWidth + 1 || r.getBoundingClientRect().right > f.right + 1).length,
           lonely: [...document.querySelectorAll(`${frame} .tn-group`)].some((g) => g.querySelector('.st-task-name')?.textContent === 'Fictional task 44' && g.querySelector('.sb-t3')),
-          order: list.slice(0, 4),
         }
       }, frame)
       assert.deepEqual(got.titles.map((t) => t.slice(0, 21)).sort(), ['Fictional T3 thread 1', 'Fictional T3 thread 2'], `${where}: both threads are listed once`)
@@ -915,6 +926,9 @@ test('the chats panel lists a task\'s T3 Code threads as links to T3 Code', { sk
         const sideways = await page.evaluate(() => { const e = document.querySelector('.sh-drawer-scroll'); return e.scrollWidth - e.clientWidth })
         assert.ok(sideways <= 0, `${where}: the drawer does not scroll sideways (${sideways}px)`)
         assert.ok(await page.evaluate(() => matchMedia('(hover: none)').matches), `${where}: drawn as a touch screen`)
+        // Each chat is a thumb tall, or the 44 px targets of two stacked "…" would overlap.
+        const shortest = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.sh-drawer .sb-card')].map((c) => c.getBoundingClientRect().height)))
+        assert.ok(shortest >= 44, `${where}: a chat's row is ${shortest}px tall`)
         // A tap on a card's words (its status, the end of its title) opens the row, never the
         // "…" whose 44 px target sits beside them.
         const taps = await page.evaluate(() => [...document.querySelectorAll('.sh-drawer .sb-card')].flatMap((card) => {
@@ -930,14 +944,8 @@ test('the chats panel lists a task\'s T3 Code threads as links to T3 Code', { sk
         }))
         assert.deepEqual(taps, [], `${where}: taps on a card's words reach the "…" instead`)
       }
-      if (order === 'recent') {
-        assert.equal(got.cards, 2, `${where}: each thread is a card, as a chat is`)
-        assert.deepEqual(got.order.slice(0, 2), ['Fictional T3 thread 2', 'Fictional chat 0'], `${where}: a thread stands where it was linked`)
-      } else {
-        assert.equal(got.cards, 0, `${where}: under its task a thread is a slim row`)
-        assert.ok(got.lonely, `${where}: a task whose only work is in T3 Code heads a group`)
-      }
-      if (process.env.T3_SHOTS) await page.screenshot({ path: `${process.env.T3_SHOTS}/${phone ? 'phone' : 'desktop'}-${order}.png` })
+      assert.ok(got.lonely, `${where}: a task whose only work is in T3 Code heads a group`)
+      if (process.env.T3_SHOTS) await page.screenshot({ path: `${process.env.T3_SHOTS}/${where}.png` })
       await page.close()
     }
   } finally {
@@ -951,10 +959,9 @@ test('chat details and both row menus keep keyboard focus in reach', { skip: !ex
   const browser = await chromium.launch({ executablePath })
   try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 540 } })
-    await page.addInitScript(() => localStorage.setItem('totem.chats.order', 'recent'))
     await page.goto(served.url)
-    const row = page.locator('.sh-panel .vc-thread.sb-card').first()
-    await row.locator('.sb-task').waitFor({ timeout: 5000 })
+    const row = page.locator('.sh-panel .tn-group .vc-thread.sb-card').first()
+    await row.waitFor({ timeout: 5000 })
     await row.locator('.vc-thread-main').focus()
     await page.keyboard.press('ArrowRight')
     await page.waitForSelector('.sb-detail-title:focus', { timeout: 3000 })
@@ -1024,14 +1031,45 @@ test('the chats panel\'s Search finds a chat and opens it', { skip: !executableP
   }
 })
 
-// A chat its agent marked done (doneAt) offers Settle at the end of its title line, and
+// The open Snoozed shelf scrolls on its own and is only as tall as its rows, so a menu drawn
+// inside it would be cut off: a T3 Code thread's opens over the page, as a chat's does.
+test('a snoozed T3 Code thread\'s menu is in reach from the short Snoozed shelf', { skip: !executablePath || !esbuild }, async () => {
+  const api = (url) => {
+    const body: any = t3Api(url)
+    if (url.split('?')[0] === '/api/todos/board') body.todos[44].t3Threads[0].snoozedUntil = new Date(Date.now() + 864e5).toISOString()
+    return body
+  }
+  const served = await serveHarness({ entry: 'chat/ChatsPanel.harness.tsx', styles: ['styles.css', 'shell.css', 'chat/chat.css', 'work/work.css', 'tasksnav/tasksnav.css'], api })
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
+    await page.goto(served.url)
+    await page.locator('.sh-panel .sb-away', { hasText: 'Snoozed' }).click({ timeout: 10000 })
+    const row = page.locator('.sh-panel .sb-dock .sb-t3')
+    await row.hover()
+    await row.locator('.vc-thread-more').click()
+    const menu = page.getByRole('menu')
+    await menu.waitFor({ timeout: 3000 })
+    const items = await menu.evaluate((m) => [...m.querySelectorAll('[role="menuitem"]')].map((b) => {
+      const r = b.getBoundingClientRect()
+      return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    }))
+    assert.deepEqual(items, [true, true, true, true], 'every item can be clicked')
+    await page.close()
+  } finally {
+    await browser.close()
+    served.close()
+  }
+})
+
+// A chat its agent marked done (doneAt) offers Settle at the end of its row, and
 // keeps it under the pointer. It once sat on a row of its own that hid on hover, so the
 // card shrank under the mouse, unhovered, grew back and flickered.
-test('a done chat\'s Settle sits on its title line and stays put on hover', { skip: !executablePath || !esbuild }, async () => {
+test('a done chat\'s Settle sits on its row and stays put on hover', { skip: !executablePath || !esbuild }, async () => {
   const api = (url) => {
     const got = panelApi(url)
     if (url.split('?')[0] !== '/api/threads') return got
-    // c0 is linked to a task, c1 is not.
+    // c0 is under its task, c1 is on its own.
     for (const t of got.threads.slice(0, 2)) Object.assign(t, { doneAt: t.updatedAt, needsReply: true })
     return got
   }
@@ -1039,36 +1077,33 @@ test('a done chat\'s Settle sits on its title line and stays put on hover', { sk
   const browser = await chromium.launch({ executablePath })
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
-    await page.addInitScript(() => localStorage.setItem('totem.chats.order', 'recent'))
     await page.goto(served.url)
     await page.waitForFunction(() => document.querySelectorAll('.sh-panel .sb-card .vc-thread-done').length === 2, null, { timeout: 10000 })
       .catch(() => assert.fail('the two done chats never offered Settle'))
-    await page.waitForFunction(() => !!document.querySelector('.sh-panel .sb-task-title'), null, { timeout: 10000 })
+    await page.waitForFunction(() => !!document.querySelector('.sh-panel .tn-group'), null, { timeout: 10000 })
     const measure = (title) => page.evaluate((title) => {
       const card = [...document.querySelectorAll('.sh-panel .sb-card')].find((c) => c.querySelector('.vc-thread-title')?.textContent === title)
       const r = (e) => e && e.getBoundingClientRect()
       const chip = card.querySelector('.vc-thread-done')
-      const line = r(card.querySelector('.sb-title-line'))
       const text = r(card.querySelector('.vc-thread-title'))
       const c = r(chip)
       return {
-        height: r(card).height, shown: !!chip && getComputedStyle(chip).display !== 'none' && c.width > 0,
-        onLine: !!c && c.top >= line.top - 1 && c.bottom <= line.bottom + 1, clear: !!c && text.right <= c.left,
+        height: r(card).height, x: c?.x, shown: !!chip && getComputedStyle(chip).display !== 'none' && c.width > 0,
+        onRow: !!c && c.top >= r(card).top && c.bottom <= r(card).bottom, clear: !!c && text.right <= c.left,
         inside: !!c && c.right <= r(card).right, hoverSettles: card.querySelectorAll('.vc-thread-actions [aria-label^="Settle"]').length,
       }
     }, title)
     for (const title of ['Fictional chat 0', 'Fictional chat 1']) {
       const before = await measure(title)
-      assert.ok(before.shown && before.onLine && before.clear && before.inside, `${title}: Settle on the title line, clear of the title (${JSON.stringify(before)})`)
+      assert.ok(before.shown && before.onRow && before.clear && before.inside, `${title}: Settle on the row, clear of the title (${JSON.stringify(before)})`)
       const card = page.locator('.sh-panel .sb-card', { has: page.locator('.vc-thread-title', { hasText: new RegExp(`^${title}$`) }) })
       await card.hover()
       await page.waitForTimeout(50)
       const after = await measure(title)
       assert.equal(after.height, before.height, `${title}: the card keeps its height on hover`)
-      assert.ok(after.shown && after.onLine, `${title}: Settle stays on hover`)
+      assert.ok(after.shown && after.onRow && Math.abs(after.x - before.x) < 1, `${title}: Settle stays under the pointer on hover (${before.x} → ${after.x})`)
       assert.equal(after.hoverSettles, 0, `${title}: no second Settle among the hover actions`)
     }
-    assert.equal(await page.locator('.sh-panel .sb-card', { has: page.locator('.vc-thread-title', { hasText: /^Fictional chat 1$/ }) }).locator('.sb-meta').count(), 0, 'a done chat with no task has no meta row')
     await page.close()
   } finally {
     await browser.close()

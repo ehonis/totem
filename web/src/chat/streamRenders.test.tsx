@@ -35,7 +35,6 @@ globalThis.fetch = vi.fn(async () => new Response('{}', { status: 503 })) as any
 const store = await import('./store')
 const { ChatsNav } = await import('./ChatsNav')
 const { default: RunningChats } = await import('./RunningChats')
-const { setChatsOrder } = await import('../tasksnav/order')
 const { setSidebarScope } = await import('./chatsScope')
 const { getWork } = await import('../work/state')
 
@@ -73,19 +72,29 @@ beforeEach(async () => {
 afterEach(() => { cleanup() })
 
 describe('a word streamed into one chat', () => {
-  for (const order of ['recent', 'task'] as const) {
-    it(`redraws no other chat's row in the chats panel (${order === 'task' ? 'By task' : 'Recent'})`, () => {
-      setChatsOrder(order)
-      render(<ChatsNav onOpenChat={() => {}} />)
-      for (const id of ['b', 'c', 'd', 'e']) expect(rowRenders.get(id), `chat ${id} drawn`).toBeGreaterThan(0)
-      rowRenders.clear()
-      dueCalls.n = 0
-      streamWords()
-      expect(dueCalls.n, 'task rows redrawn').toBe(0)
-      expect(store.getState().threads[0].messages[1].content).toBe('one two three four five ')
-      for (const id of ['b', 'c', 'd', 'e']) expect(rowRenders.get(id) || 0, `chat ${id} redrawn`).toBe(0)
-    })
-  }
+  it('redraws no other chat’s row, and no task’s, in the chats panel', () => {
+    localStorage.setItem('totem.tasks.openDue', JSON.stringify(['soon', 'later', 'undated']))
+    render(<ChatsNav onOpenChat={() => {}} />)
+    for (const id of ['b', 'c', 'd', 'e']) expect(rowRenders.get(id), `chat ${id} drawn`).toBeGreaterThan(0)
+    expect(dueCalls.n, 'task rows drawn').toBeGreaterThan(0)
+    rowRenders.clear()
+    dueCalls.n = 0
+    streamWords()
+    expect(dueCalls.n, 'task rows redrawn').toBe(0)
+    expect(store.getState().threads[0].messages[1].content).toBe('one two three four five ')
+    for (const id of ['b', 'c', 'd', 'e']) expect(rowRenders.get(id) || 0, `chat ${id} redrawn`).toBe(0)
+  })
+
+  it('redraws no task when the chat is one of its own', () => {
+    store.getState().threads[0].taskId = 't2'
+    localStorage.setItem('totem.tasks.openDue', JSON.stringify(['later', 'undated']))
+    render(<ChatsNav onOpenChat={() => {}} />)
+    rowRenders.clear()
+    dueCalls.n = 0
+    streamWords()
+    expect(dueCalls.n, 'task rows redrawn').toBe(0)
+    for (const id of ['b', 'c', 'd', 'e']) expect(rowRenders.get(id) || 0, `chat ${id} redrawn`).toBe(0)
+  })
 
   it('leaves the running-chats panel alone', async () => {
     let commits = 0

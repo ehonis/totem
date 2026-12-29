@@ -6,32 +6,30 @@ import ProjectIcon from './ProjectIcon'
 import { TI } from './ui'
 import { IconChevronDown, IconFolderPlus, IconHome, IconLayoutList, IconArrowUpRight, IconX } from './icons'
 import { pushError } from '../toast'
-import { ThreadItem, ShelfSection, useNow } from './ThreadList'
+import { ThreadItem, useNow } from './ThreadList'
+import PanelDock from './PanelDock'
 import ChatsPanelDrafts from './ChatsPanelDrafts'
 import ComboPicker, { type ComboItem } from '../work/ComboPicker'
 import { folderOrder } from '../work/groups'
 import { attentionOf } from './attention'
 import { keptOpenId } from './settle'
-import { useTaskData, TaskGroupRows, TaskSections, TasksEmpty, SnoozedShelf, NavSeg, type PickTask } from '../tasksnav/parts'
-import { dueNow, playByTask, t3InPlay, t3SnoozedRows, withT3, type T3Row } from '../tasksnav/lists'
+import { useKept, useTaskData, TaskGroupRows, type PickTask } from '../tasksnav/parts'
+import { playByTask, t3InPlay, t3SnoozedRows } from '../tasksnav/lists'
+import { familiesOf, familyRefs } from '../work/subtasks'
 import T3ThreadItem from '../work/T3ThreadItem'
-import { setChatsOrder, useChatsOrder } from '../tasksnav/order'
 import { pickTask } from '../tasksnav/pick'
 import { sidebarLists, placeLabel, scopeLabel, inScope, inPlay, type SidebarScope } from './sidebar'
 import type { ChatThread, Project } from './types'
 
-// The chats panel, T3 Code's way (sidebar.ts has the rules): one list of every
-// chat in every project and folder, nothing filed away out of sight. Unsent
-// drafts first, then Pinned, then everything still in play (latest first), then
-// the shelves at the bottom: Working (open), Snoozed and Settled (folded). Each
-// live chat is a card naming where it lives and what it is doing, with its
-// linked task under the title, as T3 shows a thread's pull request.
+// The chats panel: every chat in every project and folder in one list (sidebar.ts has the
+// rules), nothing filed away out of sight. Unsent drafts first, then Pinned, then everything
+// still in play, running chats too, latest first. Chats on one task are gathered under it,
+// and a sub-task's under its parent (work/subtasks.ts familiesOf), with the T3 Code threads
+// linked to it. A task is led by a square box and a chat by its model's logo, so he can
+// tell them apart at a glance: a click on a task opens the task, one on a chat the chat.
 //
-// Recent / By task at the top orders what is in play: latest first, or (the default)
-// chats on one task gathered under it, latest group first, with the owner's next
-// tasks under the chats (tasksnav/). A task's row starts a chat for it; its zzz
-// snoozes it. The T3 Code threads linked to open tasks are listed among the chats,
-// drawn as they are, and open in T3 Code (work/T3ThreadItem.tsx).
+// The foot stays put under the scrolling chats, and ends the phone drawer's one scroll (PanelDock.tsx): the Tasks card, with the
+// rest of his open tasks by due day, then Snoozed and Settled.
 //
 // The scope button narrows the list to one project (with its folders) or Home,
 // the way T3's project filter does; it never moves him anywhere, and the open
@@ -92,6 +90,8 @@ function ScopeBar({ value, projects, outside, onOpenPage }: { value: SidebarScop
   )
 }
 
+const sameRefs = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((ref) => b.has(ref))
+
 type Place = { project: Project | null; label: string }
 
 /**
@@ -145,97 +145,40 @@ export function ChatsNav({ onOpenChat, chatShowing = true }: { onOpenChat: () =>
   const outside = useMemo(() => scoped !== 'all' && threads.some((t) => !t.totemId && !inScope(t, scoped, projects) && ((t.needsReply && !running.has(t.id)) || !!attentionOf(t, handoffs[t.id]))), [threads, scoped, projects, running, handoffs])
   const card = (t: ChatThread) => <ThreadItem key={t.id} t={t} card now={now} active={t.id === activeId} live={running.has(t.id)} onOpen={open} place={placeOf(t)} />
   const slim = (shelf: 'snoozed' | 'settled') => (t: ChatThread) => <ThreadItem key={t.id} t={t} shelf={shelf} now={now} active={t.id === activeId} live={running.has(t.id)} onOpen={open} place={placeOf(t)} />
-  // By task: the tasks in the panel's scope, and the chats in play gathered under theirs.
-  const order = useChatsOrder()
-  const byTask = order === 'task'
+  // The tasks in the panel's scope, and the chats in play gathered under theirs.
   const d = useTaskData(scoped, now)
   const pick = useCallback<PickTask>((ref) => { pickTask(ref); onOpenRef.current() }, [])
-  const due = dueNow(d.sections)
-  const { pinned, inbox, working, snoozed, settled } = lists
-  // T3 Code threads on the open tasks in the scope, listed with the chats while their task is open.
+  // T3 Code threads on the open tasks in the scope, listed under their task while it is open.
   const t3 = useMemo(() => t3InPlay(d.tasks, scoped, projects, now), [d.tasks, scoped, projects, now])
-  const t3Card = (r: T3Row) => {
-    const project = r.task.folderId ? projects.find((p) => p.id === r.task.folderId) || null : null
-    return <T3ThreadItem key={r.key} row={r} card place={{ project, label: placeLabel({ projectId: r.task.folderId ?? undefined }, projects) }} />
-  }
   // Snoozed ones wait on the Snoozed shelf with the chats, as a snoozed chat does.
   const t3Snoozed = useMemo(() => t3SnoozedRows(d.tasks, scoped, projects, now), [d.tasks, scoped, projects, now])
-  const recent = useMemo(() => (byTask ? [] : withT3(inbox, t3, now)), [byTask, inbox, t3, now])
-  // Everything in play (Working too), latest first, gathered under the task each chat works on.
-  const play = useMemo(() => (byTask ? playByTask(inPlay(lists, now), d.tasks, t3, now) : []), [byTask, lists, now, d.tasks, t3])
-  const grouped = useMemo(() => new Set(play.flatMap((i) => (i.kind === 'task' ? [i.group.task.ref] : []))), [play])
-  const nothing = !pinned.length && !inbox.length && !working.length && !t3.length
+  const play = useMemo(
+    () => familiesOf(playByTask(inPlay(lists, now), d.tasks, t3, now), d.tasks, (t) => inScope({ projectId: t.folderId ?? undefined }, scoped, projects)),
+    [lists, now, d.tasks, t3, scoped, projects],
+  )
+  const above = useKept(useMemo(() => familyRefs(play), [play]), sameRefs)
+  const { pinned, snoozed, settled } = lists
   const draftsProject = scoped !== 'all' && scoped !== 'home' ? scoped : null
-  const tasksBadge = due > 0 ? <span className="tn-badge" title={`${due} task${due === 1 ? '' : 's'} due today or overdue`}>{due}</span> : null
-  // By task folds Working into the list, so its shelf is left out there.
-  const workingShelf = !byTask && working.length > 0
-  const shelves = (
-    <>
-      {workingShelf && (
-        <ShelfSection kind="working" scope={scoped} threads={working} activeId={activeId} first>
-          {(rows) => rows.map(card)}
-        </ShelfSection>
-      )}
-      {(snoozed.length > 0 || t3Snoozed.length > 0) && (
-        <ShelfSection kind="snoozed" scope={scoped} threads={snoozed} activeId={activeId} first={!workingShelf}
-          more={t3Snoozed.map((r) => <T3ThreadItem key={r.key} row={r} />)}>
-          {(rows) => rows.map(slim('snoozed'))}
-        </ShelfSection>
-      )}
-      {settled.length > 0 && (
-        <ShelfSection kind="settled" scope={scoped} threads={settled} activeId={activeId} first={!workingShelf && !snoozed.length && !t3Snoozed.length}>
-          {(rows) => rows.map(slim('settled'))}
-        </ShelfSection>
-      )}
-    </>
-  )
-  const empty = loaded && nothing && (
-    <div className="vc-threads-empty">
-      {snoozed.length || settled.length || t3Snoozed.length ? 'All settled. Nothing is waiting on you.' : scoped === 'all' ? 'Your chats will show up here.' : 'Chats here will show up in this list.'}
-    </div>
-  )
-  let list: React.ReactNode
-  if (byTask) {
-    // The panel's list with chats on the same task gathered under it, then the next tasks.
-    list = (
-      <div className="vc-threads-list sb-list tn-list">
+  return (
+    <div className="vc-threads sb-panel">
+      <ScopeBar value={scoped} projects={projects} outside={outside} onOpenPage={onOpenChat} />
+      <div className="vc-threads-list sb-list">
         <ChatsPanelDrafts projectId={draftsProject} homeOnly={scoped === 'home'} onOpen={onOpenChat} />
         {pinned.length > 0 && <div className="sb-pinned" aria-label="Pinned">{pinned.map(card)}</div>}
         {pinned.length > 0 && play.length > 0 && <div className="sb-divider" role="separator" />}
         {play.map((i) => (i.kind === 'task'
           ? <TaskGroupRows key={i.group.task.ref} group={i.group} d={d} pick={pick} activeId={activeId} onOpen={open} />
           : card(i.chat)))}
-        {empty}
-        <div className="tn-next">
-          <TaskSections d={d} pick={pick} skip={grouped} />
-          <TasksEmpty d={d} />
-          <SnoozedShelf d={d} pick={pick} />
-        </div>
-        {shelves}
+        {loaded && !pinned.length && !play.length && (
+          <div className="vc-threads-empty">
+            {snoozed.length || settled.length || t3Snoozed.length ? 'All settled. Nothing is waiting on you.' : scoped === 'all' ? 'Your chats will show up here.' : 'Chats here will show up in this list.'}
+          </div>
+        )}
       </div>
-    )
-  } else {
-    list = (
-      <div className="vc-threads-list sb-list">
-        <ChatsPanelDrafts projectId={draftsProject} homeOnly={scoped === 'home'} onOpen={onOpenChat} />
-        {pinned.length > 0 && <div className="sb-pinned" aria-label="Pinned">{pinned.map(card)}</div>}
-        {pinned.length > 0 && recent.length > 0 && <div className="sb-divider" role="separator" />}
-        {recent.map((i) => (i.kind === 'chat' ? card(i.chat) : t3Card(i.row)))}
-        {empty}
-        {shelves}
-      </div>
-    )
-  }
-  return (
-    <div className="vc-threads sb-panel">
-      <div className="tn-top">
-        <NavSeg label="Order chats" value={order} onChange={setChatsOrder} options={[
-          { id: 'recent', label: 'Recent', title: 'Every chat, latest first' },
-          { id: 'task', label: <>By task{tasksBadge}</>, title: 'Chats gathered under their task, your next tasks below' },
-        ]} />
-      </div>
-      <ScopeBar value={scoped} projects={projects} outside={outside} onOpenPage={onOpenChat} />
-      {list}
+      <PanelDock
+        d={d} pick={pick} skip={above} scope={scoped} snoozed={snoozed} settled={settled} activeId={activeId} row={slim}
+        snoozedMore={t3Snoozed.map((r) => <T3ThreadItem key={r.key} row={r} />)}
+      />
     </div>
   )
 }

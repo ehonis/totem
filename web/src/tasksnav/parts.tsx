@@ -1,7 +1,7 @@
-// The tasks in the chats panel's By task order (ChatsNav.tsx): the data (open tasks
-// in the panel's scope by due day, snoozed sheet rows, each task's chats), a task's row
-// with its check and new-chat buttons (and snooze on a sheet row), a task with its chats in play under
-// it, and the Recent / By task switch.
+// The tasks in the chats panel (ChatsNav.tsx): the data (open tasks in the panel's scope
+// by due day, snoozed sheet rows, each task's chats), a task's row with its check and
+// New chat buttons (and Snooze on a sheet row), a task with its chats and sub-tasks under
+// it, and the Tasks card at the panel's foot.
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useChat } from '../chat/store'
 import { useLiveIds } from '../chat/liveIds'
@@ -10,15 +10,16 @@ import T3ThreadItem from '../work/T3ThreadItem'
 import type { SidebarScope } from '../chat/sidebar'
 import ProjectIcon from '../chat/ProjectIcon'
 import { TI } from '../chat/ui'
-import { IconChevronDown, IconChevronUp, IconCircle, IconCircleCheck, IconTable, IconZzz, IconMessagePlus, IconUser, IconAlarmOff, IconRefresh, IconSubtask } from './icons'
+import { IconChecklist, IconChevronDown, IconChevronRight, IconSquare, IconSquareCheck, IconTable, IconZzz, IconMessagePlus, IconUser, IconAlarmOff, IconRefresh, IconSubtask } from './icons'
 import { SnoozeMenu } from '../todos/TaskMenus'
 import { wakeLabel } from '../todos/board'
 import { chatsByTask, dueLabel, folderOf, snoozeSubject, type WorkTask } from '../work/groups'
 import { completeTask, loadWork, snoozeTask, useWork } from '../work/state'
-import { nestSections, parentOf, progressLabel } from '../work/subtasks'
+import { openTaskCard } from '../work/card'
+import { nestSections, parentOf, progressLabel, type TaskFamily } from '../work/subtasks'
 import { useTaskContextMenu } from './TaskContextMenu'
 import { PERSONAL } from '../todos/folders'
-import { scopedTasks, snoozedTasks, taskActivity, taskSections, wakeOf, type TaskGroup, type TaskSectionId } from './lists'
+import { dueNow, scopedTasks, snoozedTasks, taskActivity, taskSections, wakeOf, type TaskGroup } from './lists'
 import type { ChatThread, Project } from '../chat/types'
 import '../work/work.css'
 import './tasksnav.css'
@@ -28,7 +29,7 @@ export function useTaskData(scope: SidebarScope, now: number) {
   const loaded = useWork((s) => s.loaded)
   const error = useWork((s) => s.error)
   // Only the chats with a task: a word streamed into any other chat changes nothing here.
-  const linked = useSameItems(useChat((s) => s.threads).filter(hasTask))
+  const linked = useKept(useChat((s) => s.threads).filter(hasTask), sameItems)
   const projects = useChat((s) => s.projects)
   const running = useLiveIds()
   const draftTaskId = useChat((s) => (!s.activeId ? s.draftTaskId : null))
@@ -36,32 +37,39 @@ export function useTaskData(scope: SidebarScope, now: number) {
   const scoped = useMemo(() => scopedTasks(tasks, scope, projects), [tasks, scope, projects])
   const sections = useMemo(() => taskSections(scoped, new Date(now)), [scoped, now])
   const snoozed = useMemo(() => snoozedTasks(scoped, now), [scoped, now])
-  const byTask = useMemo(() => chatsByTask(linked, tasks), [linked, tasks])
+  // How many chats each task has and what they are doing. The same map until one of those
+  // changes, so a word streamed into a task's chat redraws no task.
+  const work = useKept(useMemo(
+    () => new Map([...chatsByTask(linked, tasks)].map(([ref, chats]) => [ref, { count: chats.length, activity: taskActivity(chats, live) }])),
+    [linked, tasks, live],
+  ), sameWork)
   const open = sections.reduce((n, s) => n + s.tasks.length, 0)
   return useMemo(
-    () => ({ now, tasks, projects, live, loaded, error, draftTaskId, sections, snoozed, byTask, open }),
-    [now, tasks, projects, live, loaded, error, draftTaskId, sections, snoozed, byTask, open],
+    () => ({ now, tasks, projects, live, loaded, error, draftTaskId, sections, snoozed, work, open }),
+    [now, tasks, projects, live, loaded, error, draftTaskId, sections, snoozed, work, open],
   )
 }
 
 const hasTask = (t: ChatThread) => !!t.taskId && !!t.messages?.length
 
+const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i])
+type TaskWork = Map<string, { count: number; activity: ReturnType<typeof taskActivity> }>
+const sameWork = (a: TaskWork, b: TaskWork) => a.size === b.size && [...a].every(([ref, w]) => b.get(ref)?.count === w.count && b.get(ref)?.activity === w.activity)
+
 /**
- * The same array as last time while it holds the same items in the same order. It writes a
- * ref during render, which is safe here: the write is idempotent (it only ever holds an array
- * equal item for item to what this render returns), so a render React throws away leaves
- * nothing a later render could read wrongly.
+ * Last time's value while it is the `same` as this one. It writes a ref during render, which
+ * is safe here: the write is idempotent (it only ever holds a value equal to what this render
+ * returns), so a render React throws away leaves nothing a later render could read wrongly.
  */
-function useSameItems<T>(items: T[]): T[] {
-  const ref = useRef(items)
-  const prev = ref.current
-  if (prev !== items && (prev.length !== items.length || items.some((x, i) => x !== prev[i]))) ref.current = items
+export function useKept<T>(value: T, same: (a: T, b: T) => boolean): T {
+  const ref = useRef(value)
+  if (ref.current !== value && !same(ref.current, value)) ref.current = value
   return ref.current
 }
 
 export type TaskData = ReturnType<typeof useTaskData>
 
-/** What the panel does with a picked task: start a chat for it in its folder (pick.ts), and show the chat page. */
+/** What the panel does with New chat on a task: start a chat for it in its folder (pick.ts), and show the chat page. */
 export type PickTask = (ref: string) => void
 
 /** Nothing to list, or the list could not be read (said, with Retry; never "No open tasks"). */
@@ -94,8 +102,8 @@ export function DueTag({ task, now }: { task: WorkTask; now: Date }) {
   return due ? <span className={`wk-due ${due.tone}`}>{due.text}</span> : null
 }
 
-/** The round check: done for a local task, done for him alone for a sheet row (the sheet is untouched). */
-export function TaskCheck({ task }: { task: WorkTask }) {
+/** The square box every task here is led by (a chat is led by its model's logo): done for a local task, done for him alone for a sheet row (the sheet is untouched). */
+export function TaskCheck({ task, size = 20 }: { task: WorkTask; size?: number }) {
   const sheet = task.kind === 'sheet'
   return (
     <button
@@ -103,8 +111,8 @@ export function TaskCheck({ task }: { task: WorkTask }) {
       aria-label={sheet ? `Mark “${task.title}” done for you (the sheet is unchanged)` : `Mark “${task.title}” done`}
       title={sheet ? `${task.status ? `${task.status} on the sheet. ` : ''}Mark done for you; the sheet is unchanged` : 'Mark done'}
     >
-      <TI icon={sheet ? IconTable : IconCircle} size={sheet ? 15 : 16} className="wk-check-off" />
-      <TI icon={IconCircleCheck} size={16} className="wk-check-on" />
+      <TI icon={IconSquare} size={size} className="wk-check-off" />
+      <TI icon={IconSquareCheck} size={size} className="wk-check-on" />
     </button>
   )
 }
@@ -129,25 +137,27 @@ export function SnoozeButton({ task, now, onOpenChange }: { task: WorkTask; now:
 }
 
 /**
- * One task: its check, its title with the folder and due day under it, and on hover
- * New chat (and Snooze on a sheet row). A click on the row starts a chat for it. Memoised, like the chat
- * rows: `d` (useTaskData) and `pick` stay the same objects while a reply streams.
+ * One task: its box, its title with the folder under it, its due day, and on hover New
+ * chat (and Snooze on a sheet row). A click on the row opens the task (its card), never a
+ * chat; New chat is the way to start one. Memoised, like the chat rows: `d` (useTaskData)
+ * and `pick` stay the same objects while a reply streams.
  */
-export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = false, head = false, sub = false }: {
+export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = false, quiet = false, sub = false }: {
   task: WorkTask; d: TaskData; pick: PickTask; compact?: boolean
-  /** The head of a group, with its chats listed under it: no chat count. */
-  head?: boolean
+  /** Its chats in play are drawn right under it: no chat count or dot. */
+  quiet?: boolean
   /** Drawn indented under its parent's row, so it names neither the parent nor the folder. */
   sub?: boolean
 }) {
   const [menu, setMenu] = useState(false)
   const now = new Date(d.now)
-  const chats = d.byTask.get(task.ref)
-  const activity = taskActivity(chats, d.live)
+  const work = quiet ? undefined : d.work.get(task.ref)
+  const activity = work?.activity ?? null
   const selected = d.draftTaskId === task.ref
   // A sub-task away from its parent's row names the parent where the folder goes (they share it).
   const parent = sub ? null : parentOf(task, d.tasks)
   const parts = progressLabel(task)
+  const count = work?.count ?? 0
   const start = () => pick(task.ref)
   // The row picked for the chat being written stays in view (the list is long).
   const ref = useRef<HTMLDivElement>(null)
@@ -160,22 +170,25 @@ export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = 
   }, [selected])
   return (
     <div
-      ref={ref} className={`st-task ${compact ? 'compact' : ''} ${head ? 'head' : ''} ${sub ? 'sub' : ''} ${selected ? 'on' : ''} ${menu || context.open ? 'menu-open' : ''} ${context.renaming ? 'renaming' : ''}`}
+      ref={ref} className={`st-task ${compact ? 'compact' : ''} ${sub ? 'sub' : ''} ${selected ? 'on' : ''} ${menu || context.open ? 'menu-open' : ''} ${context.renaming ? 'renaming' : ''}`}
       onContextMenu={context.onContextMenu}
     >
-      <TaskCheck task={task} />
-      {context.field ?? <button type="button" className="st-task-main" onClick={start} title={`${task.title}: start a chat for it`}>
+      <TaskCheck task={task} size={sub ? 17 : 20} />
+      {context.field ?? <button type="button" className="st-task-main" onClick={() => openTaskCard(task.ref)} title={`Open “${task.title}”`} aria-haspopup="dialog">
         <span className="st-task-title">
           <span className="st-task-name">{task.title}</span>
           {activity === 'live' ? <span className="vc-live-dot" aria-label="A chat is answering" /> : activity === 'waiting' ? <span className="vc-reply-dot" aria-label="A chat is waiting on you" /> : null}
         </span>
-        <span className="st-task-sub">
-          {parent
-            ? <span className="st-folder st-parent" title={`Part of ${parent.title}`}><TI icon={IconSubtask} size={12} /><span>{parent.title}</span></span>
-            : !sub && <FolderTag task={task} projects={d.projects} />}
-          {parts && <span className="st-count st-parts" title={`${parts} sub-tasks done`}>{parts}</span>}
-          {chats?.length && !head ? <span className="st-count">{chats.length} chat{chats.length === 1 ? '' : 's'}</span> : null}
-        </span>
+        {(!sub || parts || count > 0) && (
+          <span className="st-task-sub">
+            {parent
+              ? <span className="st-folder st-parent" title={`Part of ${parent.title}`}><TI icon={IconSubtask} size={12} /><span>{parent.title}</span></span>
+              : !sub && <FolderTag task={task} projects={d.projects} />}
+            {task.kind === 'sheet' && <span className="st-count st-sheet" title="From the shared sheet"><TI icon={IconTable} size={12} /></span>}
+            {parts && <span className="st-count st-parts" title={`${parts} sub-tasks done`}>{parts}</span>}
+            {count > 0 && <span className="st-count">{count} chat{count === 1 ? '' : 's'}</span>}
+          </span>
+        )}
       </button>}
       <DueTag task={task} now={now} />
       <div className="st-task-acts">
@@ -189,9 +202,8 @@ export const TaskLine = React.memo(function TaskLine({ task, d, pick, compact = 
   )
 })
 
-
 /** A snoozed sheet row: when it is back, and Wake now. */
-export function SnoozedLine({ task, d, pick }: { task: WorkTask; d: TaskData; pick: PickTask }) {
+export const SnoozedLine = React.memo(function SnoozedLine({ task, d, pick }: { task: WorkTask; d: TaskData; pick: PickTask }) {
   const wake = wakeOf(task)
   const ref = useRef<HTMLDivElement>(null)
   const context = useTaskContextMenu(task, ref, () => pick(task.ref))
@@ -216,82 +228,103 @@ export function SnoozedLine({ task, d, pick }: { task: WorkTask; d: TaskData; pi
       {context.menu}
     </div>
   )
-}
+})
 
-/** "Snoozed sheet rows (n)": a folding heading like the due sections', over the snoozed sheet rows (Wake now on each). */
-export function SnoozedShelf({ d, pick }: { d: TaskData; pick: PickTask }) {
-  const [open, setOpen] = useState(false)
-  if (!d.snoozed.length) return null
+const hasRows = (group: TaskGroup) => group.chats.length > 0 || group.t3.length > 0
+
+function GroupChats({ group, d, activeId, onOpen }: { group: TaskGroup; d: TaskData; activeId: string | null; onOpen: (id: string) => void }) {
+  if (!hasRows(group)) return null
   return (
-    <div className="tn-section snoozed">
-      <button type="button" className="vc-shelf-head tn-section-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <TI icon={IconZzz} size={13} />
-        <span>Snoozed sheet rows</span>
-        <span className="vc-shelf-count">{d.snoozed.length}</span>
-        <span className="vc-shelf-rule" aria-hidden />
-        <TI icon={open ? IconChevronUp : IconChevronDown} size={13} />
-      </button>
-      {open && d.snoozed.map((t) => <SnoozedLine key={t.ref} task={t} d={d} pick={pick} />)}
+    <div className="tn-group-chats">
+      {group.chats.map((t) => <ThreadItem key={t.id} t={t} card now={d.now} active={t.id === activeId} live={d.live(t.id)} onOpen={onOpen} />)}
+      {group.t3.map((r) => <T3ThreadItem key={r.key} row={r} />)}
     </div>
   )
 }
 
-/** A task with its chats in play under it: the task's row, then each chat as a slim row, then its T3 Code threads. */
-export const TaskGroupRows = React.memo(function TaskGroupRows({ group, d, pick, activeId, onOpen }: { group: TaskGroup; d: TaskData; pick: PickTask; activeId: string | null; onOpen: (id: string) => void }) {
+/** A task with everything in play for it on one line down from its box: its chats, then each open sub-task with its own chats a step further in. */
+export const TaskGroupRows = React.memo(function TaskGroupRows({ group, d, pick, activeId, onOpen }: { group: TaskFamily; d: TaskData; pick: PickTask; activeId: string | null; onOpen: (id: string) => void }) {
   return (
-    <div className="tn-group">
-      <TaskLine task={group.task} d={d} pick={pick} compact head />
-      <div className="tn-group-chats">
-        {group.chats.map((t) => <ThreadItem key={t.id} t={t} now={d.now} active={t.id === activeId} live={d.live(t.id)} onOpen={onOpen} />)}
-        {group.t3.map((r) => <T3ThreadItem key={r.key} row={r} />)}
+    <div className="tn-group" role="group" aria-label={group.task.title}>
+      <TaskLine task={group.task} d={d} pick={pick} compact quiet={hasRows(group)} />
+      <div className="tn-group-body">
+        <GroupChats group={group} d={d} activeId={activeId} onOpen={onOpen} />
+        {group.subs.map((s) => (
+          <div key={s.task.ref} className="tn-sub">
+            <TaskLine task={s.task} d={d} pick={pick} compact quiet={hasRows(s)} sub />
+            <GroupChats group={s} d={d} activeId={activeId} onOpen={onOpen} />
+          </div>
+        ))}
       </div>
     </div>
   )
 })
 
-const FOLDED_KEY = 'totem.nav.folded'
-const readFolded = (): TaskSectionId[] => { try { const v = JSON.parse(localStorage.getItem(FOLDED_KEY) || 'null'); return Array.isArray(v) ? v : ['later', 'undated'] } catch { return ['later', 'undated'] } }
+const OPEN_KEY = 'totem.tasks.openDue'
+const readOpen = (): string[] => { try { const v = JSON.parse(localStorage.getItem(OPEN_KEY) || 'null'); return Array.isArray(v) ? v : [] } catch { return [] } }
 
-/** Today, Overdue, Next 7 days, Later, No date: folding heads (Later and No date start folded), each over its tasks. */
-export function TaskSections({ d, pick, skip }: { d: TaskData; pick: PickTask; skip?: ReadonlySet<string> }) {
-  const [folded, setFolded] = useState(readFolded)
-  const toggle = (id: TaskSectionId) => setFolded((cur) => {
-    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
-    try { localStorage.setItem(FOLDED_KEY, JSON.stringify(next)) } catch { /* private window */ }
-    return next
-  })
-  const nested = useMemo(() => nestSections(d.sections, skip), [d.sections, skip])
+function Fold({ id, label, count, open, toggle, children }: { id: string; label: string; count: number; open: boolean; toggle: (id: string) => void; children?: React.ReactNode }) {
   return (
-    <>
-      {nested.sections.map((s) => {
-        const tasks = skip ? s.tasks.filter((t) => !skip.has(t.ref)) : s.tasks
-        if (!tasks.length) return null
-        const shut = folded.includes(s.id)
-        // Folded, the task picked for the chat being written still shows.
-        const rows = shut ? tasks.filter((t) => t.ref === d.draftTaskId) : tasks
-        return (
-          <div key={s.id} className={`tn-section ${s.id}`}>
-            <button type="button" className="vc-shelf-head tn-section-head" onClick={() => toggle(s.id)} aria-expanded={!shut}>
-              <span>{s.label}</span>
-              <span className="vc-shelf-count">{tasks.length}</span>
-              <span className="vc-shelf-rule" aria-hidden />
-              <TI icon={shut ? IconChevronDown : IconChevronUp} size={13} />
-            </button>
-            {rows.map((t) => <TaskLine key={t.ref} task={t} d={d} pick={pick} compact sub={nested.under.has(t.ref)} />)}
-          </div>
-        )
-      })}
-    </>
+    <div className={`tn-section ${id}`}>
+      <button type="button" className="tn-section-head" onClick={() => toggle(id)} aria-expanded={open}>
+        <TI icon={open ? IconChevronDown : IconChevronRight} size={14} />
+        <span className="tn-section-name">{label}</span>
+        <span className="tn-count">{count}</span>
+      </button>
+      {children}
+    </div>
   )
 }
 
-/** A two-way switch at the top of the panel. */
-export function NavSeg<T extends string>({ value, options, onChange, label }: { value: T; options: Array<{ id: T; label: React.ReactNode; title?: string }>; onChange: (v: T) => void; label: string }) {
+/**
+ * The Tasks card at the panel's foot: the open tasks in the scope that are not drawn
+ * among the chats above (`skip`), by due day (Today, Overdue, Next 7 days, Later, No date), then the
+ * snoozed sheet rows. Each folds, all folded until he opens one, kept per device.
+ * `folded`: only its header, while Snoozed or Settled is open under it; `onUnfold` closes that.
+ */
+export function TasksCard({ d, pick, skip, folded, onUnfold }: { d: TaskData; pick: PickTask; skip: ReadonlySet<string>; folded: boolean; onUnfold: () => void }) {
+  const [opened, setOpened] = useState(readOpen)
+  const toggle = useCallback((id: string) => setOpened((cur) => {
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(next)) } catch { /* private window */ }
+    return next
+  }), [])
+  const nested = useMemo(() => {
+    const left = d.sections.map((s) => ({ ...s, tasks: s.tasks.filter((t) => !skip.has(t.ref)) }))
+    const { sections, under } = nestSections(left)
+    return { sections: sections.filter((s) => s.tasks.length), under, due: dueNow(left) }
+  }, [d.sections, skip])
+  const { sections, under, due } = nested
+  const says = (d.loaded || !!d.error) && !d.open
+  if (!sections.length && !d.snoozed.length && !says) return null
   return (
-    <div className="tn-seg" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={value === o.id ? 'on' : ''} onClick={() => onChange(o.id)} title={o.title}>{o.label}</button>
-      ))}
-    </div>
+    <section className={`tn-card ${folded ? 'folded' : ''}`} aria-label="Tasks">
+      {/* Folded, the whole header brings the card back; on the keyboard the open shelf's own button does. */}
+      <header className="tn-card-head" onClick={folded ? onUnfold : undefined}>
+        <TI icon={IconChecklist} size={16} />
+        <h3>Tasks</h3>
+        {due > 0 && <span className="tn-due" title={`${due} task${due === 1 ? '' : 's'} due today or overdue`}>{due} due</span>}
+      </header>
+      {!folded && (
+        <div className="tn-card-body">
+          {sections.map((s) => {
+            const open = opened.includes(s.id)
+            // Folded, the task picked for the chat being written still shows, naming its parent if it has one.
+            const rows = open ? s.tasks : s.tasks.filter((t) => t.ref === d.draftTaskId)
+            return (
+              <Fold key={s.id} id={s.id} label={s.label} count={s.tasks.length} open={open} toggle={toggle}>
+                {rows.map((t) => <TaskLine key={t.ref} task={t} d={d} pick={pick} compact sub={open && under.has(t.ref)} />)}
+              </Fold>
+            )
+          })}
+          <TasksEmpty d={d} />
+          {d.snoozed.length > 0 && (
+            <Fold id="snoozed" label="Snoozed sheet rows" count={d.snoozed.length} open={opened.includes('snoozed')} toggle={toggle}>
+              {opened.includes('snoozed') && d.snoozed.map((t) => <SnoozedLine key={t.ref} task={t} d={d} pick={pick} />)}
+            </Fold>
+          )}
+        </div>
+      )}
+    </section>
   )
 }

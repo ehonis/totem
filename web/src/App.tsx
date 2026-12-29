@@ -342,7 +342,8 @@ export default function App() {
   useEffect(() => installLinkRouting(), [])
   // "Chat about this" on any card opens the chat through the same router.
   useEffect(() => installChatAbout({ navigate, onAuthError }), [navigate, onAuthError])
-  useEffect(() => installTaskNav({ navigate }), [navigate])
+  // A task's card can open over the phone drawer: going somewhere from it closes the drawer too.
+  useEffect(() => installTaskNav({ navigate: (to) => { setDrawerOpen(false); navigate(to) } }), [navigate])
   // The chats panel's Tasks face signs out on a 401 like everything else.
   useEffect(() => installWorkAuth(onAuthError), [onAuthError])
 
