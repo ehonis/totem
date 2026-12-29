@@ -11,7 +11,8 @@
 // `{ error }` with a scrubbed message, never a throw, so one failed tool does not
 // cost the whole answer.
 import { redactTokens } from '../../chat/redact.ts'
-import { alarmStatus } from './alarms.ts'
+import { alarmStatus, CANCELING, minutesFromNow, NOT_CANCELED, NOT_RINGING, saysStopAlarm, stopsLater, speakCanceled, STOPPED, STOPPING } from './alarms.ts'
+import { CANCEL_ALONE, cancelRequest, mayStopRing, resolveCancel, ringAsked, saysClock, stopsRing, WHICH_ALARM, WHICH_OFF } from './cancel.ts'
 import { addDays, todayKey } from '../../dates/day-keys.ts'
 import { zonedToUtc } from '../../jobs/schedule.ts'
 import { AlarmError, instantOn, MAX_ALARMS, WEEKDAYS } from '../alarms/spec.ts'
@@ -67,7 +68,7 @@ export const VOICE_TOOLS = Object.freeze([
     name: S('Exact tool name'), args: { type: 'object', additionalProperties: true },
   }, ['name', 'args']),
   fn('list_alarms', 'Read scheduled alarms in order, current ringing and snoozes. Report if Home Assistant could not confirm them.'),
-  fn('set_alarm', 'Ring this speaker for alarms and wake-up requests. Send all requested times together. For a duration use minutes alone. For a clock time use time, optionally with date or repeating days. Without a date it rings once at the next occurrence.', {
+  fn('set_alarm', 'Ring this speaker for alarms and wake-up requests. Send all requested times together. For a duration use minutes alone. Never work out the clock time of a duration yourself. For a clock time use time, optionally with date or repeating days. Without a date it rings once at the next occurrence.', {
     alarms: { type: 'array', minItems: 1, maxItems: MAX_ALARMS, items: {
       type: 'object', additionalProperties: false, properties: {
         minutes: { type: 'integer', minimum: 1, maximum: TIMER_MAX_MINUTES, description: 'Minutes from now.' },
@@ -78,6 +79,9 @@ export const VOICE_TOOLS = Object.freeze([
       },
     } },
   }, ['alarms']),
+  fn('cancel_alarms', 'Stop or cancel alarms. which=ringing stops the alarm going off now. which=scheduled cancels the ones he asked to: Totem reads which from his own words, so call it once for any cancel, whichever alarms he means, and never ask him first. To skip a single day of a repeating alarm use hand_off.', {
+    which: { type: 'string', enum: ['ringing', 'scheduled'] },
+  }, ['which']),
   fn('remind', 'Remind the owner at a time: a push to his phone then, and a task on that day. For "in N minutes" pass minutes; for a clock time pass at. For alarms or waking up use set_alarm.', {
     text: S('What to remind him of.'),
     at: S('Local date and time, YYYY-MM-DDTHH:MM.'),
@@ -89,7 +93,7 @@ export const VOICE_TOOLS = Object.freeze([
   }, ['minutes']),
   fn('cancel_timer', 'Cancel the running countdown timer ("cancel the timer", "stop the timer").'),
   fn('memory', 'Search the owner\'s notes and memory for a fact (a name, a number, something he wrote down).', { query: S('A few keywords.') }, ['query']),
-  fn('play', 'Play something on the speaker, or stop it: brown noise (the local loop, never music; use it for any sleep or background noise he asks for: white, pink, fan, airplane or cabin noise, sleep sounds, "some noise"), rain or ocean sounds (local loops of their own, never music), or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing.', {
+  fn('play', 'Play something on the speaker, or stop it: brown noise (the local loop, never music; use it for any sleep or background noise he asks for: white, pink, fan, airplane or cabin noise, sleep sounds, "some noise"), rain or ocean sounds (local loops of their own, never music), or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing. An alarm going off is cancel_alarms.', {
     what: { type: 'string', enum: ['brown_noise', 'rain', 'ocean', 'music', 'stop'] },
     query: S('For music: what to play, as he said it ("Daft Punk", "Discover Weekly").'),
     kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
@@ -124,6 +128,8 @@ export function localTimeToMs(text, tz) {
 }
 
 const clockOf = (ms, tz) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz })
+// How long the rest of a request waits for the ring he said to stop; the stop goes on after it.
+const FIRST_STOP_MS = 2_000
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 export function asksForAlarm(heard) {
@@ -149,9 +155,11 @@ const TOO_LATE = Object.freeze({ error: 'too late: the answer was already given'
  *  devStatus({ signal }) -> { threads, pullRequests, runs, unreadable } (read only)
  *  t3Threads({ action, heard, earlier, thread, satellite }) -> { ok } | { error }: starts the scoped
  *    start or steer flow (home/voice/t3-threads.ts `begin`), which runs on after the answer
+ *  alarms: the alarm engine (home/alarms/engine.ts); alarmWaitMs: how long an answer waits for
+ *    Home Assistant to confirm a stop or a cancel, which goes on after it
  *  ctx: the audit context ({ actor, channel })
  */
-export function createVoiceTools({ home, alarms, reads, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, handoff, devStatus = null, t3Threads = null, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
+export function createVoiceTools({ home, alarms, reads, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, handoff, devStatus = null, t3Threads = null, alarmWaitMs = 4_500, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
   const today = () => todayKey(new Date(now()), tz)
   const fail = (e) => ({ error: scrub(e?.message || e).slice(0, 200) })
 
@@ -181,8 +189,111 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
     return null
   }
 
+  /** `work`'s result, or null once the answer can wait no longer; the work carries on. */
+  function inTime(work, ms = alarmWaitMs) {
+    let timer
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms) })
+    return Promise.race([work, late]).finally(() => clearTimeout(timer))
+  }
+
+  /** Stop what is ringing. `say` is the answer: only the engine's word makes it "Alarm off." */
+  async function stopAlarm({ snoozed = false, ids = null, waitMs = alarmWaitMs }: { snoozed?: boolean; ids?: string[] | null; waitMs?: number } = {}) {
+    const r: any = await inTime(alarms.stopRinging({ snoozed, ...(ids && { ids }) }, ctx), waitMs).catch(() => ({ ok: false }))
+    if (r?.none) return { error: NOT_RINGING, none: true, say: NOT_RINGING }
+    return r?.ok ? { ok: true, say: STOPPED } : { error: 'The alarm may still be ringing.', say: STOPPING }
+  }
+
+  /** This alarm is `minutes` from now, or that time in the wrong half of the day. `dated`: a day he may have said counts. */
+  const isSum = ({ time, date }, minutes: number, dated: boolean) => {
+    const { timeZone } = alarms.list()
+    const zone = timeZone?.ha || timeZone?.totem || tz
+    const at = new Date(now() + minutes * 60_000)
+    if (dated && date && date !== todayKey(at, zone)) return false
+    const [hour, minute] = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone }).split(':').map(Number)
+    const [h, m] = String(time || '').split(':').map(Number)
+    const apart = Math.abs(h * 60 + m - hour * 60 - minute) % 720
+    return Math.min(apart, 720 - apart) <= 2
+  }
+  const alarmDay = (timeZone) => todayKey(new Date(now()), timeZone?.ha || timeZone?.totem || tz)
+  const goingOf = (all, going) => all.filter((a) => a.backupRinging || going?.sounding.includes(a.id) || going?.snoozed.includes(a.id))
+
+  /**
+   * A stop the model chose, as far as his own words go (`ringAsked`), or null when they do not say
+   * which. `said`: only when he said the stop itself. Asked to cancel others too, he hears they are still on.
+   */
+  async function stopAsked(heard, { signal, began, question = '' }: any, { snoozed = false, said = false, waitMs = alarmWaitMs } = {}) {
+    const { alarms: all, timeZone } = alarms.list()
+    const going: any = await ringing().catch(() => null)
+    const sounding = all.filter((a) => a.backupRinging || going?.sounding.includes(a.id))
+    const asked = ringAsked(heard, goingOf(all, going), alarmDay(timeZone), sounding.length < 2, question, sounding)
+    // One only snoozed is stopped by name, as when it is all he says.
+    const waiting = Boolean(asked?.byName && !going?.active && going?.snoozed.length)
+    if (!asked || (said && !(asked.stop && (going?.active || asked.ids || waiting)))) return null
+    if (signal?.aborted) return TOO_LATE
+    began('cancel_alarms')
+    const r: any = await stopAlarm(asked.ids ? { snoozed: true, ids: asked.ids, waitMs } : { snoozed: snoozed || waiting || asked.all, waitMs })
+    return { ...r, ...(r.ok && asked.more && { say: `${r.say} ${CANCEL_ALONE}` }), more: asked.more, only: asked.only, ids: asked.ids }
+  }
+
+  /**
+   * His own words stop an alarm that is going off ("stop the alarm and wake me in 30 minutes"): it is
+   * stopped before a model reads the rest, which it may misread or never answer. Null when they do
+   * not, or nothing was ringing. `more`: he asked to cancel others too; `only`: he asked nothing else.
+   */
+  async function stopFirst(turn) {
+    if (!alarms || !mayStopRing(turn.heard, turn.question) || stopsLater(turn.heard)) return null
+    // "I'm awake, turn off the brown noise" names what to stop.
+    const said = saysStopAlarm(turn.heard)
+    if (said.sleep && !said.alarm) return null
+    const r: any = await stopAsked(turn.heard, turn, { said: true, waitMs: Math.min(alarmWaitMs, FIRST_STOP_MS) }).catch(() => null)
+    // "Stop the alarm, stop the music": the music is still to do.
+    return !r || r.none || r.late ? null : { ...r, only: r.only && !((said.alarm || said.it) && said.sound) }
+  }
+
+  /**
+   * Which alarms his own words ask to cancel, when that is all they ask (`read`).
+   * `ringing`: the ones going off that they stop.
+   */
+  async function cancelPlan(heard, question) {
+    const request = cancelRequest(heard, question)
+    const { alarms: all, timeZone } = alarms.list()
+    // A one-off is turned off the moment it rings, so one still going counts too.
+    const on = all.filter((a) => a.enabled || a.backupRinging || ['ringing', 'snoozed'].includes(a.ring?.state))
+    const day = alarmDay(timeZone)
+    const going: any = request?.stop ? await ringing().catch(() => null) : null
+    const rings = stopsRing(request, goingOf(all, going), day)
+    const plan: any = resolveCancel(request, on, day)
+    return { read: Boolean(request), plan, ringing: rings.length ? rings.map((a) => a.id) : null }
+  }
+
+  const ringing = async () => (alarms?.ringing ? alarms.ringing() : null)
+
+  /**
+   * An alarm going off comes before whatever plays under it: a "stop" that would end the
+   * sound ends the alarm instead, unless he named a sleep sound. Null when none is going off.
+   */
+  async function alarmFirst({ signal, began, heard, question = '', tv = false, rung = null }: any) {
+    // "Stop the alarm and tell me if it will rain" names no sound to stop.
+    const said = saysStopAlarm(heard)
+    // Stopped already (`stopFirst`): the sound under it goes too only when he said so.
+    if (rung) return tv || ((said.alarm || said.it) && said.sound) ? null : rung
+    if (said.sleep && !said.alarm) return null
+    const going = await ringing().catch(() => null)
+    if (!going?.active) {
+      // Home Assistant did not say. A dismiss with nothing ringing does nothing, so send it, and stop the sound too.
+      if (going?.unsure && !going.snoozed?.length && !signal?.aborted) Promise.resolve(alarms.stopRinging({}, ctx)).catch(() => {})
+      return null
+    }
+    // "The TV is loud, turn it off": the TV is not what the alarm plays on, so only a stop of the alarm itself counts.
+    const stopped: any = await stopAsked(heard, { signal, began, question }, { said: tv })
+    if (!stopped && tv) return null
+    if (!stopped) return { error: 'Which alarm he means is not clear.', say: WHICH_OFF }
+    // "Stop the alarm and the brown noise": both.
+    return stopped.none || (stopped.ok && said.sound) ? null : stopped
+  }
+
   const run = {
-    async home_control({ domain, service, entity_id: ids, data }, { signal, began }) {
+    async home_control({ domain, service, entity_id: ids, data }, { signal, began, heard, question = '', rung = null, alarmAsked = false }: any) {
       if (!homeReady()) return { error: 'Home Assistant is not set up' }
       const list = (Array.isArray(ids) ? ids : [ids]).filter((v) => typeof v === 'string')
       const d = typeof domain === 'string' ? domain : ''
@@ -190,6 +301,10 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
       const body = data && typeof data === 'object' && !Array.isArray(data) ? data : {}
       const refused = await voiceRule(d, sv, list, body)
       if (refused) return { error: refused }
+      if (!alarmAsked && (list.includes(BROWN_NOISE_OFF) || (d === 'media_player' && ['media_stop', 'media_pause', 'media_play_pause'].includes(sv)))) {
+        const alarm = await alarmFirst({ signal, began, heard, question, rung, tv: list.every((id) => /^media_player\..*(?:tv|television)/.test(id)) })
+        if (alarm) return alarm
+      }
       const transport = d === 'media_player' && isTransport(sv)
       const before = transport ? await Promise.all(list.map((id) => home.readPlayer(id))) : []
       if (before.some((player) => !player)) return { error: 'The speaker is unavailable.' }
@@ -273,13 +388,23 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
       return { partial: text.length > 3200, data: text.slice(0, 3200) }
     },
 
-    async list_alarms() {
-      return alarmStatus(alarms.list(), homeReady(), now())
+    async list_alarms(_args, turn: any = {}) {
+      return alarmStatus(alarms.list(), homeReady(), now(), turn?.rung?.ok ? turn.rung.ids : [])
     },
 
     async set_alarm({ alarms: items }, turn) {
       if (!homeReady() || !alarms) return { error: 'Home Assistant is unavailable.' }
       if (!Array.isArray(items) || !items.length || items.length > MAX_ALARMS) return { error: 'Give the alarm times together.' }
+      // "In 30 minutes" sent as a clock time is the model's own sum, which has come out twelve hours off.
+      // A time he said himself ("and one for 8") is never one.
+      // One already sent as minutes, in this call or one beside it, has the duration, so the others are times of their own.
+      const unsaid = turn.lengthSent || items.some((item) => item?.minutes != null) ? [] : items.filter((item) => item && !item.days?.length && !saysClock(turn.heard, String(item.time || '')))
+      const loosely = minutesFromNow(turn.heard, true)
+      const strictly = minutesFromNow(turn.heard)
+      const sums = loosely ? unsaid.filter((item) => isSum(item, loosely, !strictly)) : []
+      const summed = sums.length ? sums : unsaid
+      const minutes = summed.length === 1 ? (sums.length ? loosely : strictly) : null
+      if (minutes) items = items.map((item) => (item === summed[0] ? { minutes, ...(item.label && { label: item.label }) } : item))
       const start = now()
       const result = await alarms.setVoice(items, turn, ctx)
       if (!result.synced) return { error: 'Saved in Totem, but Home Assistant could not confirm the alarms. Check them before relying on them.' }
@@ -296,6 +421,35 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
         return `${clockOf(Date.parse(a.nextAt) || instantOn(a.date, a.time, zone), zone)} ${day}`
       })
       return { ok: true, times }
+    },
+
+    async cancel_alarms({ which }, { signal, began, heard, question, whole, notRinging, rung }) {
+      if (!alarms) return { error: 'Alarms are not available here.' }
+      if (rung) return rung
+      if (which === 'ringing') {
+        const stopped = await stopAsked(heard, { signal, began, question }, { snoozed: true })
+        if (stopped) return stopped
+      }
+      const asked: any = whole ? { plan: { ids: null } } : await cancelPlan(heard, question)
+      // "Stop the alarm and turn off the lights", with one going off: that ring, and no schedule.
+      const stopped = !whole && !asked.read && which !== 'ringing' && await stopAsked(heard, { signal, began, question }, { said: true })
+      if (stopped) return stopped
+      if (asked.ringing && !notRinging && !signal?.aborted) {
+        began('cancel_alarms')
+        return stopAlarm({ snoozed: true, ids: asked.ringing })
+      }
+      const { plan } = asked
+      if (plan.oneDay) return { error: 'That alarm repeats, and he named one day of it. Skip that day with hand_off.' }
+      if (plan.say) {
+        const off = plan.say === WHICH_ALARM && !/\b(?:cancel|delete|remove)\b/i.test(heard) && (await ringing().catch(() => null))?.active
+        return { error: 'Nothing was canceled.', say: off ? WHICH_OFF : plan.say }
+      }
+      const { ids } = plan
+      if (signal?.aborted) return TOO_LATE
+      const r: any = await inTime(alarms.cancel(ids, { signal, began }, ctx))
+      if (!r) return { error: 'Not confirmed yet.', say: CANCELING }
+      const say = speakCanceled(r, now())
+      return r.synced && !r.unconfirmed.length ? { ok: true, say } : { error: 'Not confirmed by Home Assistant.', say }
     },
 
     async remind({ text, at, minutes }, { signal, began }) {
@@ -350,14 +504,16 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
     },
 
     // Through the home service like home_control, so the allowlist and the audit apply.
-    async play({ what, query, kind }, { signal, began, satellite }) {
+    async play({ what, query, kind }, { signal, began, heard, question, satellite, rung }) {
       if (!homeReady()) return { error: 'Home Assistant is not set up' }
       const script = loopScript(what, query)
       if (script) {
-        return run.home_control({ domain: 'script', service: 'turn_on', entity_id: [script], data: {} }, { signal, began })
+        return run.home_control({ domain: 'script', service: 'turn_on', entity_id: [script], data: {} }, { signal, began, heard })
       }
       const player = String(musicPlayer(satellite) || '')
       if (what === 'stop') {
+        const alarm = await alarmFirst({ signal, began, heard, question, rung })
+        if (alarm) return alarm
         const loop = await home.getState(BROWN_NOISE_OFF)
         const music = player && (!loop || player !== LOOP_PLAYER) && await home.readPlayer(player).catch(() => null)
         if (!loop && !music) return { error: 'Nothing here can be stopped.' }
@@ -367,10 +523,10 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
         if (signal?.aborted) return TOO_LATE
         const stops = []
         if (loop && (loopPlaying || !musicPlaying)) {
-          stops.push(run.home_control({ domain: 'script', service: 'turn_on', entity_id: [BROWN_NOISE_OFF], data: {} }, { signal, began }))
+          stops.push(run.home_control({ domain: 'script', service: 'turn_on', entity_id: [BROWN_NOISE_OFF], data: {} }, { signal, began, heard, alarmAsked: true }))
         }
         if (music && (musicPlaying || !loopPlaying)) {
-          stops.push(run.home_control({ domain: 'media_player', service: 'media_stop', entity_id: [player], data: {} }, { signal, began }))
+          stops.push(run.home_control({ domain: 'media_player', service: 'media_stop', entity_id: [player], data: {} }, { signal, began, heard, alarmAsked: true }))
         }
         const done = await Promise.allSettled(stops)
         const stopped = done.every((r) => r.status === 'fulfilled' && !r.value.error)
@@ -434,26 +590,29 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
 
   /**
    * Runs one tool call `{ name, arguments }` (arguments a JSON string). Never throws.
-   * `turn`: { signal (the answer's cap), heard and earlier (what he said), satellite (the
-   * assist satellite that heard him, or null), began(name) (called just before a side
-   * effect starts) }.
+   * `turn`: { signal (the answer's cap), heard and earlier (what he said), question (what Totem just
+   * asked about alarms, if it did), whole (his words were the command itself, read without the model), notRinging
+   * (a stop just found nothing), rung (what `stopFirst` already did), lengthSent (an alarm was sent as minutes), satellite (the assist satellite that heard him, or null), began(name)
+   * (called just before a side effect starts) }.
    */
-  async function call({ name, arguments: raw }, turn: { signal?: AbortSignal; heard?: string; alarmRequested?: boolean; earlier?: any; satellite?: string | null; began?: (name: string) => void } = {}) {
+  async function call({ name, arguments: raw }, turn: { signal?: AbortSignal; heard?: string; alarmRequested?: boolean; earlier?: any; question?: string; whole?: boolean; notRinging?: boolean; rung?: any; lengthSent?: boolean; satellite?: string | null; began?: (name: string) => void } = {}) {
     if ((name === 'remind' || name === 'set_timer') && turn.alarmRequested) return { error: 'Use set_alarm to wake him on the speaker.' }
     if (!Object.hasOwn(run, name)) return { error: `no tool ${String(name).slice(0, 40)}` }
     let args = {}
     try { args = raw ? JSON.parse(raw) : {} } catch { return { error: 'arguments were not JSON' } }
     if (!args || typeof args !== 'object' || Array.isArray(args)) args = {}
-    const t = { signal: turn.signal, heard: turn.heard, earlier: turn.earlier, satellite: turn.satellite || null, began: turn.began || (() => {}) }
+    const t = { signal: turn.signal, heard: turn.heard, earlier: turn.earlier, question: turn.question, whole: turn.whole, notRinging: turn.notRinging, rung: turn.rung || null, lengthSent: turn.lengthSent, satellite: turn.satellite || null, began: turn.began || (() => {}) }
     try { return await run[name](args, t) } catch (e) {
       if (name === 'find_reads' || name === 'read_connector') return { error: 'Read unavailable.' }
       if (name === 'set_alarm' && (!(e instanceof AlarmError) || e.code === 'exists')) return { error: "I couldn't set the speaker alarm." }
+      if (name === 'cancel_alarms') return { error: 'The alarms could not be changed.', say: NOT_CANCELED }
       return fail(e)
     }
   }
 
   return {
-    call,
+    call, ringing, stopAlarm, stopFirst,
+    cancelPlan: async (heard: string, question: string) => (alarms ? cancelPlan(heard, question).catch(() => null) : null),
     threadStatus: (signal: AbortSignal) => devStatus?.({ signal, threadsOnly: true }) ?? { error: 'Status unavailable' },
   }
 }

@@ -159,9 +159,10 @@ export function createSatelliteRinger({
 
   /**
    * Ring: full volume, the URL as an announcement, again every `repeatMs` until
-   * stop() or `maxMs`. Resolves once the first play was sent: { ok, player }.
+   * stop() or `maxMs`. Resolves once the first play was sent: { ok, player }, or
+   * { ok: false, unwanted } when `wanted` says no by the time the satellite is ready.
    */
-  async function ring({ url, volume = 1 }) {
+  async function ring({ url, volume = 1, wanted = () => true }: { url: string; volume?: number; wanted?: () => boolean }) {
     if (active) return { ok: true, player: active.player, already: true }
     const conn = await open()
     let previousVolume
@@ -169,6 +170,7 @@ export function createSatelliteRinger({
     try {
       player = await mediaPlayerOf(conn)
       try { previousVolume = await conn.readVolume(player.key) } catch {}
+      if (!wanted()) { conn.close(); return { ok: false, unwanted: true } }
       const play = () => {
         conn.mediaCommand({ key: player.key, volume })
         conn.mediaCommand({ key: player.key, mediaUrl: url, announcement: true })

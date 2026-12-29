@@ -59,6 +59,15 @@ export function createAlarmStore({ file, log = () => {} }: { file: string; log?:
       }
       try { save() } catch (e) { data = before; throw e }
     },
+    /** One file replacement, so a cancel is never half saved. */
+    cancelMany(deleted, replaced, armedAt) {
+      const before = data
+      data = clone(data)
+      data.alarms = data.alarms.filter((a) => !deleted.includes(a.id)).map((a) => clone(replaced.find((r) => r.id === a.id) || a))
+      for (const id of deleted) delete data.rings[id]
+      for (const a of replaced) data.rings[a.id] = { ...(data.rings[a.id] || {}), armedAt }
+      try { save() } catch (e) { data = before; throw e }
+    },
     /** Insert or replace by id. */
     put(alarm) {
       const i = data.alarms.findIndex((a) => a.id === alarm.id)

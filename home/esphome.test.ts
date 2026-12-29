@@ -163,3 +163,10 @@ test('a satellite that times out the handshake and then resets cannot take the p
     server.close()
   }
 })
+
+test('a backup ring no longer wanted once the satellite answers plays nothing', async () => {
+  const sat = fakeSatellite({ volume: 0.35 })
+  const ringer = createSatelliteRinger({ host: () => 'totem-voice.local', key: () => KEY, connect: sat.connect })
+  assert.deepEqual(await ringer.ring({ url: 'http://10.0.0.2:8787/tone.wav', wanted: () => false }), { ok: false, unwanted: true })
+  assert.deepEqual([sat.commands, sat.closed, ringer.ringing()], [[], 1, false])
+})

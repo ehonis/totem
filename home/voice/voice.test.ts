@@ -14,6 +14,8 @@ import { createHomeService } from '../service.ts'
 import { fakeError, startFakeHa } from '../testing/fake-ha.ts'
 import { createThreadStore } from '../../chat/store.ts'
 import { createVoiceChat, pruneVoiceMessages, VOICE_THREAD_ID } from '../../chat/voice-chat.ts'
+import { alarmCommand, asksForNewAlarm, asksToCancel, minutesFromNow, speakCanceled, stopsLater } from './alarms.ts'
+import { cancelRequest, resolveCancel, ringAsked } from './cancel.ts'
 import { createVoiceLane, SPEECH, VOICE_CAP_MS, speakable } from './lane.ts'
 import { LOOP_PLAYER, sleepCommand } from './playback.ts'
 import { createVoiceTools, localTimeToMs, timerDuration, VOICE_TOOLS } from './tools.ts'
@@ -38,6 +40,7 @@ before(async () => {
   fake.addEntity({ entity_id: 'timer.kitchen', state: 'idle', attributes: { friendly_name: 'Kitchen timer', duration: '0:00:00' } })
   // The satellite's own LED ring: a light on the satellite's device, not a room light.
   fake.addEntity({ entity_id: 'light.voice_pe_led_ring', state: 'off', device_id: 'dev_voice_pe', attributes: { friendly_name: 'Voice PE LED ring' } })
+  fake.addEntity({ entity_id: 'media_player.tv', state: 'playing', attributes: { friendly_name: 'TV' } })
   fake.addEntity({ entity_id: 'script.totem_brown_noise_on', state: 'off', attributes: { friendly_name: 'Brown noise on' } })
   fake.addEntity({ entity_id: 'script.totem_brown_noise_off', state: 'off', attributes: { friendly_name: 'Brown noise off' } })
   fake.addEntity({ entity_id: 'script.totem_rain_on', state: 'off', attributes: { friendly_name: 'Rain sounds on' } })
@@ -388,7 +391,7 @@ test('only the alarm engine can confirm a spoken wake-up', async () => {
 })
 
 test('alarm requests redirect a misrouted timer or reminder and never queue a phone wake-up', async () => {
-  for (const [text, wrong, minutes] of [['Set alarm for one minute.', 'set_timer', 1], ['Wake me up in like three minutes', 'remind', 3]] as const) {
+  for (const [text, wrong, minutes] of [['I need you to set an alarm for one minute.', 'set_timer', 1], ['Could you maybe wake me up in like three minutes', 'remind', 3]] as const) {
     const alarms = {
       setVoice: async (requests) => ({ synced: false, alarms: requests }),
     }
@@ -1507,4 +1510,860 @@ test('escaping a dense connector result never cuts off a response marked complet
   const result = JSON.parse(model.requests[1].body.messages.at(-1).content)
   assert.equal(result.partial, false)
   assert.deepEqual(JSON.parse(result.data), rows)
+})
+
+// ---- alarms: stop, cancel and a duration, said whole --------------------------------------
+
+test('whole alarm commands are read from his words, and anything more goes to the model', () => {
+  for (const [text, minutes] of [
+    ['Set an alarm for 30 minutes from now.', 30], ['Totem, set an alarm for thirty minutes from now', 30], ['set an alarm 30 minutes from now', 30],
+    ['Can you please set an alarm in 45 minutes?', 45], ['Set alarm for one minute.', 1], ['set a 30-minute alarm', 30], ['Set an alarm for an hour.', 60],
+    ['wake me up in half an hour', 30], ['Wake me in an hour and a half', 90], ['set an alarm for 1 hour and 15 minutes from now', 75],
+    ['set an alarm for two and a half hours from now', 150], ['Set me an alarm for twenty-five minutes, please', 25], ['alarm in 5 minutes', 5], ['set an alarm for 1.5 hours from now', 90], ['wake me in a couple of hours', 120], ['I need an alarm in about 30 minutes', 30],
+  ] as const) assert.deepEqual(alarmCommand(text), { kind: 'set', minutes }, text)
+  for (const text of ['Cancel all alarms.', 'cancel all my alarms', 'Totem cancel all of my alarms', 'delete every alarm', 'Cancel my alarms', 'clear the alarms',
+    'turn off all alarms please', 'cancel alarms', 'cancel each alarm', 'cancel all my scheduled alarms']) assert.deepEqual(alarmCommand(text), { kind: 'cancel' }, text)
+  for (const text of ['Totem stop', 'Stop.', 'Totem, stop!', 'stop totem', 'stop stop stop', 'Hey Totem, turn it off', 'shut up', 'Stop the music', 'turn that off']) {
+    assert.deepEqual(alarmCommand(text), { kind: 'stop', named: false, all: false, elseCancel: false }, text)
+  }
+  for (const text of ['Totem stop the alarm', 'stop my alarm', 'turn the alarm off', 'cancel the alarm', 'alarm off']) {
+    assert.deepEqual(alarmCommand(text), { kind: 'stop', named: true, all: false, elseCancel: false }, text)
+  }
+  for (const text of ['stop all alarms', 'turn off the alarms', 'turn my alarms off']) {
+    assert.deepEqual(alarmCommand(text), { kind: 'stop', named: true, all: true, elseCancel: true }, text)
+  }
+  for (const text of ['set an alarm for 30', 'set an alarm for 7:30', 'set an alarm for 30 minutes before my meeting', 'set an alarm for 15 minutes past six', 'set an alarm for 2000 minutes',
+    'cancel all alarms except seven', 'cancel all alarms tomorrow', 'cancel all timers', "don't cancel all alarms", 'cancel my seven am alarm', 'stop the brown noise', 'stop the timer',
+    'stop my habits thread', 'should I cancel all alarms', 'cancel my other alarm', '', 'set a timer for 30 minutes']) assert.equal(alarmCommand(text), null, text)
+  // The ones just spoken of: a stop while one rings, else for the model, never every alarm.
+  for (const text of ['cancel both alarms', 'cancel those alarms', 'cancel all of those alarms', 'turn off both of those alarms']) assert.equal((alarmCommand(text) as any)?.elseCancel, false, text)
+  assert.deepEqual(alarmCommand('wake me in .5 hours'), { kind: 'set', minutes: 30 })
+  assert.equal(minutesFromNow('I want an alarm in 30 minutes for the laundry'), 30)
+  assert.equal(minutesFromNow('Wake me up in like three minutes'), 3)
+  assert.equal(minutesFromNow('Turn off the lights, set alarm for 30 minutes'), 30)
+  for (const text of ['set an alarm for 7 pm, 30 minutes from now', 'alarms in 10 minutes and in 20 minutes', 'an alarm in 30 minutes before the game', 'set an alarm for 7',
+    'My flight is in 3 hours, wake me up at five', "Set an alarm for seven, I'm going to bed in 30 minutes", 'set an alarm for seven and turn off the lights in 10 minutes',
+    'Set an alarm for 1 hour 30 minutes before noon', 'Set an alarm for 1 hour and 30 minutes before my 5 pm meeting', 'Wake me up in 1 hour and a half before my flight', 'Set an alarm for 1 hour and a quarter after dinner', 'Wake me up an hour earlier tomorrow', 'Set my alarm 30 minutes earlier tomorrow', 'set an alarm for one hour thirty from now', 'cancel my alarm in 30 minutes and set one for 8 am']) assert.equal(minutesFromNow(text), null, text)
+  for (const text of ['Turn off the lights. What time is my alarm?', 'turn off the lamp when my alarm goes off', 'turn off the lights and set an alarm',
+    'Did I cancel my alarm?', 'Remind me to turn off my alarm at 8', "Don't cancel my alarm", 'Remind me to eat and turn off my alarm']) assert.equal(asksToCancel(text), false, text)
+  for (const text of ['Get rid of all my alarms and set one for 8', 'Cancel my 7 and 8 alarms and remind me at 9', 'What time is it, and cancel my alarms', 'cancel my work alarm', 'cancel my 7a.m. alarm', 'cancel my 7 am alarm', "cancel tomorrow's 8 o'clock alarm", 'turn my 7:30 alarm off']) assert.equal(asksToCancel(text), true, text)
+})
+
+test('a repeated word never holds up the lane', () => {
+  // Each more "one" used to double the time: 36 of them took minutes, all of it on the bridge's one thread.
+  const from = process.cpuUsage()
+  for (const verb of ['cancel', 'erase']) asksToCancel(`${verb} ${'one '.repeat(24)}more`)
+  const { user } = process.cpuUsage(from)
+  assert.ok(user < 200_000, `${user} µs`)
+})
+
+const QUIET_ROOM = { active: false, sounding: [], snoozed: [], ended: [], backup: false, unknown: false, unsure: false }
+const goingOff = (over = {}) => {
+  const calls = []
+  const alarms = {
+    calls,
+    ringing: async () => ({ ...QUIET_ROOM, active: true, sounding: ['wake'] }),
+    stopRinging: async (opts) => { calls.push(['stop', opts]); return { ok: true, stopped: ['wake'], unconfirmed: [] } },
+    cancel: async (ids) => {
+      calls.push(['cancel', ids])
+      return { none: false, synced: true, deleted: [{ time: '03:39', date: '2026-11-27' }], off: [], stopped: [], unconfirmed: [], timeZone: 'UTC' }
+    },
+    setVoice: async (items) => { calls.push(['set', items]); return { synced: true, timeZone: 'UTC', alarms: [{ time: '12:30', date: '2026-11-26' }] } },
+    list: () => ({ alarms: [{ id: 'a', enabled: true, time: '03:39', date: '2026-11-27' }, { id: 'b', enabled: true, time: '19:00', days: ['mon'] }] }),
+    ...over,
+  }
+  return alarms
+}
+
+test('"Totem stop" while an alarm rings ends the alarm, never the brown noise, even with the model down', async () => {
+  fake.setState(LOOP_PLAYER, 'playing', {})
+  for (const text of ['Totem stop', 'Stop the noise', 'Turn it off', 'stop the alarm']) {
+    const alarms = goingOff()
+    const before = fake.calls.length
+    const { lane, model } = laneWith(() => 'hang', { tools: { alarms } })
+    // A question waiting for his answer does not swallow it, and still waits afterwards.
+    lane.expectFollowUp({ satellite: 'assist_satellite.voice_pe', threadId: 'chat-9' })
+    assert.equal((await lane.converse({ text, satelliteId: 'assist_satellite.voice_pe' })).speech, 'Alarm off.', text)
+    assert.deepEqual(alarms.calls, [['stop', { snoozed: false }]])
+    assert.equal(fake.calls.length, before, 'nothing under the alarm was touched')
+    assert.equal(model.requests.length, 0)
+    assert.equal(lane.heldByOther({ satellite: 'assist_satellite.voice_pe', threadId: 'another' }), true)
+  }
+})
+
+test('an alarm Home Assistant has not confirmed stopped is never called off', async () => {
+  for (const stopRinging of [async () => ({ ok: false, unconfirmed: ['wake'] }), () => new Promise(() => {}), async () => { throw new Error('no') }]) {
+    const { lane } = laneWith(() => 'hang', { tools: { alarms: goingOff({ stopRinging }), alarmWaitMs: 30 } })
+    assert.equal((await lane.converse({ text: 'Totem stop' })).speech, "I'm still trying to stop the alarm.")
+  }
+})
+
+test('with nothing ringing "stop" is as before; "stop the alarm" ends a snooze; "stop all alarms" cancels them', async () => {
+  const quiet = goingOff({ ringing: async () => QUIET_ROOM })
+  const plain = laneWith(() => say('Stopped what?'), { tools: { alarms: quiet } })
+  await plain.lane.converse({ text: 'Totem stop' })
+  assert.equal(plain.model.requests.length, 1)
+  assert.deepEqual(quiet.calls, [])
+  await plain.lane.converse({ text: 'stop all alarms' })
+  assert.deepEqual(quiet.calls, [['cancel', null]])
+  const asleep = goingOff({ ringing: async () => ({ ...QUIET_ROOM, snoozed: ['wake'] }) })
+  const snoozed = laneWith(() => say('Okay?'), { tools: { alarms: asleep } })
+  await snoozed.lane.converse({ text: 'Totem stop' })
+  assert.deepEqual(asleep.calls, [], 'a bare stop is for what is sounding')
+  assert.equal((await snoozed.lane.converse({ text: 'stop my alarm' })).speech, 'Alarm off.')
+  assert.deepEqual(asleep.calls, [['stop', { snoozed: true }]])
+})
+
+test('a model that stops the music while an alarm rings stops the alarm; a named sleep sound is still the sound', async () => {
+  const calls = [['play', { what: 'stop' }], ['home_control', { domain: 'script', service: 'turn_on', entity_id: ['script.totem_brown_noise_off'] }],
+    ['home_control', { domain: 'media_player', service: 'media_stop', entity_id: ['media_player.voice_pe'] }]]
+  for (const call of calls) {
+    const alarms = goingOff()
+    const before = fake.calls.length
+    const { lane } = laneWith(() => callTools(call), { tools: { alarms, musicPlayer: () => 'media_player.voice_pe' } })
+    assert.equal((await lane.converse({ text: 'Make that thing stop already' })).speech, 'Alarm off.', call[0] as string)
+    assert.equal(alarms.calls.length, 1)
+    assert.equal(fake.calls.length, before)
+  }
+  const both = laneWith(() => callTools(calls[0], ['home_control', { domain: 'light', service: 'turn_off', entity_id: ['light.bedroom_lamp'] }]), { tools: { alarms: goingOff() } })
+  assert.equal((await both.lane.converse({ text: 'Stop the music and turn off the lights' })).speech, 'Alarm off. Lights off.')
+  // A plain stop of the alarm is one whatever sound is named beside it, and both stop when he says both.
+  for (const [text, sounds] of [['Stop the alarm and tell me if it will rain', 0], ['Stop the alarm but keep the brown noise on', 0], ['Stop the alarm and the brown noise', 1]] as const) {
+    const alarms = goingOff()
+    const before = fake.calls.length
+    await laneWith(() => callTools(['play', { what: 'stop' }]), { tools: { alarms } }).lane.converse({ text })
+    assert.deepEqual([alarms.calls.map((c) => c[0]), fake.calls.slice(before).filter((c) => JSON.stringify(c.data).includes('brown_noise_off')).length], [['stop'], sounds], text)
+  }
+  // Asking for sleep is not naming a sleep sound.
+  const tired = goingOff()
+  await laneWith(() => callTools(['play', { what: 'stop' }]), { tools: { alarms: tired } }).lane.converse({ text: 'Make it quit already, let me sleep' })
+  assert.equal(tired.calls.length, 1)
+  const alarms = goingOff()
+  const { lane } = laneWith(() => 'hang', { tools: { alarms } })
+  const before = fake.calls.length
+  fake.setState(LOOP_PLAYER, 'idle', {})
+  await lane.converse({ text: 'stop the brown noise' })
+  assert.deepEqual(fake.calls.slice(before).map((c) => c.data.entity_id), ['script.totem_brown_noise_off'])
+  assert.deepEqual(alarms.calls, [])
+})
+
+test('"cancel all alarms" and a duration run without the model', async () => {
+  const alarms = goingOff({ ringing: async () => QUIET_ROOM })
+  const { lane, model } = laneWith(() => 'hang', { tools: { alarms } })
+  assert.equal((await lane.converse({ text: 'Cancel all alarms.' })).speech, 'Canceled your 3:39 AM alarm tomorrow.')
+  assert.equal((await lane.converse({ text: 'Set an alarm for 30 minutes from now.' })).speech, 'Alarm set for 12:30 PM today.')
+  assert.deepEqual(alarms.calls, [['cancel', null], ['set', [{ minutes: 30 }]]])
+  assert.equal(model.requests.length, 0)
+  for (const cancel of [() => new Promise(() => {}), async () => { throw new Error('disk') }]) {
+    const bad = laneWith(() => 'hang', { tools: { alarms: goingOff({ cancel }), alarmWaitMs: 30 } })
+    assert.doesNotMatch((await bad.lane.converse({ text: 'Cancel all alarms.' })).speech, /^Canceled/)
+  }
+})
+
+test('what a cancel says: how many, what repeats, and never "canceled" for sure while one may still ring', () => {
+  const now = Date.parse('2026-11-26T12:00:00Z')
+  const base = { none: false, synced: true, deleted: [], off: [], stopped: [], unconfirmed: [], timeZone: 'UTC' }
+  const one = { time: '07:00', date: '2026-11-26' }
+  const daily = { time: '06:30', days: ['mon'] }
+  assert.equal(speakCanceled({ ...base, none: true }, now), 'You have no alarms set.')
+  assert.match(speakCanceled({ ...base, none: true, synced: false }, now), /may still ring/)
+  assert.doesNotMatch(speakCanceled({ ...base, synced: false, off: [daily] }, now), /stays off/)
+  assert.equal(speakCanceled({ ...base, off: [daily] }, now), 'Canceled your 6:30 AM alarm. It repeats, so it stays off until you turn it back on.')
+  assert.equal(speakCanceled({ ...base, deleted: [one, one], off: [daily] }, now), 'Canceled 3 alarms. The repeating one stays off until you turn it back on.')
+  assert.equal(speakCanceled({ ...base, stopped: ['x'] }, now), 'Alarm off.')
+  assert.match(speakCanceled({ ...base, synced: false, deleted: [one] }, now), /hasn't confirmed it, so it may still ring/)
+  assert.match(speakCanceled({ ...base, deleted: [one], unconfirmed: ['x'] }, now), /couldn't confirm that the alarm going off has stopped/)
+})
+
+test('which alarms a cancel means comes from his words alone, and a word Totem does not know cancels nothing', () => {
+  const once = { id: 'once', time: '03:39', date: '2026-11-27' }
+  const mon = { id: 'mon', time: '19:00', days: ['mon'] }
+  const work = { id: 'work', time: '07:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }
+  const sat = { id: 'sat', time: '07:00', date: '2026-11-28' }
+  const read = (text, on, question = '') => {
+    const plan: any = resolveCancel(cancelRequest(text, question), on, '2026-11-26') // a Thursday
+    return plan.say ? 'ask' : plan.oneDay ? 'one day' : plan.ids ? plan.ids.join() : 'all'
+  }
+  const two = [once, mon]
+  for (const [text, meant] of [
+    ['Cancel all my alarms', 'all'], ['Cancel both of my alarms', 'ask'], ['Cancel all three alarms', 'ask'], ['Cancel all two alarms', 'all'],
+    ['Cancel my 3:39 alarm', 'once'], ['Cancel the 3:39 a.m. alarm, please', 'once'], ['cancel my three thirty nine alarm', 'once'], ["Cancel tomorrow's alarm", 'once'],
+    ["Cancel my alarm for tomorrow morning", 'once'], ["Cancel Sunday's 3:39 alarm", 'ask'], ['Cancel my 7 pm alarms', 'mon'], ["Cancel my seven o'clock alarm", 'mon'],
+    ['Cancel my 7 am alarm', 'ask'], ['Cancel my 7a.m. alarm', 'ask'], ['Cancel my Monday 7 pm alarm', 'mon'], ['Cancel my Tuesday 7 pm alarm', 'ask'],
+    ['Turn my 7 pm alarm off', 'mon'], ['I need you to cancel the 3:39 alarm', 'once'], ['Cancel the 3:39 and 7 pm alarms', 'ask'], ['Cancel tonight\'s alarm', 'once'],
+    ['Cancel all my alarms except the 7 pm one', 'once'], ['Cancel all my alarms, except for 9', 'ask'], ['Cancel all my alarms but the work one', 'ask'],
+    ['Cancel all my alarms for next week', 'ask'], ['Cancel all my alarms for work', 'ask'], ['Cancel my work alarms', 'ask'], ['Cancel my nine alarm', 'ask'],
+    ['Cancel my alarm', 'ask'], ['Turn off the alarm', 'ask'], ['Look at my alarms and cancel the early one', 'ask'], ["Don't cancel all my alarms", 'ask'],
+    ['Cancel my 7 pm alarm just for next Monday', 'ask'], ['Cancel my 7 pm alarm just once', 'one day'], ['Cancel all my alarms. Not the 7 pm though', 'ask'],
+    ['Cancel all my alarms and keep the 7 pm one', 'ask'], ['Turn off the lights and cancel all my alarms', 'ask'], ['Cancel my two alarms', 'all'], ['Cancel my three alarms', 'ask'], ['Cancel my two morning alarms', 'ask'], ['Cancel both my two evening alarms', 'ask'],
+    ['Cancel my 3:39 alarm and turn off the lights', 'ask'], ['Cancel my appointment at 7 pm', 'ask'],
+  ]) assert.equal(read(text, two), meant, text)
+  for (const [text, on, meant] of [
+    ['Cancel my alarm', [mon], 'mon'], ['Turn off the alarm', [mon], 'ask'], ['Cancel my 9 am alarm', [work], 'ask'], ['Cancel my 7 am alarm', [work], 'work'],
+    ["Cancel tomorrow's 7 am alarm", [work], 'one day'], ['Cancel my Friday alarm', [work], 'one day'], ['Cancel my 7 am alarm', [work, sat], 'ask'],
+    ["Cancel Saturday's 7 am alarm", [work, sat], 'sat'], ['Cancel the repeating 7 am alarm', [work, sat], 'work'], ['Cancel my seven alarm', [mon, sat], 'ask'],
+    ['Cancel my 7 am alarms', [work, sat, mon], 'work,sat'], ['Cancel my 3:39 and 7 pm alarms', [mon], 'ask'], ['Cancel my 7 am and 7 pm alarms', [work, mon], 'ask'], ['Cancel my two alarms', [work, { id: 'two', time: '14:00', date: '2026-11-27' }], 'all'],
+    ['Cancel my alarms for tomorrow and Sunday', [once], 'ask'], ['Cancel my alarm', [], 'all'],
+  ] as [string, any[], string][]) assert.equal(read(text, on), meant, text)
+  // With anything else beside it, a new alarm or a second one, a cancel is not guessed at.
+  const at = (id, time, date) => ({ id, time, date })
+  const seven = at('seven', '07:00', '2026-11-27')
+  const eight = at('eight', '08:00', '2026-11-27')
+  for (const [text, on, meant] of [
+    ['Cancel my alarm and set one for 8', [seven], 'ask'], ['Cancel my alarm. Set an alarm for 8 AM.', [seven, eight], 'ask'], ['Cancel my 7 AM alarm and set one for 8', [seven, eight], 'ask'],
+    ['Cancel all my alarms and set one for 7', [seven, eight], 'ask'], ['Cancel my alarm set one for 8', [seven, eight], 'ask'], ['Cancel my alarm, set for 8', [seven, eight], 'ask'],
+    ['Cancel all my set alarms', [seven, eight], 'all'], ['Cancel the alarm I have set for 8', [seven, eight], 'eight'], ['Cancel all the alarms I have set', [seven, eight], 'all'],
+    ['Cancel one of my alarms', [seven, eight], 'ask'], ['Cancel two of my alarms', [seven, at('two', '02:00', '2026-11-27')], 'ask'], ['Cancel every one of my alarms', [seven, eight], 'all'],
+    ['Cancel my alarms at one', [seven, eight], 'ask'], ['Cancel my alarm at one', [seven], 'ask'], ['Cancel my alarm at one', [seven, at('one', '13:00', '2026-11-27')], 'one'],
+    ["Cancel tomorrow's alarm", [work, eight], 'ask'], ['Cancel my alarm, and turn off the lights', [seven], 'ask'], ['Cancel my 7 and 8 alarms', [seven, eight, at('late', '20:00', '2026-11-27')], 'ask'],
+    ['Cancel my 7 and 8 alarms', [seven, eight], 'ask'], ["Cancel tomorrow's 7 and 8 alarms", [seven, eight], 'ask'], ['Cancel my 7 AM alarm tomorrow and Saturday', [seven, at('x', '09:00', '2026-11-28')], 'ask'], ['Cancel all 2 alarms in the morning', [seven, eight, at('x', '09:00', '2026-11-27')], 'ask'], ['Cancel my 7, 8 and 9 alarms', [seven, eight], 'ask'],
+    ["Cancel tomorrow's 7 am alarm and Saturday's 8 am alarm", [eight, at('x', '07:00', '2026-11-28')], 'ask'], ["Cancel tomorrow's 7 am alarm and Saturday's 8 am alarm", [seven, at('x', '08:00', '2026-11-28')], 'ask'],
+    ['Cancel my two morning alarms', [seven, eight], 'seven,eight'], ['Cancel my two morning alarms', [at('two', '02:00', '2026-11-27')], 'ask'], ['Cancel all three morning alarms', [seven, eight], 'ask'],
+    ['Cancel my 8 am alarm', [], ''], ['Cancel my alarm and keep the 8 one', [seven, eight], 'ask'],
+  ] as [string, any[], string][]) assert.equal(read(text, on), meant, text)
+  // An answer means what was asked, no more.
+  for (const [asked, text, meant] of [
+    ['Cancel all of your alarms?', 'Yes', 'all'], ['You have two alarms. Do you want me to cancel all your alarms?', 'yeah do it', 'all'], ['Cancel the 3:39 one?', 'Yes please', 'once'],
+    ['Cancel all of your alarms except the 7 PM one?', 'Yes', 'once'], ['Those are all your alarms. Cancel the early one?', 'Yes', 'ask'], ['Cancel all your work alarms?', 'Yes', 'ask'],
+    ['Which alarm should I cancel?', 'the 7 pm one', 'mon'], ['Which alarm should I cancel?', 'All of them.', 'all'], ['Which alarm should I cancel?', 'Yes', 'ask'],
+    ['Cancel the 3:39 one?', 'No, cancel the 7 pm one', 'mon'], ['Which alarm should I cancel?', 'No alarms', 'ask'], ['Which alarm should I cancel?', 'No, all of them', 'all'],
+    ['Which alarm should I cancel?', 'Just one of them', 'ask'], ['Which alarm should I cancel?', 'Set an alarm for 7 pm', 'ask'], ['What time should the alarm be?', '7 pm', 'ask'],
+  ]) assert.equal(read(text, two, asked), meant, `${asked} ${text}`)
+})
+
+test('a cancel is carried out from his words, without the model when it is all he asked, and only its result is spoken', async () => {
+  const quiet = (over = {}) => goingOff({ ringing: async () => QUIET_ROOM, ...over })
+  const alone = quiet()
+  const plain = laneWith(() => 'hang', { tools: { alarms: alone } })
+  await plain.lane.converse({ text: 'Cancel my 3:39 alarm' })
+  assert.deepEqual([alone.calls, plain.model.requests.length], [[['cancel', ['a']]], 0])
+  // Asked which, his answer finishes it.
+  const which = await plain.lane.converse({ text: 'Cancel my alarm', conversationId: 'c' })
+  assert.match(which.speech, /one at 3:39 AM tomorrow and a repeating 7:00 PM alarm\. Which alarm should I cancel\?$/)
+  assert.equal(which.continueConversation, true)
+  await plain.lane.converse({ text: 'The 7 pm one', conversationId: 'c' })
+  assert.deepEqual([alone.calls.at(-1), plain.model.requests.length], [['cancel', ['b']], 0])
+  // A question about something else is not one about alarms.
+  const meeting = quiet()
+  const other = laneWith(() => say('Cancel the 7 PM one?'), { tools: { alarms: meeting } })
+  await other.lane.converse({ text: 'Move my dinner', conversationId: 'c' })
+  await other.lane.converse({ text: 'Yes', conversationId: 'c' })
+  assert.deepEqual(meeting.calls, [])
+  const mixed = quiet()
+  const both = laneWith(() => callTools(['home_control', { domain: 'light', service: 'turn_off', entity_id: ['light.bedroom_lamp'] }], ['cancel_alarms', { which: 'scheduled' }]), { tools: { alarms: mixed } })
+  const unclear = await both.lane.converse({ text: 'Turn off the lights and cancel my work alarm' })
+  assert.equal(unclear.speech, 'Lights off. Which alarm should I cancel: the time of one, or all of them?')
+  assert.deepEqual(mixed.calls, [])
+  // Leaving it, or moving on, is answered as usual; a claim is not.
+  for (const [text, said, spoken] of [['Never mind', 'Okay, no problem.', /no problem/], ['Never mind, leave them on', "Okay, I'll leave them on.", /leave them on/],
+    ['What is the capital of France?', 'Sure. It is Paris.', /Paris/], ['The early one', "Okay, it's off.", /^Which alarm/], ['The early one', 'Done.', /^Which alarm/], ['The early one', "I've turned it off.", /^Which alarm/]] as const) {
+    const { lane } = laneWith(() => say(said), { tools: { alarms: quiet() } })
+    await lane.converse({ text: 'Cancel my alarm', conversationId: 'c' })
+    assert.match((await lane.converse({ text, conversationId: 'c' })).speech, spoken, text)
+  }
+  // The model's own words about it are never said, whether it called the tool or not.
+  for (const said of ['Done, it\'s off.', "Your alarm won't go off.", "It's already off.", 'Sorted.']) {
+    for (const text of ['Turn my work alarm off', 'Cancel my wake-up alarm']) {
+      for (const call of [true, false]) {
+        const alarms = quiet()
+        const { lane } = laneWith((_, n) => (!n && call ? callTools(['cancel_alarms', { which: 'scheduled' }]) : say(said)), { tools: { alarms } })
+        assert.match((await lane.converse({ text })).speech, /^Which alarm should I cancel/, `${text}: ${said}`)
+        assert.deepEqual(alarms.calls, [])
+      }
+    }
+  }
+})
+
+test('"stop the 7 AM alarm" ends that ring and leaves its schedule on; "cancel" and another day do not', async () => {
+  const ringing = async () => ({ ...QUIET_ROOM, active: true, sounding: ['daily'] })
+  const list = () => ({ alarms: [{ id: 'daily', enabled: true, time: '07:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, { id: 'late', enabled: true, time: '19:00', days: ['mon'] }] })
+  const now = () => Date.parse('2026-11-26T07:00:30Z')
+  for (const [text, calls] of [
+    ['Stop the 7 AM alarm', [['stop', { snoozed: true, ids: ['daily'] }]]], ['Turn off my morning alarm', [['stop', { snoozed: true, ids: ['daily'] }]]], ["Turn off today's alarm", [['stop', { snoozed: true, ids: ['daily'] }]]], ['Turn off my morning alarms', [['cancel', ['daily']]]],
+    ['Cancel my 7 AM alarm', [['cancel', ['daily']]]], ['Turn off my 7 pm alarm', [['cancel', ['late']]]], ["Turn off tomorrow's alarm", []],
+  ] as const) {
+    const alarms = goingOff({ ringing, list })
+    const { lane } = laneWith(() => say('Okay.'), { tools: { alarms, now } })
+    await lane.converse({ text })
+    assert.deepEqual(alarms.calls, calls, text)
+  }
+  // Beside another request, "stop the alarm" still ends the ring, and more alarms than that are said to be on.
+  for (const [text, which, spoken, calls] of [
+    ['Stop the alarm and turn off the lights', 'scheduled', /^Alarm off\.$/, [['stop', { snoozed: false }]]], ['Turn off the lights and stop the alarm', 'ringing', /^Alarm off\.$/, [['stop', { snoozed: false }]]],
+    ['Stop the 7 a.m. alarm and turn off the lights', 'ringing', /^Alarm off\.$/, [['stop', { snoozed: true, ids: ['daily'] }]]], ['Stop the 7 AM alarm and turn off the lights', 'scheduled', /^Alarm off\.$/, [['stop', { snoozed: true, ids: ['daily'] }]]],
+    ["Stop the alarm, it's 7 already", 'ringing', /^Alarm off\.$/, [['stop', { snoozed: false }]]], ['Can you make the alarm stop already', 'ringing', /^Alarm off\.$/, [['stop', { snoozed: false }]]],
+    ['Stop the alarm and turn off the two lights', 'ringing', /^Alarm off\.$/, [['stop', { snoozed: false }]]], ["I don't want this alarm, make it stop", 'ringing', /^Alarm off\.$/, [['stop', { snoozed: false }]]],
+    ['Stop the alarm but leave the lights on', 'ringing', /^Alarm off\.$/, [['stop', { snoozed: false }]]], ['Set a timer for an hour and 20 minutes and stop the alarm', 'scheduled', /^Alarm off\.$/, [['stop', { snoozed: false }]]],
+    ['Stop the alarm and cancel my 7 PM alarm', 'ringing', /^Alarm off\. I haven't canceled any alarms/, [['stop', { snoozed: false }]]], ['Turn off my alarms for me please buddy', 'ringing', /^Alarm off\. I haven't canceled any alarms/, [['stop', { snoozed: true }]]],
+  ] as const) {
+    const alarms = goingOff({ ringing, list })
+    const { lane } = laneWith(() => callTools(['cancel_alarms', { which }]), { tools: { alarms, now } })
+    assert.match((await lane.converse({ text })).speech, spoken, `${text} ${which}`)
+    assert.deepEqual(alarms.calls, calls, `${text} ${which}`)
+  }
+  // Words that pick among alarms, or spare one, stop nothing until it is clear which: the model's choice is not enough.
+  const stopSound = ['play', { what: 'stop' }] as [string, any]
+  for (const text of ['Turn off my 7 and 8 alarms', 'Turn off my 8 and 9 alarms', 'Turn off my alarms, keep just this one', 'Turn off my alarms, keep it on', 'Turn off my alarms except weekdays', 'Turn off my alarms but keep 7 AM', 'Turn off my alarms, but leave the 7 AM on', 'Turn off my alarms except the one that is set for 7 AM',
+    'Turn off my alarms. Keep the 7 AM.', 'Turn off my alarms, not the 7 AM one', 'Turn off my alarms and set the 7 AM back on', 'Turn off all the alarms but the 7', 'Turn off everything but leave the 7 AM on',
+    "Don't turn off the alarm, turn off the TV", 'Let the alarm ring and stop the TV', 'Turn off the 8', "Turn off my alarms but don't touch the ringing alarm", 'Stop the music, I still want the alarm',
+    'Let it ring and stop the music', "Don't stop it, turn off the music", 'Ignore the alarm and stop the music', 'Stop the music without turning off the alarm', 'Cancel my work alarm for good', 'Turn off the other alarms for good', 'Stop the 9 AM alarm and turn off the lights']) {
+    for (const call of [['cancel_alarms', { which: 'ringing' }], ['cancel_alarms', { which: 'scheduled' }], stopSound] as [string, any][]) {
+      const alarms = goingOff({ ringing, list })
+      const { lane } = laneWith(() => callTools(call), { tools: { alarms, now } })
+      const reply = await lane.converse({ text })
+      assert.match(reply.speech, /^(?:Which alarm|I haven.t canceled)/, `${text} ${JSON.stringify(call)}`)
+      assert.deepEqual(alarms.calls, [], `${text} ${JSON.stringify(call)}`)
+    }
+  }
+  // Left ringing, the TV he named still stops.
+  const tv = goingOff({ ringing, list })
+  const before = fake.calls.length
+  await laneWith(() => callTools(['home_control', { domain: 'media_player', service: 'media_stop', entity_id: ['media_player.tv'] }]), { tools: { alarms: tv, now } }).lane.converse({ text: 'Let the alarm ring and stop the TV' })
+  assert.deepEqual([tv.calls, fake.calls.slice(before).map((c) => c.data.entity_id)], [[], ['media_player.tv']])
+  // Written with a comma, as speech is, it is the same request.
+  for (const which of ['ringing', 'scheduled']) {
+    for (const [text, ids] of [['Turn off the lights, and stop the alarm', undefined], ['Turn off the lights, then stop the 7 AM alarm', ['daily']]] as const) {
+      const alarms = goingOff({ ringing, list })
+      const { lane } = laneWith(() => callTools(['cancel_alarms', { which }]), { tools: { alarms, now } })
+      assert.equal((await lane.converse({ text })).speech, 'Alarm off.', `${text} ${which}`)
+      assert.deepEqual(alarms.calls.map((c: any) => [c[0], c[1].ids]), [['stop', ids]], `${text} ${which}`)
+    }
+  }
+  // A plain stop of the alarm wins over what follows it, and a schedule he named beside it is said to be still on.
+  for (const call of [['cancel_alarms', { which: 'ringing' }], ['cancel_alarms', { which: 'scheduled' }], stopSound] as [string, any][]) {
+    const alarms = goingOff({ ringing, list })
+    const { lane } = laneWith(() => callTools(call), { tools: { alarms, now } })
+    assert.match((await lane.converse({ text: 'Turn off the alarm and the 8 AM alarm' })).speech, /^Alarm off\. I haven't canceled any alarms/)
+    assert.deepEqual(alarms.calls.map((c) => c[0]), ['stop'])
+  }
+  // Anything else he adds to a stop is not a reason to leave the only alarm ringing, whichever tool the model picks.
+  const PLAIN = /wake-up|\bjust\b|, (?:let|stay|I have)/
+  for (const text of ['Stop that fucking alarm', 'Turn off my wake-up alarm', 'Turn off the bedroom alarm', 'Stop the alarm, five more minutes', "Turn off the alarm, there's no work today", "Stop the alarm it's late",
+    'Turn off the alarm and start my morning routine', "Stop the alarm and don't turn it back on", 'Turn off the alarm and add eggs to my list for tomorrow', "Stop the one that's ringing", 'Stop the alarm right this second',
+    'Turn off just this alarm', 'Turn off just the alarm', 'Turn off only this one, the alarm', 'Stop the alarm, let me rest', 'Stop the alarm, I have to leave the house', 'Stop the alarm, stay quiet', 'Turn off my alarm so I can rest', 'Stop the alarms, let me rest']) {
+    const tools = [['cancel_alarms', { which: 'ringing' }], stopSound, ...(PLAIN.test(text) ? [['cancel_alarms', { which: 'scheduled' }]] : [])]
+    for (const call of tools as [string, any][]) {
+      const alarms = goingOff({ ringing, list })
+      const { lane } = laneWith(() => callTools(call), { tools: { alarms, now } })
+      assert.equal((await lane.converse({ text })).speech, 'Alarm off.', text)
+      assert.deepEqual(alarms.calls.map((c) => c[0]), ['stop'], text)
+    }
+  }
+  // Stopped, and told the others are still on, whichever way the model calls it.
+  for (const which of ['ringing', 'scheduled']) {
+    const alarms = goingOff({ ringing, list })
+    const { lane } = laneWith(() => callTools(['cancel_alarms', { which }]), { tools: { alarms, now } })
+    assert.match((await lane.converse({ text: 'Stop the alarm and cancel all my alarms' })).speech, /^Alarm off\. I haven't canceled any alarms/)
+    assert.deepEqual(alarms.calls.map((c) => c[0]), ['stop'])
+  }
+  // Asked which to turn off, naming the one ringing ends that ring; its schedule stays.
+  const asked = goingOff({ ringing, list })
+  const answers = laneWith(() => callTools(['cancel_alarms', { which: 'ringing' }]), { tools: { alarms: asked, now } })
+  assert.match((await answers.lane.converse({ text: 'Turn off my 7 and 8 alarms', conversationId: 'c' })).speech, /^Which alarm should I turn off/)
+  await answers.lane.converse({ text: 'The 7 AM one', conversationId: 'c' })
+  assert.deepEqual(asked.calls, [['stop', { snoozed: true, ids: ['daily'] }]])
+  for (const text of ['The ringing one', 'This one', "The one that's ringing"]) {
+    for (const which of ['ringing', 'scheduled']) {
+      const alarms = goingOff({ ringing, list })
+      const { lane } = laneWith(() => callTools(['cancel_alarms', { which }]), { tools: { alarms, now } })
+      await lane.converse({ text: 'Turn off my 7 and 8 alarms', conversationId: 'c' })
+      assert.equal((await lane.converse({ text, conversationId: 'c' })).speech, 'Alarm off.', `${text} ${which}`)
+      assert.deepEqual(alarms.calls.map((c) => c[0]), ['stop'], `${text} ${which}`)
+    }
+  }
+  // Named, it ends that ring and no other, and one that just ended does not cost its schedule.
+  const pair = { ringing: async () => ({ ...QUIET_ROOM, active: true, sounding: ['daily'], snoozed: ['early'] }), list: () => ({ alarms: [...list().alarms, { id: 'early', enabled: true, time: '06:55', days: ['thu'] }] }) }
+  for (const stopRinging of [undefined, async () => ({ ok: true, none: true, stopped: [], unconfirmed: [] })]) {
+    const alarms = goingOff({ ...pair, ...(stopRinging && { stopRinging }) })
+    const { lane } = laneWith(() => 'hang', { tools: { alarms, now } })
+    assert.equal((await lane.converse({ text: 'Stop the 6:55 AM alarm' })).speech, stopRinging ? 'No alarm is ringing.' : 'Alarm off.')
+    assert.deepEqual(alarms.calls, stopRinging ? [] : [['stop', { snoozed: true, ids: ['early'] }]])
+  }
+})
+
+test('a stop said beside anything else ends the ring before the model answers, and the model only does the rest', async () => {
+  const ringing = async () => ({ ...QUIET_ROOM, active: true, sounding: ['daily'] })
+  const list = () => ({ timeZone: { ha: 'UTC' }, sync: { ok: true }, alarms: [{ id: 'daily', enabled: true, time: '07:00', days: ['thu'], nextAt: '2026-12-03T07:00:00Z', ring: { state: 'ringing' } }, { id: 'late', enabled: true, time: '08:00', date: '2026-11-27', nextAt: '2026-11-27T08:00:00Z' }] })
+  const now = () => Date.parse('2026-11-26T07:00:30Z')
+  const ask = async (text, reply, over = {}) => {
+    const alarms = goingOff({ ringing, list, ...over })
+    const { lane, model, reminders } = laneWith(typeof reply === 'function' ? reply : (_, n) => (n ? say('Okay.') : reply), { tools: { alarms, now }, capMs: 1_500 })
+    const { speech, continueConversation } = await lane.converse({ text })
+    return { speech, continueConversation, reminders, calls: alarms.calls.map((c) => c[0]), model }
+  }
+  // Said without the word "alarm" too, and with any tool or none.
+  for (const text of ['Turn it off, I have another alarm at 8', 'Stop, I have another alarm at 8', 'Turn it off but leave the 8 AM on', "The 7 o'clock alarm is ringing, stop it", "I'm awake, stop the alarm", 'That alarm is loud, turn it off',
+    'Stop the alarm not the noise', 'Stop the alarm not the music', 'Stop the alarm but keep the brown noise on', 'Stop the alarm but keep my 8 AM alarm', 'Shut the alarm up, it is late']) {
+    for (const reply of [callTools(['cancel_alarms', { which: 'ringing' }]), callTools(['cancel_alarms', { which: 'scheduled' }]), callTools(['play', { what: 'stop' }]), say('Okay.'), say("I've stopped the alarm.")]) {
+      const before = fake.calls.length
+      const r = await ask(text, reply)
+      assert.deepEqual([r.speech, r.calls], ['Alarm off.', ['stop']], text)
+      assert.equal(fake.calls.length, before, `${text}: the sound under it was touched`)
+    }
+  }
+  // Nothing else asked: no model at all.
+  for (const text of ['Just stop', 'Oh, and just stop the alarm', 'Stop it, stop it, turn off the alarm']) {
+    const r = await ask(text, 'hang')
+    assert.deepEqual([r.speech, r.calls, r.model.requests.length], ['Alarm off.', ['stop'], 0], text)
+  }
+  // The new alarm is set, and one the model did not set is not passed over.
+  const setCall = callTools(['set_alarm', { alarms: [{ minutes: 30 }] }])
+  for (const text of ['Stop the alarm and wake me up in 30 minutes', 'Turn off the alarm and set one for 30 minutes', 'Turn it off and wake me in 30 minutes']) {
+    const r = await ask(text, setCall)
+    assert.match(r.speech, /^Alarm off\. Alarm set for [^.]+\.$/, text)
+    assert.deepEqual(r.calls, ['stop', 'set'], text)
+    assert.ok(!r.model.requests[0].body.tools.some((t) => t.function.name === 'cancel_alarms'))
+    const both = await ask(text, (_, n) => (n ? setCall : callTools(['cancel_alarms', { which: 'ringing' }])))
+    assert.deepEqual([both.speech, both.calls], [r.speech, r.calls], text)
+    for (const reply of [() => say("Okay, I'll wake you."), () => callTools(['play', { what: 'stop' }])]) {
+      const missed = await ask(text, reply)
+      assert.deepEqual([missed.speech, missed.calls], ["Alarm off. I couldn't set a speaker alarm.", ['stop']], text)
+    }
+  }
+  assert.equal((await ask('Stop, I set another alarm for 8', say('Okay.'))).speech, 'Alarm off.')
+  // A model that is down or never answers costs only the rest.
+  const down = await ask('Stop the alarm and tell me a joke', 'hang')
+  assert.match(down.speech, /^Alarm off\. \S/)
+  assert.deepEqual(down.calls, ['stop'])
+  // What else he asked is answered, a question back included.
+  assert.equal((await ask('Stop the alarm and tell me if it will rain', say('No rain today.'))).speech, 'Alarm off. No rain today.')
+  const back = await ask('Stop the alarm and remind me to call Bob', say('When should I remind you?'))
+  assert.deepEqual([back.speech, back.continueConversation], ['Alarm off. When should I remind you?', true])
+  // Asked about his alarms, he hears them from the list, whether or not the model looked.
+  for (const [text, spoken] of [['Stop the alarm, do I have any other alarms?', /^Alarm off\. You have 2 alarms set for 8:00 AM tomorrow and 7:00 AM December 3\.$/], ["Stop the alarm. When's my next alarm?", /^Alarm off\. Your next scheduled alarm is at 8:00 AM tomorrow\.$/],
+    ["Turn it off. When's my next alarm?", /^Alarm off\. Your next scheduled alarm is at 8:00 AM tomorrow\.$/]] as const) {
+    for (const reply of [callTools(['list_alarms', {}]), say('Your next alarm is at 9.')]) assert.match((await ask(text, reply)).speech, spoken, text)
+  }
+  const left = await ask('Cancel my 8 AM alarm. What alarms do I have left?', (_, n) => (n ? say('You have two alarms.') : callTools(['cancel_alarms', { which: 'scheduled' }], ['list_alarms', {}])), { ringing: async () => QUIET_ROOM })
+  assert.match(left.speech, /You have 2 alarms set for .* Which alarm should I cancel/)
+  assert.deepEqual(left.calls, [])
+  // Telling it to leave the alarm on, or a stop that is about something else, stops no alarm.
+  for (const text of ['Stop, leave the alarm on', "I'm up, leave the alarm on", 'The TV is loud, turn it off', 'My 8 AM alarm is too early, turn it off', "I'm awake, turn off the brown noise", "Don't stop the alarm", 'Set a timer for 5 minutes']) {
+    assert.deepEqual((await ask(text, say('Okay.'))).calls, [], text)
+  }
+  assert.deepEqual((await ask('The TV is loud, turn it off', callTools(['home_control', { domain: 'media_player', service: 'media_pause', entity_id: ['media_player.tv'] }]))).calls, [])
+  // Not one to carry out now, whatever rings.
+  for (const text of ['If it rains, turn off the alarm', 'When I say good night, stop the alarm', 'In five minutes, stop the alarm', 'Remind me at 9 to eat and turn off the alarm', 'How do I turn off the alarm']) {
+    assert.deepEqual((await ask(text, say('Okay.'))).calls, [], text)
+  }
+  // Both, when he said both.
+  const quieted = fake.calls.length
+  assert.deepEqual((await ask('Stop the alarm and the brown noise', callTools(['play', { what: 'stop' }]))).calls, ['stop'])
+  assert.ok(fake.calls.length > quieted)
+  const music = await ask('Stop the alarm, stop the music', callTools(['play', { what: 'stop' }]))
+  assert.deepEqual([music.calls, music.model.requests.length], [['stop'], 1])
+  // A chat waiting on his answer gets the rest of what he says, and keeps waiting after a bare stop.
+  const sent = []
+  const alarms = goingOff({ ringing, list })
+  const { lane } = laneWith(() => say('Okay.'), { tools: { alarms, now }, continueChat: async (m) => { sent.push(m.heard) } })
+  lane.expectFollowUp({ satellite: 'assist_satellite.totem_voice', threadId: 'chat-1' })
+  const hear = (text) => lane.converse({ text, satelliteId: 'assist_satellite.totem_voice' })
+  assert.equal((await hear('Oh, just stop the alarm')).speech, 'Alarm off.')
+  assert.deepEqual(sent, [])
+  assert.equal((await hear('Stop the alarm, and yes, send it')).speech, 'Alarm off. On it.')
+  assert.deepEqual([sent, alarms.calls.map((c) => c[0])], [['Stop the alarm, and yes, send it'], ['stop', 'stop']])
+  // Slow to confirm: he is told so, and the rest is not held up.
+  const slow = await ask('Stop the alarm and tell me if it will rain', say('No rain today.'), { stopRinging: async () => ({ ok: false }) })
+  assert.equal(slow.speech, "I'm still trying to stop the alarm. No rain today.")
+  // A sleep sound's word in a question, or asked to play, is not what he stops.
+  for (const text of ['Totem stop, is it going to rain?', 'Stop, tell me if it will rain', 'Stop, will it rain today']) {
+    const r = await ask(text, (_, n) => (n ? say('No rain today.') : callTools(['play', { what: 'stop' }])))
+    assert.deepEqual(r.calls, ['stop'], text)
+    assert.match(r.speech, /^Alarm off\./, text)
+  }
+  // The duration he gave is what is set, whatever clock time the model worked out.
+  for (const text of ['Stop the alarm and wake me up in 30 minutes', 'Stop the alarm and set another one for 30 minutes']) {
+    const set = []
+    await ask(text, callTools(['set_alarm', { alarms: [{ time: '19:30' }] }]), { setVoice: async (items) => { set.push(items); return { synced: true, timeZone: 'UTC', alarms: [] } } })
+    assert.deepEqual(set, [[{ minutes: 30 }]], text)
+  }
+  // Told to keep the one ringing, or to stop it only on a condition, Totem does not stop it by itself.
+  for (const text of ['Turn it off, but keep the 7 AM alarm ringing', 'Turn it off but leave the seven on', 'Turn off the alarm, but only if it is after eight', 'Stop the alarm, unless it is Saturday', 'Stop the alarm but not until 8']) {
+    assert.deepEqual((await ask(text, say('Okay.'))).calls, [], text)
+  }
+  // About the alarms alone, no model answers; beside something else, its own claims and times are not said.
+  for (const text of ["Stop the alarm. When's my next alarm?", 'Stop the alarm and tell me when my next alarm is', 'Stop the alarm, tell me when the next alarm is']) {
+    const r = await ask(text, say("Everything's canceled."))
+    assert.deepEqual([r.speech, r.model.requests.length], ['Alarm off. Your next scheduled alarm is at 8:00 AM tomorrow.', 0], text)
+  }
+  assert.match((await ask('Stop the alarm. Is my 8 AM alarm still on?', 'hang')).speech, /^Alarm off\. You have 2 alarms set for /)
+  for (const reply of ["It's at 9 AM. No rain today.", "Everything's canceled. No rain today."]) {
+    assert.equal((await ask("Stop the alarm. When's my next alarm, and will it rain?", say(reply))).speech, 'Alarm off. Your next scheduled alarm is at 8:00 AM tomorrow. No rain today.', reply)
+  }
+  // Another one still ringing is still said to be.
+  const pair = () => ({ ...list(), alarms: [{ ...list().alarms[0] }, { id: 'early', enabled: false, time: '06:59', date: '2026-11-26', ring: { state: 'ringing' } }] })
+  const other = await ask('Stop the 7 AM alarm. Do I have any other alarms?', say('No.'), { list: pair, ringing: async () => ({ ...QUIET_ROOM, active: true, sounding: ['daily', 'early'] }) })
+  assert.match(other.speech, /^Alarm off\. One alarm is ringing\. /)
+  for (const text of ['Stop the alarm and tell me my next alarm', 'Stop the alarm and tell me what alarms I have', 'Stop the alarm and tell me when the next one is', 'Turn it off. Is there another one?', 'Turn off the alarm. Did I set any others?']) {
+    assert.match((await ask(text, 'hang')).speech, /^Alarm off\. (?:You have 2 alarms set for|Your next scheduled alarm is at) /, text)
+  }
+  // A reminder or a timer beside the new alarm is made as well.
+  const bob = await ask('Stop the alarm, wake me up in 30 minutes and remind me to call Bob at noon', (_, n) => (n ? say('Reminder set.') : callTools(['set_alarm', { alarms: [{ minutes: 30 }] }], ['remind', { text: 'Call Bob', at: '2026-11-26T12:00' }])))
+  assert.match(bob.speech, /^Alarm off\. Alarm set for [^.]+\. Reminder set\.$/)
+  assert.equal(bob.reminders.length, 1)
+  // A bare "it" stops the one ringing whatever he says of the others.
+  for (const text of ['Turn it off, just this one', 'Turn it off and leave the rest on', 'Turn it off, leave my next alarm on', "Turn it off, that's my weekday alarm", "Turn it off, I'm already up from the first alarm", "I'm awake, I have another alarm at 8", "Turn it off, you're going to wake us all up", 'I said stop the alarm']) {
+    assert.deepEqual([(await ask(text, say('Okay.'))).speech], ['Alarm off.'], text)
+  }
+  for (const text of ["I'm awake, but keep ringing until my wife's up", "I'm up, leave it on for Anna", 'The coffee maker is on, turn it off', 'Turn off the alarm, in five minutes', 'Give me five minutes and then stop the alarm', 'As soon as I say good morning, stop the alarm']) {
+    assert.deepEqual((await ask(text, say('Okay.'))).calls, [], text)
+  }
+  assert.equal((await ask('Stop the alarm, what is it like out?', say('Your alarm is off, the lights are on, and it is 54 degrees.'))).speech, 'Alarm off. The lights are on. It is 54 degrees.')
+  for (const text of ['Turn it off and stop the music', 'Turn off the alarm and pause the podcast']) {
+    const quiet = fake.calls.length
+    assert.deepEqual((await ask(text, callTools(['play', { what: 'stop' }]))).calls, ['stop'], text)
+    assert.ok(fake.calls.length > quiet, text)
+  }
+  // A length of time that belongs to what he asks next holds no stop.
+  for (const text of ['Stop the alarm. In 30 minutes, wake me up again.', 'Turn it off. In half an hour, wake me up.', 'Stop the alarm and wake me up again, in 30 minutes']) {
+    const r = await ask(text, setCall)
+    assert.match(r.speech, /^Alarm off\. Alarm set for [^.]+\.$/, text)
+    assert.deepEqual(r.calls, ['stop', 'set'], text)
+  }
+  for (const text of ['Stop the alarm. In an hour, remind me to call Bob.', 'Stop the alarm, wait five minutes and then turn on the lights', 'Turn off the alarm, give me the weather and then turn on the lights', 'Wait, stop the alarm and then turn on the lights']) {
+    assert.deepEqual((await ask(text, say('Okay.'))).calls, ['stop'], text)
+  }
+  // Named by its time, the one ringing stops whatever comes with it.
+  for (const next of ['remind me to call Bob at noon', 'in an hour remind me to eat', 'leave the 8 AM on', 'I have another alarm at 8', 'keep my other alarms on', 'wake me up in 30 minutes']) {
+    for (const text of [`Stop the 7 AM alarm, ${next}`, `Stop the 7 AM alarm and ${next}`]) assert.deepEqual((await ask(text, say('Okay.'))).calls, ['stop'], text)
+  }
+  assert.deepEqual((await ask('Tomorrow wake me at 9, stop the alarm', say('Okay.'))).calls, ['stop'])
+  // Complaining that it keeps ringing is not asking it to.
+  for (const text of ['You keep ringing, turn it off', "Stop, don't keep ringing", "Turn it off, don't let it keep ringing"]) {
+    assert.deepEqual((await ask(text, say('Okay.'))).speech, 'Alarm off.', text)
+  }
+  // However he asks for the new alarm, one that was not set is not passed over.
+  for (const text of ['Turn it off, but wake me up in 30 minutes', 'Stop the alarm, but wake me up in 30 minutes', 'Turn it off, I need to set an alarm for 8:30', "Stop the alarm, I'd like to set one for 8:30", "Turn it off and let's set an alarm for 8:30"]) {
+    for (const reply of [say("Okay, you're set for 8:30."), say('Your alarm is set for 8:30.'), callTools(['remind', { text: 'Wake up', at: '2026-11-26T08:30' }])]) {
+      const r = await ask(text, reply)
+      assert.deepEqual([r.speech, r.reminders], ["Alarm off. I couldn't set a speaker alarm.", []], text)
+    }
+  }
+  // Asked for however he puts it, one the model only promised is owned up to.
+  for (const text of ['Turn it off and in 30 minutes wake me up again', 'Turn it off and make sure you wake me up in 30 minutes', 'Stop the alarm and tomorrow wake me up at 9', 'Turn it off and in an hour set another alarm', 'Turn it off and in 10 minutes wake me up', 'Turn it off, tomorrow wake me up at 9', 'Turn it off, you can wake me up at 8:30', "Turn it off, I'll need you to wake me up at 8:30", 'Stop the alarm and at 8:30 wake me up']) {
+    for (const reply of [say("I'll wake you up."), (_, n) => (n ? say("I'll wake you up.") : callTools(['remind', { text: 'Wake up', minutes: 30 }]))]) {
+      const r = await ask(text, reply)
+      assert.deepEqual([r.speech, r.reminders], ["Alarm off. I couldn't set a speaker alarm.", []], text)
+    }
+  }
+  for (const text of ['Turn it off and in 30 minutes wake me up again', 'Stop the alarm and wake me up']) {
+    assert.equal((await ask(text, say("I'll wake you up. Anything else?"))).speech, "Alarm off. I couldn't set a speaker alarm.", text)
+    assert.equal((await ask(text, say('What time should I wake you?'))).speech, 'Alarm off. What time should I wake you?', text)
+  }
+  // However he asks, a promise with no alarm behind it is not spoken.
+  for (const text of ['Turn it off, I need to get up at 8:30', 'Turn it off, get me up in 30 minutes', 'Turn it off and give me 10 more minutes']) assert.equal((await ask(text, say("Okay, I'll wake you then."))).speech, "Alarm off. I couldn't set a speaker alarm.", text)
+  // "Still" asks for one as much as it asks about one.
+  for (const text of ['Turn it off but still wake me up in 30 minutes', 'Stop the alarm and still wake me up at 7:30', 'Turn it off, but can you still wake me up at 7:30', 'Turn it off, will you still wake me up in 30 minutes']) {
+    assert.equal((await ask(text, say("Sure, I'll still wake you up."))).speech, "Alarm off. I couldn't set a speaker alarm.", text)
+    assert.deepEqual((await ask(text, setCall)).calls, ['stop', 'set'], text)
+  }
+  assert.equal((await ask('Turn it off, I have another alarm at 8', say('Your 8 AM alarm is still set.'))).speech, 'Alarm off.')
+  // Speaking of an alarm that is set is not asking for one.
+  for (const text of ['Turn it off, I have set another alarm for 8', 'Stop the alarm, I have set one for 8', 'Turn it off, why did you wake me up', "Turn it off, you're supposed to wake me up at 8", 'Turn it off, Anna will wake me up']) {
+    assert.equal((await ask(text, say('Okay.'))).speech, 'Alarm off.', text)
+  }
+  for (const text of ['Stop the alarm. Do I have any more?', 'Stop the alarm. How many do I have left?', 'Stop the alarm. What do I have set for tomorrow?']) assert.match((await ask(text, 'hang')).speech, /^Alarm off\. You have 2 alarms set for /, text)
+  assert.deepEqual((await ask('Turn off the alarm, in five minutes, please', say('Okay.'))).calls, [])
+  assert.deepEqual((await ask('Stop the music, the alarm needs to keep ringing', say('Okay.'))).calls, [])
+  assert.equal((await ask("Stop the alarm. What's on my calendar today?", say("Everything's canceled. You have the dentist at 3."))).speech, 'Alarm off. You have the dentist at 3.')
+  assert.equal((await ask("Stop the alarm. When's my next alarm? What's on my calendar?", say("It's at 9 a.m. You have the dentist at 3."))).speech, 'Alarm off. Your next scheduled alarm is at 8:00 AM tomorrow. You have the dentist at 3.')
+  assert.match((await ask("Stop the alarm. When's my next alarm, and do I have a game tonight?", say("Yes, against Lincoln. It's at 7 PM."))).speech, /tomorrow\. Yes, against Lincoln\. It's at 7 PM\.$/)
+  const hushed = fake.calls.length
+  await ask('Stop the alarm and turn off the music so I can sleep', callTools(['play', { what: 'stop' }]))
+  assert.ok(fake.calls.length > hushed)
+  // What he asks of his alarms is answered from the list, never by a time or a "no" of the model's own.
+  const two = 'Alarm off. You have 2 alarms set for 8:00 AM tomorrow and 7:00 AM December 3.'
+  const next = 'Alarm off. Your next scheduled alarm is at 8:00 AM tomorrow.'
+  const wrong = []
+  const looked = (text) => (_, n) => (n ? say(text) : callTools(['list_alarms', {}]))
+  for (const [text, reply, spoken] of [
+    ['Stop the alarm. What time is the next one set for?', "It's at 9 AM.", next],
+    ['Stop the alarm. Are the others still on?', "They're all off.", two],
+    ['Stop the alarm. Do I have another one tomorrow?', 'No.', two],
+    ['Stop the alarm. Is there another one after this?', 'No.', two],
+    ['Turn it off. What time did you set my alarm for?', '8 AM tomorrow.', two],
+    ["Stop the alarm. When's my next alarm? Will it rain?", 'You have two alarms, and the next one is at 9 AM. No rain today.', `${next} No rain today.`],
+    ["Stop the alarm. When's my next alarm? Will it rain?", 'You have two alarms. The next one is at 9 AM. No rain today.', `${next} No rain today.`],
+    ['Stop the alarm. Are the others still on? Will it rain?', "They're all off. No rain today.", `${two} No rain today.`],
+    ["Stop the alarm. Is it going to rain? When's my next alarm?", "No. It's at 9 AM.", `${next} No.`],
+    ['Stop the alarm. Do I have anything set for 8 AM tomorrow?', 'You have an alarm set for 8 AM tomorrow.', two],
+    ['Stop the alarm. Can you confirm my next alarm is at 8?', 'Your next alarm is at 9 AM tomorrow.', next],
+    ['Stop the alarm. Will you still wake me up at 8?', "Yes, I'll wake you at 9 AM.", two],
+    ['Stop the alarm. Do I have anything set before 9?', 'Yes, you have an alarm at 8 AM.', two],
+    ['Stop the alarm. Will you still wake me up tomorrow?', "Yes, I'll wake you at 9 AM.", two],
+    ['Stop the alarm. Will you still wake me up tomorrow?', 'Your alarm is set for 9 AM tomorrow.', two],
+    ['Stop the alarm. How long until my next alarm?', 'Your next alarm is in 25 hours.', next],
+    ['Stop the alarm. Will I still wake up on time tomorrow?', 'Yes, your alarm is at 9 AM.', `${two} Yes.`],
+    ['Stop the alarm. What time am I waking up tomorrow?', 'Your next alarm is in 25 hours.', two],
+    // Another of something else is the model's to answer.
+    ['Stop the alarm. Do I have another meeting today?', 'Yes, at 3 PM.', 'Alarm off. Yes, at 3 PM.'],
+    ["Stop the alarm. When's my next meeting, and is there another one tomorrow?", "It's at 3 PM. There's another one at 9 tomorrow.", "Alarm off. It's at 3 PM. There's another one at 9 tomorrow."],
+    ["Stop the alarm. When's my next meeting? Tell me when the next one is.", "It's at 3 PM.", "Alarm off. It's at 3 PM."],
+    ["Stop the alarm. When's my next alarm? Are the other lights off?", 'You have two alarms. The other lights are off.', `${next} The other lights are off.`],
+    ['Stop the alarm. Is the next bus on time?', "It's on time.", "Alarm off. It's on time."],
+    ['Stop the alarm. Do I have anything left on my calendar today?', 'Yes, the dentist at 3 PM.', 'Alarm off. Yes, the dentist at 3 PM.'],
+    ['Stop the alarm. What do I have set up with Bob tomorrow?', 'Lunch at noon.', 'Alarm off. Lunch at noon.'],
+    ["Stop the alarm. When's my next alarm, and do I have a game tonight?", "Yes. It's at 7 PM.", `${next} Yes. It's at 7 PM.`],
+    ['Stop the alarm. Do I have anything left to do today?', 'Two tasks.', 'Alarm off. Two tasks.'],
+    ["Stop the alarm. What's the next one on my calendar?", 'The dentist at 3 PM.', 'Alarm off. The dentist at 3 PM.'],
+    ["Stop the alarm. When's my next alarm, and what's my first meeting?", "It's at 9 AM with Bob.", `${next} It's at 9 AM with Bob.`],
+    ['Stop the alarm. Is my dentist appointment still on for today?', 'It was canceled.', 'Alarm off. It was canceled.'],
+    ['Turn it off. Is school still on today?', "No, it's canceled.", "Alarm off. No, it's canceled."],
+    ['Stop the alarm. Are the lights on in the bedroom?', "They're all off.", "Alarm off. They're all off."],
+    ['Stop the alarm. Are the other lights still on?', "They're all off.", "Alarm off. They're all off."],
+  ] as const) {
+    for (const r of [say(reply), looked(reply)]) {
+      const got = (await ask(text, r)).speech
+      if (got !== spoken) wrong.push(`${text} (${reply}) -> ${got}`)
+    }
+  }
+  // Told to wait, it waits; "wait" alone, or a wait that belongs to something else, holds nothing.
+  for (const text of ['Wait until 7:05 and then turn it off', 'Let it ring a little longer and then turn it off', 'Wait a bit, then stop the alarm', 'Give it five more minutes and then stop the alarm', 'Let it play for a minute, then turn off the alarm']) {
+    const got = await ask(text, say('Okay.'))
+    if (got.calls.length) wrong.push(`${text} -> ${got.calls}`)
+  }
+  for (const text of ['Wait, stop the alarm', "Turn it off, there's no need to keep ringing", "I'm up, no need to keep ringing", 'Stop the alarm, start the coffee maker, give it five minutes and then turn it off', 'Stop the alarm, wait a minute and then turn on the lights', 'Give me the weather and then stop the alarm', 'Let me sleep, turn it off', 'Turn it off, let me sleep a little longer']) {
+    const got = await ask(text, say('Okay.'))
+    if (`${got.calls}` !== 'stop') wrong.push(`${text} -> ${got.calls}`)
+  }
+  for (const [text, both] of [['Stop, the music can stop too', true], ['Stop the alarm, the music can keep playing', false], ['Stop the alarm, the brown noise can continue', false]] as const) {
+    const played = fake.calls.length
+    await ask(text, callTools(['play', { what: 'stop' }]))
+    if (fake.calls.length > played !== both) wrong.push(text)
+  }
+  assert.deepEqual(wrong, [])
+  // Each alarm he asks for keeps its own time, and the duration counts wherever he says it.
+  for (const [text, times, sent] of [
+    ['Set an alarm for 8 and set another one for 30 minutes', [{ time: '08:00' }, { minutes: 30 }], [{ time: '08:00' }, { minutes: 30 }]],
+    ['Set a timer, set it for 30 minutes, and wake me up at eight', [{ time: '08:00' }], [{ time: '08:00' }]],
+    ['Wake me up in 30 minutes and again at 8 AM', [{ minutes: 30 }, { time: '08:00' }], [{ minutes: 30 }, { time: '08:00' }]],
+    ['Wake me up in 30 minutes and again at 8', [{ time: '19:30' }, { time: '08:00' }], [{ minutes: 30 }, { time: '08:00' }]],
+    ['Set an alarm for 30 minutes from now and one for 8:30', [{ minutes: 30 }, { time: '08:30' }], [{ minutes: 30 }, { time: '08:30' }]],
+    ['Wake me up in 30 minutes, actually make it 8:30', [{ time: '08:30' }], [{ time: '08:30' }]],
+    ['Set an alarm for 30 minutes, no, 8:30 AM', [{ time: '08:30' }], [{ time: '08:30' }]],
+    ['Wake me up in 30 minutes. Sorry, I mean quarter past eight.', [{ time: '08:15' }], [{ time: '08:15' }]],
+    ['Wake me in 30 minutes and again at one', [{ minutes: 30 }, { time: '13:00' }], [{ minutes: 30 }, { time: '13:00' }]],
+    ['Wake me in 30 minutes and again at one', [{ time: '13:00' }], [{ time: '13:00' }]],
+    ['Wake me in 30 minutes and again at one thirty', [{ time: '13:30' }], [{ time: '13:30' }]],
+    ['Wake me up in 30 minutes and again at 8 30', [{ minutes: 30 }, { time: '08:30' }], [{ minutes: 30 }, { time: '08:30' }]],
+    ['Wake me up in 30 minutes and again at 8 30', [{ time: '08:30' }], [{ time: '08:30' }]],
+    ['Wake me up in 30 minutes and again at half past seven', [{ time: '19:30' }], [{ time: '19:30' }]],
+    ['Wake me up in 30 minutes and again at 8ish', [{ minutes: 30 }, { time: '08:00' }], [{ minutes: 30 }, { time: '08:00' }]],
+    ['Wake me up in 30 minutes and again at dawn', [{ time: '06:40' }, { minutes: 30 }], [{ time: '06:40' }, { minutes: 30 }]],
+    ['Wake me up in 30 minutes and again at the same time tomorrow', [{ time: '07:30' }, { time: '07:30', date: '2026-11-27' }], [{ minutes: 30 }, { time: '07:30', date: '2026-11-27' }]],
+    ['Wake me in 30 minutes, actually make it quarter to eight in the morning', [{ time: '07:45', date: '2026-11-27' }], [{ time: '07:45', date: '2026-11-27' }]],
+    ['Wake me in 30 minutes, actually make it quarter to eight', [{ time: '07:45' }], [{ time: '07:45' }]],
+    ['I have to get up in 6 hours, set an alarm for dawn', [{ time: '06:40' }], [{ time: '06:40' }]],
+    ['Get me up in 30 minutes', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Wake me up in 30 minutes', [{ time: '19:30', date: '2026-11-27' }], [{ minutes: 30 }]],
+    ['I need to get up in 30 minutes, set an alarm', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Wake me up in 30 minutes and at quarter past eight', [{ time: '19:30' }, { time: '08:15' }], [{ minutes: 30 }, { time: '08:15' }]],
+    ['Set an alarm for 30 minutes from now and tell me the forecast for tonight', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ["Wake me up in 30 minutes and tell me what's on my calendar this morning", [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Stop the alarm and wake me up in 30 minutes. Will it rain tomorrow?', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Wake me up in 30 minutes and tomorrow morning', [{ minutes: 30 }, { time: '07:00' }], [{ minutes: 30 }, { time: '07:00' }]],
+    ['Set an alarm. Wake me up in 30 minutes.', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Set an alarm for 30 minutes from now, actually make that 8:30', [{ time: '08:30' }], [{ time: '08:30' }]],
+    ['Set an alarm for 30 minutes from now and another at 8:30', [{ time: '08:30' }], [{ time: '08:30' }]],
+    ['Set an alarm for 30 minutes from now and give me a weather update', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Set an alarm for 30 minutes from now and add a task to buy milk', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Stop the alarm and wake me up again, in 30 minutes', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Stop the alarm. In 30 minutes, wake me up again.', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['In half an hour set another alarm', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['In 30 minutes remind me to eat, and wake me up at eight', [{ time: '08:00' }], [{ time: '08:00' }]],
+    ['Stop the alarm. In 30 minutes remind me to eat, and wake me up tomorrow', [{ time: '07:00' }], [{ time: '07:00' }]],
+    ['Wake me up in 30 minutes, I have a meeting at 9', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Wake me up in eight hours', [{ time: '08:00' }], [{ minutes: 480 }]],
+    ['I already set one for 30 minutes. Set another for 8.', [{ time: '08:00' }], [{ time: '08:00' }]],
+    ['Stop the alarm, but wake me up in an hour and a half', [{ time: '20:30' }], [{ minutes: 90 }]],
+    ['Stop the 7 AM alarm and wake me up in 30 minutes', [{ time: '19:30' }], [{ minutes: 30 }]],
+    ['Wake me up in 30 minutes and turn this alarm off', [{ time: '19:30' }], [{ minutes: 30 }]],
+  ] as const) {
+    const set = []
+    await ask(text, callTools(...times.map((t): [string, any] => ['set_alarm', { alarms: [t] }])), { setVoice: async (items) => { set.push(...items); return { synced: true, timeZone: 'UTC', alarms: [] } } })
+    assert.deepEqual(set, sent, text)
+  }
+  // A question about something else is the model's to answer, and what it says of that is kept.
+  for (const [text, reply, spoken] of [
+    ['Stop the alarm. Do I have another meeting today?', 'Yes, one at 3 PM.', 'Alarm off. Yes, one at 3 PM.'],
+    ['Stop the alarm. Is it going to be another hot day?', 'Yes, 95 degrees.', 'Alarm off. Yes, 95 degrees.'],
+    ['Stop the alarm. Are the lights off?', "Yes, they're all off.", "Alarm off. Yes, they're all off."],
+    ["Stop the alarm. What's it like out?", 'Your next alarm is at 9, and it is 54 degrees.', 'Alarm off. It is 54 degrees.'],
+    ["Stop the alarm. When's my next alarm, and when's my dentist appointment?", "It's at 3 PM.", "Alarm off. Your next scheduled alarm is at 8:00 AM tomorrow. It's at 3 PM."],
+  ]) assert.equal((await ask(text, say(reply))).speech, spoken, text)
+  assert.equal((await ask("Stop the alarm. When's my next alarm? Will it rain?", say("No rain today. It's at 9 AM."))).speech, 'Alarm off. Your next scheduled alarm is at 8:00 AM tomorrow. No rain today.')
+  // One he wants left snoozed is not the one ringing.
+  const dozing = () => ({ ...list(), alarms: [...list().alarms, { id: 'early', enabled: true, time: '06:55', date: '2026-11-26', ring: { state: 'snoozed' } }] })
+  assert.equal((await ask('Turn it off, but leave my 6:55 alarm snoozed', callTools(['cancel_alarms', { which: 'ringing' }]), { list: dozing, ringing: async () => ({ ...QUIET_ROOM, active: true, sounding: ['daily'], snoozed: ['early'] }) })).speech, 'Alarm off.')
+  const playing = fake.calls.length
+  assert.equal((await ask('Stop, the music can keep playing', callTools(['play', { what: 'stop' }]))).speech, 'Alarm off.')
+  assert.equal(fake.calls.length, playing)
+  const both = await ask("Stop the alarm and stop the music. When's my next alarm?", callTools(['play', { what: 'stop' }], ['list_alarms', {}]))
+  assert.match(both.speech, /^Alarm off\. Your next scheduled alarm is at 8:00 AM tomorrow\./)
+  assert.ok(fake.calls.length > playing)
+  assert.equal((await ask("Stop the alarm. What's the weather?", (_, n) => (n ? say('It is sunny.') : callTools(['list_alarms', {}])))).speech, 'Alarm off. It is sunny.')
+  assert.ok(!/No\.$/.test((await ask('Stop the 7 AM alarm. Do I have any other alarms?', say('No.'))).speech))
+  // What he complains of not stopping is what he wants stopped.
+  for (const text of ["The alarm won't stop", 'My alarm is still going off']) assert.deepEqual([(await ask(text, 'hang')).speech], ['Alarm off.'], text)
+  // Only a snooze waiting: named, it ends; "stop it" is about something else.
+  const snoozed = { ringing: async () => ({ ...QUIET_ROOM, snoozed: ['daily'] }) }
+  assert.deepEqual((await ask('Stop the alarm and tell me if it will rain', say('No rain today.'), snoozed)).calls, ['stop'])
+  assert.deepEqual((await ask('Stop it and tell me if it will rain', say('No rain today.'), snoozed)).calls, [])
+})
+
+test('every way to stop the ring works beside every other request, in any order, and costs no alarm', () => {
+  const seven = { id: 'daily', time: '07:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }
+  const stops = ['stop', 'turn it off', 'stop the alarm', 'turn the alarm off', 'can you stop the alarm', "I'm up", 'stop the 7 AM alarm']
+  const sets = ['wake me up in 30 minutes', 'set another one for 30 minutes', 'I need you to set an alarm for 30 minutes from now']
+  const others = ['wake me at 8', "what's the weather", 'is it going to rain', 'turn on the lights', 'turn off the fan', 'play brown noise', 'remind me to call Bob at noon', 'set a timer for 10 minutes', "when's my next alarm", 'I have to leave at 7:30', 'I have another alarm at 8', 'leave the 8 AM on', 'it is too loud', 'in 30 minutes wake me up again', 'tomorrow wake me at 9']
+  const ends = (text) => !stopsLater(text) && ringAsked(text, [seven], '2026-11-26')?.stop
+  for (const stop of stops) for (const join of [', ', '. ', ' and ', ', then ']) {
+    for (const next of [...sets, ...others]) {
+      const text = `${stop}${join}${next}`
+      assert.ok(ends(text), text)
+      assert.ok(cancelRequest(text)?.stop !== false, text)
+    }
+    for (const next of sets) for (const text of [`${stop}${join}${next}`, `${next}${join}${stop}`]) {
+      assert.ok(ends(text) || /\b(?:turn it off)$/.test(text), text)
+      assert.ok(asksForNewAlarm(text), text)
+      assert.equal(minutesFromNow(text), 30, text)
+    }
+  }
+})
+
+test('a time he says is the time set, and a time he never said gives way to the duration he did', async () => {
+  let sent
+  const alarms = goingOff({ setVoice: async (items) => { sent = items; return { synced: true, timeZone: 'UTC', alarms: [] } } })
+  const tools = createVoiceTools({ home, homeReady: () => true, alarms, tz: 'UTC', now: () => Date.parse('2026-11-26T07:00:30Z') })
+  const set = async (heard, item) => { await tools.call({ name: 'set_alarm', arguments: JSON.stringify({ alarms: [item] }) }, { heard }); return sent[0] }
+  for (const [length, minutes] of [['30 minutes', 30], ['half an hour', 30], ['an hour and a half', 90], ['8 hours', 480]] as const) {
+    for (const before of ['', 'stop the alarm and ', 'stop the 7 AM alarm and ', 'turn it off. ', 'good morning, ']) for (const after of ['', ', I have a meeting at 9', ' and remind me to call Bob at noon']) {
+      for (const ask of [`wake me up in ${length}`, `set an alarm for ${length} from now`, `I need you to set one for ${length}`]) {
+        for (const item of [{ minutes }, { time: '19:37' }]) assert.deepEqual(await set(before + ask + after, item), { minutes }, before + ask + after)
+      }
+    }
+    for (const [clock, time] of [['8', '08:00'], ['eight thirty', '08:30'], ['6 PM', '18:00'], ['quarter past eight', '08:15'], ['noon', '12:00']]) {
+      for (const text of [`wake me up in ${length} and again at ${clock}`, `wake me up in ${length}, actually make it ${clock}`, `set a timer, set it for ${length}, and set an alarm for ${clock}`, `stop the alarm, set one for ${length} and one for ${clock}`]) {
+        assert.deepEqual(await set(text, { time }), { time }, text)
+      }
+    }
+  }
+})
+
+test('"cancel the alarm I just set" cancels it when it is the only one, and asks when it is not', async () => {
+  const one = { id: 'a', enabled: true, time: '07:30', date: '2026-11-27' }
+  for (const text of ['Cancel the alarm I just set', 'Turn off the alarm you just set', 'Can you cancel all of my alarms for me', 'Goodnight, cancel all my alarms']) {
+    const alarms = goingOff({ ringing: async () => QUIET_ROOM, list: () => ({ alarms: [one] }) })
+    const { lane } = laneWith(() => say('Okay.'), { tools: { alarms } })
+    assert.match((await lane.converse({ text })).speech, /^Canceled your /, text)
+    assert.equal(alarms.calls.length, 1, text)
+  }
+  const two = goingOff({ ringing: async () => QUIET_ROOM })
+  assert.match((await laneWith(() => say('Okay.'), { tools: { alarms: two } }).lane.converse({ text: 'Cancel the alarm I just set' })).speech, /Which alarm should I cancel\?$/)
+  assert.deepEqual(two.calls, [])
+  for (const text of ['Cancel the alarms I just set', 'Cancel all the alarms I just made', 'Cancel the two alarms I just set', 'Turn off the alarms you just set']) {
+    const older = goingOff({ ringing: async () => QUIET_ROOM, list: () => ({ alarms: [one, { ...one, id: 'b', time: '07:45' }, { id: 'c', enabled: true, time: '06:00', days: ['mon', 'fri'] }] }) })
+    assert.match((await laneWith(() => callTools(['cancel_alarms', { which: 'scheduled' }]), { tools: { alarms: older } }).lane.converse({ text })).speech, /Which alarm should I cancel/, text)
+    assert.deepEqual(older.calls, [], text)
+  }
+})
+
+test('beside a new alarm nothing is canceled, and that and any failure is said, whatever the model calls or claims', async () => {
+  const cancelCall: [string, any] = ['cancel_alarms', { which: 'scheduled' }]
+  const setCall: [string, any] = ['set_alarm', { alarms: [{ time: '08:00' }] }]
+  const text = 'Cancel all my alarms and set one for 8'
+  const run = async (rounds, said = "I've canceled them. Should I cancel all of them?", over = {}, ask = text) => {
+    const alarms = goingOff({ ringing: async () => QUIET_ROOM, ...over })
+    const { lane } = laneWith((_, n) => (rounds[n] ? callTools(...rounds[n]) : say(said)), { tools: { alarms } })
+    const { speech, continueConversation } = await lane.converse({ text: ask, conversationId: 'c' })
+    return { speech, continueConversation, lane, alarms, calls: alarms.calls.map((c) => c[0]) }
+  }
+  const told = /^Alarm set for [^.]+\. I haven't canceled any alarms\. Ask me for that on its own\.$/
+  for (const rounds of [[[setCall, cancelCall]], [[setCall], [cancelCall]], [[setCall]], [[setCall, ['cancel_alarms', { which: 'ringing' }]]]]) {
+    const r = await run(rounds, undefined, rounds.length === 1 && rounds[0].length === 2 && rounds[0][1][1].which === 'ringing' ? { stopRinging: async () => ({ ok: true, none: true }) } : {})
+    assert.match(r.speech, told)
+    assert.deepEqual([r.calls, r.continueConversation], [['set'], false])
+  }
+  // The rest of a longer request is still answered, without the model's word on the alarms.
+  const longer = await run([[setCall]], "I've canceled them. It is sunny. Should I cancel all of them?", {}, `${text}, and what is the weather`)
+  assert.match(longer.speech, /^Alarm set for [^.]+\. I haven't canceled any alarms\. Ask me for that on its own\. It is sunny\.$/)
+  // However he puts the cancel and wherever it stands, he hears the old ones are still on.
+  for (const ask of ['Get rid of all my alarms and set one for 8, and what is the weather', 'Erase all my alarms and set one for 8', 'Cancel all my alarms and set one for 8 and remind me in an hour',
+    'What is the weather, and cancel all my alarms and set one for 8', "Cancel all my alarms and set one for 8 and don't forget it", 'Set one for 8 and wipe out my alarms', 'Nuke all my alarms and set one for 8, and what is the weather']) {
+    const r = await run([[setCall]], "I've canceled them. It is sunny.", {}, ask)
+    assert.match(r.speech, /^Alarm set for [^.]+\. I haven't canceled any alarms\. Ask me for that on its own\.(?: It is sunny\.)?$/, ask)
+    const refused = await run([[setCall, cancelCall]], "I've canceled them.", {}, ask)
+    assert.match(refused.speech, told, ask)
+    assert.deepEqual(refused.calls, ['set'], ask)
+  }
+  assert.doesNotMatch((await run([], "I've canceled them.", {}, 'Nuke all my alarms')).speech, /canceled them/)
+  // What is about something else is left alone.
+  for (const ask of ['Set an alarm for 8, and what is the weather', 'Change my alarm to 8 and what is the weather']) {
+    assert.match((await run([[setCall]], 'The rain has cleared.', {}, ask)).speech, /^Alarm set for [^.]+\. The rain has cleared\.$/, ask)
+  }
+  for (const [ask, said] of [['Keep my alarm at 7 and tell me if school is canceled', 'School was canceled.'], ['The smoke alarm went off, what do I do', 'Go outside until the smoke has cleared.']]) {
+    assert.equal((await run([], said, {}, ask)).speech, said)
+  }
+  assert.equal((await run([], "I've canceled them. It is sunny. Should I cancel all of them?", {}, 'Nuke all my alarms, and what is the weather')).speech, "It is sunny. I haven't canceled any alarms. Ask me for that on its own.")
+  // A claim inside a longer sentence goes and the rest of it stays; news of something else is never taken for one.
+  const mixed = await run([[setCall, ['weather', { when: 'now' }]]], "They're all canceled, and it's not raining.", {}, 'Get rid of all my alarms and set one for 8, and what is the weather')
+  assert.match(mixed.speech, /^Alarm set for [^.]+\. I haven't canceled any alarms\. Ask me for that on its own\. It's not raining\.$/)
+  for (const said of ['The old ones are canceled.', "Everything's canceled.", 'All of them are gone.', 'Your old alarms were deleted.']) {
+    const r = await run([[setCall, ['weather', { when: 'now' }]]], `${said} It's cloudy.`, {}, 'Get rid of all my alarms and set one for 8, and what is the weather')
+    assert.match(r.speech, /^Alarm set for [^.]+\. I haven't canceled any alarms\. Ask me for that on its own\. It's cloudy\.$/, said)
+  }
+  for (const [tool, said] of [[['calendar', { day: 'today' }], 'Your dentist appointment was canceled.'], [['calendar', { day: 'today' }], 'You have one appointment, but it was canceled.'], [['weather', { when: 'now' }], 'The rain has stopped.']] as [[string, any], string][]) {
+    const ask = `Get rid of all my alarms and check my ${tool[0]}`
+    for (const calls of [[cancelCall, tool], [tool]]) {
+      const r = await run([calls], `${said} I've canceled your alarms.`, {}, ask)
+      assert.equal(r.speech, `${said} Which alarm should I cancel: the time of one, or all of them?`, ask)
+      assert.deepEqual(r.calls, [], ask)
+    }
+  }
+  // Neither done is said so, never passed over.
+  for (const rounds of [[], [[cancelCall]]]) assert.equal((await run(rounds, 'All done.')).speech, "I haven't canceled or set any alarms. Ask me for one at a time.")
+  const failed = await run([[setCall, cancelCall]], 'Done.', { setVoice: async () => { throw new Error('disk') } })
+  assert.doesNotMatch(failed.speech, /Alarm set/)
+  assert.match(failed.speech, /\S.*I haven't canceled any alarms/)
+  // A timer beside a cancel is no new alarm.
+  const timer = await run([[['set_timer', { minutes: 60 }], cancelCall]], 'Done.', {}, 'Cancel my alarms and set a timer for one hour')
+  assert.deepEqual(timer.calls, [])
+  assert.match(timer.speech, /haven't canceled/)
+  // Asked nothing, "leave those" is not taken for a new alarm that failed.
+  const after = await run([[setCall]], "Okay, I'll leave them.", {}, "Turn off tomorrow's alarm and set an alarm for 8")
+  assert.match(after.speech, told)
+  assert.match((await after.lane.converse({ text: 'Actually leave those', conversationId: 'c' })).speech, /leave them/)
+})
+
+test('a "stop" while Home Assistant will not say whether an alarm rings is sent to the alarm as well as the sound', async () => {
+  const unsure = goingOff({ ringing: async () => ({ ...QUIET_ROOM, unsure: true }) })
+  const { lane } = laneWith(() => callTools(['play', { what: 'stop' }]), { tools: { alarms: unsure } })
+  assert.doesNotMatch((await lane.converse({ text: 'Totem stop' })).speech, /alarm off/i)
+  assert.deepEqual(unsure.calls, [['stop', {}]])
+})
+
+test('when Home Assistant is slow to say nothing is ringing, "cancel my alarm" still cancels it and is not told "Alarm off"', async () => {
+  const over = { ringing: async () => ({ ...QUIET_ROOM, unsure: true }), list: () => ({ alarms: [{ id: 'b', enabled: true, time: '19:00', days: ['mon'] }] }) }
+  for (const [text, calls, spoken] of [['Cancel my alarm', [['cancel', ['b']]], /^Canceled/], ['Turn off my alarms', [['cancel', null]], /^Canceled/], ['Stop the alarm', [], /^No alarm is ringing/]] as const) {
+    const alarms = goingOff({ ...over, stopRinging: async () => ({ ok: true, none: true, stopped: [], unconfirmed: [] }) })
+    const { lane } = laneWith(() => 'hang', { tools: { alarms } })
+    assert.match((await lane.converse({ text })).speech, spoken, text)
+    assert.deepEqual(alarms.calls, calls, text)
+  }
+})
+
+test('a duration the model turned into a clock time is set as the duration', async () => {
+  const alarms = goingOff()
+  const { lane } = laneWith(() => callTools(['set_alarm', { alarms: [{ time: '00:30', date: '2026-11-27', label: 'Laundry' }] }]), { tools: { alarms } })
+  await lane.converse({ text: 'I want an alarm in 30 minutes for the laundry' })
+  assert.deepEqual(alarms.calls, [['set', [{ minutes: 30, label: 'Laundry' }]]])
+})
+
+test('not knowing whether an alarm rings never cancels his alarms, and asking comes out of the same deadline', async () => {
+  for (const ringing of [() => new Promise(() => {}), async () => { throw new Error('HA is down') }, async () => ({ ...QUIET_ROOM, unsure: true })]) {
+    const alarms = goingOff({ ringing })
+    const { lane } = laneWith(() => 'hang', { tools: { alarms }, capMs: 200 })
+    await lane.converse({ text: 'stop all alarms' })
+    assert.deepEqual(alarms.calls, [['stop', { snoozed: true }]])
+  }
 })
