@@ -1,6 +1,6 @@
-/* The chats panel's By task order (tasksnav/, ChatsNav.tsx): chats gathered under
-   their task, the next tasks below. Namespaced st-* (a task's row) and
-   tn-* (the panel's pieces). Colours come from the shell's variables, so every
+/* The tasks in the chats panel (tasksnav/, ChatsNav.tsx): a task with its chats and
+   sub-tasks under it, and the Tasks card at the panel's foot. Namespaced st-* (a task's
+   row) and tn-* (the panel's pieces). Colours come from the shell's variables, so every
    background palette applies; the panel is outside .vc, so it brings the chat's. */
 .sb-panel {
   --vc-text: color-mix(in srgb, var(--text) 94%, transparent);
@@ -43,7 +43,7 @@
 .st-task-acts { display: flex; align-items: center; gap: 1px; flex: none; }
 /* Pointer devices see the actions on hover; touch always sees them. */
 @media (hover: hover) {
-  /* Over the due chip, as the chats panel's cards do, so a resting row keeps its full width. */
+  /* Over the due chip, so a resting row keeps its full width. */
   .st-task-acts { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); }
   .st-task:not(:hover):not(:focus-within):not(.menu-open) .st-task-acts { opacity: 0; pointer-events: none; }
   .st-task:is(:hover, :focus-within, .menu-open) > .wk-due { visibility: hidden; }
@@ -64,45 +64,40 @@
 /* --- in the panel -------------------------------------------------------------------- */
 .sb-panel .st-task { padding-right: 4px; border-radius: 9px; }
 .sb-panel .st-task.compact { min-height: 38px; }
-.sb-panel .st-task-name { font-size: 13px; }
-.sb-panel .st-task-sub { font-size: 11.5px; }
 .sb-panel .st-check { margin-left: 2px; }
-.sb-panel .wk-due { font-size: 11.5px; }
 
-/* The switch at the top: Recent / By task. */
-.tn-top { padding: 2px 6px 2px; }
-.tn-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5%, transparent); }
-.tn-seg button {
-  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; border: 0; border-radius: 7px;
-  background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+/* The card's folds, one per due day: chevron, name, count at the right edge. */
+.tn-section-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 10px 0 6px; border: 0; border-radius: 8px;
+  background: none; color: color-mix(in srgb, var(--text) 84%, transparent); font: inherit; font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer;
 }
-.tn-seg button:hover { color: var(--text); }
-.tn-seg button.on { background: var(--raise, var(--bg-3)); color: var(--text); box-shadow: 0 1px 2px #0005; }
-.tn-badge {
-  display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
-  background: color-mix(in srgb, var(--amber) 22%, transparent); color: var(--amber); font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums;
-}
+.tn-section-head:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.tn-section-head .ti { flex: none; color: var(--muted); }
+.tn-section-name { flex: 1; min-width: 0; }
+.tn-count { flex: none; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tn-section.overdue .tn-section-head, .tn-section.overdue .tn-count { color: #ff9aac; }
+.tn-section.today .tn-section-head, .tn-section.today .tn-count { color: #f3c969; }
+.tn-section:has(.st-task) { padding-bottom: 6px; }
 
-/* Section heads in the task lists: the shelves' look. */
-.tn-section { display: flex; flex-direction: column; gap: 1px; margin-top: 6px; }
-.tn-section.overdue .tn-section-head { color: #ff9aac; }
-.tn-section.today .tn-section-head { color: #f3c969; }
+/* The Tasks card: the one raised thing in the panel, so what is to do reads apart from the
+   chats over it and the put-away ones under it. Its rows scroll inside it (on a phone, with the drawer: shell.css). */
+.tn-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.tn-card.folded { flex: none; }
+.tn-card.folded .tn-card-head { cursor: pointer; }
+.tn-card-head { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 6px; color: var(--muted); }
+.tn-card-head h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.tn-due { font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--amber); }
+.tn-card-body { min-height: 0; overflow-y: auto; }
+.tn-card .st-empty { margin: 4px 6px 8px; }
 
-/* A task with its chats under it: the task's row, then its chats on a thread line. */
-.tn-group { display: flex; flex-direction: column; margin: 2px 0; }
-.tn-group .st-task.head .st-task-name { font-weight: 600; }
-.tn-group-chats { position: relative; margin-left: 13px; padding-left: 8px; border-left: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
-.tn-group-chats .vc-thread-main { height: 30px; }
-.tn-group-chats .vc-thread-title { font-size: 13px; }
+/* A task with its chats and sub-tasks: one line down from its box holds all of it, and a
+   sub-task's own chats step in once more, down from its smaller box. */
+.tn-group { display: flex; flex-direction: column; margin-bottom: 8px; }
+.tn-group > .st-task .st-task-name { font-weight: 600; }
+.tn-group-body, .tn-sub .tn-group-chats { margin-left: 13px; padding-left: 6px; border-left: 1px solid var(--line-strong, var(--line)); }
+.tn-group-body .st-task.sub { margin-left: 0; min-height: 32px; }
+.tn-group-body .st-task.sub::before { display: none; }
 
-
-/* The next tasks sit under the chats in play, ruled off above and below from the chats' shelves. */
-.tn-next {
-  margin: 10px 0 8px; padding: 4px 0 8px;
-  border-top: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
-  border-bottom: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
-}
-.tn-next:not(:has(.tn-section, .st-empty)) { display: none; }
 .st-task-rename {
   flex: 1; min-width: 0; height: 28px; margin-right: 6px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 7px;
   background: var(--bg); color: var(--vc-text); font: inherit; font-size: 13.5px; outline: none;

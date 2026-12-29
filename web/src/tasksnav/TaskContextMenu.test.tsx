@@ -25,7 +25,7 @@ const sheetRow: WorkTask = { ref: 'sheet:1:2:abcd1234', kind: 'sheet', title: 'R
 
 const d = {
   now: Date.parse('2026-12-07T15:00:00'), tasks: [task, sheetRow], projects: [], live: () => false, loaded: true, error: null,
-  draftTaskId: null, sections: [], snoozed: [], byTask: new Map(), open: 2,
+  draftTaskId: null, sections: [], snoozed: [], work: new Map(), open: 2,
 } as unknown as TaskData
 
 afterEach(() => { cleanup(); for (const fn of [...Object.values(state), ...Object.values(card)]) (fn as any).mockClear?.() })

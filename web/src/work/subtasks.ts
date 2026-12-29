@@ -2,6 +2,9 @@
 // sub-task filed with its parent). Pure: the chats panel, the task card and the
 // composer's task strip read a task's parent and parts through these.
 import type { WorkTask } from './groups'
+import { isListed, type PlayItem, type TaskGroup } from '../tasksnav/lists'
+import type { ChatThread } from '../chat/types'
+import type { PlayRow } from '../chat/sidebar'
 
 /** The task this one is a sub-task of, when the store has it. */
 export function parentOf(task: WorkTask | null | undefined, tasks: readonly WorkTask[]): WorkTask | null {
@@ -26,21 +29,21 @@ export function progressLabel(task: WorkTask | null | undefined): string | null 
 
 /**
  * The chats panel's due sections with each open sub-task moved under its parent, when
- * the parent is listed too (not in `skip`, the tasks drawn as groups with their chats).
+ * the parent is listed too.
  * A family stands in the first section any of its tasks falls in, as the Tasks page
  * places one by its soonest due day (board.ts withSubtasks). A sub-task whose parent is
  * not listed stays where its own due day put it. `under` names the sub-tasks drawn
  * indented under their parent.
  */
-export function nestSections<S extends { tasks: WorkTask[] }>(sections: readonly S[], skip?: ReadonlySet<string>): { sections: S[]; under: Set<string> } {
+export function nestSections<S extends { tasks: WorkTask[] }>(sections: readonly S[]): { sections: S[]; under: Set<string> } {
   const byRef = new Map<string, WorkTask>()
-  for (const s of sections) for (const t of s.tasks) if (!skip?.has(t.ref)) byRef.set(t.ref, t)
+  for (const s of sections) for (const t of s.tasks) byRef.set(t.ref, t)
   const kids = new Map<string, WorkTask[]>()
   const home = new Map<string, number>()
   sections.forEach((s, i) => {
     for (const t of s.tasks) {
       const p = t.todo?.parentId
-      if (!p || p === t.ref || !byRef.has(p) || skip?.has(t.ref)) continue
+      if (!p || p === t.ref || !byRef.has(p)) continue
       kids.set(p, [...(kids.get(p) || []), t])
       if (!home.has(p) || home.get(p)! > i) home.set(p, i)
     }
@@ -64,3 +67,36 @@ export function nestSections<S extends { tasks: WorkTask[] }>(sections: readonly
   })
   return { sections: out, under }
 }
+
+/** A task in the chats panel with its chats, and its open sub-tasks with theirs. */
+export interface TaskFamily extends TaskGroup { subs: TaskGroup[] }
+export type FamilyItem = { kind: 'task'; group: TaskFamily } | { kind: 'chat'; chat: ChatThread }
+
+/**
+ * The panel's chats in play (tasksnav/lists.ts playByTask) with each sub-task's chats
+ * gathered under its parent, so a family is one group. It stands where its latest chat or
+ * T3 Code thread would, and lists every open sub-task, with or without a chat, by due
+ * day; `inView` leaves out those with no chat here that are filed outside the panel's scope.
+ * A sub-task whose parent is done or gone heads a group of its own.
+ */
+export function familiesOf(play: readonly PlayItem[], tasks: readonly WorkTask[], inView: (t: WorkTask) => boolean = () => true): FamilyItem[] {
+  const groups = new Map(play.flatMap((i) => (i.kind === 'task' ? [[i.group.task.ref, i.group] as const] : [])))
+  const groupOf = (task: WorkTask): TaskGroup => groups.get(task.ref) ?? { task, chats: [], t3: [] }
+  const seen = new Set<string>()
+  return play.flatMap((i): FamilyItem[] => {
+    if (i.kind === 'chat') return [i]
+    const parent = parentOf(i.group.task, tasks)
+    const head = parent && isListed(parent) ? parent : i.group.task
+    if (seen.has(head.ref)) return []
+    seen.add(head.ref)
+    return [{ kind: 'task', group: { ...groupOf(head), subs: subtasksOf(head.ref, tasks).filter((t) => isListed(t) && (groups.has(t.ref) || inView(t))).map(groupOf) } }]
+  })
+}
+
+/** Every task drawn among the chats, parents and sub-tasks: the Tasks card leaves them out. */
+export const familyRefs = (items: readonly FamilyItem[]): Set<string> =>
+  new Set(items.flatMap((i) => (i.kind === 'task' ? [i.group.task.ref, ...i.group.subs.map((s) => s.task.ref)] : [])))
+
+/** The families as rows of chats, in the order the panel draws them (chat/sidebar.ts drawnOrder). */
+export const familyRows = (items: readonly FamilyItem[]): PlayRow[] =>
+  items.map((i) => (i.kind === 'chat' ? i : { kind: 'task', group: { chats: [...i.group.chats, ...i.group.subs.flatMap((s) => s.chats)] } }))

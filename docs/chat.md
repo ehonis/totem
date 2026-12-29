@@ -944,8 +944,8 @@ the other turn failed to start.
 The log draws the message as a notice (`WakeMark.tsx`), not as the owner's words,
 opening to what the check reported; the iPhone app still draws it as a message.
 
-**What the owner sees.** The chat sits under Working with a "Waiting" badge
-(`isWaiting` in `settle.ts`, shared with the app's drawer), never settles on its own,
+**What the owner sees.** The chat stays in the panel's list (the app's Working section) with a
+"Waiting" badge (`isWaiting` in `settle.ts`, shared with the app's drawer), never settles on its own,
 and has a row over the composer per wait (`WaitsBar.tsx`): what, when it is next
 checked, Check now (which waits for a check already running rather than starting a
 second), Wake now and Stop waiting. Settling a chat ends its waits before the settle is
@@ -1762,9 +1762,7 @@ is T3 Code's sidebar: one list of every chat, whatever project or folder it is f
 chat started three folders down is never out of sight. The rules are pure, in
 `web/src/chat/sidebar.ts` (`sidebarLists`, tested in `sidebar.test.ts`). Top to bottom:
 
-- **Search** with a **New chat** pencil beside it (desktop; the phone drawer keeps its New chat row), then **Recent / By task**, which orders what is in play (below; kept per
-  device, `totem.chats.order`, By task unless he picks Recent). A count on By task is how many
-  tasks in the scope are due today or overdue.
+- **Search** with a **New chat** pencil beside it (desktop; the phone drawer keeps its New chat row).
 - The **scope button** ("All chats"). It narrows the list to Home or one
   project (with its folders) or folder, the way T3's project filter does, and is kept per
   device (`totem.chats.scope`). It never moves the page: when scoped to a project, ↗ opens
@@ -1780,12 +1778,10 @@ chat started three folders down is never out of sight. The rules are pure, in
   each one. A reply streaming, finishing or asking never moves a row up; only a change of
   shelf does. The store keeps its threads in the same order, so the running-chats panel and
   a task's chats hold still too.
-- **Working**: chats with a reply running, under a heading that starts open (folding is kept
-  per scope). A running chat that stops to ask him something (questions, a tool approval, the
-  browser, a proposal: `attentionOf`) moves up into the list, and a finished one goes back
-  there in its place (`placedAt`), in the same order as Working.
-- **Snoozed** and **Settled**, folded, at the bottom: one of each for the whole panel, not one
-  per project, left out while empty. Settled shows ten, then Show more.
+  A chat with a reply running keeps its place among them.
+- The **foot** (`PanelDock.tsx`), which stays put under the scrolling chats: the **Tasks
+  card**, then **Snoozed** and **Settled** (all below). On a phone it is the end of the
+  drawer's one scroll.
 
 Hover over a chat or focus its row with the keyboard to see its full title, project,
 computer, model and effort. Right Arrow moves into the details and Escape closes them.
@@ -1795,54 +1791,73 @@ latest available reply, with no claim about ownership or merge state. The panel 
 the loaded chat window or summary, so older agents and links can be absent. Right-click
 the row for the same actions as its options button.
 
-**By task** (`web/src/tasksnav/`, the pure part in `lists.ts`, `playByTask`) keeps that
-list but folds Working into it, and gathers the chats in play that work on one open task under
-that task's row, the group placed where its latest chat would be. A chat with no task, or
-whose task is done, stays a card of its own. Under the chats come the owner's **next tasks**
-in the scope (a task's folder stands where a chat's project does), less those already
-heading a group: Today, Overdue, Next 7 days, Later and No date (Today first, as on the Tasks page), each a folding heading
-(Later and No date start folded, kept per device as `totem.nav.folded`), then a folded
-Snoozed sheet rows with Wake now on each (local tasks are not snoozed; give one a due date). A task's row shows its check (done; for a sheet row, done for
-him alone), title, folder and due day, a dot when one of its chats is answering or waiting
-on him, and on hover New chat, plus Snooze on a sheet row (Settings → Tasks › Snooze options, or a time). A
-click on the row starts a chat for it in its folder (`tasksnav/pick.ts`): from a new chat's
-page the words already typed go with it (`useChatDrafts.startForTask`); from an open chat it
-starts a new one and leaves that chat's draft alone. A right-click on a task's row (a
-snoozed sheet row's too) opens one menu at the pointer (`tasksnav/TaskContextMenu.tsx`): Open task
-(its card), Rename (in place), New chat, Due date, Priority, Repeat and Move to (each a
-▸ item whose choices fly out beside the menu, which stays open: on hover after a short pause,
-a click, Enter or →; ← or Esc goes back, a pick closes both; `point` and `submenu` on
-`todos/Menu.tsx`, which draws the flyout inside its own box so a click in it is not outside),
-Mark done, Open in Tasks and Delete. Move to lists Personal and every project with its
-folders; making a new folder is the task card's picker's job. On a sheet row, whose fields
-are the sheet's, the edits are only Snooze, Move to and Done for me, and Open in the sheet
-stands in for Open in Tasks. Every choice saves through `work/state.ts`, as the task card's do. The task picked for the chat being
-written is highlighted, and stays in sight in a folded section. The tasks load while the
-panel is up (`useWork` polls each minute). Snoozed and Settled stay at the bottom.
+**Tasks and chats** are told apart by what leads the row and by its text. A **task** is led by
+a square box (tick it: done; for a sheet row, done for him alone), its name in medium weight,
+its folder and due day beside it. A **chat** is led by its model's logo (its own icon when the
+model has none), its title in regular weight, bold while it waits on him. A click on a task
+opens the task (its card), a click on a chat opens the chat. New chat on a task's row, on
+hover or always on a touch screen, starts one for it in its folder (`tasksnav/pick.ts`): from
+a new chat's page the words already typed go with it (`useChatDrafts.startForTask`); from an
+open chat it starts a new one and leaves that chat's draft alone.
 
-Each chat in the list, Pinned and Working is a **card**: its place (project icon and
-"Project › Folder", or Home) and on the right what it is doing (Awaiting input, Awaiting
-approval, Your turn, Working, Woke, Done for a finished reply he hasn't read, else how long
-since it moved), then its icon and title (bold while it waits on him; read ones recede), then
-its **linked task** (`web/src/work/TaskBadge.tsx`), the way T3 shows a thread's pull request:
-the task's glyph coloured by its state (overdue red, due today amber, done green and struck
-through, a sheet row's table glyph), its title and due day. A click on the task opens its
-card (pinned on the chat when that chat is open, a dialog otherwise) without opening the chat.
-The agent's Settle chip (Settled and snoozed) sits on the same line. Hovering a card shows
-Snooze, Settle and "…" over its status. Snoozed and Settled chats stay one-line rows, each
-with its place dim after the title, cut before the title is (the app's shelf sheet puts it
-under the title). On a touch screen the task badge reaches 44 px without growing the card.
-Chats no longer drag onto folders; "Move to…" in a chat's menu moves one.
+The chats in play that work on one open task are gathered under that task's row, down one
+line from its box, the group placed where its latest chat would be (`playByTask` in
+`tasksnav/lists.ts`). Its open **sub-tasks** come with it, with or without a chat, a step
+further in, each with a smaller box and its own chats under it; finished ones are only counted
+("1/4"), and a sub-task's chat brings its parent up too (`familiesOf` in
+`web/src/work/subtasks.ts`, web only). A chat with no task, or whose task is done, is a row of
+its own.
+
+A chat's row (`ThreadItem`, `card`) is its logo, its title, and on the right what it is doing
+(Awaiting input, Awaiting approval, Your turn, Working, Woke, Done for a finished reply he
+hasn't read, else how long since it moved). Outside a group, a second line says where it is
+(project icon and "Project › Folder", or Home), with its **linked task** when it has one that
+heads no group (`web/src/work/TaskBadge.tsx`; a pinned chat's, or a finished task), the way T3
+shows a thread's pull request: the task's glyph coloured by its state (overdue red, due today
+amber, done green and struck through, a sheet row's table glyph), its title and due day. A
+click on the badge opens the task's card (pinned on the chat when that chat is open, a dialog
+otherwise) without opening the chat. The agent's Settle chip (Settled and snoozed) takes the
+place of the time and stays put on hover. Hovering a row shows Snooze, Settle and "…" over its
+status. On a touch screen the task badge reaches 44 px without growing the row. Chats do not drag onto folders;
+"Move to…" in a chat's menu moves one.
+
+The **Tasks card** (`TasksCard` in `web/src/tasksnav/parts.tsx`) holds the owner's other open
+tasks in the scope (a task's folder stands where a chat's project does), less those already
+drawn among the chats (a chatless sub-task of a task up there too): Today, Overdue, Next 7
+days, Later and No date (Today first, as on the Tasks page), then Snoozed sheet rows with Wake now on each (local tasks are not snoozed; give
+one a due date). Each folds; all start folded, and the ones he opens are kept per device
+(`totem.tasks.openDue`). "N due" on its header counts the card's tasks due today or overdue.
+Opened, it scrolls inside itself, so the chats keep their room. The task picked for the chat
+being written is highlighted, and stays in sight in a folded section. A row shows its box,
+title, folder and due day, how many chats it has, a dot when one is answering or waiting on
+him, and Snooze on a sheet row (Settings → Tasks › Snooze options, or a time). The tasks load
+while the panel is up (`useWork` polls each minute).
+
+**Snoozed** and **Settled** are two quiet lines under the card, one of each for the whole
+panel, not one per project, left out while empty. One opens at a time and folds the Tasks card
+to its header, which brings the card back; neither is remembered, and changing the scope folds
+them. The open chat stays in sight in a folded one. Settled shows ten, then Show more. Their
+chats show their place dim under the title.
+
+A right-click on a task's row (a snoozed sheet row's too) opens one menu at the pointer
+(`tasksnav/TaskContextMenu.tsx`): Open task (its card), Rename (in place), New chat, Due date,
+Priority, Repeat and Move to (each a ▸ item whose choices fly out beside the menu, which stays
+open: on hover after a short pause, a click, Enter or →; ← or Esc goes back, a pick closes
+both; `point` and `submenu` on `todos/Menu.tsx`, which draws the flyout inside its own box so
+a click in it is not outside), Mark done, Open in Tasks and Delete. Move to lists Personal and
+every project with its folders; making a new folder is the task card's picker's job. On a
+sheet row, whose fields are the sheet's, the edits are only Snooze, Move to and Done for me,
+and Open in the sheet stands in for Open in Tasks. Every choice saves through
+`work/state.ts`, as the task card's do.
 
 **T3 Code threads** linked to a task (docs/task-t3-threads.md) are listed with the chats
-(`t3InPlay`, `withT3` and `playByTask` in `tasksnav/lists.ts`; drawn by
+(`t3InPlay` and `playByTask` in `tasksnav/lists.ts`; drawn by
 `web/src/work/T3ThreadItem.tsx`, the app's `features/work/T3ThreadItem.tsx`). Totem sees nothing
 of a thread but its link, so one is in play exactly while its task is open (not done
-or archived) and inside the scope, and it stands where it was linked (`linkedAt`). In Recent it
-is a card like a chat's: the task's folder (or Home), "T3 Code ↗" where a chat says what it is
-doing, a terminal glyph and its title, and its task's badge. In By task it is a slim row under
-its task after the task's chats, and a task whose only work is in T3 Code heads a group of its
-own. A click opens the thread in T3 Code, never a chat (Opening one in that doc says how, per
+or archived) and inside the scope, and it stands where it was linked (`linkedAt`). It is a row
+under its task after the task's chats, led by a terminal glyph where a chat has its model's
+logo, and a task whose only work is in T3 Code heads a group of its own. A click opens the
+thread in T3 Code, never a chat (Opening one in that doc says how, per
 device); its "…" (on hover, and always there on a touch screen, as a chat's is) has Open on
 the web, Copy link and Unlink (with Undo). The app puts them behind a long-press. It is not a chat: no snooze, settle, pin or unread, and settling the open
 chat never moves onto one.
@@ -2058,15 +2073,15 @@ Settling the open chat offers Undo on the app's Undo line (next bullet).
 - **Settling the open chat moves on to the next one.** Settled by hand while it is open in
   the main view (a row's Settle chip, hover ✓ or "…" menu, the running-chats panel, the leader's
   `c s`; in the app a drawer row's swipe or menu, or the chat's title menu), the view opens the
-  next chat he can see in the chats panel as it is drawn at that moment, in its scope and in
-  Recent or By task order: the row below it, else the row above, else (nothing left in the
+  next chat he can see in the chats panel as it is drawn at that moment, in its scope (in the
+  app, in Recent or By task order): the row below it, else the row above, else (nothing left in the
   scope) the scope's new chat, Home's or the scoped project's page. Rows are Pinned, then the
-  list (By task: each task's chats where the task sits, Working folded in), then Working, which
-  counts only while its shelf is open (the app's drawer never folds it); unsent drafts and the
-  Snoozed and Settled shelves are never moved to. The pick is `drawnOrder` and
+  list (each task's chats where the task sits, its sub-tasks' after them; in the app's Recent,
+  the chats then Working); unsent drafts and the Snoozed and Settled shelves are never moved to.
+  The pick is `drawnOrder` and
   `nextAfterSettle` in `sidebar.ts` (byte for byte in the app); the web settles through
   `settleByOwner` (`web/src/chat/settleOpen.ts`), which knows the chat is on screen from
-  `onScreen.ts` and the Working shelf's state from `shelves.ts`, the app through `settleThread`
+  `onScreen.ts` and reads the order from `familyRows` (`work/subtasks.ts`), the app through `settleThread`
   in `mobile/src/features/chat/threadOps.ts` over the order the drawer publishes. Undo (the
   web's toast; the app's Undo line, `features/work/undoDock.tsx`, in the drawer's foot when
   settled from the open drawer, else docked on the chat screen he landed on, above the composer,
@@ -2327,8 +2342,8 @@ timer (`pauseToast`/`resumeToast` in `web/src/toast.ts`).
 A chat can name the task it works on, and the chats panel shows it on the chat's card
 (The chats panel), the way T3 Code shows a thread's pull request. Action items get worked
 on in chats; this is where the two meet (`web/src/work/`). Until 1.1 the panel had a Tasks
-face listing every open task with its chats; now its By task order gathers chats under their
-task and lists the next tasks under them (The chats panel), and the Tasks page is where tasks
+face listing every open task with its chats; now it gathers chats under their task and keeps
+the other open tasks in the Tasks card at its foot (The chats panel), and the Tasks page is where tasks
 are added, edited and sorted.
 
 - **Folders.** A task is filed under a chat project or folder, or nowhere ("Personal"): the
@@ -2575,8 +2590,9 @@ buttons (Settled and snoozed, above). Overview, Feed and Productivity are the bo
 Chat, not drawer rows; the Overview tab wears a dot for a totem's report waiting, and the Totems page
 opens from the Overview's app row. The drawer's Tasks face is gone, as on the web. It is built for a thumb:
 
-- **Recent / By task** sits at the top, as on the web (`features/chat/chatsOrder.ts`, the web's
-  key; By task by default; the rules are `mobile/src/lib/tasksnav/lists.ts`, the web's
+- **Recent / By task** sits at the top, in the app only: the web dropped the switch and always
+  draws tasks with their chats (`features/chat/chatsOrder.ts`, `totem.chats.order`; By task by
+  default; the rules are `mobile/src/lib/tasksnav/lists.ts`, the web's
   `tasksnav/lists.ts` byte for byte, checked by `features/work/shared.test.ts`). By task folds
   Working into the list, puts a task's chats in play under its row as slim rows, and lists the
   next tasks below (`features/chat/TaskRows.tsx`), with Later, No date and Snoozed sheet rows folded.
@@ -2584,7 +2600,7 @@ opens from the Overview's app row. The drawer's Tasks face is gone, as on the we
   (`newTaskChat`; the words in a new chat's composer are not carried over, as they are on the
   web), swiped right it is done, swiped left it shows Open (its page), plus Snooze on a sheet row
   (Settings → Tasks › Snooze options), and a long-press has them all. Done and Snooze leave the drawer's Undo line.
-  A task's T3 Code threads are listed as on the web (The chats panel, above): a tap opens
+  A task's T3 Code threads are listed with its chats (in Recent, as cards among the chats): a tap opens
   T3 Code's app, a long-press offers the web, Copy link and Unlink.
 
 - **No second list.** The tasks are the app's own task store (`features/todos/store.ts`), so the

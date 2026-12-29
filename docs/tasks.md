@@ -109,7 +109,7 @@ mirrored byte for byte to `mobile/src/lib/todos/`.
 A due date may carry a part of the day: Morning, Midday (lunch) or Night (`dueWhen`, the
 `due_when` column, migration 014). It is not a clock time on purpose: it orders a day's
 tasks (morning, midday, night, then any time that day: `compareListItems` in `board.ts`,
-`byDue` in `work/groups.ts` for the chats panel's By task, and `sort=due` on the bridge) and
+`byDue` in `work/groups.ts` for the chats panel, and `sort=due` on the bridge) and
 reads after the day ("Today · Morning", "Tomorrow · Night"; under Today's heading only
 "Morning"), and nothing turns late at a set hour. An overdue task shows only its day. Web and
 iPhone rows draw the mark from one rule (`dueMark` in `format.ts`).
@@ -165,9 +165,11 @@ counted as `{ total, done }` (null with none; binned ones are not counted).
   finished stands alone. A parent's row shows its count ("1/3"). The pane names a sub-task's
   parent ("Part of …") and lists a task's sub-tasks with their checks and an add line; a
   task's card does the same, with New chat on each sub-task.
-- **Chats panel** (By task): a sub-task is drawn under its parent's row when both are
-  listed (`nestSections` in `web/src/work/subtasks.ts`), else it names its parent where the
-  folder goes. The composer's task strip names a sub-task's parent before its title.
+- **Chats panel**: once a task or any of its sub-tasks has a chat in play, the whole family is
+  drawn among the chats, every open sub-task under its parent, with or without a chat
+  (`familiesOf` in `web/src/work/subtasks.ts`). In the Tasks card a sub-task is under its
+  parent's row when both are listed, under the soonest due day of the two (`nestSections`),
+  else it names its parent where the folder goes. The composer's task strip names a sub-task's parent before its title.
 - **From a chat**: `$sub` (also `$follow`, `$next`) or the strip's Follow-up button turns
   the composer into a follow-up's line, in a started chat or a new one for the task (which
   then starts on the follow-up; docs/chat.md → Follow-ups with `$sub`).
