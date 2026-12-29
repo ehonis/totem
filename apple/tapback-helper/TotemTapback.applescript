@@ -130,8 +130,18 @@ end pressTapback
 -- Bumped whenever this script changes; Totem asks for a matching helper.
 -- (Not `version`, which AppleScript already means as the app's own version.)
 on helperVersion()
-	return "2"
+	return "3"
 end helperVersion
+
+-- Asked by Totem's "Set up reactions". Reading another app's menu bar needs the
+-- Accessibility grant, so macOS offers to add this app to its list. It reads
+-- nothing Totem keeps, and an app already allowed sees no dialog.
+on askForAccess()
+	try
+		tell application "System Events" to tell process "Finder" to get name of menu bar 1
+	end try
+	return "ok"
+end askForAccess
 
 -- Totem asks this before offering reactions: it answers only when it is
 -- installed, running and allowed to script the Messages window.

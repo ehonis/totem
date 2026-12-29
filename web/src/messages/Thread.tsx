@@ -1,19 +1,20 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AFTER_UNKNOWN, enqueueSend, pendingFor, subscribePending, updatePending, type Pending } from './pendingStore'
 import { AuthError } from '../api'
-import { Hi, ArrowUpIcon } from '../icons'
 import { flashElement, prefersStill } from '../landing'
-import { AppleError, draftReply, getThread, markSeen, sendFile as uploadFile, sendMessage, sendReaction, type ChatSummary, type Message, type MessageReaction, type ReactionKind } from './api'
+import { AppleError, getThread, markSeen, sendFile as uploadFile, sendMessage, sendReaction, type ChatSummary, type Message, type MessageReaction, type ReactionKind, type ReactionStatus } from './api'
 import { createBoardTodo } from '../api'
 import { announcing } from '../todos/bus'
 import { pushError, pushSuccess } from '../toast'
-import { attachmentWord, MessageMenu, REACTION_KINDS, useMessageMenu, type MenuTarget } from './Actions'
+import { attachmentWord, MessageMenu, REACTION_KINDS, reactionNote, useMessageMenu, type MenuTarget } from './Actions'
+import { Composer, type ComposerHandle } from './Composer'
 import Details from './Details'
+import ReactionSetup from './ReactionSetup'
 import Replies from './Replies'
 import { ChatAvatar, PersonAvatar } from './Avatar'
 import { getDraft, setDraft } from './drafts'
 import { dividerTime, displayTitle, firstName, formatHandle, isImage, jumboEmoji, joinWords, layoutThread, mergeLatest, prependOlder, receiptText, settlePending, upsertPending } from './format'
-import { IconArrowDown, IconChevronLeft, IconDots, IconExclamationCircleFilled, IconInfoCircle, IconMoodSmile, IconPaperclip, IconPin, IconPinFilled, IconSparkles, IconX } from './icons'
+import { IconArrowDown, IconChevronLeft, IconDots, IconExclamationCircleFilled, IconInfoCircle, IconMoodSmile, IconPaperclip, IconPin, IconPinFilled } from './icons'
 import { onMessagesChanged, onLiveState } from './live'
 import { Attachments, LinkCard, Lightbox } from './Media'
 import { Tapbacks } from './Tapbacks'
@@ -25,7 +26,12 @@ const POLL_FALLBACK_MS = 5_000
 const BOTTOM_SLACK = 64
 /** How long a sent message may take to show up in chat.db before it is called failed. */
 const PENDING_GIVE_UP_MS = 90_000
-
+// The composer on screen for each chat, so a send from a Thread that has since unmounted
+// (he switched away and back) puts its words back where he can see them.
+const liveComposers = new Map<number, ComposerHandle>()
+const SIGNED_OUT = 'Signed out. Sign in, then Try again.'
+// A retried bubble keeps the `after` it was queued with, unless that was not known yet.
+const keptAfter = (earlier: number | undefined, now: number) => (earlier !== undefined && earlier !== AFTER_UNKNOWN ? earlier : now)
 
 interface Props {
   chatId: number
@@ -39,13 +45,15 @@ interface Props {
   /** Something changed that the conversation list should pick up (a send, a read). */
   onChanged: () => void
   onTogglePin?: (on: boolean) => void
-  /** Totem can send tapbacks (the helper is installed and allowed). */
-  reactionsReady?: boolean
-  /** Why it cannot, for the message menu. */
-  reactionsNote?: string | null
+  /** Whether Totem can send tapbacks, and what is left to set up when it cannot. */
+  reactions?: ReactionStatus
+  /** Reactions were just set up: read the status again. */
+  onRefreshStatus?: () => Promise<void> | void
 }
 
-export default function Thread({ chatId, summary, narrow, landOn = null, onBack, onAuthError, onChanged, onTogglePin, reactionsReady = false, reactionsNote = null }: Props) {
+export default function Thread({ chatId, summary, narrow, landOn = null, onBack, onAuthError, onChanged, onTogglePin, reactions, onRefreshStatus }: Props) {
+  const reactionsReady = !!reactions?.available
+  const setUpReactions = !!reactions?.step
   const [chat, setChat] = useState<ChatSummary | null>(summary)
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [hasMore, setHasMore] = useState(false)
@@ -65,6 +73,9 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
   const [menu, setMenu] = useState<MenuTarget | null>(null)
   const [reacting, setReacting] = useState<number | null>(null)
   const [replies, setReplies] = useState<Message | null>(null)
+  const [setup, setSetup] = useState(false)
+  const openSetup = useCallback(() => setSetup(true), [])
+  const closeSetup = useCallback(() => setSetup(false), [])
   const [details, setDetails] = useState(false)
   const [dragging, setDragging] = useState(false)
   // Enter/leave fire for every child crossed; a count says when the drag has really left.
@@ -495,7 +506,8 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
     for (let i = (messages?.length || 0) - 1; i >= 0; i--) if (!messages![i].event) return messages![i].id
     return null
   }, [messages])
-  const canReact = useCallback((m: Message) => reactionsReady && !hasNewer && m.id === newestId && !m.unsent, [reactionsReady, hasNewer, newestId])
+  const isNewest = useCallback((m: Message) => !hasNewer && m.id === newestId && !m.unsent, [hasNewer, newestId])
+  const canReact = useCallback((m: Message) => reactionsReady && isNewest(m), [reactionsReady, isNewest])
   const myReaction = (m: Message): ReactionKind | null => {
     const r = [...m.reactions].reverse().find((x) => x.fromMe && REACTION_KINDS.includes(x.type as ReactionKind))
     return (r?.type as ReactionKind) || null
@@ -612,7 +624,8 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
                   onRetry={retryRow}
                   canRetry={m.failed && !!m.text && newestFailed.get(m.text.trim()) === m.id && !retriedRows.has(m.id) && !onItsWay.has(m.text.trim()) && !resent(m)}
                   onMenu={openMenu}
-                  reactable={canReact(m)}
+                  reactable={(reactionsReady || setUpReactions) && isNewest(m)}
+                  onSetUp={setUpReactions ? openSetup : undefined}
                   reacting={reacting === m.id}
                   menuTarget={menu?.message.id === m.id}
                   onShowReplies={setReplies}
@@ -659,11 +672,13 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
       {menu && (
         <MessageMenu
           target={menu} canReact={canReact(menu.message) && reacting === null} current={myReaction(menu.message)}
-          note={canReact(menu.message) ? null : reactionsReady ? (menu.message.id === newestId ? null : 'Tapbacks from Totem reach the newest message only.') : reactionsNote}
+          note={canReact(menu.message) ? null : reactionNote(reactions, menu.message.id === newestId)}
+          onSetUp={setUpReactions ? openSetup : undefined}
           onReact={react} onMakeTask={makeTask} onClose={() => { menu.trigger?.focus?.(); setMenu(null) }}
         />
       )}
       {replies?.guid && <Replies chatId={chatId} original={replies} isGroup={isGroup} onClose={() => setReplies(null)} onAuthError={onAuthError} />}
+      {setup && <ReactionSetup initial={reactions} narrow={narrow} onReady={() => { void onRefreshStatus?.() }} onClose={closeSetup} onAuthError={onAuthError} />}
       {details && headerChat && <Details chat={headerChat} narrow={narrow} onClose={() => setDetails(false)} onAuthError={onAuthError} />}
     </div>
   )
@@ -694,8 +709,10 @@ interface RowProps {
   /** A Not Delivered row offers Try again unless a retry of it is on its way or its words went since. */
   canRetry?: boolean
   onMenu: (m: Message, x: number, top: number, bottom: number, inner: number) => void
-  /** The newest message, with the helper ready: the hover shows a React button. */
+  /** The newest message: the hover shows a React button. */
   reactable: boolean
+  /** The helper is not set up yet, so React opens the steps instead. */
+  onSetUp?: () => void
   reacting: boolean
   onShowReplies: (m: Message) => void
 }
@@ -716,7 +733,7 @@ function reactionsByPart(m: Message): Map<'media' | 'text' | 'link', MessageReac
   return out
 }
 
-const MessageRow = React.memo(function MessageRow({ m, isGroup, showSender, first, last, receipt, participantPhoto, onOpenImage, onMediaLoad, onShowOriginal, onRetry, canRetry, onMenu, reactable, reacting, menuTarget, onShowReplies }: RowProps) {
+const MessageRow = React.memo(function MessageRow({ m, isGroup, showSender, first, last, receipt, participantPhoto, onOpenImage, onMediaLoad, onShowOriginal, onRetry, canRetry, onMenu, reactable, onSetUp, reacting, menuTarget, onShowReplies }: RowProps) {
   const line = useRef<HTMLDivElement>(null)
   // The menu sits beside the message, never over it (Actions.tsx places it from this box).
   const open = () => { const el = line.current?.querySelector<HTMLElement>('.msgs-stack') || line.current; if (el) { const r = el.getBoundingClientRect(); onMenu(m, mine ? r.left : r.right, r.top, r.bottom, mine ? r.right : r.left) } }
@@ -773,7 +790,7 @@ const MessageRow = React.memo(function MessageRow({ m, isGroup, showSender, firs
         </div>
         <time className="msgs-time" dateTime={m.at}>{time}</time>
         <span className="msgs-hover">
-          {reactable && <button type="button" className="msgs-hover-btn" onClick={openFrom} disabled={reacting} aria-label="React" title="React"><IconMoodSmile size={17} stroke={1.7} aria-hidden /></button>}
+          {reactable && <button type="button" className="msgs-hover-btn" onClick={onSetUp || openFrom} disabled={reacting} aria-label="React" title="React"><IconMoodSmile size={17} stroke={1.7} aria-hidden /></button>}
           <button type="button" className="msgs-hover-btn" onClick={openFrom} aria-label="More" title="More"><IconDots size={17} stroke={1.7} aria-hidden /></button>
         </span>
         {reacting && <span className="msgs-reacting" aria-hidden />}
@@ -808,192 +825,3 @@ function Linkified({ text }: { text: string }) {
     </>
   )
 }
-
-export function useAutosize(value: string) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
-  }, [value])
-  return ref
-}
-
-/** Enter sends, Shift+Enter is a new line; nothing fires mid-IME composition. */
-export const isSendKey = (e: React.KeyboardEvent) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing
-
-interface ComposerHandle { restore: (text: string, error: string) => void; addFiles: (files: File[]) => void }
-// The composer on screen for each chat, so a send from a Thread that has since unmounted
-// (he switched away and back) puts its words back where he can see them.
-const liveComposers = new Map<number, ComposerHandle>()
-const SIGNED_OUT = 'Signed out. Sign in, then Try again.'
-// A retried bubble keeps the `after` it was queued with, unless that was not known yet.
-const keptAfter = (earlier: number | undefined, now: number) => (earlier !== undefined && earlier !== AFTER_UNKNOWN ? earlier : now)
-
-const Composer = React.forwardRef(function Composer(
-  { chatId, sms, name, onSendBatch, onTray }: { chatId: number; sms: boolean; name: string; onSendBatch: (files: File[], text: string) => Promise<void>; onTray?: () => void },
-  handle: React.Ref<ComposerHandle>,
-) {
-  const [text, setText] = useState(() => getDraft(chatId))
-  // What restore() last put in the box, to keep returned words in order.
-  const restored = useRef<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [files, setFiles] = useState<{ file: File; url: string | null }[]>([])
-  const [draftError, setDraftError] = useState<string | null>(null)
-  const [draftOpen, setDraftOpen] = useState(false)
-  const [context, setContext] = useState('')
-  const [drafting, setDrafting] = useState(false)
-  const request = useRef<AbortController | null>(null)
-  const brief = useRef<HTMLTextAreaElement>(null)
-  const [beforeDraft, setBeforeDraft] = useState<string | null>(null)
-  const ref = useAutosize(text)
-  const picker = useRef<HTMLInputElement>(null)
-
-  useEffect(() => () => request.current?.abort(), [])
-  useEffect(() => { setDraft(chatId, text) }, [chatId, text])
-  useEffect(() => { if (window.matchMedia?.('(pointer: fine)').matches) ref.current?.focus() }, [chatId])
-  const filesRef = useRef(files)
-  filesRef.current = files
-  useEffect(() => () => { for (const f of filesRef.current) if (f.url) URL.revokeObjectURL(f.url) }, [])
-  const addFiles = (list: File[]) => {
-    onTray?.()
-    const add = list.filter((f) => f.size > 0).slice(0, 10).map((file) => ({ file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null }))
-    if (add.length) setFiles((now) => [...now, ...add].slice(0, 10))
-    ref.current?.focus()
-  }
-  const stopDraft = () => {
-    request.current?.abort()
-    setDrafting(false)
-  }
-  React.useImperativeHandle(handle, () => ({
-    restore(body: string, err: string) {
-      stopDraft()
-      setBeforeDraft(null)
-      // Never drops words: what he typed since stays, under the message that came back.
-      // A box holding only words put back before keeps their order (A, then B).
-      setText((now) => {
-        const next = restored.current !== null && now === restored.current ? joinWords(now, body) : joinWords(body, now)
-        restored.current = next
-        return next
-      })
-      setError(err)
-    },
-    addFiles,
-  }), [])
-
-  const send = () => {
-    if (draftOpen) return
-    const body = text.trim()
-    if (!body && !files.length) return
-    setContext('')
-    setError(null)
-    setBeforeDraft(null)
-    // The box empties at once; the thread shows every bubble as "Sending…" in order.
-    const queue = files.map((f) => f.file)
-    for (const f of files) if (f.url) URL.revokeObjectURL(f.url)
-    setFiles([])
-    setText('')
-    ref.current?.focus()
-    void onSendBatch(queue, body)
-  }
-
-  const closeDraft = () => {
-    stopDraft()
-    setDraftOpen(false)
-    setDraftError(null)
-    ref.current?.focus()
-  }
-
-  const draft = async () => {
-    if (drafting) return
-    const controller = new AbortController()
-    request.current = controller
-    brief.current?.focus()
-    setDrafting(true)
-    setDraftError(null)
-    try {
-      const out = await draftReply(chatId, text, context.trim(), controller.signal)
-      if (controller.signal.aborted) return
-      setBeforeDraft(text)
-      setText(out.text)
-      setDraftOpen(false)
-      ref.current?.focus()
-    } catch (e) {
-      if (!controller.signal.aborted) setDraftError(e instanceof Error ? e.message : String(e))
-    } finally {
-      if (!controller.signal.aborted) setDrafting(false)
-    }
-  }
-
-  return (
-    <div className="msgs-compose" onKeyDown={(e) => {
-      if (draftOpen && e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); closeDraft() }
-    }}>
-      {error && <p className="msgs-send-error" role="alert">{error}</p>}
-      {draftOpen && (
-        <div className="msgs-brief">
-          <label>
-            What should the text say?
-            <textarea
-              ref={brief} autoFocus rows={2} value={context} readOnly={drafting}
-              placeholder="Write a good night text. I loved our walk after dinner."
-              onChange={(e) => setContext(e.target.value)}
-              onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); void draft() } }}
-            />
-          </label>
-          {draftError && <p className="msgs-send-error" role="alert">{draftError}</p>}
-          <div className="msgs-brief-actions">
-            <button type="button" className="btn" onClick={() => { setContext(''); closeDraft() }}>Cancel</button>
-            <button type="button" className="btn primary" onClick={draft} disabled={drafting}>
-              {drafting ? 'Drafting…' : context.trim() || text.trim() ? 'Generate draft' : 'Draft a reply'}
-            </button>
-          </div>
-        </div>
-      )}
-      {!draftOpen && beforeDraft !== null && (
-        <p className="msgs-draft-note" role="status">
-          <IconSparkles size={13} stroke={1.8} aria-hidden /> Drafted by Totem. Edit it, then send.
-          <button type="button" onClick={() => { setText(beforeDraft); setBeforeDraft(null) }}>Undo</button>
-        </p>
-      )}
-      {files.length > 0 && (
-        <div className="msgs-compose-files">
-          {files.map((f, i) => (
-            <span key={i} className="msgs-compose-file">
-              {f.url ? <img src={f.url} alt="" /> : <span className="msgs-compose-file-name">{f.file.name}</span>}
-              <button type="button" aria-label={`Remove ${f.file.name}`} onClick={() => setFiles((now) => { if (now[i]?.url) URL.revokeObjectURL(now[i].url!); return now.filter((_, j) => j !== i) })}><IconX size={12} stroke={2.4} /></button>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className={`msgs-compose-box ${drafting ? 'is-drafting' : ''}`}>
-        <button type="button" className="msgs-compose-tool" onClick={() => picker.current?.click()} aria-label="Add a photo or file" title="Add a photo or file">
-          <IconPaperclip size={18} stroke={1.7} aria-hidden />
-        </button>
-        <input ref={picker} type="file" multiple hidden onChange={(e) => { addFiles([...(e.target.files || [])]); e.target.value = '' }} />
-        <textarea
-          ref={ref}
-          rows={1}
-          value={text}
-          readOnly={draftOpen}
-          placeholder={drafting ? 'Totem is drafting…' : sms ? 'Text Message' : 'iMessage'}
-          aria-label={`Message ${name}`}
-          onChange={(e) => { setText(e.target.value); if (beforeDraft !== null && !e.target.value) setBeforeDraft(null) }}
-          onPaste={(e) => { const list = [...e.clipboardData.files]; if (list.length) { e.preventDefault(); addFiles(list) } }}
-          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); if (!e.repeat) send() } }}
-        />
-        <button
-          type="button" className="msgs-compose-tool is-draft" onClick={() => { if (draftOpen) closeDraft(); else { onTray?.(); setDraftOpen(true) } }}
-          aria-label="Draft with Totem" title={draftOpen ? 'Close draft instructions' : 'Draft with Totem'} aria-expanded={draftOpen}
-        >
-          {drafting ? <span className="msgs-send-spin is-dark" aria-hidden /> : <IconSparkles size={18} stroke={1.7} aria-hidden />}
-          <span className="msgs-compose-tool-label">Draft</span>
-        </button>
-        <button type="button" className={`msgs-send ${sms ? 'sms' : ''}`} onClick={send} disabled={(!text.trim() && !files.length) || draftOpen} aria-label="Send">
-          <Hi icon={ArrowUpIcon} size={17} strokeWidth={2.4} />
-        </button>
-      </div>
-    </div>
-  )
-})

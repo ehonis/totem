@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { AuthError } from '../api'
-import { attachmentUrl, getReplies, type Message } from './api'
+import { getReplies, type Message } from './api'
 import { PersonAvatar } from './Avatar'
 import { dividerTime, firstName, isImage } from './format'
 import { IconX } from './icons'
+import { Picture } from './Picture'
 
 // "N Replies" under a message opens its reply thread, as Messages does: the
 // original, then every reply to it, in a sheet over the conversation.
@@ -45,7 +46,7 @@ export default function Replies({ chatId, original, isGroup, onClose, onAuthErro
               {!m.fromMe && isGroup && <PersonAvatar name={m.senderName} handle={m.sender} size={24} />}
               <div className="msgs-reply-body">
                 <span className="msgs-reply-meta">{m.fromMe ? 'You' : firstName(m.senderName || m.sender)} · {dividerTime(m.at)}</span>
-                {m.attachments.filter((a) => isImage(a) && !a.missing).slice(0, 1).map((a) => <img key={a.id} className="msgs-reply-img" src={attachmentUrl(a.id)} alt="" />)}
+                {m.attachments.filter((a) => isImage(a) && !a.missing).slice(0, 1).map((a) => <Picture key={a.id} id={a.id} className="msgs-reply-img" alt="" failed={<div className="msgs-missing"><span>This photo didn’t load</span></div>} />)}
                 {m.text && <div className="msgs-bubble">{m.text}</div>}
               </div>
             </div>

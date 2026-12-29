@@ -25,7 +25,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { resolve as resolvePath } from 'node:path'
+import { join, parse as parsePath, resolve as resolvePath } from 'node:path'
 import { decodeAttributedBody } from './typedstream.ts'
 import { parseBplist, unarchive } from './bplist.ts'
 
@@ -370,8 +370,7 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
       if (isPluginPayload(r.name || r.filename)) { entry.plugin.push(r.id); continue }
       if (r.hidden) continue
       // Not downloaded yet (Messages in iCloud keeps older files in the cloud).
-      const local = fileFor(r)
-      entry.files.push({ id: r.id, name: r.name || null, mime: attachmentMime(r), bytes: r.bytes || 0, sticker: !!r.sticker, ...(local && existsSync(local.path) ? {} : { missing: true }) })
+      entry.files.push({ id: r.id, name: r.name || null, mime: attachmentMime(r), bytes: r.bytes || 0, sticker: !!r.sticker, ...whereFor(r) })
     }
     return out
   }
@@ -620,9 +619,28 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
   // under ~/Library/Messages are ever returned, after resolving any `..`.
   function fileFor(row) {
     if (!row?.filename) return null
+    const library = join(resolvePath(home), 'Library', 'Messages')
     const path = resolvePath(expandHome(row.filename, home))
-    if (!path.startsWith(`${resolvePath(home)}/Library/Messages/`)) return null
-    return { path, mime: attachmentMime(row), name: row.name || null }
+    if (!path.startsWith(`${library}/`)) return null
+    const mime = attachmentMime(row)
+    if (existsSync(path)) return { path, mime, name: row.name || null }
+    // macOS removes older files to save space once iCloud has them, but keeps the
+    // picture Messages itself draws: Caches/Previews mirrors Attachments, as
+    // <name>-preview.ktx. A photo is shown from it, a video as its first frame. A GIF's
+    // is a sequence of frames that sips cannot read.
+    const attachments = `${library}/Attachments/`
+    if (/^(image\/(?!gif)|video\/)/.test(mime || '') && path.startsWith(attachments)) {
+      const { dir, name } = parsePath(path.slice(attachments.length))
+      const preview = join(library, 'Caches', 'Previews', 'Attachments', dir, `${name}-preview.ktx`)
+      if (existsSync(preview)) return { path: preview, mime: 'image/ktx', name: `${parsePath(row.name || name).name}.jpg`, preview: true }
+    }
+    return { path, mime, name: row.name || null, missing: true }
+  }
+
+  // How much of an attachment this Mac has: the file, only Messages' own picture of it, or neither.
+  function whereFor(row) {
+    const local: any = fileFor(row)
+    return !local || local.missing ? { missing: true } : local.preview ? { preview: true } : {}
   }
 
   function attachmentFile(id) {
@@ -652,8 +670,7 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
         WHERE j.chat_id = ? ${sticker} ORDER BY j.message_date DESC LIMIT ?`).all(id, Math.min(300, Number(limit) * 3))
         .filter((r) => !isPluginPayload(r.name || r.filename))
         .map((r) => {
-          const local = fileFor(r)
-          return { id: r.id, name: r.name || null, mime: attachmentMime(r), bytes: r.bytes || 0, at: new Date(r.at).toISOString(), fromMe: !!r.fromMe, ...(local && existsSync(local.path) ? {} : { missing: true }) }
+          return { id: r.id, name: r.name || null, mime: attachmentMime(r), bytes: r.bytes || 0, at: new Date(r.at).toISOString(), fromMe: !!r.fromMe, ...whereFor(r) }
         })
         .filter((r) => /^(image|video)\//.test(r.mime || ''))
         .slice(0, limit)

@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { downloadUrl } from '../downloads'
-import { attachmentUrl, type Message, type ReactionKind } from './api'
+import { attachmentUrl, type Message, type MessageAttachment, type ReactionKind, type ReactionStatus } from './api'
 import { firstName, isImage } from './format'
-import { IconChecklist, IconCopy, IconDownload, IconExternalLink } from './icons'
+import { IconChecklist, IconCopy, IconDownload, IconExternalLink, IconMoodSmile } from './icons'
 import { placeMenu } from './menuPlacement'
 import { TapbackGlyph } from './Tapbacks'
 
@@ -36,9 +36,20 @@ interface Props {
   current: ReactionKind | null
   /** Why there is no tapback row, when there is a reason worth saying. */
   note?: string | null
+  /** Reactions are not set up yet: offers the steps in place of the tapback row. */
+  onSetUp?: () => void
   onReact: (m: Message, kind: ReactionKind) => void
   onMakeTask: (m: Message) => void
   onClose: () => void
+}
+
+/** Messages' own picture of a photo is a JPEG, whatever the original was. */
+const saveName = (a: MessageAttachment) => (a.preview ? `${(a.name || 'photo').replace(/\.[^.]*$/, '')}.jpg` : a.name || 'photo')
+
+/** Why a message offers no tapback, when that is worth saying. */
+export function reactionNote(reactions: ReactionStatus | undefined, newest: boolean): string | null {
+  if (reactions?.available) return newest ? null : 'Tapbacks from Totem reach the newest message only.'
+  return reactions?.step ? null : reactions?.reason || null // with a step left, the menu offers the setup instead
 }
 
 /** What the quote says for a message with no words: its first file, by kind. */
@@ -52,7 +63,7 @@ export function attachmentWord(m: Message): string {
   return a.name || 'File'
 }
 
-export function MessageMenu({ target, canReact, current, note = null, onReact, onMakeTask, onClose }: Props) {
+export function MessageMenu({ target, canReact, current, note = null, onSetUp, onReact, onMakeTask, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: target.x, top: target.y })
   const m = target.message
@@ -131,11 +142,12 @@ export function MessageMenu({ target, canReact, current, note = null, onReact, o
         </div>
       )}
       {note && <p className="msgs-menu-note">{note}</p>}
+      {onSetUp && <button type="button" role="menuitem" onClick={act(onSetUp)}><IconMoodSmile size={16} stroke={1.7} aria-hidden />Set up reactions…</button>}
       {m.text && <button type="button" role="menuitem" onClick={act(() => copy(m.text))}><IconCopy size={16} stroke={1.7} aria-hidden />Copy</button>}
       {link && <button type="button" role="menuitem" onClick={act(() => copy(link))}><IconExternalLink size={16} stroke={1.7} aria-hidden />Copy link</button>}
       {image && (
-        <button type="button" role="menuitem" onClick={act(() => { const a = document.createElement('a'); a.href = downloadUrl(attachmentUrl(image.id)); a.download = image.name || 'photo'; a.click() })}>
-          <IconDownload size={16} stroke={1.7} aria-hidden />Save image
+        <button type="button" role="menuitem" onClick={act(() => { const a = document.createElement('a'); a.href = downloadUrl(attachmentUrl(image.id)); a.download = saveName(image); a.click() })}>
+          <IconDownload size={16} stroke={1.7} aria-hidden />{image.preview ? 'Save preview' : 'Save image'}
         </button>
       )}
       <button type="button" role="menuitem" onClick={act(() => onMakeTask(m))}><IconChecklist size={16} stroke={1.7} aria-hidden />Make a task</button>

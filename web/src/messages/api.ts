@@ -4,6 +4,7 @@
 // level, and the code is what the view branches on ('no_access',
 // 'automation_denied'); the shared helper only reads a nested one.
 
+import { useSyncExternalStore } from 'react'
 import { AuthError, authHeaders } from '../api'
 import { approvalHeaders } from '../approvalCode'
 
@@ -19,7 +20,15 @@ export interface AppleStatus {
   sending?: string
   sources?: { messages?: AppleSource; contacts?: AppleSource; photos?: AppleSource }
   /** Whether Totem can send tapbacks (the Totem Tapback helper is installed and allowed). */
-  reactions?: { available: boolean; reason?: string; checking?: boolean }
+  reactions?: ReactionStatus
+}
+
+export interface ReactionStatus {
+  available: boolean
+  reason?: string
+  checking?: boolean
+  /** What is left to set up: install the helper, replace an old one, allow it on the Mac, or answer a dialog there. */
+  step?: 'install' | 'update' | 'allow' | 'waiting'
 }
 
 export interface ChatParticipant { handle: string; name: string | null; photo?: boolean }
@@ -43,7 +52,9 @@ export interface ChatSummary {
   last: { at: string; fromMe: boolean; text: string; sender?: string | null; kind?: string } | null
 }
 
-export interface MessageAttachment { id: number; name: string | null; mime: string | null; bytes: number; sticker: boolean; missing?: boolean }
+export interface MessageAttachment { id: number; name: string | null; mime: string | null; bytes: number; sticker: boolean; missing?: boolean
+  /** The original is in iCloud; what this Mac has is the picture Messages keeps of it. */
+  preview?: boolean }
 export type TapbackType = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question' | 'emoji' | 'sticker'
 export interface MessageReaction {
   by: string
@@ -110,6 +121,56 @@ export class AppleError extends Error {
   }
 }
 
+// <img>, <video>, a download and a new tab cannot send the bearer, so every
+// answer signs the pictures and files it names (apple/media-links.ts) and their
+// URLs carry that. Kept by name: the same picture turns up in many answers.
+const signatures = new Map<string, { exp: number; sig: string }>()
+const RENEW = '/api/apple/links'
+let renewing: Promise<void> | null = null
+let renewals = 0
+const watchers = new Set<() => void>()
+
+function mediaUrl(what: string) {
+  const signed = signatures.get(what)
+  return `/api/apple/${what}${signed ? `${what.includes('?') ? '&' : '?'}exp=${signed.exp}&sig=${signed.sig}` : ''}`
+}
+
+/** Sign every link this page holds again: a refresh names only the newest messages, and a window stays open for days. */
+export function renewLinks(): Promise<void> {
+  if (renewing) return renewing
+  const names = [...signatures.keys()]
+  renewing = call<{ mediaLinks: { sigs: Record<string, string> } }>(RENEW, { method: 'POST', body: JSON.stringify({ names }) })
+    .then(({ mediaLinks }) => {
+      for (const what of names) if (!mediaLinks.sigs[what]) signatures.delete(what) // refused: never asked for again
+      renewals++
+      for (const w of watchers) w()
+    })
+    .catch(() => {}) // the next answer, or the next failed picture, asks again
+    .finally(() => { renewing = null })
+  return renewing
+}
+
+// Back from sleep, a link can run out before the next answer comes: renew as the page is looked at.
+const wake = () => { if ([...signatures.values()].some((s) => s.exp <= Date.now())) void renewLinks() }
+function watchLinks(w: () => void) {
+  if (!watchers.size) { window.addEventListener('focus', wake); document.addEventListener('visibilitychange', wake) }
+  watchers.add(w)
+  return () => {
+    watchers.delete(w)
+    if (!watchers.size) { window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake) }
+  }
+}
+
+/** Draws again when the links were renewed, so what is pressed next carries a live one. */
+export const useRenewedLinks = () => useSyncExternalStore(watchLinks, () => renewals)
+
+/** An attachment's link, renewed first when it has run out. */
+export async function liveAttachmentUrl(id: number) {
+  const held = signatures.get(`attachments/${id}`)
+  if (held && held.exp <= Date.now()) await renewLinks()
+  return attachmentUrl(id)
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Sending is an approval route: it carries this device's approval code.
   const headers = authHeaders({ ...(init.body ? { 'content-type': 'application/json' } : {}), ...approvalHeaders(path, init.method || 'GET') })
@@ -122,6 +183,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     const code = body?.code ?? (typeof err === 'object' ? err?.code : null) ?? null
     throw new AppleError(message || res.statusText || `HTTP ${res.status}`, res.status, code)
   }
+  if (body?.mediaLinks) {
+    const { exp, sigs } = body.mediaLinks as { exp: number; sigs: Record<string, string> }
+    for (const [what, sig] of Object.entries(sigs)) signatures.set(what, { exp, sig })
+    // The expiry moves twice a day, half a day before the old links run out.
+    if (path !== RENEW && [...signatures.values()].some((s) => s.exp < exp)) void renewLinks()
+  }
   return body as T
 }
 
@@ -132,7 +199,8 @@ const qs = (params: Record<string, string | number | null | undefined>) => {
   return s ? `?${s}` : ''
 }
 
-export const getAppleStatus = () => call<AppleStatus>('/api/apple/status')
+export const getAppleStatus = (fresh = false) => call<AppleStatus>(`/api/apple/status${fresh ? '?fresh=1' : ''}`)
+export const setupReactions = () => call<{ reactions: ReactionStatus }>('/api/apple/reactions/setup', { method: 'POST', body: '{}' }).then((r) => r.reactions)
 export const listChats = (q = '', limit = 200) =>
   call<{ chats: ChatSummary[] }>(`/api/apple/chats${qs({ q: q.trim(), limit })}`).then((r) => r.chats)
 export const getThread = (id: number, opts: { limit?: number; before?: number | null; around?: number | null } = {}) =>
@@ -144,8 +212,8 @@ export const markUnread = (id: number, on: boolean) =>
 export const setPinned = (id: number, on: boolean) =>
   call<{ pins: string[] }>(`/api/apple/chats/${id}/pin`, { method: 'POST', body: JSON.stringify({ on }) })
 /** A contact's picture by handle (404 when they have none; ChatSummary says). */
-export const avatarUrl = (handle: string) => `/api/apple/avatar?handle=${encodeURIComponent(handle)}`
-export const groupPhotoUrl = (chatId: number) => `/api/apple/chats/${chatId}/photo`
+export const avatarUrl = (handle: string) => mediaUrl(`avatar?handle=${encodeURIComponent(handle)}`)
+export const groupPhotoUrl = (chatId: number) => mediaUrl(`chats/${chatId}/photo`)
 export const searchMessages = (q: string, chat?: number | null) =>
   call<{ results: SearchResult[] }>(`/api/apple/search${qs({ q: q.trim(), chat: chat ?? null })}`).then((r) => r.results)
 export const findContacts = (q: string) =>
@@ -153,7 +221,7 @@ export const findContacts = (q: string) =>
 export const sendMessage = (body: { chat: number; text: string } | { to: string; text: string }) =>
   call<SendResult>('/api/apple/send', { method: 'POST', body: JSON.stringify(body) })
 
-export const attachmentUrl = (id: number) => `/api/apple/attachments/${id}`
+export const attachmentUrl = (id: number) => mediaUrl(`attachments/${id}`)
 
 export type ReactionKind = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question'
 /** A classic tapback on a chat's newest message, through the Totem Tapback helper. */

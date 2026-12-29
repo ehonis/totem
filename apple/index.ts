@@ -235,6 +235,7 @@ export function createApple({ enabled, platform = process.platform, home = homed
     // fn({ chats }) on every change to chat.db; returns an unsubscribe.
     subscribe: (fn) => { requireOn(); return live.subscribe(fn) },
     reactionStatusNow: async (opts) => (on ? reactor.statusNow(opts) : { available: false, reason: 'Apple data is off.' }),
+    setupReactions: async () => { requireOn(); return reactor.setup() },
     react: async (args) => { requireOn(); try { return await reactor.react(args) } catch (e) { throw translate(e) } },
     markSeen: guarded((chatRef, rowid) => {
       const chat = messages.getChat(chatRef)

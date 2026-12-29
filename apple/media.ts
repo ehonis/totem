@@ -6,8 +6,9 @@
 // answer but a PDF carries a sandboxing CSP so nothing in it runs as Totem.
 //
 // Formats a browser cannot play are converted once into the cache: HEIC/HEIF
-// and TIFF into JPEG with `sips`, CAF/AMR voice notes into AAC with
-// `afconvert` (both ship with macOS). A conversion writes to a temporary name
+// and TIFF into JPEG with `sips` (and the KTX previews Messages keeps of files
+// macOS has moved to iCloud), CAF/AMR voice notes into AAC with `afconvert`
+// (both ship with macOS). A conversion writes to a temporary name
 // and renames, at most two run at once, and the cache key includes the
 // source's size and mtime, so an edited file is converted again.
 //
@@ -45,6 +46,8 @@ export function sniffMime(head) {
 
 const CONVERT = [
   { test: /^image\/(heic|heif|tiff)$/i, ext: 'jpg', mime: 'image/jpeg', cmd: (src, out) => ['sips', ['-s', 'format', 'jpeg', '-Z', '2048', src, '--out', out]] },
+  // Its own size: -Z would blow a 750-pixel preview up to 2048.
+  { test: /^image\/ktx$/i, ext: 'jpg', mime: 'image/jpeg', cmd: (src, out) => ['sips', ['-s', 'format', 'jpeg', src, '--out', out]] },
   { test: /^audio\/x-caf$/i, ext: 'm4a', mime: 'audio/x-m4a', cmd: (src, out) => ['afconvert', ['-f', 'm4af', '-d', 'aac', src, out]] },
 ]
 
@@ -117,7 +120,8 @@ export function createMedia({ cacheDir, exec = execFile, maxJobs = 2 }: { cacheD
     const filename = String(name || basename(file.path)).replace(/["\r\n\\]/g, '').replace(/[^\x20-\x7e]/g, '_')
     const headers = {
       'content-type': inline ? ready.mime : (INLINE.test(ready.mime) ? ready.mime : 'application/octet-stream'),
-      'cache-control': 'private, max-age=86400',
+      // A preview gives way to the original at the same address once it is back from iCloud.
+      'cache-control': file.preview ? 'private, no-cache' : 'private, max-age=86400',
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(String(name || basename(file.path)))}`,
       'x-content-type-options': 'nosniff',
       'accept-ranges': 'bytes',

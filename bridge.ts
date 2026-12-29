@@ -64,6 +64,7 @@ import { balanceGuidance } from './mcp/registry/finance.ts'
 import { financeCards, preview as financePreview } from './finance/proposals.ts'
 import { lbToKg } from './strava/shape.ts'
 import { createApple } from './apple/index.ts'
+import { createMediaLinks } from './apple/media-links.ts'
 import { draftInstructions, pickDraftProvider, TOOLLESS_CLAUDE_ARGS } from './apple/draft.ts'
 import { CuratorUnavailable, FEED_WEB_ALLOWED_TOOLS, FEED_WEB_CLAUDE_ARGS, curatorRunOptions, pickCuratorProvider } from './feed/curator-run.ts'
 import { createScreen } from './screen/index.ts'
@@ -2633,6 +2634,7 @@ function stravaRule() {
 // in the inbox (`imessage` kind), and only the dashboard can accept one.
 const APPLE_ENABLED = ['1', 'true', 'yes', 'on'].includes(String(process.env.APPLE_ENABLED || '').toLowerCase())
 const APPLE_CACHE_DIR = join(HERE, 'data', 'apple-cache')
+const appleMedia = createMediaLinks({ secret: BRIDGE_SECRET })
 const apple = createApple({ enabled: APPLE_ENABLED, cacheDir: APPLE_CACHE_DIR, stateFile: join(HERE, 'data', 'messages-state.json') } as any)
 
 const APPLE_RULES =
@@ -2890,18 +2892,33 @@ async function appleApi(req, res, path) {
   let match
   if (m === 'GET' && sub === 'status') return send(res, 200, { ...apple.status(), reactions: await apple.reactionStatusNow({ fresh: q.has('fresh') }) })
   if (m === 'GET' && sub === 'chats') {
-    return send(res, 200, { chats: apple.listChats({ query: q.get('q') || '', limit: q.get('limit') || 200 }) })
+    return send(res, 200, appleMedia.withLinks({ chats: apple.listChats({ query: q.get('q') || '', limit: q.get('limit') || 200 }) }))
   }
   if (m === 'GET' && (match = sub.match(/^chats\/(\d+)$/))) {
     const chat = apple.getChat(match[1])
     if (!chat) return send(res, 404, { error: 'No such conversation' })
-    return send(res, 200, { chat, ...apple.getMessages(match[1], { limit: q.get('limit') || 60, before: q.get('before') || null, around: q.get('around') || null, thread: q.get('thread') || null }) })
+    return send(res, 200, appleMedia.withLinks({ chat, ...apple.getMessages(match[1], { limit: q.get('limit') || 60, before: q.get('before') || null, around: q.get('around') || null, thread: q.get('thread') || null }) }))
   }
   if (m === 'GET' && (match = sub.match(/^chats\/(\d+)\/shared$/))) {
     const out = apple.sharedIn(match[1], { limit: q.get('limit') || 60 })
-    return out ? send(res, 200, out) : send(res, 404, { error: 'No such conversation' })
+    return out ? send(res, 200, appleMedia.withLinks(out)) : send(res, 404, { error: 'No such conversation' })
   }
   if (m === 'GET' && sub === 'events') return streamAppleEvents(req, res)
+  // Links a page left open still holds, signed again before they run out.
+  if (m === 'POST' && sub === 'links') return send(res, 200, appleMedia.renew((await readJsonBody(req))?.names))
+  // Installs that helper and opens the Mac's permission list. An approval route.
+  if (m === 'POST' && sub === 'reactions/setup') {
+    const startedAt = Date.now()
+    const line = { action: 'apple.reactions.setup', actor: OWNER_ACTOR, channel: 'web', target: 'totem-tapback', startedAt }
+    try {
+      const reactions = await apple.setupReactions()
+      actionLog.record({ ...line, status: 'ok', summary: reactions.available ? 'reactions are ready' : `reactions set up as far as: ${reactions.step}` })
+      return send(res, 200, { reactions })
+    } catch (e) {
+      actionLog.record({ ...line, status: 'error', summary: 'reactions not set up', error: e.message || String(e) })
+      throw e
+    }
+  }
   // A tapback through the Totem Tapback helper (apple/react.ts). An approval route.
   if (m === 'POST' && (match = sub.match(/^chats\/(\d+)\/react$/))) {
     const body = await readJsonBody(req, 4096)
@@ -3009,7 +3026,7 @@ async function appleApi(req, res, path) {
     return apple.serveFile(req, res, file, { name: file.name, download: q.has('download') })
   }
   if (m === 'GET' && sub === 'contacts') {
-    return send(res, 200, { contacts: apple.findContacts(q.get('q') || '', { limit: q.get('limit') || 20 }) })
+    return send(res, 200, appleMedia.withLinks({ contacts: apple.findContacts(q.get('q') || '', { limit: q.get('limit') || 20 }) }))
   }
   if (m === 'GET' && sub === 'photos') {
     return send(res, 200, apple.searchPhotos({
@@ -15729,6 +15746,21 @@ const server = http.createServer(async (req: http.IncomingMessage & { approvedBy
       }
     }
     if (!authorized(req)) return send(res, 401, { error: 'unauthorized' })
+  }
+
+  // A Messages photo, file or contact picture opened by its signed link
+  // (apple/media-links.ts), for the same reason. Without a live signature for
+  // exactly that picture it falls through to the signed-in route below.
+  if ((req.method === 'GET' || req.method === 'HEAD') && req.url.startsWith('/api/apple/') && /[?&]sig=/.test(req.url)) {
+    const u = new URL(req.url, 'http://x')
+    if (appleMedia.verify(u)) {
+      try {
+        return await appleApi(req, res, u.pathname)
+      } catch (e) {
+        if (res.headersSent) return void res.destroy()
+        return send(res, e.status || 500, { error: e.status ? e.message : 'internal error' })
+      }
+    }
   }
 
   // Sign-in routes: status, one-time setup, login, logout, change password.

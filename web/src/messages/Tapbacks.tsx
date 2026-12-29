@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { attachmentUrl, type MessageReaction } from './api'
+import type { MessageReaction } from './api'
 import { badgeLabel, tapbackBadges, type TapbackBadge } from './format'
 import { IconHeartFilled, IconThumbDownFilled, IconThumbUpFilled } from './icons'
+import { Picture } from './Picture'
 
 /** The mark inside a badge: Apple's glyphs, the emoji, or the sticker. */
 export function TapbackGlyph({ type, emoji, stickerId }: { type: string; emoji?: string | null; stickerId?: number | null }) {
@@ -12,7 +13,10 @@ export function TapbackGlyph({ type, emoji, stickerId }: { type: string; emoji?:
     case 'laugh': return <span className="msgs-tb-word is-haha" aria-hidden><span>HA</span><span>HA</span></span>
     case 'emphasize': return <span className="msgs-tb-word is-bang" aria-hidden>!!</span>
     case 'question': return <span className="msgs-tb-word is-q" aria-hidden>?</span>
-    case 'sticker': return stickerId ? <img className="msgs-tb-sticker" src={attachmentUrl(stickerId)} alt="" aria-hidden /> : <span className="msgs-tb-emoji" aria-hidden>★</span>
+    case 'sticker': {
+      const star = <span className="msgs-tb-emoji" aria-hidden>★</span>
+      return stickerId ? <Picture id={stickerId} className="msgs-tb-sticker" alt="" aria-hidden failed={star} /> : star
+    }
     default: return <span className="msgs-tb-emoji" aria-hidden>{emoji || '•'}</span>
   }
 }

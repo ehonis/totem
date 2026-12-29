@@ -5,7 +5,7 @@ import { NAV_ICONS } from '../navIcons'
 import {
   Hi, ArrowPathIcon, LockClosedIcon, MagnifyingGlassIcon, PencilSquareIcon, XMarkIcon,
 } from '../icons'
-import { AppleError, appleEnabled, listChats, markSeen, markUnread, searchMessages, setPinned, type AppleStatus, type ChatSummary, type SearchResult } from './api'
+import { AppleError, appleEnabled, listChats, markSeen, markUnread, searchMessages, setPinned, type AppleStatus, type ChatSummary, type ReactionStatus, type SearchResult } from './api'
 import { displayTitle, highlightParts, listTime, previewText, snippetAround } from './format'
 import { draftChats, getDraft } from './drafts'
 import { onMessagesChanged, onLiveState } from './live'
@@ -79,7 +79,7 @@ export default function MessagesView({ status, onRefreshStatus, onAuthError, nar
       </StatePanel>
     )
   }
-  return <Messages onAuthError={onAuthError} narrow={narrow} onRefreshStatus={onRefreshStatus} onDetailChange={onDetailChange} reactionsReady={!!status.reactions?.available} reactionsNote={status.reactions?.available ? null : status.reactions?.reason || null} />
+  return <Messages onAuthError={onAuthError} narrow={narrow} onRefreshStatus={onRefreshStatus} onDetailChange={onDetailChange} reactions={status.reactions} />
 }
 
 function StatePanel({ icon, title, children }: { icon: React.ComponentType<React.SVGProps<SVGSVGElement>>; title: string; children: React.ReactNode }) {
@@ -117,7 +117,7 @@ const isUnread = (c: ChatSummary) => c.unread > 0 || !!c.markedUnread
 /** ⌘N reaches the page only in the desktop app; a browser keeps it for a new window. */
 const inDesktopApp = () => typeof document !== 'undefined' && !!document.documentElement.dataset.desktop
 
-function Messages({ onAuthError, narrow, onRefreshStatus, onDetailChange, reactionsReady, reactionsNote }: { onAuthError: () => void; narrow: boolean; onRefreshStatus: () => Promise<void> | void; onDetailChange?: (open: boolean) => void; reactionsReady: boolean; reactionsNote: string | null }) {
+function Messages({ onAuthError, narrow, onRefreshStatus, onDetailChange, reactions }: { onAuthError: () => void; narrow: boolean; onRefreshStatus: () => Promise<void> | void; onDetailChange?: (open: boolean) => void; reactions?: ReactionStatus }) {
   const [selected, setSelected] = useState<number | null>(chatFromUrl)
   const [landOn, setLandOn] = useState<{ chat: number; id: number } | null>(null)
   const [composing, setComposing] = useState(false)
@@ -396,8 +396,8 @@ function Messages({ onAuthError, narrow, onRefreshStatus, onDetailChange, reacti
             onAuthError={onAuthError}
             onChanged={reload}
             onTogglePin={summary ? (on) => togglePin(summary, on) : undefined}
-            reactionsReady={reactionsReady}
-            reactionsNote={reactionsNote}
+            reactions={reactions}
+            onRefreshStatus={onRefreshStatus}
           />
         ) : (
           <div className="msgs-detail-empty muted">Choose a conversation.</div>
