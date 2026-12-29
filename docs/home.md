@@ -458,6 +458,64 @@ times, and warns if it cannot confirm sync. Combined alarm and light commands ge
 confirmation from the tool results. An extra question or story still gets a turn
 after a device command.
 
+**Alarm commands said whole skip the model** (`alarmCommand` in `home/voice/alarms.ts`), so
+they also work while it is down:
+
+- **Stop, while an alarm is going off.** “Totem stop”, “turn it off”, “stop the noise” or
+  “stop the alarm” ends the alarm and answers “Alarm off.” only once Home Assistant confirms it
+  (or its ring script is idle); after 4.5 s without that it says it is still trying, and
+  goes on for 30 s. It comes before a chat's pending question and before whatever plays under the
+  alarm, which the ring script gives back as usual. A model's own `play` stop, brown-noise-off
+  script or media stop or pause does the same while an alarm rings (`alarmFirst` in
+  `home/voice/tools.ts`). Naming a sleep sound (“stop the brown noise”) still stops that
+  sound. “Stop the alarm” also ends a snooze; a bare “stop” does not. With nothing ringing,
+  “stop” means what it did before, and “stop the alarms” or “turn off my alarms” cancels them.
+  When Totem cannot tell whether one is ringing, it tries the stop and cancels nothing. A bare
+  “stop” is then sent to the alarm as well as to whatever is playing.
+- Any other cancel (“cancel my 7 am alarm”, “cancel tomorrow's alarm”, “cancel all my alarms
+  except the 7 pm one”) is read by `home/voice/cancel.ts` against the alarms that are set, with no
+  model when it is all he asked. Every word has to be one it knows, and every time and day has to fit an alarm.
+  Anything else (“for work”, “next week”, two alarms at that time) cancels nothing and asks
+  which alarm; his answer, or a “yes”, is read the same way.
+  A cancel is one alarm, one group (“my morning alarms”) or all of them, said on its own: “my 7 and
+  8 alarms”, or a cancel beside another request, cancels nothing and asks. So does “the alarms I just set”
+  while more than one is set: which ones those are, Totem does not know.
+- **“Stop the 7 am alarm” while it rings** ends that ring and leaves the alarm on for its next day.
+  Any other alarm ringing or snoozed is left alone. “Cancel the 7 am alarm” ends the ring and turns it off.
+- **A stop in a longer request** (“stop the alarm and wake me in 30 minutes”, “turn it off, I have another
+  at 8”) is carried out before the model is asked (`stopFirst` in `home/voice/tools.ts`), so the ring ends
+  even when the model misreads the rest or never answers. The model is told it is done, has no
+  `cancel_alarms` for that request, and does the rest; a new alarm it did not set is said so. Nothing else
+  asked, or only a question about his alarms, no model runs. One held to something (“if it rains, turn off the
+  alarm”, “but only if it is after eight”) is left to the model.
+- **Which ring a stop ends** is read by `ringAsked` in `home/voice/cancel.ts` from every clause, whether
+  Totem or the model stops it. A plain stop of one (“stop the alarm”, “turn off just this alarm”) ends the
+  ring whatever else he adds, even “no wait, leave it on”: a refusal leaves it ringing, while a stop costs
+  that one ring and never the schedule. “Stop” or “turn it off” does too beside another alarm (“but leave the
+  8 am on”), though not beside “leave the alarm on” or “keep the 7 am ringing” (the one that is), nor when “it” is a TV or an alarm he just named. Without one, a clause that spares an alarm or names one that is
+  not going off (“turn off my alarms, but leave the 7 am on”, “my 8 and 9 alarms”) stops nothing, and he is
+  asked which to turn off. Naming the one ringing in answer, or “this one”, ends that ring and keeps its
+  schedule.
+- **What the model says about a cancel** is dropped unless a tool did it, one statement at a time, so
+  “They're all canceled, and it's not raining” still tells him about the rain. A question about his alarms
+  beside a stop, a set or a cancel (“stop the alarm. When's my next alarm?”) is answered from the schedule itself.
+- **A cancel with a new alarm** (“cancel my alarms and set one for 8”) sets the new alarm, cancels
+  nothing, and says so: “I haven't canceled any alarms. Ask me for that on its own.” That is never a
+  question, since “all of them” would then take the new alarm too.
+- **Cancel all alarms** (“cancel my alarms”, “turn off all alarms”), ringing or not. Spoken one-offs are
+  deleted. Repeating alarms and ones made or edited in Totem are turned off and kept. A ring or
+  snooze ends too. If Home Assistant did not confirm, the answer says they may still ring.
+- **A duration** (“set an alarm for 30 minutes from now”, “wake me in an hour and a half”) goes to
+  `set_alarm` as minutes. When a longer request reaches the model and it sends a clock time for a
+  duration he spoke, `set_alarm` uses the duration (`minutesFromNow`): its own sum has come out
+  twelve hours off. A clock time he said himself (“and again at 8”, “actually make it 8:30”) is
+  kept (`saysClock`), and so is any other time once one alarm was sent as the duration.
+
+Home Assistant's own sentences come first: a plain “stop”, “stop the alarm”, “cancel the alarm”
+and “snooze” never reach Totem. They send one dismiss, which the ring script misses while its
+sound starts, so Totem repeats it until the ring ends (`repeatDismiss` in `home/alarms/engine.ts`).
+Totem's own dismisses carry `repeat` or `quiet`, so their echo from Home Assistant starts no new round.
+
 Anyone within earshot can ask for personal and work information. There is no speaker
 identification. For lookups beyond the dedicated tools, the model searches for a few
 matching read tools on demand. Totem checks the requested tool again before calling
@@ -516,6 +574,7 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `list_alarms` | Scheduled times, active rings and snoozes from the alarm engine |
 | `find_reads`, `read_connector` | Discover and call a read-only tool from Totem or a connected app |
 | `set_alarm` | “Wake me up in three minutes” or “Set alarms for 6 and 6:15 tomorrow” creates tone alarms in Home → Alarms. The bridge saves the list together and reads back the times after Home Assistant syncs. A failed sync gets a spoken warning. A clock time alone means its next occurrence in Home Assistant's time zone. One-offs ring even on away days. Repeating alarms follow the usual away-day rule. |
+| `cancel_alarms` | Stops the alarm going off (`ringing`), or cancels the ones he asked for (`scheduled`) through the alarm engine's `stopRinging` and `cancel`. Which ones is read from his words (`home/voice/cancel.ts`), never from the model. One day of a repeating alarm is handed off. Its result carries the words to say, and on a request to cancel the model's own words about it are never spoken |
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |

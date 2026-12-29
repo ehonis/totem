@@ -32,7 +32,9 @@ async function setup(t, { clock: start = '2026-12-01T05:00:00Z', dir = null, fak
   const ringer = {
     configured: () => env.ringerSet,
     ringing: () => env.ringing === true,
-    ring: async ({ url }) => {
+    ring: async ({ url, wanted = () => true }) => {
+      await env.beforeRing?.()
+      if (!wanted()) return { ok: false, unwanted: true }
       if (!env.ringerOk) throw new Error('could not reach the satellite')
       env.rings.push(url); env.ringing = true; return { ok: true, player: 'Totem Voice' }
     },
@@ -1467,4 +1469,494 @@ test('dismissing every ring after a restart still confirms a ring Totem heard be
   const retry = await again.engine.dismissAll()
   assert.deepEqual([retry.ok, retry.dismissed], [true, ['daily']])
   assert.equal(run.over, true)
+})
+
+// ---- the owner's voice: stop what rings, cancel alarms -----------------------------------
+
+const firedCommands = (env) => env.fake.firedEvents.filter((e) => e.eventType === 'totem_alarm_command').map((e) => e.data)
+const VOICE_TURN = { satellite: 'assist_satellite.voice_pe', signal: new AbortController().signal, began: () => {} }
+
+test('a spoken stop repeats until HA confirms, runs the morning routine, and reads a stale ring as silence', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 300 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  assert.deepEqual(await env.engine.ringing(), { sounding: [], snoozed: [], ended: [], backup: false, unknown: false, unsure: false, active: false })
+  assert.equal((await env.engine.stopRinging()).none, true)
+  assert.equal(firedCommands(env).length, 0)
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: 2 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  assert.deepEqual((await env.engine.ringing()).sounding, ['daily'])
+  const out = await env.engine.stopRinging({}, { actor: 'agent', channel: 'voice' })
+  assert.deepEqual([out.ok, out.stopped, run.over], [true, ['daily'], true])
+  assert.deepEqual(firedCommands(env), Array(3).fill({ action: 'dismiss', alarm_id: 'daily', repeat: true }), 'not quiet: he is getting up')
+  assert.equal(env.audits.at(-1).action, 'home.alarm.dismiss')
+  assert.equal((await env.engine.ringing()).active, false)
+  // A run that never hears it is not called stopped.
+  env.clock = at('2026-12-02T07:00:02Z')
+  ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the second ring' })
+  assert.deepEqual((await env.engine.stopRinging()).unconfirmed, ['daily'])
+  const sent = firedCommands(env).length
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(firedCommands(env).length, sent, 'its last echo starts no new round')
+  // The run ended unheard (HA restarted): its record no longer counts as an alarm going off.
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  assert.equal((await env.engine.ringing()).active, false)
+})
+
+test('a stop that names an alarm ends that ring and no other, the backup included', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:54:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'early', time: '06:55', days: EVERY_DAY })
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const asleep = ringRun(env, 'early', { snoozed: true })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'early', snoozes: 1, seconds: 540 })
+  const loud = ringRun(env, 'daily')
+  env.fake.fireEvent('totem_alarm_ringing', { alarm_id: 'daily' })
+  await waitFor(() => liveState(env, 'early') === 'snoozed' && liveState(env, 'daily') === 'ringing', { what: 'both rings' })
+  env.ringing = true
+  const out = await env.engine.stopRinging({ snoozed: true, ids: ['early'] })
+  assert.deepEqual([out.ok, out.stopped, out.stoppedBackup, asleep.over, loud.over, env.ringing], [true, ['early'], false, true, false, true])
+  assert.equal((await env.engine.stopRinging({ snoozed: true, ids: ['early'] })).none, true)
+  assert.equal(loud.over, false)
+})
+
+test('a stop leaves a snoozed alarm asleep unless asked, ends a backup ring, and a ring Totem never heard', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const asleep = ringRun(env, 'daily', { snoozed: true })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'daily', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'daily') === 'snoozed', { what: 'the snooze' })
+  const going = await env.engine.ringing()
+  assert.deepEqual([going.active, going.snoozed], [false, ['daily']])
+  assert.equal((await env.engine.stopRinging()).none, true)
+  assert.equal(asleep.over, false)
+  assert.equal((await env.engine.stopRinging({ snoozed: true })).ok, true)
+  assert.equal(asleep.over, true)
+  env.ringing = true
+  assert.equal((await env.engine.ringing()).active, true)
+  assert.equal((await env.engine.stopRinging()).stoppedBackup, true)
+  assert.equal(env.ringing, false)
+  // A run stays on a while after its dismissal, saying good morning: then nothing to stop.
+  env.fake.setState('script.totem_alarm_ring', 'on', { current: 1 })
+  assert.equal((await env.engine.ringing()).active, true, 'a new run, as far as anyone knows')
+  env.fake.fireEvent('totem_alarm_dismissed', { alarm_id: 'daily', by: 'owner', snoozes: 0 })
+  await waitFor(async () => !(await env.engine.ringing()).active, { what: 'the dismissal' })
+  // Later, the script runs and Totem has no idea for whom.
+  env.clock += 3 * 60_000
+  env.fake.setState('script.totem_alarm_ring', 'on', { current: 1 })
+  assert.equal((await env.engine.ringing()).unknown, true)
+  const off = env.fake.onFired((type) => { if (type === 'totem_alarm_command') env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 }) })
+  assert.equal((await env.engine.stopRinging()).ok, true)
+  off()
+  assert.deepEqual(firedCommands(env).at(-1), { action: 'dismiss', all: true, repeat: true })
+})
+
+test('one "stop" from Home Assistant that the ring missed is repeated for it, and a snooze ends that', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: 2 })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  // HA's own sentence fires one event; the run's sound is still starting (deaf to the first two sends).
+  run.deaf = 1
+  env.fake.fireEvent('totem_alarm_command', { action: 'dismiss' })
+  await waitFor(() => run.over, { what: 'the repeated dismiss to be heard' })
+  assert.ok(dismissesFor(env, 'daily') >= 2)
+  const sent = firedCommands(env).length
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal(firedCommands(env).length, sent, 'its own echo starts nothing')
+  env.clock = at('2026-12-02T07:00:02Z')
+  ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the second ring' })
+  env.fake.fireEvent('totem_alarm_command', { action: 'dismiss' })
+  await waitFor(() => firedCommands(env).length > sent + 1, { what: 'the repeats' })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'daily', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'daily') === 'snoozed', { what: 'the snooze' })
+  await new Promise((r) => setTimeout(r, 100))
+  const after = firedCommands(env).length
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(firedCommands(env).length, after)
+})
+
+test('canceling all deletes spoken one-offs, keeps the rest turned off, ends the ring and clears HA in one pass', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.setVoice([{ minutes: 30 }, { time: '08:00', days: ['mon', 'tue'] }], VOICE_TURN, { actor: 'agent', channel: 'voice' })
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  await env.engine.set({ id: 'once', time: '09:00', date: '2026-12-05' })
+  await env.engine.set({ id: 'spare', time: '10:00', days: EVERY_DAY, enabled: false })
+  const spoken = env.store.list().find((a) => a.voice && a.date).id
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily')
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  await assert.rejects(env.engine.cancel(null, { signal: AbortSignal.abort() }), /abort/i)
+  assert.equal(env.store.list().filter((a) => a.enabled).length, 4, 'a cancel past its deadline changes nothing')
+  const audits = env.audits.length
+  const out = await env.engine.cancel(null, {}, { actor: 'agent', channel: 'voice' })
+  assert.deepEqual([out.synced, out.deleted.map((a) => a.id), out.off.length, out.stopped, out.unconfirmed], [true, [spoken], 3, ['daily'], []])
+  assert.equal(run.over, true)
+  assert.equal(firedCommands(env).at(-1).quiet, true)
+  assert.equal(env.store.get(spoken), null)
+  assert.deepEqual(env.store.list().filter((a) => a.enabled), [])
+  assert.deepEqual([...env.fake.automationConfigs.keys()].filter((id) => id.startsWith('totem_alarm_')), ['totem_alarm_demo'], 'one Totem did not make is left alone')
+  assert.deepEqual(env.audits.slice(audits).map((a) => a.action).sort(), ['home.alarm.delete', 'home.alarm.dismiss', 'home.alarm.set', 'home.alarm.set', 'home.alarm.set'])
+  assert.equal((await env.engine.cancel(null)).none, true)
+  // Turned back on it rings as before.
+  await env.engine.set({ id: 'daily', enabled: true })
+  assert.ok(env.fake.automationConfigs.has('totem_alarm_daily'))
+})
+
+test('canceling by id leaves the others, says when HA is out of reach, and goes on dismissing a ring that did not end', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 150 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  await env.engine.set({ id: 'other', time: '08:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  const out = await env.engine.cancel(['daily'])
+  assert.deepEqual([out.unconfirmed, env.store.get('daily').enabled, env.store.get('other').enabled], [['daily'], false, true])
+  assert.deepEqual((await env.engine.ringing()).sounding, ['daily'], 'still going off, so a "stop" still finds it')
+  run.deaf = 0
+  await env.engine.tick()
+  await waitFor(() => run.over, { what: 'the owed dismiss' })
+  await haDown(env)
+  const down = await env.engine.cancel(null)
+  assert.deepEqual([down.synced, env.store.get('other').enabled], [false, false])
+  await haUp(env)
+  await waitFor(() => !env.fake.automationConfigs.has('totem_alarm_other'), { what: 'HA to be brought in line' })
+})
+
+/** Totem has heard this alarm ring and then be snoozed for nine minutes. */
+async function snoozedAt7(t, opts = {}) {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', ...opts })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { snoozed: true })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  env.fake.fireEvent('totem_alarm_snoozed', { alarm_id: 'daily', snoozes: 1, seconds: 540 })
+  await waitFor(() => liveState(env, 'daily') === 'snoozed', { what: 'the snooze' })
+  return { env, run }
+}
+
+test('canceling after HA restarted in a snooze leaves nothing for the backup to ring', async (t) => {
+  for (const cancel of [true, false]) {
+    const { env, run } = await snoozedAt7(t)
+    fakeLogbook(env, [lb.scriptStarted('2026-12-01T07:00:01Z'), lb.scriptOn('2026-12-01T07:00:01Z'), lb.ha('stopped', '2026-12-01T07:03:00Z'),
+      lb.scriptOff('2026-12-01T07:03:00.300Z'), lb.ha('started', '2026-12-01T07:03:40Z')])
+    run.unhook()
+    env.clock = at('2026-12-01T07:03:00Z')
+    await haDown(env)
+    env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+    env.clock = at('2026-12-01T07:04:00Z')
+    await haUp(env)
+    if (cancel) assert.deepEqual((await env.engine.cancel(null)).unconfirmed, [])
+    env.clock = at('2026-12-01T07:09:30Z')
+    await env.engine.tick()
+    await env.engine.tick()
+    assert.equal(env.rings.length, cancel ? 0 : 1)
+    await env.engine.stop()
+  }
+})
+
+test('a snooze past its end is ringing though the event saying so was missed, and a bare stop ends it', async (t) => {
+  const { env, run } = await snoozedAt7(t)
+  env.clock = at('2026-12-01T07:09:10Z')
+  assert.deepEqual((await env.engine.ringing()).sounding, ['daily'])
+  assert.equal((await env.engine.stopRinging()).ok, true)
+  assert.equal(run.over, true)
+})
+
+test('stopping a run Totem cannot name never reaches the alarm that starts next', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.fake.setState('script.totem_alarm_ring', 'on', { current: 1 })
+  let next = null
+  // It starts just after the dismiss went out, which is not for it.
+  const off = env.fake.onFired((type) => { if (type === 'totem_alarm_command') setImmediate(() => { next ??= ringRun(env, 'daily') }) })
+  assert.deepEqual((await env.engine.stopRinging()).unconfirmed, ['unknown'])
+  off()
+  assert.equal(next.over, false)
+  assert.equal(firedCommands(env).length, 1)
+})
+
+test('an alarm turned on again while its cancel is unconfirmed is not dismissed any more', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 400 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  const canceling = env.engine.cancel(null)
+  await waitFor(() => dismissesFor(env, 'daily') > 0)
+  await env.engine.set({ id: 'daily', enabled: true })
+  await canceling
+  run.deaf = 0
+  const sent = dismissesFor(env, 'daily')
+  await env.engine.tick()
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal(dismissesFor(env, 'daily'), sent)
+  assert.deepEqual([run.over, env.store.get('daily').enabled], [false, true])
+})
+
+test('asking again after a cancel HA never got is not told there is nothing to cancel', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T05:00:00Z' })
+  await env.engine.start()
+  await env.engine.setVoice([{ minutes: 30 }], VOICE_TURN, { channel: 'voice' })
+  await haDown(env)
+  assert.equal((await env.engine.cancel(null)).synced, false)
+  const again = await env.engine.cancel(null)
+  assert.deepEqual([again.none, again.synced], [true, false])
+  await haUp(env)
+  const third = await env.engine.cancel(null)
+  assert.deepEqual([third.none, third.synced], [true, true])
+})
+
+test('a ring that starts while HA is asked, and a first dismiss HA refuses, still end with one "stop"', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const rest = env.client.rest
+  let run = null
+  let refused = 0
+  env.client.rest = async (method, path, opts) => {
+    if (method === 'POST' && path.startsWith('/api/events/') && !refused++) throw new Error('HTTP 503')
+    const answer = await rest(method, path, opts)
+    if (!run && method === 'GET' && path === '/api/states/script.totem_alarm_ring') {
+      run = ringRun(env, 'daily')
+      await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+    }
+    return answer
+  }
+  assert.deepEqual((await env.engine.stopRinging()).stopped, ['daily'])
+  assert.deepEqual([run.over, refused > 1], [true, true])
+})
+
+test('a hung Home Assistant does not hide a ring Totem already knows of', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  ringRun(env, 'daily')
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  const rest = env.client.rest
+  env.client.rest = (method, path, opts) => (method === 'GET' ? new Promise(() => {}) : rest(method, path, opts))
+  assert.deepEqual((await env.engine.ringing()).sounding, ['daily'])
+})
+
+test('a ring Totem never heard of, while Home Assistant is slow to say so, is stopped and not taken for silence', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.fake.setState('script.totem_alarm_ring', 'on', { current: 1 })
+  env.fake.onFired((type) => { if (type === 'totem_alarm_command') {
+    env.fake.fireEvent('totem_alarm_dismissed', { alarm_id: 'daily' })
+    env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  } })
+  const rest = env.client.rest
+  let slow = true
+  env.client.rest = (method, path, opts) => (slow && method === 'GET' ? new Promise(() => {}) : rest(method, path, opts))
+  const going = await env.engine.ringing()
+  assert.deepEqual([going.active, going.unsure], [false, true])
+  const stopping = env.engine.stopRinging()
+  await waitFor(() => firedCommands(env).length, { what: 'the dismiss' })
+  slow = false
+  const out = await stopping
+  assert.deepEqual([out.none, out.stopped], [undefined, ['unknown']])
+  assert.equal(env.fake.states.get('script.totem_alarm_ring').state, 'off')
+})
+
+test('a new ring missed while Totem was cut off, a minute after a dismissal, is still going off', async (t) => {
+  const env = await ringingAt7(t, [])
+  env.fake.fireEvent('totem_alarm_dismissed', { alarm_id: 'daily' })
+  await waitFor(() => env.store.rings('daily').dismissedAt, { what: 'the dismissal' })
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  await haDown(env)
+  env.clock += 60_000
+  const next = ringRun(env, 'next')
+  await haUp(env)
+  assert.equal((await env.engine.ringing()).unknown, true)
+  assert.equal((await env.engine.stopRinging()).ok, true)
+  assert.equal(next.over, true)
+})
+
+test('an alarm canceled while the backup is making up its mind is not rung', async (t) => {
+  // Mid-restart: canceled while HA's logbook is read.
+  const { env, run } = await snoozedAt7(t)
+  run.unhook()
+  env.clock += 60_000
+  await haDown(env)
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  await haUp(env)
+  env.clock += 10 * 60_000
+  const command = env.client.command
+  let canceled = false
+  env.client.command = async (name, ...args) => {
+    if (name !== 'logbook/get_events') return command(name, ...args)
+    if (args[0].entity_ids) return []
+    canceled = (await env.engine.cancel(null)).synced
+    return [lb.ha('stopped', '2026-12-01T07:01:02Z')]
+  }
+  await env.engine.tick()
+  assert.deepEqual([canceled, env.store.get('daily').enabled, env.rings.length], [true, false, 0])
+})
+
+test('a canceled ring that ends without a word from Home Assistant is over, whoever was dismissing it', async (t) => {
+  // A tick comes while the cancel waits, and must not write off the dismiss the cancel owes.
+  const env = await setup(t, { clock: '2026-12-01T06:59:00Z', engine: { dismissConfirmMs: 3000, dismissResendMs: 400 } })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  env.clock = at('2026-12-01T07:00:02Z')
+  const run = ringRun(env, 'daily', { deaf: Infinity })
+  await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+  const canceling = env.engine.cancel(null)
+  await waitFor(() => dismissesFor(env, 'daily') > 0)
+  const sent = dismissesFor(env, 'daily')
+  await env.engine.tick()
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(dismissesFor(env, 'daily'), sent, 'the tick leaves it to the cancel')
+  run.unhook()
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  assert.deepEqual((await canceling).unconfirmed, [])
+  const rings = env.store.rings('daily')
+  assert.ok(rings.dismissedAt >= rings.haRangAt, 'nothing for the backup to make up')
+})
+
+test('an alarm that goes off while it is being canceled is not made up by the backup', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T07:00:02Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  const remove = env.client.automationConfig.delete
+  env.client.automationConfig.delete = async (id) => {
+    ringRun(env, 'daily', { deaf: Infinity })
+    await waitFor(() => liveState(env, 'daily') === 'ringing', { what: 'the ring' })
+    return remove(id)
+  }
+  assert.deepEqual((await env.engine.cancel(null)).unconfirmed, ['daily'])
+  const rings = env.store.rings('daily')
+  assert.ok(rings.dismissedAt >= rings.haRangAt)
+})
+
+test('an alarm canceled while the satellite is being reached is not rung by the backup', async (t) => {
+  for (const cancel of [true, false]) {
+    const env = await setup(t, { clock: '2026-12-01T06:59:00Z' })
+    await env.engine.start()
+    await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+    env.clock = at('2026-12-01T07:01:30Z')
+    if (cancel) env.beforeRing = async () => { env.beforeRing = null; assert.equal((await env.engine.cancel(null)).synced, true) }
+    await env.engine.tick()
+    assert.equal(env.rings.length, cancel ? 0 : 1)
+    await env.engine.stop()
+  }
+})
+
+test('asking again to cancel clears an alarm left in Home Assistant though it will not say what is ringing', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T05:00:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  const { rest } = env.client
+  const remove = env.client.automationConfig.delete
+  env.client.automationConfig.delete = async () => { throw new Error('HA busy') }
+  assert.equal((await env.engine.cancel(null)).synced, false)
+  env.client.automationConfig.delete = remove
+  env.client.rest = (method, path, opts) => (path === '/api/states/script.totem_alarm_ring' ? Promise.reject(new Error('no answer')) : rest(method, path, opts))
+  assert.equal((await env.engine.cancel(null)).synced, false)
+  assert.equal(env.fake.automationConfigs.has('totem_alarm_daily'), false)
+})
+
+test('a stop tried only because Home Assistant was slow to answer, with nothing ringing, stopped nothing', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T05:00:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  const { rest } = env.client
+  env.client.rest = async (method, path, opts) => {
+    if (path === '/api/states/script.totem_alarm_ring') await new Promise((r) => setTimeout(r, 900))
+    return rest(method, path, opts)
+  }
+  const [stop, cancel] = await Promise.all([env.engine.stopRinging(), env.engine.cancel(null)])
+  assert.deepEqual([stop.none, stop.stopped, cancel.none, cancel.off.length, env.store.get('daily').enabled], [true, [], false, 1, false])
+  assert.equal((await env.engine.cancel(null)).none, true)
+})
+
+test('a snooze canceled after Home Assistant restarted is not rung by a check that comes while the cancel waits', async (t) => {
+  const { env, run } = await snoozedAt7(t)
+  fakeLogbook(env, [lb.scriptStarted('2026-12-01T07:00:01Z'), lb.scriptOn('2026-12-01T07:00:01Z'), lb.ha('stopped', '2026-12-01T07:03:00Z'),
+    lb.scriptOff('2026-12-01T07:03:00.300Z'), lb.ha('started', '2026-12-01T07:03:40Z')])
+  run.unhook()
+  env.clock = at('2026-12-01T07:03:00Z')
+  await haDown(env)
+  env.fake.setState('script.totem_alarm_ring', 'off', { current: 0 })
+  env.clock = at('2026-12-01T07:04:00Z')
+  await haUp(env)
+  const sent = dismissesFor(env, 'daily')
+  const canceling = env.engine.cancel(null)
+  await waitFor(() => dismissesFor(env, 'daily') > sent, { what: 'the cancel to be waiting' })
+  env.clock = at('2026-12-01T07:09:30Z')
+  await env.engine.tick()
+  assert.deepEqual([(await canceling).synced, env.rings.length], [true, 0])
+})
+
+test('with no alarms left and Home Assistant slow, "cancel all" still ends a ring Totem never heard; offline it only cancels', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T07:00:00Z' })
+  await env.engine.start()
+  const run = ringRun(env, 'gone')
+  await waitFor(() => env.engine.list().orphans.length, { what: 'the ring' })
+  env.clock += 2 * 3_600_000 // past the hour Totem remembers it
+  const { rest } = env.client
+  let slow = true
+  env.client.rest = (method, path, opts) => (slow && path === '/api/states/script.totem_alarm_ring' ? new Promise(() => {}) : rest(method, path, opts))
+  const out = await env.engine.cancel(null)
+  assert.deepEqual([out.none, out.stopped, run.over], [false, ['unknown'], true])
+  slow = false
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  await haDown(env)
+  const down = await env.engine.cancel(null)
+  assert.deepEqual([down.synced, down.off.length, down.unconfirmed], [false, 1, []], 'no stop is tried on a Home Assistant that is not there')
+})
+
+test('canceling a named alarm with none set leaves an unrelated ring alone', async (t) => {
+  const { createVoiceTools } = await import('../voice/tools.ts')
+  const env = await setup(t, { clock: '2026-12-01T07:00:00Z' })
+  await env.engine.start()
+  const run = ringRun(env, 'wake_0700_ab12')
+  await waitFor(() => env.engine.list().orphans.length, { what: 'the ring' })
+  const tools = createVoiceTools({ alarms: env.engine, now: () => env.clock } as any)
+  const r: any = await tools.call({ name: 'cancel_alarms', arguments: '{"which":"scheduled"}' }, { heard: 'Cancel my 8 am alarm' })
+  assert.deepEqual([r.say, run.over], ['You have no alarms set.', false])
+})
+
+test('an alarm set while all are being canceled stays, and is not taken for one Home Assistant still holds', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T05:00:00Z' })
+  await env.engine.start()
+  await env.engine.set({ id: 'daily', time: '07:00', days: EVERY_DAY })
+  let added
+  const out = await env.engine.cancel(null, { began: () => { added = Promise.resolve().then(() => env.engine.set({ id: 'fresh', time: '08:00', days: EVERY_DAY })) } })
+  await added
+  assert.deepEqual([out.synced, env.store.get('daily').enabled, env.store.get('fresh').enabled], [true, false, true])
+  assert.equal((await env.engine.cancel([])).synced, true)
+})
+
+test('a dismissal heard while Home Assistant is asked whether anything is ringing counts as the alarm stopped', async (t) => {
+  const env = await setup(t, { clock: '2026-12-01T07:00:00Z' })
+  await env.engine.start()
+  const { rest } = env.client
+  let asked = 0
+  env.client.rest = async (method, path, opts) => {
+    if (path !== '/api/states/script.totem_alarm_ring') return rest(method, path, opts)
+    if (!asked++) return new Promise(() => {}) // too slow to say
+    env.fake.fireEvent('totem_alarm_dismissed', { alarm_id: 'gone', by: 'owner', snoozes: 0 })
+    await new Promise((r) => setTimeout(r, 100))
+    return { state: 'off' }
+  }
+  const out = await env.engine.stopRinging()
+  assert.deepEqual([out.ok, out.none, out.stopped], [true, undefined, ['unknown']])
 })
