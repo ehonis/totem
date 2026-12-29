@@ -200,7 +200,7 @@ function RailMore({ hidden, more, tools, active, onSelect, badges, unread }: {
 
 export function Rail({ tabs, more = [], tools = [], foot = [], bottom, active, onSelect, panelOpen, onTogglePanel, badges, unread = 0, usage = false, manageProxy }: {
   tabs: TabDef[]
-  /** Pages that live under More, whatever the rail's height (Brain). */
+  /** Pages that live under More, whatever the rail's height (App's UNDER_MORE). */
   more?: TabDef[]
   /** Under the pages in More: notifications, the quick panels, the terminal. */
   tools?: MenuItem[]

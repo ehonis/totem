@@ -6,7 +6,7 @@ import type { MenuItem } from '../todos/Menu'
 
 // Not part of the app: scripts/web-layout.test.ts bundles this page to check, with the
 // real CSS, that the rail never cuts a page off. It draws the real Rail with every page
-// a full set-up has. `?desktop=macos|windows` marks <html> as installWindowChrome does,
+// a full set-up has on it, more than the app puts there (App's UNDER_MORE), so it folds sooner. `?desktop=macos|windows` marks <html> as installWindowChrome does,
 // `full=1` is full screen, `chats=1` the chats panel open, `active` the page showing.
 
 const q = new URLSearchParams(location.search)

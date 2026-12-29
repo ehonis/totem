@@ -77,7 +77,7 @@ export default function FeedPane({ onAuthError, onNavigate }: { onAuthError: () 
         <SettingsRow
           id="feed-enabled"
           title="Show the Feed"
-          description="Puts Feed on the rail and in the iPhone's Overview. Off until you turn it on."
+          description="Puts Feed under More in the sidebar and in the iPhone's Overview. Off until you turn it on."
           control={<Switch checked={settings.enabled} disabled={busy} label="Show the Feed" onChange={(enabled) => save({ enabled })} />}
         />
         <SettingsRow

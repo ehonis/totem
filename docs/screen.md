@@ -5,7 +5,7 @@ drive it with your mouse and keyboard, from any computer you can sign in to
 Totem on. Agents get a screenshot tool for the same screen. It is built for a
 Mac running macOS Screen Sharing, and works against any VNC server. It opens
 from the **Screen** button on the Fleet page, which only the machine Totem runs
-on carries (on its card and on its page); it is not on the rail, which lights Fleet while
+on carries (on its card and on its page); it is not on the rail, whose More button lights as Fleet while
 Screen is open. `/screen` still works as a link.
 
 Off by default. Set `SCREEN_ENABLED=true` in `.env` and restart.
