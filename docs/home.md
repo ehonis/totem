@@ -210,7 +210,7 @@ Automation ids starting `totem_alarm_` belong to the alarm engine: `upsert`, `de
 
 ## The Home tab (web, `web/src/home/`)
 
-On the rail and in the phone drawer after Fleet, only while `/api/home/status` says
+On the rail, and in the phone drawer after Fleet, only while `/api/home/status` says
 `configured` (`useHomeStatus` and `withHomeTab` in `status.ts`, asked again after any
 Settings save); `/home` itself explains how to set HA up when it is not. Phone first, on the
 Productivity kit (`productivity/kit.css`) with `home.css` over it.

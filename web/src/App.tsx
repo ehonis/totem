@@ -69,7 +69,7 @@ interface TabDef {
   icon: React.ComponentType<React.SVGProps<SVGSVGElement>>
 }
 
-// Primary sidebar tabs — the ones the owner reaches for most often.
+// The pages every install has, in order.
 const PRIMARY_TABS: TabDef[] = [
   { id: 'overview', label: 'Overview', icon: NAV_ICONS.overview },
   { id: 'search', label: 'Search', icon: NAV_ICONS.search },
@@ -88,30 +88,29 @@ const PRIMARY_TABS: TabDef[] = [
 const MESSAGES_TAB_DEF: TabDef = { id: 'messages', label: 'Messages', icon: NAV_ICONS.messages }
 
 // The desktop of the machine Totem runs on (SCREEN_ENABLED). Not on the rail: a
-// Screen button on Fleet opens it, and the rail lights Fleet while it is open.
+// Screen button on Fleet opens it, and the rail's More lights as Fleet while it is open.
 // Never in the phone drawer; /screen on a phone explains itself.
 const SCREEN_TAB_DEF: TabDef = { id: 'screen', label: 'Screen', icon: NAV_ICONS.screen }
 
 const MONEY_TAB_DEF: TabDef = { id: 'money', label: 'Money', icon: NAV_ICONS.money }
 
-// Totem Home (home/): the room, music, health and automations, on the rail and in
-// the phone drawer after Fleet once Home Assistant is set up; /home explains itself either way.
+// Totem Home (home/): the room, music, health and automations, on the rail, and in
+// the phone drawer after Fleet, once Home Assistant is set up; /home explains itself either way.
 const HOME_TAB_DEF: TabDef = { id: 'home', label: 'Home', icon: NAV_ICONS.home }
 
-// The Feed (feed/): today's short stream of cards that ends. On the rail and in the
-// drawer after Productivity once switched on in Settings → Feed; /feed explains itself either way.
+// The Feed (feed/): today's short stream of cards that ends. Under the rail's More and in
+// the drawer after Productivity once switched on in Settings → Feed; /feed explains itself either way.
 const FEED_TAB_DEF: TabDef = { id: 'feed', label: 'Feed', icon: NAV_ICONS.feed }
 
 // The rail's logo opens it (badge for reports waiting); in the drawer right after Chat.
 const TOTEMS_TAB_DEF: TabDef = { id: 'totems', label: 'Totems', icon: TotemsIcon }
 
-// The notes graph. Opened less often than the rest, so on the rail it lives under More.
 const BRAIN_TAB_DEF: TabDef = { id: 'brain', label: 'Brain', icon: NAV_ICONS.brain }
+// Pages opened too seldom to earn a slot on the desktop rail: they live under its More.
+const UNDER_MORE = new Set(['feed', 'dev', 'fleet', 'money', 'brain'])
 const QUICK_PANEL_ICONS = { limits: BoltIcon, activity: ChartBarIcon, repositories: FolderIcon }
 
-// Settings lives at the bottom of the sidebar (replacing the old Disconnect link).
-// It isn't in the tab arrays because it's pinned separately — except on a phone,
-// where it folds into the More flyout with everything else that doesn't fit.
+// Pinned at the bottom of the rail and of the phone drawer, so it is in none of the tab arrays.
 const SETTINGS_TAB = 'settings'
 // Pages drawn over a moving colour glow (glow.css). The chat, editors and the
 // Totems scene keep a plain background.
@@ -408,11 +407,14 @@ export default function App() {
     ...(moneyConfigured ? [MONEY_TAB_DEF] : []), BRAIN_TAB_DEF,
   ], homeStatus, HOME_TAB_DEF), feedEnabled, FEED_TAB_DEF)
   // The desktop rail is slimmer: Totems is the logo, Inbox is at the foot, Screen is a button on Fleet.
-  const railTabs = [
+  const desktopTabs = [
     ...withFeedTab(withHomeTab([...PRIMARY_TABS], homeStatus, HOME_TAB_DEF), feedEnabled, FEED_TAB_DEF),
     ...(moneyConfigured ? [MONEY_TAB_DEF] : []),
     ...(appleEnabled(appleStatus) ? [MESSAGES_TAB_DEF] : []),
+    BRAIN_TAB_DEF,
   ]
+  const railTabs = desktopTabs.filter((t) => !UNDER_MORE.has(t.id))
+  const moreTabs = desktopTabs.filter((t) => UNDER_MORE.has(t.id))
   // Under the pages in the rail's More: what is a click away on any page without being one.
   const moreTools: MenuItem[] = [
     { key: 'notifications', label: 'Notifications', icon: BellAlertIcon, detail: unreadNotifications ? `${unreadNotifications} new` : undefined, onSelect: () => setNotificationsOpen(true) },
@@ -437,7 +439,7 @@ export default function App() {
       {!narrow && (
         <Rail
           tabs={railTabs}
-          more={[BRAIN_TAB_DEF]}
+          more={moreTabs}
           tools={moreTools}
           unread={unreadNotifications}
           foot={[INBOX_TAB_DEF]}

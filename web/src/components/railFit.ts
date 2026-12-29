@@ -6,7 +6,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react'
 // It gives things up in this order, and never cuts a page off without a word:
 //   1. the usage pills fold into the tightest provider, "+N" for the rest;
 //   2. pages move from the end of the rail into More, one at a time.
-// More is always there (Brain lives in it), so its own slot is always counted.
+// More is always there (the UNDER_MORE pages live in it), so its own slot is always counted.
 
 /** How many buttons of `slot` px, `gap` apart, stand in `room` px. */
 export const slotsIn = (room: number, slot: number, gap: number) => Math.max(0, Math.floor((room + gap + 0.5) / (slot + gap)))

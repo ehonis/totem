@@ -7,14 +7,15 @@ what does not fit goes under **More**.
 
 Top to bottom (`Rail` in `web/src/components/Shell.tsx`): the logo (Totems), Show chats while
 the chats panel is hidden, the pages, **More**, then a foot with the AI usage pills, Inbox,
-Settings and the version. The pages are `PRIMARY_TABS` in `web/src/App.tsx` plus the ones that
-show only once set up (Feed, Home, Money, Messages).
+Settings and the version. The pages are Overview, Search, Chat, Productivity, Home, Analytics and
+Messages (Home and Messages only once set up).
 
 **More** is always there. Its menu lists, in this order:
 
 1. the pages the window has no room for, in the rail's order;
-2. Brain, which lives there whatever the height (`more` on `Rail`; the place for any page
-   opened too seldom to earn a slot);
+2. Feed, Dev, Fleet, Money and Brain, which live there whatever the height (Feed and Money only
+   once set up). They are `UNDER_MORE` in `web/src/App.tsx`, the place for any page opened too
+   seldom to earn a slot;
 3. notifications, the three quick panels and the terminal (`tools`). They used to hang off a round
    button at the page's bottom right, which covered whatever was under it.
 
