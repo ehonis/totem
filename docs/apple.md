@@ -102,12 +102,18 @@ newest message, runs one at a time, and confirms the row in chat.db (a reaction 
 another message is reported, never shown as sent). The same tapback again takes it off, as in
 Messages. `POST /api/apple/chats/<id>/react {message, kind}` is a high-risk approval route.
 
-To set it up, on the Mac (needs a logged-in, unlocked desktop session; the mini's is):
-1. `node apple/tapback-helper/install.ts` (builds `~/Applications/Totem Tapback.app`).
-2. System Settings → Privacy & Security → Accessibility → + → that app.
-3. Open Totem's Messages tab: its check of the helper asks, on the Mac, whether Totem may control
-   Totem Tapback and whether Totem Tapback may control System Events. Allow both.
-4. React once from Totem and allow the last prompt (Totem Tapback → Messages).
+To set it up, press the smiley beside a chat's newest message, or **Set up reactions…** in a
+message's menu (the Mac needs a logged-in, unlocked desktop session):
+1. **Install** builds `~/Applications/Totem Tapback.app` (`POST /api/apple/reactions/setup`, a
+   low-risk approval route that runs `apple/tapback-helper/install.ts`), opens the Accessibility
+   list on the Mac and has the helper ask for its place on it. A current helper is never rebuilt.
+2. On the Mac, under System Settings → Privacy & Security → Accessibility, turn on Totem Tapback
+   (+ and the app, if it is not listed). Allow the prompts asking whether Totem may control Totem
+   Tapback, and whether Totem Tapback may control System Events. The sheet says when it is ready.
+3. React once from Totem and allow the last prompt (Totem Tapback → Messages).
+`reactions.step` in the status is what the sheet shows: `install`, `update`, `allow` (only the
+Accessibility switch is left) or `waiting` (anything else, such as a dialog nobody has answered or a
+refused Automation prompt, shown with its `reason`). Each setup is an `apple.reactions.setup` action.
 Rebuilding the helper changes its signature, so the Accessibility grant has to be given again;
 Totem asks for a reinstall when the script's version changes. A reinstall ends the running helper
 by path first (no Apple Event, so no prompt). `--remove` uninstalls it and unregisters it from
@@ -120,7 +126,24 @@ Files: `apple/media.ts` serves attachments and photos. Only image, audio, video 
 browser draws are inline; anything else (SVG, HTML) is a download; every answer but a PDF carries a
 `sandbox` CSP. Streams with Range. HEIC/TIFF become JPEG (`sips`) and CAF/AMR voice notes AAC
 (`afconvert`), cached by path, size and mtime under `data/apple-cache/converted`, written through a
-temp file, at most two at a time. A file Messages keeps in iCloud shows as "Photo in iCloud".
+temp file, at most two at a time.
+
+macOS removes older originals once iCloud has them, but keeps the picture Messages draws, in
+`~/Library/Messages/Caches/Previews/Attachments/<same folders>/<name>-preview.ktx`. A photo whose
+original is gone is shown from it (`preview: true`), and a video as its first frame, marked "Video in
+iCloud". With neither, it shows as "Photo in iCloud", as an animated GIF always does (its preview is
+a frame sequence `sips` cannot read). A preview is served `no-cache`: the original takes over the same
+address once it is back.
+
+Signed links: an `<img>`, `<video>`, download or new tab cannot send the bearer, so a dashboard
+unlocked with `BRIDGE_SECRET` instead of a session once got a 401 for every picture. Each JSON answer
+that names pictures or files carries `mediaLinks: { exp, sigs }`, and `attachments/<id>`, `avatar` and
+`chats/<id>/photo` answer a GET or HEAD with that `exp` and `sig` before the sign-in gate
+(`apple/media-links.ts`). A signature opens the one thing it names for 12 to 24 hours and nothing
+else. The page keeps every signature it was given and, when an answer comes back with a later `exp`,
+renews the rest in one `POST /api/apple/links { names }`, so a window left open for days still opens an
+old photo. It adds them in `attachmentUrl`, `avatarUrl` and `groupPhotoUrl` (`web/src/messages/api.ts`);
+never build one of those paths by hand. A picture that fails says so and offers Try again.
 
 Images come from the library's JPEG derivatives (`resources/derivatives`), because with
 "Optimize Mac Storage" most originals are not on disk. HEIC originals and HEIC message attachments
@@ -186,6 +209,7 @@ Registered on `/mcp` only when enabled, and re-served by the gateway as `apple__
 `POST /api/apple/chats/<id>/unread {on}`, `POST /api/apple/chats/<id>/pin {on}`,
 `GET /api/apple/avatar?handle=`, `GET /api/apple/chats/<id>/photo`, `GET /api/apple/chats/<id>/shared`,
 `GET /api/apple/chats/<id>?thread=<guid>`, `POST /api/apple/chats/<id>/react {message, kind}`,
+`POST /api/apple/reactions/setup`,
 `POST /api/apple/chats/<id>/draft {hint, context?}`, `POST /api/apple/send-file?chat=&name=`,
 `GET /api/apple/search?q=&chat=`, `POST /api/apple/send {chat | to, service?, text}`,
 `GET /api/apple/attachments/<id>`, `GET /api/apple/contacts?q=`,

@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { AuthError } from '../api'
-import { attachmentUrl, getShared, type ChatSummary, type SharedItems } from './api'
+import { attachmentUrl, getShared, useRenewedLinks, type ChatSummary, type SharedItems } from './api'
 import { ChatAvatar, PersonAvatar } from './Avatar'
 import { displayTitle, formatHandle, listTime } from './format'
 import { IconCloudDownload, IconCopy, IconLink, IconPhoto, IconX } from './icons'
 import { Lightbox } from './Media'
+import { Picture, Video } from './Picture'
 
 // A conversation's details, as Messages' info pane: who is in it (with their
 // numbers to copy), the photos and videos it has shared, and its links.
+
+const couldNotLoad = <span className="msgs-grid-failed">Couldn’t load</span>
 
 export default function Details({ chat, narrow, onClose, onAuthError }: {
   chat: ChatSummary
@@ -15,6 +18,7 @@ export default function Details({ chat, narrow, onClose, onAuthError }: {
   onClose: () => void
   onAuthError: () => void
 }) {
+  useRenewedLinks()
   const [shared, setShared] = useState<SharedItems | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [photo, setPhoto] = useState<number | null>(null)
@@ -63,10 +67,12 @@ export default function Details({ chat, narrow, onClose, onAuthError }: {
           <div className="msgs-shared-grid">
             {shared.media.slice(0, 30).map((m) => (
               m.missing
-                ? <span key={m.id} className="msgs-shared-missing" title="In iCloud: open the chat in Messages on the Mac to download it"><IconCloudDownload size={18} stroke={1.6} aria-hidden /></span>
+                ? <span key={m.id} className="msgs-shared-missing" title="In iCloud: open it in Messages on the Mac to download it"><IconCloudDownload size={18} stroke={1.6} aria-hidden /></span>
+                : m.mime?.startsWith('video/') && m.preview
+                ? <span key={m.id} className="msgs-shared-still" title="Video in iCloud: open it in Messages on the Mac to play it"><Picture id={m.id} alt="Video in iCloud" loading="lazy" failed={couldNotLoad} /><IconCloudDownload size={14} stroke={1.8} aria-hidden /></span>
                 : m.mime?.startsWith('image/')
-                ? <button type="button" key={m.id} onClick={() => setPhoto(images.indexOf(m.id))} aria-label={`Photo, ${listTime(m.at)}`}><img src={attachmentUrl(m.id)} alt="" loading="lazy" /></button>
-                : <a key={m.id} href={attachmentUrl(m.id)} target="_blank" rel="noreferrer" aria-label="Video"><video src={attachmentUrl(m.id)} preload="metadata" muted /></a>
+                ? <button type="button" key={m.id} onClick={() => setPhoto(images.indexOf(m.id))} aria-label={`Photo, ${listTime(m.at)}`}><Picture id={m.id} alt="" loading="lazy" failed={couldNotLoad} /></button>
+                : <a key={m.id} href={attachmentUrl(m.id)} target="_blank" rel="noreferrer" aria-label="Video"><Video id={m.id} muted failed={couldNotLoad} /></a>
             ))}
           </div>
         )}

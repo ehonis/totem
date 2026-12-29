@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import { FileDialog } from '../chat/ArtifactPanel'
 import { downloadUrl } from '../downloads'
 import { Hi, DocumentIcon } from '../icons'
-import { attachmentUrl, type LinkCard as LinkCardData, type MessageAttachment } from './api'
+import { attachmentUrl, useRenewedLinks, type LinkCard as LinkCardData, type MessageAttachment } from './api'
 import { fileSize, isImage, isVideo } from './format'
 import { IconChevronLeft, IconChevronRight, IconCloudDownload, IconDownload, IconPlayerPauseFilled, IconPlayerPlayFilled, IconX } from './icons'
+import { Picture, useMediaSrc, Video } from './Picture'
 
 export const isAudio = (a: MessageAttachment) => !!a.mime && a.mime.startsWith('audio/')
 
@@ -16,23 +17,36 @@ function NotDownloaded({ a }: { a: MessageAttachment }) {
     <div className="msgs-missing" title="Messages in iCloud keeps this on the server until the Mac opens it">
       <IconCloudDownload size={20} stroke={1.6} aria-hidden />
       <span>{kind} in iCloud</span>
-      <small>Open the chat in Messages on the Mac to download it</small>
+      <small>Open it in Messages on the Mac to download it</small>
+    </div>
+  )
+}
+
+/** A video whose file is in iCloud: its first frame, which Messages kept. */
+function VideoStill({ a, onLoad }: { a: MessageAttachment; onLoad: () => void }) {
+  const { src, failed, onError } = useMediaSrc(a.id)
+  if (failed) return <NotDownloaded a={a} />
+  return (
+    <div className="msgs-still" title="Open it in Messages on the Mac to play it">
+      <img src={src} alt="First frame of a video" loading="lazy" onLoad={onLoad} onError={onError} />
+      <span className="msgs-still-note"><IconCloudDownload size={14} stroke={1.8} aria-hidden />Video in iCloud</span>
     </div>
   )
 }
 
 /** One message's attachments: photos as a tile or a grid, then everything else. */
 export function Attachments({ items, onOpenImage, onLoad }: { items: MessageAttachment[]; onOpenImage: (id: number) => void; onLoad: () => void }) {
+  useRenewedLinks()
   const images = items.filter((a) => isImage(a) && !a.missing && !a.sticker)
   const rest = items.filter((a) => !images.includes(a))
   return (
     <>
-      {images.length === 1 && <ImageTile a={images[0]} onOpen={onOpenImage} onLoad={onLoad} />}
+      {images.length === 1 && <ImageTile key={images[0].id} a={images[0]} onOpen={onOpenImage} onLoad={onLoad} />}
       {images.length > 1 && (
         <div className={`msgs-grid n${Math.min(images.length, 4)}`}>
           {images.slice(0, 4).map((a, i) => (
             <button type="button" key={a.id} className="msgs-grid-cell" onClick={() => onOpenImage(a.id)} aria-label={`Open photo ${i + 1} of ${images.length}`}>
-              <img src={attachmentUrl(a.id)} alt="" loading="lazy" onLoad={onLoad} />
+              <Picture id={a.id} alt="" loading="lazy" onLoad={onLoad} failed={<span className="msgs-grid-failed">Couldn’t load</span>} />
               {i === 3 && images.length > 4 && <span className="msgs-grid-more">+{images.length - 4}</span>}
             </button>
           ))}
@@ -40,8 +54,9 @@ export function Attachments({ items, onOpenImage, onLoad }: { items: MessageAtta
       )}
       {rest.map((a) => {
         if (a.missing) return <NotDownloaded key={a.id} a={a} />
-        if (a.sticker && isImage(a)) return <img key={a.id} className="msgs-sticker" src={attachmentUrl(a.id)} alt="Sticker" onLoad={onLoad} />
-        if (isVideo(a)) return <video key={a.id} className="msgs-video" src={attachmentUrl(a.id)} controls preload="metadata" onLoadedMetadata={onLoad} />
+        if (a.sticker && isImage(a)) return <Picture key={a.id} id={a.id} className="msgs-sticker" alt="Sticker" onLoad={onLoad} failed={<div className="msgs-missing"><span>This sticker didn’t load</span></div>} />
+        if (isVideo(a) && a.preview) return <VideoStill key={a.id} a={a} onLoad={onLoad} />
+        if (isVideo(a)) return <Video key={a.id} id={a.id} className="msgs-video" controls onLoadedMetadata={onLoad} />
         if (isAudio(a)) return <VoiceNote key={a.id} a={a} />
         return <FileCard key={a.id} a={a} />
       })}
@@ -50,11 +65,18 @@ export function Attachments({ items, onOpenImage, onLoad }: { items: MessageAtta
 }
 
 function ImageTile({ a, onOpen, onLoad }: { a: MessageAttachment; onOpen: (id: number) => void; onLoad: () => void }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <NotDownloaded a={{ ...a, missing: true }} />
+  const { src, failed, onError, retry } = useMediaSrc(a.id)
+  if (failed) {
+    return (
+      <div className="msgs-missing">
+        <span>This photo didn’t load</span>
+        <button type="button" className="btn" onClick={retry}>Try again</button>
+      </div>
+    )
+  }
   return (
     <button type="button" className="msgs-photo" onClick={() => onOpen(a.id)} aria-label={`Open ${a.name || 'photo'}`}>
-      <img src={attachmentUrl(a.id)} alt={a.name || 'Photo'} loading="lazy" onLoad={onLoad} onError={() => setFailed(true)} />
+      <img src={src} alt={a.name || 'Photo'} loading="lazy" onLoad={onLoad} onError={onError} />
     </button>
   )
 }
@@ -89,11 +111,13 @@ export function VoiceNote({ a }: { a: MessageAttachment }) {
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  const [error, setError] = useState(false)
+  const [refused, setRefused] = useState(false)
+  const { src, failed, onError } = useMediaSrc(a.id)
+  const error = refused || failed
   const toggle = () => {
     const el = audio.current
     if (!el) return
-    if (el.paused) el.play().catch(() => setError(true))
+    if (el.paused) el.play().catch(() => setRefused(true))
     else el.pause()
   }
   const seek = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -113,12 +137,12 @@ export function VoiceNote({ a }: { a: MessageAttachment }) {
       </div>
       <span className="msgs-voice-time">{error ? 'Can’t play' : mmss(playing || time ? duration - time : duration)}</span>
       <audio
-        ref={audio} src={attachmentUrl(a.id)} preload="metadata"
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        ref={audio} src={src} preload="metadata"
+        onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); setRefused(false) }}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onEnded={() => { setPlaying(false); setTime(0) }}
-        onError={() => setError(true)}
+        onError={onError}
       />
     </div>
   )
@@ -126,15 +150,14 @@ export function VoiceNote({ a }: { a: MessageAttachment }) {
 
 /** A link preview from what Messages already fetched (chat.db); Totem never fetches the page. */
 export function LinkCard({ link, onLoad }: { link: LinkCardData; onLoad: () => void }) {
-  const [imgOk, setImgOk] = useState(true)
-  const [iconOk, setIconOk] = useState(true)
+  const image = useMediaSrc(link.imageId ?? 0)
   const host = (() => { try { return new URL(link.url).hostname.replace(/^www\./, '') } catch { return link.url } })()
-  const hero = link.imageId && imgOk
+  const hero = !!link.imageId && !image.failed
   return (
     <a className={`msgs-link ${hero ? 'has-hero' : ''}`} href={link.url} target="_blank" rel="noreferrer noopener">
-      {hero && <img className="msgs-link-hero" src={attachmentUrl(link.imageId!)} alt="" loading="lazy" onLoad={onLoad} onError={() => setImgOk(false)} />}
+      {hero && <img className="msgs-link-hero" src={image.src} alt="" loading="lazy" onLoad={onLoad} onError={image.onError} />}
       <span className="msgs-link-body">
-        {!hero && link.iconId && iconOk && <img className="msgs-link-icon" src={attachmentUrl(link.iconId)} alt="" onError={() => setIconOk(false)} />}
+        {!hero && link.iconId && <Picture id={link.iconId} className="msgs-link-icon" alt="" failed={null} />}
         <span className="msgs-link-text">
           <span className="msgs-link-title">{link.title || host}</span>
           <span className="msgs-link-site">{link.site && link.site !== host ? `${link.site} · ${host}` : host}</span>
@@ -146,6 +169,7 @@ export function LinkCard({ link, onLoad }: { link: LinkCardData; onLoad: () => v
 
 /** Every photo in the loaded thread, one at a time, with arrows and Esc. */
 export function Lightbox({ ids, index, onIndex, onClose }: { ids: number[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  useRenewedLinks()
   const closeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     closeRef.current?.focus()
@@ -159,13 +183,12 @@ export function Lightbox({ ids, index, onIndex, onClose }: { ids: number[]; inde
   }, [index, ids.length, onClose, onIndex])
   const id = ids[index]
   if (id === undefined) return null
-  const src = attachmentUrl(id)
   return createPortal(
     <div className="msgs-lightbox" role="dialog" aria-label="Photo" onClick={onClose}>
-      <img src={src} alt="" onClick={(e) => e.stopPropagation()} />
+      <Picture key={id} id={id} alt="" onClick={(e) => e.stopPropagation()} failed={<p>This photo didn’t load</p>} />
       <div className="msgs-lightbox-bar" onClick={(e) => e.stopPropagation()}>
         <span>{ids.length > 1 ? `${index + 1} of ${ids.length}` : ''}</span>
-        <a href={downloadUrl(src)} className="msgs-lightbox-btn" aria-label="Download"><IconDownload size={18} aria-hidden /></a>
+        <a href={downloadUrl(attachmentUrl(id))} className="msgs-lightbox-btn" aria-label="Download"><IconDownload size={18} aria-hidden /></a>
         <button type="button" ref={closeRef} className="msgs-lightbox-btn" onClick={onClose} aria-label="Close"><IconX size={18} aria-hidden /></button>
       </div>
       {index > 0 && <button type="button" className="msgs-lightbox-nav is-prev" onClick={(e) => { e.stopPropagation(); onIndex(index - 1) }} aria-label="Previous photo"><IconChevronLeft size={26} aria-hidden /></button>}

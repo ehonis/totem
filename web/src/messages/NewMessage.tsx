@@ -5,7 +5,7 @@ import { findContacts, sendMessage, type ChatSummary } from './api'
 import { ChatAvatar, PersonAvatar } from './Avatar'
 import { displayTitle, formatHandle, listTime } from './format'
 import { IconChevronLeft } from './icons'
-import { isSendKey, useAutosize } from './Thread'
+import { isSendKey, useAutosize } from './Composer'
 
 // A new message, as Messages starts one: type a name, number or email. A
 // conversation you already have (a group too) comes first and opens with its

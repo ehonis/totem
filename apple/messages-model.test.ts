@@ -15,99 +15,7 @@ import { createMessagesState } from './state.ts'
 import { createMedia, sniffMime } from './media.ts'
 import { createLive } from './live.ts'
 import { parseBplist, unarchive, writeBplist, writeKeyedArchive } from './bplist.ts'
-
-const EPOCH = 978307200
-const ns = (iso) => BigInt(Date.parse(iso) / 1000 - EPOCH) * 1_000_000_000n
-const JPEG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(200, 7)])
-
-function build() {
-  const home = mkdtempSync(join(tmpdir(), 'totem-msgmodel-'))
-  const ab = join(home, 'Library', 'Application Support', 'AddressBook')
-  mkdirSync(ab, { recursive: true })
-  const c = new DatabaseSync(join(ab, 'AddressBook-v22.abcddb'))
-  c.exec(`
-    CREATE TABLE ZABCDRECORD (Z_PK INTEGER PRIMARY KEY, ZFIRSTNAME TEXT, ZLASTNAME TEXT, ZORGANIZATION TEXT, ZNICKNAME TEXT, ZTHUMBNAILIMAGEDATA BLOB, ZIMAGEDATA BLOB);
-    CREATE TABLE ZABCDPHONENUMBER (ZOWNER INTEGER, ZFULLNUMBER TEXT, ZLABEL TEXT);
-    CREATE TABLE ZABCDEMAILADDRESS (ZOWNER INTEGER, ZADDRESS TEXT, ZLABEL TEXT);
-    INSERT INTO ZABCDPHONENUMBER VALUES (1, '+1 555 010 1001', NULL), (2, '+1 555 010 1002', NULL), (3, '+1 555 010 1003', NULL);
-  `)
-  const rec = c.prepare('INSERT INTO ZABCDRECORD (Z_PK, ZFIRSTNAME, ZLASTNAME, ZTHUMBNAILIMAGEDATA, ZIMAGEDATA) VALUES (?,?,?,?,?)')
-  rec.run(1, 'Maya', 'Chen', Buffer.concat([Buffer.from([1]), JPEG]), null)
-  rec.run(2, 'Leo', 'Park', Buffer.from([2, ...Buffer.alloc(37, 1)]), JPEG) // a reference; the full image is in ZIMAGEDATA
-  rec.run(3, 'Sofia', 'Alvarez', null, null)
-  c.close()
-
-  const dir = join(home, 'Library', 'Messages')
-  mkdirSync(join(dir, 'Attachments', 'a'), { recursive: true })
-  writeFileSync(join(dir, 'Attachments', 'a', 'hero.pluginPayloadAttachment'), JPEG)
-  writeFileSync(join(dir, 'Attachments', 'a', 'photo.jpeg'), JPEG)
-  writeFileSync(join(dir, 'Attachments', 'a', 'evil.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
-  const db = new DatabaseSync(join(dir, 'chat.db'))
-  db.exec(`
-    CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT, service TEXT);
-    CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, chat_identifier TEXT, display_name TEXT, service_name TEXT, properties BLOB);
-    CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER);
-    CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB, handle_id INTEGER, is_from_me INTEGER,
-      date INTEGER, date_read INTEGER DEFAULT 0, date_delivered INTEGER DEFAULT 0, is_read INTEGER DEFAULT 1, service TEXT,
-      cache_has_attachments INTEGER DEFAULT 0, associated_message_type INTEGER DEFAULT 0, associated_message_guid TEXT,
-      associated_message_emoji TEXT, thread_originator_guid TEXT, date_edited INTEGER DEFAULT 0, date_retracted INTEGER DEFAULT 0,
-      message_summary_info BLOB, item_type INTEGER DEFAULT 0, group_action_type INTEGER DEFAULT 0, group_title TEXT, other_handle INTEGER DEFAULT 0,
-      balloon_bundle_id TEXT, payload_data BLOB, is_audio_message INTEGER DEFAULT 0, expressive_send_style_id TEXT, was_downgraded INTEGER DEFAULT 0,
-      error INTEGER DEFAULT 0);
-    CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER);
-    CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, guid TEXT, filename TEXT, mime_type TEXT, transfer_name TEXT, total_bytes INTEGER, is_sticker INTEGER DEFAULT 0, hide_attachment INTEGER DEFAULT 0);
-    CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
-    INSERT INTO handle VALUES (1, '+15550101001', 'iMessage'), (2, '+15550101002', 'iMessage'), (3, '+15550101003', 'iMessage');
-    INSERT INTO chat_handle_join VALUES (1, 1), (2, 1), (2, 2), (2, 3);
-    INSERT INTO attachment VALUES
-      (1, 'AT1', '~/Library/Messages/Attachments/a/hero.pluginPayloadAttachment', NULL, 'hero.pluginPayloadAttachment', 200, 0, 0),
-      (2, 'AT2', '~/Library/Messages/Attachments/a/photo.jpeg', 'image/jpeg', 'photo.jpeg', 200, 0, 0),
-      (3, 'AT3', '~/Library/Messages/Attachments/a/gone.heic', 'image/heic', 'gone.heic', 900, 0, 0),
-      (4, 'AT4', '~/Library/Messages/../../../etc/passwd', 'text/plain', 'passwd', 10, 0, 0),
-      (5, 'GROUPPIC', '~/Library/Messages/Attachments/a/photo.jpeg', 'image/jpeg', 'photo.jpeg', 200, 0, 0),
-      (6, 'AT6', '~/Library/Messages/Attachments/a/evil.svg', 'image/svg+xml', 'evil.svg', 80, 0, 0);
-  `)
-  db.prepare('INSERT INTO chat VALUES (?,?,?,?,?,?)').run(1, 'iMessage;-;+15550101001', '+15550101001', '', 'iMessage', null)
-  db.prepare('INSERT INTO chat VALUES (?,?,?,?,?,?)').run(2, 'iMessage;+;chat9', 'chat9', 'Crew', 'iMessage', writeBplist({ groupPhotoGuid: 'GROUPPIC', other: 1 }))
-  const url = 'https://example.com/guide'
-  const payload = writeKeyedArchive({ richLinkMetadata: { URL: url, originalURL: url, title: 'The guide', summary: 'All of it', siteName: 'Example', image: { richLinkImageAttachmentSubstituteIndex: 0 } } })
-  const ins = db.prepare(`INSERT INTO message (ROWID, guid, text, handle_id, is_from_me, date, is_read, service, cache_has_attachments, associated_message_type,
-    associated_message_guid, associated_message_emoji, thread_originator_guid, date_edited, date_retracted, item_type, group_action_type, group_title,
-    other_handle, balloon_bundle_id, payload_data, date_delivered, date_read, message_summary_info) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-  const join_ = db.prepare('INSERT INTO chat_message_join VALUES (?,?,?)')
-  let t = Date.parse('2026-11-01T12:00:00Z')
-  const row = (chat, o) => {
-    t += 60_000
-    const at = ns(new Date(t).toISOString())
-    ins.run(o.id, o.guid, o.text ?? null, o.from || 0, o.from ? 0 : 1, at, o.unread ? 0 : 1, 'iMessage', o.att ? 1 : 0, o.amt || 0, o.assoc || null,
-      o.emoji || null, o.reply || null, o.edited ? at + 1n : 0, o.retracted ? at + 1n : 0, o.itemType || 0, o.action || 0, o.title || null,
-      o.other || 0, o.link ? 'com.apple.messages.URLBalloonProvider' : null, o.link ? payload : null, o.from ? 0 : at + 1n, o.read ? at + 2n : 0,
-      o.summary || null)
-    join_.run(chat, o.id, at)
-  }
-  row(1, { id: 1, guid: 'G1', text: 'Look at this', from: 1, att: true })
-  db.prepare('INSERT INTO message_attachment_join VALUES (1, 2)').run()
-  row(1, { id: 2, guid: 'T1', from: 0, amt: 2006, assoc: 'p:0/G1', emoji: '🔥' })
-  row(1, { id: 3, guid: 'T2', from: 0, amt: 2000, assoc: 'p:1/G1' }) // a heart on the caption, from me
-  row(1, { id: 4, guid: 'T3', from: 1, amt: 2001, assoc: 'p:0/G1' }) // Maya likes her own photo
-  row(1, { id: 5, guid: 'T4', from: 1, amt: 2003, assoc: 'p:0/G1' }) // …then changes it to a laugh, with no removal row
-  row(1, { id: 6, guid: 'G2', text: 'Adding it to the list', reply: 'G1', edited: true, read: true })
-  row(1, { id: 7, guid: 'G3', text: url, from: 1, link: true, att: true })
-  db.prepare('INSERT INTO message_attachment_join VALUES (7, 1)').run()
-  row(1, { id: 8, guid: 'G4', text: null, from: 1, retracted: true })
-  row(1, { id: 9, guid: 'G5', text: 'Unread one', from: 1, unread: true })
-  row(1, { id: 10, guid: 'G6', text: 'Unread two', from: 1, unread: true })
-  row(1, { id: 11, guid: 'G7', text: 'In iCloud', from: 1, att: true })
-  db.prepare('INSERT INTO message_attachment_join VALUES (11, 3)').run()
-  row(1, { id: 12, guid: 'T5', from: 0, amt: 3000, assoc: 'p:1/G1' }) // I take my heart back
-  row(2, { id: 20, guid: 'E1', from: 2, itemType: 2, title: 'Crew' })
-  row(2, { id: 21, guid: 'E2', from: 2, itemType: 1, action: 0, other: 3 })
-  row(2, { id: 22, guid: 'E3', from: 3, itemType: 3, action: 0 })
-  row(2, { id: 23, guid: 'E4', from: 2, itemType: 6 }) // a FaceTime row: no line in the thread
-  row(2, { id: 24, guid: 'G8', text: 'See you', from: 2 })
-  db.close()
-  return { home, file: join(dir, 'chat.db'), ab }
-}
+import { build, JPEG, ns } from './testing/messages-home.ts'
 
 const fx = build()
 test.after(() => rmSync(fx.home, { recursive: true, force: true }))
@@ -387,7 +295,7 @@ test('react: helper missing, not the newest, confirmed, landed elsewhere, toggle
   const exec = (cmd, args, opts, cb) => {
     const script = { end(s) {
       calls.push({ args: args.slice(1), script: s })
-      if (/ready\(\)/.test(s)) return cb(null, '2 true\n', '')
+      if (/ready\(\)/.test(s)) return cb(null, '3 true\n', '')
       // Play Messages: a tapback row from me on `landOn` (else the newest).
       const target = landOn || newest.guid
       const amt = { heart: 2000, thumbsUp: 2001 }[args[3]]
@@ -473,13 +381,100 @@ test('react status: old helper, out of date, not allowed, ready, and a first rea
     const killed = Object.assign(new Error('Command failed: osascript -'), { killed: true })
     const slowReason = (await createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec: (cmd, args, opts, cb) => ({ stdin: { end() { cb(killed, '', '') } } }) }).status()).reason
     assert.match(slowReason, /did not answer within 15 s/)
-    assert.match((await status('2 false')).reason, /Accessibility/)
-    assert.deepEqual(await status('2 true'), { available: true })
+    assert.match((await status('3 false')).reason, /Accessibility/)
+    assert.deepEqual(await status('3 true'), { available: true })
     // A slow helper: the page's read comes back "checking" at once, then the answer is cached.
-    const slow = createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec: probe('2 true', 80) })
+    const slow = createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec: probe('3 true', 80) })
     assert.equal((await slow.statusNow({ waitMs: 0 })).checking, true)
     await new Promise((r) => setTimeout(r, 120))
     assert.deepEqual(await slow.statusNow({ waitMs: 0 }), { available: true })
+  } finally {
+    rmSync(join(fx.home, 'Applications'), { recursive: true, force: true })
+  }
+})
+
+test('files: a photo or video whose original is in iCloud is shown from the picture Messages kept', () => {
+  const m = make()
+  const previews = join(fx.home, 'Library', 'Messages', 'Caches', 'Previews', 'Attachments', 'a')
+  assert.equal(m.attachmentFile(3).missing, true)
+  mkdirSync(previews, { recursive: true })
+  writeFileSync(join(previews, 'gone-preview.ktx'), 'ktx')
+  try {
+    const f = m.attachmentFile(3)
+    assert.equal(f.path, join(previews, 'gone-preview.ktx'))
+    assert.equal(f.mime, 'image/ktx')
+    assert.equal(f.name, 'gone.jpg')
+    const a = m.getMessages(1, { limit: 50 }).messages.find((x) => x.id === 11).attachments[0]
+    assert.equal(a.preview, true)
+    assert.equal(a.missing, undefined)
+    // The original, when it is here, is what is served.
+    assert.equal(m.attachmentFile(2).preview, undefined)
+    // An animated GIF's preview cannot be converted, so it stays "in iCloud".
+    const db = new DatabaseSync(fx.file)
+    db.prepare("UPDATE attachment SET mime_type = 'image/gif' WHERE ROWID = 3").run()
+    db.close()
+    assert.equal(m.attachmentFile(3).missing, true)
+  } finally {
+    rmSync(join(fx.home, 'Library', 'Messages', 'Caches'), { recursive: true, force: true })
+  }
+})
+
+test('react setup: installs a missing or old helper, never rebuilds a current one, and asks macOS for the grant', async () => {
+  const { createReactor } = await import('./react.ts')
+  const appDir = join(fx.home, 'Applications', 'Totem Tapback.app')
+  const rig = (first, installed = '3 false') => {
+    let answer = first
+    const ran = []
+    const exec = (cmd, args, _opts, cb) => {
+      const what = cmd === 'osascript' ? 'osascript' : cmd === 'open' ? args[0] : args[0].split('/').pop()
+      return { stdin: { end(script) {
+        ran.push(/askForAccess/.test(script) ? 'ask' : 'probe')
+        // A dialog nobody has answered holds every Apple event until its timeout.
+        if (answer === 'stuck') setTimeout(() => cb(Object.assign(new Error(), { killed: true })), 20)
+        else if (answer === 'denied') setTimeout(() => cb(new Error('x'), '', 'Not authorized to send Apple events (-1743)'), 0)
+        else setTimeout(() => cb(null, `${answer}\n`, ''), 0)
+      } }, ...(cmd === 'osascript' ? {} : (ran.push(what), what === 'install.ts' && (mkdirSync(appDir, { recursive: true }), answer = installed), setTimeout(() => cb(null, '', ''), 0), {})) }
+    }
+    return { ran, reactor: createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec, sleep: async () => {} }), says: (next) => { answer = next } }
+  }
+  try {
+    const fresh = rig('')
+    // Two presses are one install.
+    const [one, two] = await Promise.all([fresh.reactor.setup(), fresh.reactor.setup()])
+    assert.equal(one.step, 'allow')
+    assert.deepEqual(two, one)
+    assert.equal(fresh.ran.filter((x) => x === 'install.ts').length, 1)
+    assert.ok(fresh.ran.some((x) => /Privacy_Accessibility/.test(x)) && fresh.ran.includes('ask'))
+
+    // Installed, current, not allowed: rebuilding it would lose its place in the list.
+    const current = rig('3 false')
+    assert.equal((await current.reactor.setup()).step, 'allow')
+    assert.ok(!current.ran.includes('install.ts'))
+    current.says('3 true')
+    assert.equal((await current.reactor.setup()).available, true)
+
+    const old = rig('2 true')
+    assert.equal((await old.reactor.setup()).step, 'allow')
+    assert.ok(old.ran.includes('install.ts'))
+
+    // The Mac's first dialog is waiting on him: installed, and told to look there.
+    rmSync(appDir, { recursive: true, force: true })
+    const held = rig('', 'stuck')
+    const waiting = await held.reactor.setup()
+    assert.equal(waiting.step, 'waiting')
+    assert.match(waiting.reason, /dialog/)
+    // Once he answers it, the helper asks for its place on the list, which the dialog had held up.
+    held.says('3 false')
+    const asked = () => held.ran.filter((x) => x === 'ask').length
+    assert.equal(asked(), 1)
+    assert.equal((await held.reactor.status({ fresh: true })).step, 'allow')
+    await held.reactor.status({ fresh: true })
+    assert.equal(asked(), 2)
+    // Refused, the fix is the Automation list, not the Accessibility switch.
+    held.says('denied')
+    const denied = await held.reactor.status({ fresh: true })
+    assert.equal(denied.step, 'waiting')
+    assert.match(denied.reason, /Automation.*System Events/)
   } finally {
     rmSync(join(fx.home, 'Applications'), { recursive: true, force: true })
   }
@@ -492,7 +487,7 @@ test('react: a different tapback he made on his phone in another chat is not tak
   const newest = m.newestMessage(1)
   const db = new DatabaseSync(fx.file)
   const exec = (cmd, args, opts, cb) => ({ stdin: { end(s) {
-    if (/ready\(\)/.test(s)) return cb(null, '2 true\n', '')
+    if (/ready\(\)/.test(s)) return cb(null, '3 true\n', '')
     // Meanwhile, a 👍 from his phone in the group; Messages has not written ours yet.
     db.prepare("INSERT INTO message (ROWID, guid, handle_id, is_from_me, date, associated_message_type, associated_message_guid) VALUES (991, 'PHONE', 0, 1, ?, 2001, 'p:0/G8')").run(ns('2026-11-06T00:00:01Z'))
     db.prepare('INSERT INTO chat_message_join VALUES (2, 991, ?)').run(ns('2026-11-06T00:00:01Z'))
@@ -516,7 +511,7 @@ test('react: a tapback Messages put in another conversation is reported by name'
   const newest = m.newestMessage(1)
   const db = new DatabaseSync(fx.file)
   const exec = (cmd, args, opts, cb) => ({ stdin: { end(s) {
-    if (/ready\(\)/.test(s)) return cb(null, '2 true\n', '')
+    if (/ready\(\)/.test(s)) return cb(null, '3 true\n', '')
     // Messages opened the group instead and reacted to its newest message.
     db.prepare("INSERT INTO message (ROWID, guid, handle_id, is_from_me, date, associated_message_type, associated_message_guid) VALUES (990, 'WRONG', 0, 1, ?, 2000, 'p:0/G8')").run(ns('2026-11-06T00:00:00Z'))
     db.prepare('INSERT INTO chat_message_join VALUES (2, 990, ?)').run(ns('2026-11-06T00:00:00Z'))
