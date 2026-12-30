@@ -447,7 +447,7 @@ img.msgs-avatar { object-fit: cover; background: var(--bg-3); }
 
 
 /* --- message actions --------------------------------------------------------- */
-/* Hover shows React (newest message, helper ready) and More beside the bubble. */
+/* Hover shows React (canReactTo, helper ready) and More beside the bubble. */
 .msgs-hover { position: absolute; bottom: 2px; display: flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .msgs-msg.mine .msgs-hover { right: calc(100% + 12px); }
 .msgs-msg.theirs .msgs-hover { left: calc(100% + 12px); }
@@ -469,7 +469,7 @@ img.msgs-avatar { object-fit: cover; background: var(--bg-3); }
 .msgs-hover-btn:disabled { opacity: .5; }
 .msgs-menu-note { margin: 2px 6px 6px; max-width: 220px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .msgs-compose-tool.is-draft { width: auto; padding: 0 9px 0 7px; gap: 4px; display: inline-flex; align-items: center; border-radius: 15px; font-size: 12.5px; font-weight: 600; }
-@media (max-width: 720px) { .msgs-compose-tool-label { display: none; } .msgs-compose-tool.is-draft { width: 30px; padding: 0; justify-content: center; } }
+@media (max-width: 720px) { .msgs-receipt.is-offer button { padding: 14px 6px; } .msgs-compose-tool-label { display: none; } .msgs-compose-tool.is-draft { width: 30px; padding: 0; justify-content: center; } }
 .msgs-pending-img { display: block; max-width: 220px; max-height: 260px; border-radius: 18px; opacity: .7; }
 
 /* Portalled to <body>: Totem's variables, not the .msgs ones. */

@@ -84,7 +84,7 @@ export default function ReactionSetup({ initial, narrow, onReady, onClose, onAut
         </header>
         <div className="msgs-sheet-body msgs-setup">
           {ready ? (
-            <p role="status"><strong>Reactions are ready.</strong> Hover the newest message in a chat, or press and hold it, and pick one.</p>
+            <p role="status"><strong>Reactions are ready.</strong> Hover a message, or press and hold it, and pick one.</p>
           ) : (
             <>
               <p>Apple gives other apps no way to react, so Totem uses a small helper on the Mac that presses the button in Messages.</p>
@@ -98,7 +98,7 @@ export default function ReactionSetup({ initial, narrow, onReady, onClose, onAut
                 <li>
                   <strong>Allow it on the Mac</strong>
                   <span>The Mac asks whether Totem may control Totem Tapback, and whether Totem Tapback may control System Events. Allow both.</span>
-                  <span>Then turn on Totem Tapback in System Settings → Privacy &amp; Security → Accessibility. If it isn’t listed, press + and pick it from the Applications folder in your home folder.</span>
+                  <span>Then turn on Totem Tapback in System Settings → Privacy &amp; Security → Accessibility (macOS 27 calls it Device Control and Data Access). If it is already on but this page keeps waiting, turn it off and on. If it isn’t listed, press + and pick it from the Applications folder in your home folder.</span>
                   {installed && (
                     <span className="msgs-setup-acts">
                       {screen && !narrow && <a className="btn" href="/screen" target="_blank" rel="noreferrer">Open the Mac’s screen</a>}
@@ -111,7 +111,7 @@ export default function ReactionSetup({ initial, narrow, onReady, onClose, onAut
               {error && <p className="msgs-inline-error" role="alert">{error}</p>}
             </>
           )}
-          <p className="msgs-setup-note">Totem can react to a chat’s newest message only, with the six classic reactions. Messages comes to the front on the Mac for a moment each time, and the Mac asks once more, about Messages, on the first one.</p>
+          <p className="msgs-setup-note">Totem sends the six classic reactions, on any message but an older reply, and read receipts when you ask for one. Reacting marks the conversation as read in Messages too. Messages comes to the front on the Mac for a moment each time.</p>
         </div>
       </aside>
     </div>

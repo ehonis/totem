@@ -153,18 +153,31 @@ export function createApple({ enabled, platform = process.platform, home = homed
     return { target: { handle, service: service || 'iMessage' }, chat: null }
   }
 
+  // A send Messages did not answer in time may have gone all the same, so
+  // chat.db is asked before it is called failed. Any other failure is final.
+  const orLate = (sending: Promise<unknown>) => sending.then(() => null, (e) => { if (e?.code === 'timeout') return e; throw e })
+
   async function send({ chat = null, to = null, service = null, text, confirmMs = 8000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     requireOn()
     const { target, chat: resolved } = resolveTarget({ chat, to, service })
+    // A send while the helper has Messages' window times out waiting for it.
+    await reactor.idle()
     const startedAt = Date.now() - 2000
-    await sender.send(target, text)
+    const after = messages.maxRowid()
+    const late = await orLate(sender.send(target, text))
     // osascript returning means Messages accepted the request. Watch chat.db for
     // the outgoing row so the caller can tell "sent" from "handed over".
     let recorded = null
     for (let waited = 0; waited < confirmMs && !recorded; waited += 1000) {
       await sleep(1000)
-      try { recorded = messages.findRecentOutgoing({ text, sinceMs: startedAt }) } catch { break }
+      try {
+        if (!late) { recorded = messages.findRecentOutgoing({ text, sinceMs: startedAt }); continue }
+        // Only a new row in this very conversation, which a first message may have just started.
+        const where = resolved || resolveTarget({ to, service }).chat
+        if (where) recorded = messages.findRecentOutgoing({ text, sinceMs: startedAt, chatRef: where.id, afterRowid: after })
+      } catch { break }
     }
+    if (late && !recorded) throw late
     const recipient = resolved?.title || contacts.nameFor(to) || to
     return {
       sent: true,
@@ -208,14 +221,16 @@ export function createApple({ enabled, platform = process.platform, home = homed
     mkdirSync(dir, { recursive: true })
     const path = join(dir, safe)
     writeFileSync(path, data, { mode: 0o600 })
+    await reactor.idle()
     const after = messages.maxRowid()
-    await sender.sendFile({ chatGuid: found.guid }, path)
+    const late = await orLate(sender.sendFile({ chatGuid: found.guid }, path))
     // As with text: "osascript returned" is not "sent"; look for the row.
     let recorded = null
     for (let waited = 0; waited < confirmMs && !recorded; waited += 1000) {
       await sleep(1000)
       try { recorded = messages.findOutgoingFile({ chatRef: found.id, name: safe, afterRowid: after }) } catch { break }
     }
+    if (late && !recorded) throw late
     return { sent: true, recorded: !!recorded, failed: !!recorded?.error, chatId: found.id, messageId: recorded?.id || null, name: safe }
   }
 
@@ -238,6 +253,7 @@ export function createApple({ enabled, platform = process.platform, home = homed
     reactionStatusNow: async (opts) => (on ? reactor.statusNow(opts) : { available: false, reason: 'Apple data is off.' }),
     setupReactions: async () => { requireOn(); return reactor.setup() },
     react: async (args) => { requireOn(); try { return await reactor.react(args) } catch (e) { throw translate(e) } },
+    sendReadReceipt: async (args) => { requireOn(); try { return await reactor.markRead(args) } catch (e) { throw translate(e) } },
     markSeen: guarded((chatRef, rowid) => {
       const chat = messages.getChat(chatRef)
       if (!chat) return null

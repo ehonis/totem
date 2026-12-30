@@ -1,8 +1,8 @@
 // What Totem remembers about Messages that chat.db cannot: which messages the
 // owner has seen here, chats he marked unread, and his pinned chats.
 //
-// Totem cannot mark a message read on the Mac (no scriptable way, short of
-// IMCore), so opening a chat in Totem records "seen up to message N" and the
+// Reading a chat in Totem never marks it read on the Mac, since that would send a
+// read receipt (he sends one himself: react.ts). It records "seen up to message N", and the
 // unread count leaves out what he has seen. Read on his phone, chat.db's own
 // is_read flips too, and the two agree. Kept in one small 0600 JSON file under
 // data/, keyed by chat guid (ROWIDs are reused if Messages rebuilds its store).

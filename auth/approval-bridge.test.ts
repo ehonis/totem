@@ -151,6 +151,7 @@ const BODIES = {
   '/api/apple/send': { to: '+15555550100', text: 'hi' },
   '/api/apple/send-file': { name: 'x.txt' },
   '/api/apple/chats/:id/react': { message: 1, kind: 'love' },
+  '/api/apple/chats/:id/read-receipt': {},
   '/api/apple/reactions/setup': {},
   '/api/totems/proposal': { threadId: 'no-such-thread', messageId: 'm', partId: 'p', action: 'dismiss' },
   '/api/inbox/release': { id: 'P50' },

@@ -72,6 +72,12 @@ export function explainOsascriptError(stderr) {
   return new SendError(`Messages refused the send: ${s.trim().slice(0, 300) || 'no reason given'}`)
 }
 
+// Given up waiting, not refused: Messages can still act on it once it is free.
+export const sendTimedOut = () => new SendError(
+  'Messages on the Mac did not answer in time, so this may not have been sent. It can still go out by itself: check the conversation before trying again.',
+  { code: 'timeout', status: 504 },
+)
+
 // A handle Messages can address: a phone number or an email address. Anything
 // else is refused before AppleScript sees it.
 export function validHandle(value) {
@@ -84,7 +90,9 @@ export function validHandle(value) {
 function runOsascript(args, { timeoutMs = 20_000, exec = execFile }: { timeoutMs?: number; exec?: (...args: any[]) => any } = {}) {
   return new Promise((resolve, reject) => {
     const child = exec('osascript', ['-', ...args], { timeout: timeoutMs }, (err, stdout, stderr) => {
-      if (err) return reject(explainOsascriptError(stderr || err.message))
+      if (err?.killed) return reject(sendTimedOut())
+      // Never err.message: it repeats the command line, and the message is on it.
+      if (err) return reject(explainOsascriptError(stderr))
       resolve(String(stdout || '').trim())
     })
     child.stdin?.end(SCRIPT)

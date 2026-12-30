@@ -43,13 +43,16 @@ Messages' question about it, and a shared photo is matched on the whole number (
 digits, so a stranger can't pick a face here. These files are drawn from a small PNG in the
 cache, since a shared photo can be 11 MB.
 
-Live updates: `apple/live.ts` watches `~/Library/Messages` (not the WAL, which a checkpoint
-replaces; `-shm` changes, which our own reads make, are ignored) while a tab is open, and after a
-300 ms quiet spell asks which chats have new rows or moved read/delivered/edited/unsent dates among
-the newest 5,000 rows (a few ms on a 300k-message chat.db). `GET /api/apple/events` streams only those chat ids; the
-page refetches. The polls stay as a slower fallback.
+Live updates: while a tab is open, `apple/live.ts` asks SQLite four times a second whether another
+process has written (`PRAGMA data_version`, one counter in memory), and once a burst pauses asks which
+chats have new rows or moved read/delivered/edited/unsent dates among the newest 5,000 rows (a few ms on
+a 300k-message chat.db). Don't go back to watching the files: macOS reports a change when a file is closed,
+and Messages keeps the WAL open for hours, so `fs.watch` missed every message and the page waited for its
+poll. `GET /api/apple/events` streams only those chat ids; the page refetches. A phone stops a page it puts
+away, stream included, so coming back reads the list and the open chat at once and reconnects
+(`web/src/messages/live.ts`). The polls stay as a slower fallback.
 
-Totem cannot mark a chat read on the Mac, so it keeps its own marks in `data/messages-state.json`
+Reading a chat in Totem never marks it read on the Mac (that would send a read receipt), so it keeps its own marks in `data/messages-state.json`
 (`apple/state.ts`, 0600): seen-through per chat (opening a chat clears its badge here), "Mark as
 Unread", and up to nine pins. Read on the phone, chat.db's own `is_read` agrees.
 
@@ -94,39 +97,74 @@ as a browser draft.
 
 ### Reactions (tapbacks)
 
-With SIP on, nothing but the Messages window can send a tapback, and only to a chat's newest
-message (⌘T's target). Emoji tapbacks, reacting to older messages, threaded replies, edit and
-unsend need Apple's private IMCore framework, which needs SIP off; Totem does not go there.
+With SIP on, nothing but the Messages window can send a tapback, so Totem presses its buttons. Emoji
+tapbacks, threaded replies, edit and unsend are not offered: Apple's private IMCore framework does
+them, but it needs SIP off, and Totem does not go there.
 
 Totem reacts through **Totem Tapback**, a small stay-open AppleScript app
 (`apple/tapback-helper/`), so the macOS Accessibility grant belongs to it alone, not to the node
-process every agent Totem runs shares. It does one thing: open a chat and press one of the six
-classic Tapback buttons (the steps follow openclaw/imsg's macOS 27 recipe, MIT). `apple/react.ts`
-offers reactions only when the helper is installed and answers that it may script the window
-(`reactions` in `GET /api/apple/status`), checks right before acting that the target is still the
-newest message, runs one at a time, and confirms the row in chat.db (a reaction that landed on
-another message is reported, never shown as sent). The same tapback again takes it off, as in
+process every agent Totem runs shares. Besides read receipts (below), it does one thing: press one of the six classic Tapback
+buttons on one message, which it reaches in one of two ways:
+- **By its id** (`reactTo`), for every message but a reply: opens
+  `imessage:open?message-guid=<guid>&overlay=1`, which shows that message by itself in the reply
+  view, and uses that bubble's own Tapback action (as beeper/platform-imessage does, MIT). It never
+  falls back to ⌘T: if the view does not open, nothing is sent (`not_opened`). The view and the
+  action are found by ChatKit's English names, so a Mac in another language gets that error.
+- **A reply that is the chat's newest message** (`react`): a reply opens under the message it
+  answers, so this opens the chat, scrolls to its end and presses ⌘T, which acts on the newest
+  message only (the steps follow openclaw/imsg's macOS 27 recipe, MIT). An older reply is refused
+  (`older_reply`) and the page does not offer it.
+
+Only a message's first part is reached, so a reaction of his on another part (the caption under a
+photo) is refused (`other_part`) rather than doubled.
+
+`rehearse(<guid>, <chat url>)` in the helper walks the first way without the last press and names the
+buttons it saw. Use it after a macOS update, on a chat with yourself, from a launchd-run node (which already has
+the Automation grant).
+
+`apple/react.ts` offers reactions only when the helper is installed and answers that it may script the
+window (`reactions` in `GET /api/apple/status`), picks the way right before acting, runs one at a
+time, and confirms the row in chat.db (a reaction that landed on another message is reported, never
+shown as sent). The same tapback again takes it off, as in
 Messages. `POST /api/apple/chats/<id>/react {message, kind}` is a high-risk approval route.
 
-To set it up, press the smiley beside a chat's newest message, or **Set up reactions…** in a
+To set it up, press the smiley beside a message, or **Set up reactions…** in a
 message's menu (the Mac needs a logged-in, unlocked desktop session):
 1. **Install** builds `~/Applications/Totem Tapback.app` (`POST /api/apple/reactions/setup`, a
    low-risk approval route that runs `apple/tapback-helper/install.ts`), opens the Accessibility
    list on the Mac and has the helper ask for its place on it. A current helper is never rebuilt.
-2. On the Mac, under System Settings → Privacy & Security → Accessibility, turn on Totem Tapback
+2. On the Mac, under System Settings → Privacy & Security → Accessibility (Device Control and Data
+   Access on macOS 27), turn on Totem Tapback
    (+ and the app, if it is not listed). Allow the prompts asking whether Totem may control Totem
    Tapback, and whether Totem Tapback may control System Events. The sheet says when it is ready.
-3. React once from Totem and allow the last prompt (Totem Tapback → Messages).
+
 `reactions.step` in the status is what the sheet shows: `install`, `update`, `allow` (only the
 Accessibility switch is left) or `waiting` (anything else, such as a dialog nobody has answered or a
 refused Automation prompt, shown with its `reason`). Each setup is an `apple.reactions.setup` action.
 Rebuilding the helper changes its signature, so the Accessibility grant has to be given again;
+the installer clears the old entry (`tccutil reset`, this app only) so its switch reads off.
 Totem asks for a reinstall when the script's version changes. A reinstall ends the running helper
 by path first (no Apple Event, so no prompt). `--remove` uninstalls it and unregisters it from
 Launch Services; `--no-launch` installs without starting it.
 A reaction brings Messages to the front on the Mac for a moment, then hides it again and gives the
 front back to whatever had it. Opening the chat there marks it read on the Mac (and so on the
 iPhone), as reacting on the phone would.
+
+### Read receipts
+
+Nothing you read in Totem tells the other person. When you want them to know, press **Send read
+receipt** under the conversation, or right-click it in the list. It shows on a one-to-one iMessage
+or RCS conversation that Messages still has as unread (`receiptDue`), once the helper above is
+allowed; groups and SMS have no receipts.
+
+The helper opens the conversation in front (`markRead`), which is what sends the receipt, and
+presses Mark as Read in the menu bar only if it is still unread. Totem says "sent" once chat.db has
+those messages as read. With Send Read Receipts off on the Mac (Messages → Settings → iMessage, or
+the conversation's own switch, which wins) it refuses or is not offered, since nobody would be told. `POST /api/apple/chats/<id>/read-receipt` is a high-risk
+approval route, logged as `apple.message.read-receipt`.
+
+Two things send one without the button, because Messages itself does: reacting from Totem, and
+opening the conversation on your iPhone while receipts are on there.
 
 Files: `apple/media.ts` serves attachments and photos. Only image, audio, video and PDF types the
 browser draws are inline; anything else (SVG, HTML) is a download; every answer but a PDF carries a
@@ -160,6 +198,11 @@ passed as arguments, never pasted into the script. A message to a person with an
 one-to-one conversation goes to that conversation. Otherwise it starts a new one with the handle.
 After the send, Totem watches `chat.db` for up to eight seconds for the outgoing row, and reports
 `recorded: false` if Messages has not written it yet.
+
+Messages answers one caller at a time, so a send waits for the Tapback helper to let go of its window
+(30 s at most). When Messages does not answer within 20 s (60 s for a file), `chat.db` decides: the row is
+there and it was sent, or the send fails as a 504 that says it may still go out. The failed command line is
+never repeated in an error, since the message is on it.
 
 ## Setup on the Mac
 
@@ -215,7 +258,7 @@ Registered on `/mcp` only when enabled, and re-served by the gateway as `apple__
 `POST /api/apple/chats/<id>/unread {on}`, `POST /api/apple/chats/<id>/pin {on}`,
 `GET /api/apple/avatar?handle=`, `GET /api/apple/chats/<id>/photo`, `GET /api/apple/chats/<id>/shared`,
 `GET /api/apple/chats/<id>?thread=<guid>`, `POST /api/apple/chats/<id>/react {message, kind}`,
-`POST /api/apple/reactions/setup`,
+`POST /api/apple/chats/<id>/read-receipt`, `POST /api/apple/reactions/setup`,
 `POST /api/apple/chats/<id>/draft {hint, context?}`, `POST /api/apple/send-file?chat=&name=`,
 `GET /api/apple/search?q=&chat=`, `POST /api/apple/send {chat | to, service?, text}`,
 `GET /api/apple/attachments/<id>`, `GET /api/apple/contacts?q=`,

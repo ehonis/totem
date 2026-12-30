@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 // Sending from a thread, end to end through the component: a send that comes back
 // after its view was replaced (he left the chat and returned) still shows, and Try
@@ -8,9 +8,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 const calls: string[] = []
 let rows: unknown[] = []
+let reacted: unknown = null
 let loadGate: Promise<void> = Promise.resolve()
 let next: { resolve: (v: unknown) => void; reject: (e: unknown) => void } | null = null
-const chat = { id: 7, title: 'Maya', guid: 'iMessage;-;+15550100', service: 'iMessage', participants: [], isGroup: false }
+const chat: Record<string, unknown> = { id: 7, title: 'Maya', guid: 'iMessage;-;+15550100', service: 'iMessage', participants: [], isGroup: false }
 const row = { id: 100, at: '2026-11-28T10:00:00Z', fromMe: false, sender: '+15550100', senderName: 'Maya', text: 'hi', service: 'iMessage', attachments: [], reactions: [] }
 
 vi.mock('./api', async (orig) => ({
@@ -18,9 +19,12 @@ vi.mock('./api', async (orig) => ({
   getThread: vi.fn(async (_id: number, opts: { around?: number } = {}) => {
     await loadGate
     // Opened at a search hit far back: newer messages are not in this window.
+    if (reacted && opts.around) return { chat, chatId: 7, messages: [{ ...row, id: opts.around, reactions: [reacted] }], hasMore: true, hasNewer: true }
     return opts.around ? { chat, chatId: 7, messages: [row], hasMore: false, hasNewer: true, around: opts.around } : { chat, chatId: 7, messages: rows, hasMore: false }
   }),
   markSeen: vi.fn(async () => ({})),
+  sendReaction: vi.fn(async () => { reacted = { type: 'love', fromMe: true, sender: null, emoji: null, part: 0 }; return { ok: true } }),
+  sendReadReceipt: vi.fn(async () => { delete chat.receiptDue; return { ok: true } }),
   sendMessage: vi.fn(({ text }: { text: string }) => {
     calls.push(text)
     return new Promise((resolve, reject) => { next = { resolve, reject } })
@@ -46,6 +50,69 @@ const type = (text: string) => {
 
 beforeEach(() => { calls.length = 0; next = null; rows = [row]; loadGate = Promise.resolve(); pushError.mockClear(); resetPendingForTests(); localStorage.clear() })
 afterEach(cleanup)
+
+describe('Read receipt', () => {
+  const thread = (available: boolean) => <Thread chatId={7} summary={null} narrow={false} onBack={() => {}} onAuthError={() => {}} onChanged={() => {}} reactions={{ available }} />
+  afterEach(() => { delete chat.receiptDue })
+  it('is his to send: reading sends nothing, and the button goes once it is sent', async () => {
+    const { sendReadReceipt } = await import('./api')
+    chat.receiptDue = true
+    render(thread(true))
+    await flush()
+    expect(sendReadReceipt).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Send read receipt'))
+    await flush()
+    expect(sendReadReceipt).toHaveBeenCalledWith(7)
+    expect(screen.queryByText('Send read receipt')).toBeNull()
+  })
+  it('is not offered without the helper, or with nothing to say', async () => {
+    chat.receiptDue = true
+    const first = render(thread(false))
+    await flush()
+    expect(screen.queryByText('Send read receipt')).toBeNull()
+    first.unmount()
+    delete chat.receiptDue
+    render(thread(true))
+    await flush()
+    expect(screen.queryByText('Send read receipt')).toBeNull()
+  })
+})
+
+describe('React', () => {
+  it('is offered on every message but an older reply, which says why', async () => {
+    const replyTo = { id: 1, guid: 'G1', fromMe: true, senderName: 'Me', text: 'lunch?' }
+    rows = [
+      { ...row, id: 101, text: 'older' },
+      { ...row, id: 102, text: 'older reply', replyTo },
+      { ...row, id: 103, text: 'newest reply', replyTo },
+    ]
+    render(<Thread chatId={7} summary={null} narrow={false} onBack={() => {}} onAuthError={() => {}} onChanged={() => {}} onTogglePin={() => {}} reactions={{ available: true }} />)
+    await flush()
+    const at = (id: number) => within(document.querySelector<HTMLElement>(`[data-msg="${id}"]`)!)
+    expect(at(101).getByRole('button', { name: 'React' })).toBeTruthy()
+    expect(at(102).queryByRole('button', { name: 'React' })).toBeNull()
+    expect(at(103).getByRole('button', { name: 'React' })).toBeTruthy()
+    fireEvent.click(at(101).getByRole('button', { name: 'React' }))
+    expect(screen.getByRole('menuitemradio', { name: 'Love' })).toBeTruthy()
+    fireEvent.click(at(102).getByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitemradio', { name: 'Love' })).toBeNull()
+    expect(screen.getByText(/react to a reply only while it is the newest message/)).toBeTruthy()
+  })
+})
+
+describe('React to an old message', () => {
+  afterEach(() => { reacted = null })
+  it('shows the badge on one the refresh does not reach', async () => {
+    rows = [{ ...row, id: 101, text: 'far up' }, { ...row, id: 900, text: 'latest' }]
+    render(<Thread chatId={7} summary={null} narrow={false} onBack={() => {}} onAuthError={() => {}} onChanged={() => {}} onTogglePin={() => {}} reactions={{ available: true }} />)
+    await flush()
+    rows = [{ ...row, id: 900, text: 'latest' }]
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-msg="101"]')!).getByRole('button', { name: 'React' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Love' }))
+    await flush()
+    expect(document.querySelector('[data-msg="101"]')!.querySelector('.msgs-tapbacks')).toBeTruthy()
+  })
+})
 
 describe('Draft with Totem', () => {
   const open = () => {

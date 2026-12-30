@@ -5,15 +5,16 @@ import { NAV_ICONS } from '../navIcons'
 import {
   Hi, ArrowPathIcon, LockClosedIcon, MagnifyingGlassIcon, PencilSquareIcon, XMarkIcon,
 } from '../icons'
-import { AppleError, appleEnabled, listChats, markSeen, markUnread, searchMessages, setPinned, type AppleStatus, type ChatSummary, type ReactionStatus, type SearchResult } from './api'
+import { AppleError, appleEnabled, listChats, markSeen, markUnread, searchMessages, sendReadReceipt, setPinned, type AppleStatus, type ChatSummary, type ReactionStatus, type SearchResult } from './api'
 import { displayTitle, highlightParts, listTime, previewText, snippetAround } from './format'
 import { draftChats, getDraft } from './drafts'
 import { onMessagesChanged, onLiveState } from './live'
+import { pushError, pushSuccess, pushToast } from '../toast'
 import Thread from './Thread'
 import NewMessage from './NewMessage'
 import Switcher from './Switcher'
 import { ChatAvatar } from './Avatar'
-import { IconMail, IconMailOpened, IconPinFilled, IconPinnedOff } from './icons'
+import { IconChecks, IconMail, IconMailOpened, IconPinFilled, IconPinnedOff } from './icons'
 import './messages.css'
 
 // Messages from the Mac the bridge runs on: the owner's iMessage and SMS
@@ -235,6 +236,19 @@ function Messages({ onAuthError, narrow, onRefreshStatus, onDetailChange, reacti
     reload()
   }
 
+  const receipting = useRef(new Set<number>())
+  const readReceipt = async (c: ChatSummary) => {
+    if (receipting.current.has(c.id)) return
+    receipting.current.add(c.id)
+    pushToast('Sending read receipt…', 'info')
+    try {
+      await sendReadReceipt(c.id)
+      pushSuccess('Read receipt sent')
+    } catch (e) { if (!fail(e)) pushError(e instanceof Error ? e.message : String(e)) }
+    receipting.current.delete(c.id)
+    reload()
+  }
+
   // Keyboard: ⌥↑/⌥↓ move between conversations, ⌘/Ctrl+F searches, ⌘/Ctrl+N starts one.
   const ordered = chats ? [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)] : []
   const orderedRef = useRef(ordered)
@@ -409,6 +423,7 @@ function Messages({ onAuthError, narrow, onRefreshStatus, onDetailChange, reacti
           x={menu.x} y={menu.y} onClose={() => setMenu(null)}
           items={[
             { label: menu.chat.pinned ? 'Unpin' : 'Pin', icon: menu.chat.pinned ? IconPinnedOff : IconPinFilled, run: () => togglePin(menu.chat, !menu.chat.pinned) },
+            ...(reactions?.available && menu.chat.receiptDue ? [{ label: 'Send Read Receipt', icon: IconChecks, run: () => void readReceipt(menu.chat) }] : []),
             { label: isUnread(menu.chat) ? 'Mark as Read' : 'Mark as Unread', icon: isUnread(menu.chat) ? IconMailOpened : IconMail, run: () => toggleUnread(menu.chat) },
           ]}
         />

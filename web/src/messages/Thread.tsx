@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { AFTER_UNKNOWN, enqueueSend, pendingFor, subscribePending, updatePending, type Pending } from './pendingStore'
 import { AuthError } from '../api'
 import { flashElement, prefersStill } from '../landing'
-import { AppleError, getThread, markSeen, sendFile as uploadFile, sendMessage, sendReaction, type ChatSummary, type Message, type MessageReaction, type ReactionKind, type ReactionStatus } from './api'
+import { AppleError, getThread, markSeen, sendFile as uploadFile, sendMessage, sendReaction, sendReadReceipt, type ChatSummary, type Message, type MessageReaction, type ReactionKind, type ReactionStatus } from './api'
 import { createBoardTodo } from '../api'
 import { announcing } from '../todos/bus'
 import { pushError, pushSuccess } from '../toast'
-import { attachmentWord, MessageMenu, REACTION_KINDS, reactionNote, useMessageMenu, type MenuTarget } from './Actions'
+import { attachmentWord, canReactTo, MessageMenu, REACTION_KINDS, reactionNote, useMessageMenu, type MenuTarget } from './Actions'
 import { Composer, type ComposerHandle } from './Composer'
 import Details from './Details'
 import ReactionSetup from './ReactionSetup'
@@ -72,6 +72,7 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
   const [unreadFrom, setUnreadFrom] = useState<number | null>(null)
   const [menu, setMenu] = useState<MenuTarget | null>(null)
   const [reacting, setReacting] = useState<number | null>(null)
+  const [receipting, setReceipting] = useState(false)
   const [replies, setReplies] = useState<Message | null>(null)
   const [setup, setSetup] = useState(false)
   const openSetup = useCallback(() => setSetup(true), [])
@@ -122,7 +123,7 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
 
   useEffect(() => { refresh(true) }, [refresh])
   useEffect(() => onLiveState(setLive), [])
-  useEffect(() => onMessagesChanged((chats) => { if (chats.includes(chatId)) refresh() }), [chatId, refresh])
+  useEffect(() => onMessagesChanged((chats) => { if (!chats || chats.includes(chatId)) refresh() }), [chatId, refresh])
   useEffect(() => {
     if (messages === null) return
     const t = setInterval(() => { if (document.visibilityState === 'visible') refresh() }, live ? POLL_LIVE_MS : POLL_FALLBACK_MS)
@@ -130,7 +131,7 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
   }, [messages === null, live, refresh])
 
   // Seen: the newest message, once it is on screen in a visible tab. Totem keeps
-  // this itself; the Mac's own read state is not touched (it can't be, from here).
+  // this itself; the Mac's own read state is not touched, since that sends a read receipt.
   const newest = messages?.length ? messages[messages.length - 1].id : 0
   useEffect(() => {
     if (!newest || hasNewer || !atEnd || newest <= seenSent.current) return
@@ -501,13 +502,13 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
   // than a second Try again that sends the words twice.
   const resent = useCallback((m: Message) => !!messages?.some((x) => x.id > m.id && x.fromMe && !x.failed && x.text.trim() === m.text.trim()), [messages])
 
-  // Tapbacks: only on the chat's newest message, when the helper is ready.
+  // Tapbacks: the newest message, and any older one that is not a reply.
   const newestId = useMemo(() => {
     for (let i = (messages?.length || 0) - 1; i >= 0; i--) if (!messages![i].event) return messages![i].id
     return null
   }, [messages])
-  const isNewest = useCallback((m: Message) => !hasNewer && m.id === newestId && !m.unsent, [hasNewer, newestId])
-  const canReact = useCallback((m: Message) => reactionsReady && isNewest(m), [reactionsReady, isNewest])
+  const reachable = (m: Message) => canReactTo(m, !hasNewer && m.id === newestId)
+  const canReact = (m: Message) => reactionsReady && reachable(m)
   const myReaction = (m: Message): ReactionKind | null => {
     const r = [...m.reactions].reverse().find((x) => x.fromMe && REACTION_KINDS.includes(x.type as ReactionKind))
     return (r?.type as ReactionKind) || null
@@ -517,13 +518,33 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
     try {
       await sendReaction(chatId, m.id, kind)
       refresh()
+      // A refresh reads the newest messages only, and this one may be far above them.
+      const page = await getThread(chatId, { around: m.id, limit: 10 }).catch(() => null)
+      const fresh = page?.messages.find((x) => x.id === m.id)
+      if (fresh) setMessages((prev) => prev && prev.map((x) => (x.id === m.id ? fresh : x)))
+      // Messages opened the conversation, so it is read there now.
+      onChanged()
     } catch (e) {
       if (e instanceof AuthError) { onAuthError(); return }
       pushError(e instanceof Error ? e.message : String(e))
     } finally {
       setReacting(null)
     }
-  }, [chatId, refresh, onAuthError])
+  }, [chatId, refresh, onAuthError, onChanged])
+  const readReceipt = async () => {
+    setReceipting(true)
+    try {
+      await sendReadReceipt(chatId)
+      pushSuccess('Read receipt sent')
+      await refresh()
+      onChanged()
+    } catch (e) {
+      if (e instanceof AuthError) { onAuthError(); return }
+      pushError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setReceipting(false)
+    }
+  }
   const makeTask = useCallback(async (m: Message) => {
     const who = m.fromMe ? 'you' : firstName(m.senderName || m.sender)
     const body = m.text || attachmentWord(m)
@@ -624,7 +645,7 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
                   onRetry={retryRow}
                   canRetry={m.failed && !!m.text && newestFailed.get(m.text.trim()) === m.id && !retriedRows.has(m.id) && !onItsWay.has(m.text.trim()) && !resent(m)}
                   onMenu={openMenu}
-                  reactable={(reactionsReady || setUpReactions) && isNewest(m)}
+                  reactable={(reactionsReady || setUpReactions) && reachable(m)}
                   onSetUp={setUpReactions ? openSetup : undefined}
                   reacting={reacting === m.id}
                   menuTarget={menu?.message.id === m.id}
@@ -633,6 +654,11 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
               )}
             </React.Fragment>
           ))}
+          {reactionsReady && !hasNewer && messages && chat?.receiptDue && (
+            <span className="msgs-receipt is-offer" role={receipting ? 'status' : undefined}>
+              {receipting ? 'Sending read receipt… Messages comes to the front on the Mac for a moment.' : <button type="button" onClick={readReceipt}>Send read receipt</button>}
+            </span>
+          )}
           {/* Opened at an old search hit: bubbles wait at the bottom of the newest messages;
               a line here says so and goes there. */}
           {hasNewer && pending.length > 0 && (
@@ -672,7 +698,7 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
       {menu && (
         <MessageMenu
           target={menu} canReact={canReact(menu.message) && reacting === null} current={myReaction(menu.message)}
-          note={canReact(menu.message) ? null : reactionNote(reactions, menu.message.id === newestId)}
+          note={!canReact(menu.message) ? reactionNote(reactions, reachable(menu.message)) : reacting !== null ? 'One reaction at a time: the last one is still going.' : null}
           onSetUp={setUpReactions ? openSetup : undefined}
           onReact={react} onMakeTask={makeTask} onClose={() => { menu.trigger?.focus?.(); setMenu(null) }}
         />
@@ -709,7 +735,7 @@ interface RowProps {
   /** A Not Delivered row offers Try again unless a retry of it is on its way or its words went since. */
   canRetry?: boolean
   onMenu: (m: Message, x: number, top: number, bottom: number, inner: number) => void
-  /** The newest message: the hover shows a React button. */
+  /** Totem can react to it: the hover shows a React button. */
   reactable: boolean
   /** The helper is not set up yet, so React opens the steps instead. */
   onSetUp?: () => void

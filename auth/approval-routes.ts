@@ -27,6 +27,7 @@ export const APPROVAL_ROUTES = Object.freeze([
   { method: 'POST', path: '/api/apple/send-file', risk: 'high', what: 'send a photo or file from the Messages tab' },
   // A tapback goes to the other person in the owner's name, like a message.
   { method: 'POST', path: '/api/apple/chats/:id/react', pattern: /^\/api\/apple\/chats\/\d+\/react$/, example: '/api/apple/chats/999999/react', risk: 'high', what: 'react to a message from the Messages tab' },
+  { method: 'POST', path: '/api/apple/chats/:id/read-receipt', pattern: /^\/api\/apple\/chats\/\d+\/read-receipt$/, example: '/api/apple/chats/999999/read-receipt', risk: 'high', what: 'send a read receipt from the Messages tab' },
   // Installs the helper that reacts. The permission it needs is macOS's own, given at the Mac.
   { method: 'POST', path: '/api/apple/reactions/setup', risk: 'low', what: 'install the tapback helper on the Mac' },
   { method: 'POST', path: '/api/totems/proposal', risk: 'low', what: 'accept or dismiss a totem change proposed in chat' },
