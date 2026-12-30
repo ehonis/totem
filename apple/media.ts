@@ -8,7 +8,7 @@
 // Formats a browser cannot play are converted once into the cache: HEIC/HEIF
 // and TIFF into JPEG with `sips` (and the KTX previews Messages keeps of files
 // macOS has moved to iCloud), CAF/AMR voice notes into AAC with `afconvert`
-// (both ship with macOS). A conversion writes to a temporary name
+// (both ship with macOS), and a profile picture into a small PNG. A conversion writes to a temporary name
 // and renames, at most two run at once, and the cache key includes the
 // source's size and mtime, so an edited file is converted again.
 //
@@ -51,6 +51,10 @@ const CONVERT = [
   { test: /^audio\/x-caf$/i, ext: 'm4a', mime: 'audio/x-m4a', cmd: (src, out) => ['afconvert', ['-f', 'm4af', '-d', 'aac', src, out]] },
 ]
 
+// A profile picture is drawn at 72 pixels at most and can be an 11 MB PNG.
+// Written as a PNG: a clear background would turn black as a JPEG.
+const AVATAR = { ext: 'avatar.png', mime: 'image/png', cmd: (src, out) => ['sips', ['-s', 'format', 'png', '-Z', '288', src, '--out', out]] }
+
 export function createMedia({ cacheDir, exec = execFile, maxJobs = 2 }: { cacheDir?: string | null; exec?: (...args: any[]) => any; maxJobs?: number } = {}) {
   let running = 0
   const queue = []
@@ -81,7 +85,7 @@ export function createMedia({ cacheDir, exec = execFile, maxJobs = 2 }: { cacheD
   async function prepare(file) {
     const st = await stat(file.path)
     let mime = file.mime || sniffMime(await headOf(file.path)) || 'application/octet-stream'
-    const rule = CONVERT.find((r) => r.test.test(mime)) || (/\.(heic|heif)$/i.test(file.path) ? CONVERT[0] : null)
+    const rule = file.avatar ? AVATAR : CONVERT.find((r) => r.test.test(mime)) || (/\.(heic|heif)$/i.test(file.path) ? CONVERT[0] : null)
     if (!rule || !cacheDir) return { path: file.path, mime, size: st.size }
     const key = createHash('sha1').update(`${file.path}\0${st.size}\0${st.mtimeMs}`).digest('hex')
     const out = join(cacheDir, 'converted', `${key}.${rule.ext}`)
@@ -121,7 +125,7 @@ export function createMedia({ cacheDir, exec = execFile, maxJobs = 2 }: { cacheD
     const headers = {
       'content-type': inline ? ready.mime : (INLINE.test(ready.mime) ? ready.mime : 'application/octet-stream'),
       // A preview gives way to the original at the same address once it is back from iCloud.
-      'cache-control': file.preview ? 'private, no-cache' : 'private, max-age=86400',
+      'cache-control': file.preview ? 'private, no-cache' : `private, max-age=${file.avatar ? 3600 : 86400}`,
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(String(name || basename(file.path)))}`,
       'x-content-type-options': 'nosniff',
       'accept-ranges': 'bytes',

@@ -9,12 +9,13 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { PassThrough } from 'node:stream'
-import { createContacts, imageFromBlob } from './contacts.ts'
+import { createContacts, exactKey, handleKey, imageFromBlob } from './contacts.ts'
+import { createSharedPhotos } from './shared-photos.ts'
 import { balloonKind, createMessages, groupEvent, linkPreview } from './messages.ts'
 import { createMessagesState } from './state.ts'
 import { createMedia, sniffMime } from './media.ts'
 import { createLive } from './live.ts'
-import { parseBplist, unarchive, writeBplist, writeKeyedArchive } from './bplist.ts'
+import { parseBplist, PlistUid, unarchive, writeBplist, writeKeyedArchive } from './bplist.ts'
 import { build, JPEG, ns } from './testing/messages-home.ts'
 
 const fx = build()
@@ -164,6 +165,75 @@ test('files: only under ~/Library/Messages after resolving .., group photo by gu
   assert.equal(m.attachmentFile(1).mime, null, 'a plugin payload has no type until sniffed')
   assert.equal(m.groupPhotoFile(2).path, join(fx.home, 'Library/Messages/Attachments/a/photo.jpeg'))
   assert.equal(m.groupPhotoFile(1), null)
+})
+
+test('contacts: a picture kept in its own file, and photos people share, the card’s first and a stranger’s only once answered', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'totem-pics-'))
+  try {
+    const card = '1B2C3D4E-0000-4000-8000-0123456789AB'
+    const ab = join(dir, 'AddressBook')
+    mkdirSync(join(ab, '.AddressBook-v22_SUPPORT', '_EXTERNAL_DATA'), { recursive: true })
+    writeFileSync(join(dir, 'secret'), 'x')
+    writeFileSync(join(ab, '.AddressBook-v22_SUPPORT', '_EXTERNAL_DATA', card), JPEG)
+    const db = new DatabaseSync(join(ab, 'AddressBook-v22.abcddb'))
+    db.exec(`
+      CREATE TABLE ZABCDRECORD (Z_PK INTEGER PRIMARY KEY, ZFIRSTNAME TEXT, ZLASTNAME TEXT, ZORGANIZATION TEXT, ZNICKNAME TEXT, ZTHUMBNAILIMAGEDATA BLOB, ZIMAGEDATA BLOB);
+      CREATE TABLE ZABCDPHONENUMBER (ZOWNER INTEGER, ZFULLNUMBER TEXT, ZLABEL TEXT);
+      CREATE TABLE ZABCDEMAILADDRESS (ZOWNER INTEGER, ZADDRESS TEXT, ZLABEL TEXT);
+      INSERT INTO ZABCDPHONENUMBER VALUES (1, '+1 555 010 2001', NULL), (2, '+1 555 010 2002', NULL), (3, '+1 555 010 2003', NULL), (4, '555-010-2004', NULL);
+      INSERT INTO ZABCDEMAILADDRESS VALUES (2, 'leo@example.com', NULL);
+    `)
+    const rec = db.prepare('INSERT INTO ZABCDRECORD (Z_PK, ZFIRSTNAME, ZTHUMBNAILIMAGEDATA) VALUES (?,?,?)')
+    const ref = (name) => Buffer.concat([Buffer.from([2]), Buffer.from(name), Buffer.from([0])])
+    rec.run(1, 'Maya', ref(card))
+    rec.run(2, 'Leo', null)
+    rec.run(3, 'Sofia', ref('../../../secret'))
+    rec.run(4, 'Noor', ref('1B2C3D4E-0000-4000-8000-000000000000'))
+    db.close()
+
+    const nick = join(dir, 'NickNameCache')
+    mkdirSync(nick)
+    const share = (file, rows) => {
+      const store = new DatabaseSync(join(nick, file))
+      store.exec('CREATE TABLE kvtable (ROWID INTEGER PRIMARY KEY, key TEXT, value BLOB)')
+      const put = store.prepare('INSERT INTO kvtable (key, value) VALUES (?, ?)')
+      // Records nobody should trust, ahead of the good ones.
+      put.run('version', 42)
+      put.run('+15550109009', writeBplist({ $objects: ['$null', { 'NS.objects': 1 }], $top: { root: new PlistUid(1) } }))
+      for (const [who, path] of [['+15550109010', '/x/..'], ['+15550109011', '/'], ['+15550109012', `/x/${file}`], ['Apple', '/x/maya-ad']]) put.run(who, writeKeyedArchive({ ai: { imageFilePath: path } }))
+      for (const [who, name, sensitive = false] of rows) {
+        writeFileSync(join(nick, name), JPEG)
+        put.run(who, writeKeyedArchive({ ai: { imageFilePath: `/elsewhere/${name}`, contentIsSensitive: sensitive } }))
+      }
+      store.close()
+    }
+    share('pendingNicknamesKeyStore.db', [['leo@example.com', 'leo-ad'], ['+15550102004', 'noor-ad'], ['+445550102003', 'other-ad'], ['+15550109001', 'stranger-ad']])
+    share('handledNicknamesKeyStore.db', [['+15550102001', 'maya-ad'], ['+15550109002', 'answered-ad'], ['+15550109003', 'hidden-ad', true]])
+
+    const c = createContacts({ root: ab, shared: createSharedPhotos({ dir: nick, keyOf: exactKey }) })
+    assert.equal(c.photoFor('+15550102001').path, join(ab, '.AddressBook-v22_SUPPORT', '_EXTERNAL_DATA', card), 'the card’s own picture wins')
+    assert.equal(c.photoFor('+15550102002').path, join(nick, 'leo-ad'), 'shared from an address, shown for the number')
+    assert.equal(c.search('leo')[0].photo, true)
+    assert.equal(c.photoFor('+15550102003'), null, 'neither a reference that is not a file name, nor a photo from another country’s number with the same last ten digits')
+    assert.equal(c.hasPhoto('+15550102003'), false)
+    assert.equal(c.photoFor('+15550102004').path, join(nick, 'noor-ad'), 'a card reference to a file that is gone, a number saved without its country')
+    assert.equal(c.hasPhoto('+15550109001'), false, 'a stranger not answered yet')
+    assert.equal(c.photoFor('+15550109002').path, join(nick, 'answered-ad'))
+    assert.equal(c.hasPhoto('+15550109003'), false, 'one Apple marked sensitive')
+    for (const who of ['+15550109009', '+15550109010', '+15550109011', '+15550109012', 'Apple', 'CHASE', '']) assert.equal(c.photoFor(who), null, who)
+    rmSync(join(ab, '.AddressBook-v22_SUPPORT', '_EXTERNAL_DATA', card))
+    assert.equal(c.photoFor('+15550102001').path, join(nick, 'maya-ad'), 'the card’s file has since gone')
+
+    // Drawn small, as a PNG so a clear background stays clear.
+    const calls = []
+    const media = createMedia({ cacheDir: join(dir, 'cache'), exec: (cmd, args, _o, cb) => { calls.push(args); writeFileSync(args.at(-1), 'png'); cb(null) } })
+    const big = join(nick, 'big-ad')
+    writeFileSync(big, Buffer.from('89504e470d0a1a0a0000', 'hex'))
+    assert.equal((await media.prepare({ path: big, avatar: true })).mime, 'image/png')
+    assert.deepEqual(calls[0].slice(0, 5), ['-s', 'format', 'png', '-Z', '288'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('contacts: pictures from the thumbnail, else the full image; none for a reference', () => {

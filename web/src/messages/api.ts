@@ -211,7 +211,7 @@ export const markUnread = (id: number, on: boolean) =>
   call<{ ok: true }>(`/api/apple/chats/${id}/unread`, { method: 'POST', body: JSON.stringify({ on }) })
 export const setPinned = (id: number, on: boolean) =>
   call<{ pins: string[] }>(`/api/apple/chats/${id}/pin`, { method: 'POST', body: JSON.stringify({ on }) })
-/** A contact's picture by handle (404 when they have none; ChatSummary says). */
+/** A person's picture by handle, from Contacts or shared through iMessage (404 when they have none; ChatSummary says). */
 export const avatarUrl = (handle: string) => mediaUrl(`avatar?handle=${encodeURIComponent(handle)}`)
 export const groupPhotoUrl = (chatId: number) => mediaUrl(`chats/${chatId}/photo`)
 export const searchMessages = (q: string, chat?: number | null) =>

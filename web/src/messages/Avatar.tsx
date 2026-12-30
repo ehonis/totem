@@ -3,9 +3,10 @@ import { avatarUrl, groupPhotoUrl, useRenewedLinks, type ChatSummary, type ChatP
 import { initials } from './format'
 import { IconUser } from './icons'
 
-// Pictures as Messages draws them: the contact's photo from Contacts, else
-// initials on Apple's grey gradient (a silhouette for a bare number), and for a
-// group its own photo, else two members' pictures overlapping.
+// Pictures as Messages draws them: the photo on their card in Contacts, else the
+// one they share through iMessage, else initials on Apple's grey gradient (a
+// silhouette for a bare number), and for a group its own photo, else two
+// members' pictures overlapping.
 
 interface PersonProps {
   name: string | null | undefined
