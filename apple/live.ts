@@ -1,38 +1,44 @@
 // Noticing chat.db change, so the Messages tab updates within a second instead
 // of on a poll.
 //
-// Messages writes chat.db through its WAL. Watching the WAL file itself stops
-// working when a checkpoint truncates or replaces it, so the directory is
-// watched and only chat.db* names count. Every burst of writes (a typing
-// indicator, a delivery receipt) is coalesced by a short trailing debounce,
-// then one probe asks which chats changed since the last probe: new rows, and
-// rows whose read, delivered, edited or unsent date moved (those update an
-// existing row, which a max-ROWID check alone would miss).
+// SQLite itself says when another process has written: `PRAGMA data_version` on
+// a connection kept open moves with every commit. It reads one counter from
+// shared memory (microseconds), so it is asked four times a second while a page
+// listens, and never otherwise. Watching the files does not work: macOS reports
+// a file as changed when it is closed, and Messages keeps chat.db's WAL open for
+// hours, so fs.watch said nothing for messages that were already in chat.db.
+//
+// Once a burst of commits pauses (or a second has passed), one probe asks which
+// chats changed since the last: new rows, and rows whose read, delivered, edited
+// or unsent date moved (those update an existing row, which a max-ROWID check
+// alone would miss).
 //
 // Listeners get only chat ids, never message text; the client refetches what
-// it shows. With no listener nothing is watched.
+// it shows.
 //
 // Cost: the probe reads MAX(ROWID) from the rowid itself and looks at dates
 // only in the newest WINDOW rows (a receipt or an edit on an older message is
 // rare, and the page's slow poll still catches it), so it stays a few ms on a
-// chat.db with hundreds of thousands of rows. `-shm` changes are ignored: our
-// own read-only opens write read marks there, and reacting to them would make
-// every probe trigger the next.
+// chat.db with hundreds of thousands of rows.
 
-import { watch } from 'node:fs'
-import { dirname, basename } from 'node:path'
+import { statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 const DATE_COLS = ['date_read', 'date_delivered', 'date_edited', 'date_retracted']
 const WINDOW = 5000
+// A burst that never pauses is still probed this often, in ticks.
+const MAX_WAIT_TICKS = 4
+// How often, in ticks, to check that chat.db is still the file held open.
+const SAME_FILE_TICKS = 20
+// Messages writes a row, then what conversation it is in, in separate commits.
+// A row with no conversation is asked about again this many times.
+const MAX_UNPLACED_PROBES = 8
 
-export function createLive({ file, debounceMs = 300, watchFn = watch, log = () => {} }: { file?: string; debounceMs?: number; watchFn?: (...args: any[]) => any; log?: (line: string) => void } = {}) {
+export function createLive({ file, everyMs = 250, log = () => {} }: { file?: string; everyMs?: number; log?: (line: string) => void } = {}) {
   const listeners = new Set<(event: { chats: any[]; error?: boolean }) => void>()
-  let watcher = null
-  let timer = null
+  let watching = null
   let marks = null
-  let probing = false
-  let again = false
+  let unplaced = 0
 
   function withDb(fn) {
     const db = new DatabaseSync(file, { readOnly: true })
@@ -71,56 +77,72 @@ export function createLive({ file, debounceMs = 300, watchFn = watch, log = () =
         WHERE m.ROWID > ? AND (${conds.join(' OR ')})`)
       st.setReadBigInts(true)
       const ids = st.all(from, marks.rowid, ...cols.map((c) => marks[c] ?? 0n)).map((r) => Number(r.id))
-      marks = now
+      const loose = db.prepare(`SELECT MIN(m.ROWID) n FROM message m WHERE m.ROWID > ?
+        AND NOT EXISTS (SELECT 1 FROM chat_message_join j WHERE j.message_id = m.ROWID)`)
+      loose.setReadBigInts(true)
+      const first = loose.get(marks.rowid).n
+      // Some rows never get a conversation, so this gives up on them.
+      unplaced = first !== null && unplaced < MAX_UNPLACED_PROBES ? unplaced + 1 : 0
+      marks = unplaced ? { ...now, rowid: first - 1n } : now
       return ids
     })
   }
 
-  async function tick() {
-    if (probing) { again = true; return }
-    probing = true
-    try {
-      do {
-        again = false
-        let chats = []
-        try { chats = probe() } catch (e) { log(`messages live probe failed: ${e.message}`) }
-        if (chats.length) for (const fn of listeners) { try { fn({ chats }) } catch {} }
-      } while (again)
-    } finally {
-      probing = false
-    }
+  function announce() {
+    let chats = []
+    try { chats = probe() } catch (e) { log(`messages live probe failed: ${e.message}`) }
+    if (chats.length) for (const fn of [...listeners]) { try { fn({ chats }) } catch {} }
   }
 
   function start() {
-    if (watcher) return
-    try { probe() } catch (e) { log(`messages live: ${e.message}`) }
-    const name = basename(file)
+    if (watching) return
+    let db = null
     try {
-      watcher = watchFn(dirname(file), { persistent: false }, (_event, changed) => {
-        const f = String(changed || '')
-        if (changed && (!f.startsWith(name) || f.endsWith('-shm'))) return
-        clearTimeout(timer)
-        timer = setTimeout(tick, debounceMs)
-      })
-      watcher.on?.('error', (e) => { log(`messages live watch: ${e.message}`); fail() })
+      db = new DatabaseSync(file, { readOnly: true })
+      const st = db.prepare('PRAGMA data_version')
+      const version = () => Number(st.get().data_version)
+      let last = version()
+      let waited = 0
+      const ino = statSync(file).ino
+      let ticks = 0
+      probe()
+      const timer = setInterval(() => {
+        try {
+          if (++ticks % SAME_FILE_TICKS === 0 && statSync(file).ino !== ino) throw new Error('chat.db was replaced')
+          const v = version()
+          const moved = v !== last
+          last = v
+          if (moved && ++waited < MAX_WAIT_TICKS) return
+          if (!waited && !unplaced) return
+          waited = 0
+        } catch (e) {
+          log(`messages live: ${e.message}`)
+          fail()
+          return
+        }
+        announce()
+      }, everyMs)
+      timer.unref?.()
+      watching = { stop: () => { clearInterval(timer); db.close() } }
     } catch (e) {
-      log(`messages live watch unavailable: ${e.message}`)
-      watcher = null
+      log(`messages live unavailable: ${e.message}`)
+      try { db?.close() } catch {}
+      fail()
     }
   }
 
-  // The watch died: tell every listener, so each stream ends and its page falls
-  // back on polling and reconnects (which starts a fresh watch).
+  // chat.db stopped answering: tell every listener, so each stream ends and its
+  // page falls back on polling and reconnects (which opens it afresh).
   function fail() {
     stop()
     for (const fn of [...listeners]) { try { fn({ chats: [], error: true }) } catch {} }
   }
 
   function stop() {
-    clearTimeout(timer)
-    try { watcher?.close() } catch {}
-    watcher = null
+    try { watching?.stop() } catch {}
+    watching = null
     marks = null
+    unplaced = 0
   }
 
   return {
@@ -133,7 +155,7 @@ export function createLive({ file, debounceMs = 300, watchFn = watch, log = () =
         if (!listeners.size) stop()
       }
     },
-    watching: () => !!watcher,
+    watching: () => !!watching,
     probe,
   }
 }

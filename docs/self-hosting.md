@@ -57,7 +57,8 @@ approving its own proposal with one `curl`. **It does not stop an agent that can
   - accepting, denying or saving as a draft an Inbox proposal (`POST /api/inbox/resolve`);
   - activating an MCP approval session (`/api/approvals/approve`);
   - sending from the Messages tab (`/api/apple/send`, `/api/apple/send-file`) and reacting to a
-    message there (`/api/apple/chats/<id>/react`), and setting reactions up
+    message there (`/api/apple/chats/<id>/react`), sending a read receipt
+    (`/api/apple/chats/<id>/read-receipt`), and setting reactions up
     (`/api/apple/reactions/setup`, low risk: a signed-in session is enough);
   - accepting a totem change proposed in chat (`/api/totems/proposal`);
   - showing a held proposal after all (`/api/inbox/release`);

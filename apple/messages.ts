@@ -120,6 +120,9 @@ export function attachmentMime(row) {
   return (ext && EXT_MIME[ext]) || null
 }
 
+// Groups and SMS have no read receipts.
+const RECEIPT_SERVICES = new Set(['iMessage', 'RCS'])
+
 export function createMessages({ file, contacts = null, home = homedir(), state = null }: { file?: string; contacts?: any; home?: string; state?: any } = {}) {
   const searchIndex = { rows: new Map(), maxRowid: 0 }
   // Which optional columns this chat.db has, per table; read once per process.
@@ -171,6 +174,12 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
     return p && typeof p.groupPhotoGuid === 'string' && p.groupPhotoGuid ? p.groupPhotoGuid : null
   }
 
+  // The conversation's own Send Read Receipts switch, when he has set one there.
+  function ownReceipts(props) {
+    const v = props ? parseBplist(props)?.EnableReadReceiptForChat : undefined
+    return v === undefined || v === null ? undefined : !!v
+  }
+
   // The list's second line, as Messages writes it.
   function previewFor(row, target) {
     const who = row.fromMe ? 'You' : (nameFor(row.handle) || row.handle || 'Someone')
@@ -217,6 +226,7 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
     for (const r of db.prepare(`
       SELECT u.chat_id chatId, um.ROWID id FROM message um JOIN chat_message_join u ON u.message_id = um.ROWID
       WHERE um.is_read = 0 AND um.is_from_me = 0 AND (um.associated_message_type = 0 OR um.associated_message_type IS NULL)
+        ${columns(db, 'message').has('item_type') ? 'AND (um.item_type = 0 OR um.item_type IS NULL)' : ''}
     `).all()) {
       if (!want.has(r.chatId)) continue
       if (!out.has(r.chatId)) out.set(r.chatId, [])
@@ -229,6 +239,7 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
     const seen = state?.seenThrough(row.guid) || 0
     const count = unread.filter((id) => id > seen).length
     const isGroup = people.length > 1 || String(row.guid).includes(';+;')
+    const receipts = ownReceipts(row.props)
     return {
       id: row.id,
       guid: row.guid,
@@ -239,6 +250,9 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
       participants: people,
       photo: isGroup ? !!groupPhotoGuid(row.props) : people.length === 1 && people[0].photo,
       unread: count,
+      // Messages itself still has it unread, in a conversation that sends read receipts.
+      ...(unread.length && !isGroup && RECEIPT_SERVICES.has(row.service) && receipts !== false ? { receiptDue: true } : {}),
+      ...(receipts ? { receiptsOn: true } : {}),
       markedUnread: !!state?.isMarkedUnread(row.guid),
       pinned: state ? state.pins().includes(row.guid) : false,
       lastId: row.mid || null,
@@ -686,7 +700,26 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
     })
   }
 
-  // For reactions (react.ts): the chat's newest message, my current tapback on
+  // For reactions (react.ts): the message in that chat, whether it is the newest
+  // and whether it answers another one. An unsent one takes no reaction.
+  function reactTarget(chatRef, messageId) {
+    const newest = newestMessage(chatRef)
+    return withDb((db) => {
+      const id = resolveChat(db, chatRef)
+      const n = Number(messageId)
+      if (!id || !Number.isSafeInteger(n)) return null
+      const cols = columns(db, 'message')
+      const row = db.prepare(`SELECT m.ROWID id, m.guid, m.is_from_me fromMe, j.chat_id chatId,
+          ${col(db, 'message', 'm', 'thread_originator_guid', 'originator')}
+        FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
+        WHERE j.chat_id = ? AND m.ROWID = ? AND (m.associated_message_type = 0 OR m.associated_message_type IS NULL)
+          ${cols.has('item_type') ? 'AND (m.item_type = 0 OR m.item_type IS NULL)' : ''}
+          ${cols.has('date_retracted') ? 'AND (m.date_retracted = 0 OR m.date_retracted IS NULL)' : ''}`).get(id, n)
+      return row ? { id: row.id, guid: row.guid, fromMe: row.fromMe, chatId: row.chatId, reply: !!row.originator, newest: row.id === newest?.id } : null
+    })
+  }
+
+  // For reactions too: the chat's newest message, my current tapback on
   // a message, and my tapback rows after a watermark.
   function newestMessage(chatRef) {
     return withDb((db) => {
@@ -703,10 +736,27 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
     return withDb((db) => {
       const id = resolveChat(db, chatRef)
       const forms = [`bp:${guid}`, ...Array.from({ length: 10 }, (_, p) => `p:${p}/${guid}`)]
-      const row = db.prepare(`SELECT m.associated_message_type amt FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
+      const rows = db.prepare(`SELECT m.associated_message_type amt, m.associated_message_guid assoc FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
         WHERE j.chat_id = ? AND m.is_from_me = 1 AND m.associated_message_type >= 2000 AND m.associated_message_type < 4000
-          AND m.associated_message_guid IN (${forms.map(() => '?').join(',')}) ORDER BY m.date DESC LIMIT 1`).get(id, ...forms)
-      return row && row.amt < 3000 ? row.amt : null
+          AND m.associated_message_guid IN (${forms.map(() => '?').join(',')}) ORDER BY m.date, m.ROWID`).all(id, ...forms)
+      // One per part, folded as the badges are: a removal only takes off its own kind.
+      const on = new Map<number, number>()
+      for (const r of rows) {
+        const part = targetPart(r.assoc)
+        if (r.amt >= 3000 && on.get(part) !== r.amt - 1000) continue
+        on.delete(part)
+        if (r.amt < 3000) on.set(part, r.amt)
+      }
+      const last = [...on].at(-1)
+      return last ? { code: last[1], part: last[0] } : null
+    })
+  }
+
+  // Incoming messages Messages has not marked read, whatever was seen in Totem.
+  function unreadIn(chatRef): number[] {
+    return withDb((db) => {
+      const id = resolveChat(db, chatRef)
+      return id ? unreadRows(db, [id]).get(id) || [] : []
     })
   }
 
@@ -753,12 +803,16 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
 
   // Did a message we just handed to Messages.app land in the database? Used to
   // turn "osascript exited 0" into "sent" or "Messages has not recorded it".
-  function findRecentOutgoing({ text, sinceMs }) {
+  // `chatRef` and `afterRowid` narrow it to a new row in that conversation.
+  function findRecentOutgoing({ text, sinceMs, chatRef = null, afterRowid = 0 }: { text: string; sinceMs: number; chatRef?: any; afterRowid?: number }) {
     return withDb((db) => {
+      const id = chatRef === null ? null : resolveChat(db, chatRef)
       const rows = db.prepare(`
         SELECT m.ROWID id, m.text, m.attributedBody, m.error, ${APPLE_MS('m.date')} at
-        FROM message m WHERE m.is_from_me = 1 AND m.date > ? ORDER BY m.date DESC LIMIT 20
-      `).all(BigInt(Math.floor(sinceMs - APPLE_EPOCH_MS)) * 1_000_000n)
+        FROM message m WHERE m.is_from_me = 1 AND m.date > ? AND m.ROWID > ?
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM chat_message_join j WHERE j.message_id = m.ROWID AND j.chat_id = ?))
+        ORDER BY m.date DESC LIMIT 20
+      `).all(BigInt(Math.floor(sinceMs - APPLE_EPOCH_MS)) * 1_000_000n, afterRowid, id, id)
       const want = String(text).trim()
       const hit = rows.find((r) => messageText(r) === want)
       return hit ? { id: hit.id, at: new Date(hit.at).toISOString(), error: hit.error || 0 } : null
@@ -773,5 +827,5 @@ export function createMessages({ file, contacts = null, home = homedir(), state 
     })
   }
 
-  return { listChats, getChat, getMessages, search, attachmentFile, groupPhotoFile, findRecentOutgoing, stats, newestMessage, myTapback, maxRowid, myTapbacksAfter, sharedIn, findOutgoingFile, attachmentDirsUnder }
+  return { listChats, getChat, getMessages, search, attachmentFile, groupPhotoFile, findRecentOutgoing, stats, newestMessage, reactTarget, myTapback, unreadIn, maxRowid, myTapbacksAfter, sharedIn, findOutgoingFile, attachmentDirsUnder }
 }

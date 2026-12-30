@@ -2871,9 +2871,11 @@ function streamAppleEvents(req, res) {
     connection: 'keep-alive',
     'x-accel-buffering': 'no',
   })
+  // chat.db could not be opened: no hello, so the page's retries slow down.
+  if (queued.some((q) => q.error)) { unsubscribe(); res.end(); return }
   write({ type: 'hello' })
   ready = true
-  for (const q of queued) { if (q.error) { res.end(); break } write({ type: 'changed', chats: q.chats }) }
+  for (const q of queued) write({ type: 'changed', chats: q.chats })
   const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n') }, 15_000)
   heartbeat.unref?.()
   const close = () => { clearInterval(heartbeat); unsubscribe() }
@@ -2929,6 +2931,18 @@ async function appleApi(req, res, path) {
       return send(res, 200, out)
     } catch (e) {
       actionLog.record({ action: 'apple.message.react', actor: OWNER_ACTOR, channel: 'web', target: `chat:${match[1]}`, status: 'error', summary: 'tapback not sent', error: e.message || String(e), startedAt })
+      throw e
+    }
+  }
+  // Marks the chat read in Messages, which tells the other person. An approval route.
+  if (m === 'POST' && (match = sub.match(/^chats\/(\d+)\/read-receipt$/))) {
+    const line = { action: 'apple.message.read-receipt', actor: OWNER_ACTOR, channel: 'web', target: `chat:${match[1]}`, startedAt: Date.now() }
+    try {
+      const out = await apple.sendReadReceipt({ chat: match[1] })
+      actionLog.record({ ...line, status: 'ok', summary: 'sent a read receipt' })
+      return send(res, 200, out)
+    } catch (e) {
+      actionLog.record({ ...line, status: 'error', summary: 'read receipt not sent', error: e.message || String(e) })
       throw e
     }
   }

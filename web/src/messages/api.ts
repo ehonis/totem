@@ -44,6 +44,8 @@ export interface ChatSummary {
   /** A group's own photo, or a one-to-one contact's picture. */
   photo?: boolean
   unread: number
+  /** Messages still has it unread, so a read receipt can be sent. */
+  receiptDue?: boolean
   /** Marked unread in Totem. */
   markedUnread?: boolean
   pinned?: boolean
@@ -224,9 +226,12 @@ export const sendMessage = (body: { chat: number; text: string } | { to: string;
 export const attachmentUrl = (id: number) => mediaUrl(`attachments/${id}`)
 
 export type ReactionKind = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question'
-/** A classic tapback on a chat's newest message, through the Totem Tapback helper. */
+/** A classic tapback on a message, through the Totem Tapback helper. */
 export const sendReaction = (chat: number, message: number, kind: ReactionKind) =>
   call<{ ok: true; removed: boolean; messageId: number }>(`/api/apple/chats/${chat}/react`, { method: 'POST', body: JSON.stringify({ message, kind }) })
+/** Marks the chat read in Messages, which tells the other person. */
+export const sendReadReceipt = (chat: number) =>
+  call<{ ok: true }>(`/api/apple/chats/${chat}/read-receipt`, { method: 'POST', body: '{}' })
 export const draftReply = (chat: number, hint: string, context: string, signal: AbortSignal) =>
   call<{ text: string }>(`/api/apple/chats/${chat}/draft`, { method: 'POST', body: JSON.stringify({ hint, context }), signal })
 export const getReplies = (chat: number, guid: string) =>

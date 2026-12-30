@@ -9,8 +9,8 @@ import { TapbackGlyph } from './Tapbacks'
 
 // A message's menu: right-click, a long press on a touch screen, or the "…"
 // that shows on hover. The tapback row is there only when Totem can react to
-// this message: the helper is ready and it is the chat's newest message (the
-// only one Messages lets a script reach). Everything else works on any message.
+// this message: the helper is ready, and it is not an older reply (canReactTo).
+// Everything else works on any message.
 
 export const REACTION_KINDS: ReactionKind[] = ['love', 'like', 'dislike', 'laugh', 'emphasize', 'question']
 const WORDS: Record<ReactionKind, string> = { love: 'Love', like: 'Like', dislike: 'Dislike', laugh: 'Ha ha', emphasize: 'Emphasize', question: 'Question' }
@@ -30,7 +30,7 @@ export interface MenuTarget {
 
 interface Props {
   target: MenuTarget
-  /** Totem can react to this one (newest message, helper ready). */
+  /** Totem can react to this one (canReactTo, helper ready). */
   canReact: boolean
   /** The owner's current classic tapback on it, drawn as selected (choosing it again takes it off). */
   current: ReactionKind | null
@@ -46,9 +46,16 @@ interface Props {
 /** Messages' own picture of a photo is a JPEG, whatever the original was. */
 const saveName = (a: MessageAttachment) => (a.preview ? `${(a.name || 'photo').replace(/\.[^.]*$/, '')}.jpg` : a.name || 'photo')
 
+/**
+ * Whether Messages can be brought to this message to react to it: any but an
+ * unsent one, and a reply only while it is the chat's newest message (an older
+ * one opens under the message it answers; apple/react.ts refuses it too).
+ */
+export const canReactTo = (m: Message, newest: boolean) => !m.unsent && !m.event && (newest || !m.replyTo)
+
 /** Why a message offers no tapback, when that is worth saying. */
-export function reactionNote(reactions: ReactionStatus | undefined, newest: boolean): string | null {
-  if (reactions?.available) return newest ? null : 'Tapbacks from Totem reach the newest message only.'
+export function reactionNote(reactions: ReactionStatus | undefined, reachable: boolean): string | null {
+  if (reactions?.available) return reachable ? null : 'Totem can react to a reply only while it is the newest message.'
   return reactions?.step ? null : reactions?.reason || null // with a step left, the menu offers the setup instead
 }
 

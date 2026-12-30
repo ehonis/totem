@@ -4,7 +4,7 @@
 // change watcher's probe.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, utimesSync, existsSync } from 'node:fs'
+import { renameSync, copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, utimesSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -310,28 +310,56 @@ test('media: conversions run once, through a temp file, at most two at a time', 
   }
 })
 
-test('live: our own -shm writes never trigger a probe; chat.db and the WAL do', async () => {
-  let handler = null
-  const fakeWatch = (_dir, _opts, fn) => { handler = fn; return { close() {}, on() {} } }
-  const live = createLive({ file: fx.file, debounceMs: 5, watchFn: fakeWatch })
+const until = async (done: () => boolean, ms = 5000) => {
+  for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise((r) => setTimeout(r, 5))
+}
+
+test('live: another process writing is heard though the file is never closed, and only while someone listens', async () => {
+  const live = createLive({ file: fx.file, everyMs: 5 })
   const heard = []
-  const off = live.subscribe(({ chats }) => heard.push(...chats))
+  // Kept open throughout, as Messages does.
   const db = new DatabaseSync(fx.file)
+  db.exec('PRAGMA journal_mode = WAL')
+  const off = live.subscribe(({ chats }) => heard.push(...chats))
   try {
-    db.prepare("INSERT INTO message (ROWID, guid, text, handle_id, is_from_me, date) VALUES (40, 'S1', 'shm', 1, 0, ?)").run(ns('2026-11-04T00:00:00Z'))
+    assert.equal(live.watching(), true)
+    db.prepare("INSERT INTO message (ROWID, guid, text, handle_id, is_from_me, date) VALUES (40, 'S1', 'wal', 1, 0, ?)").run(ns('2026-11-04T00:00:00Z'))
+    // Its conversation comes in a later commit, after the row was already seen.
+    await new Promise((r) => setTimeout(r, 25))
     db.prepare('INSERT INTO chat_message_join VALUES (1, 40, ?)').run(ns('2026-11-04T00:00:00Z'))
-    handler('change', 'chat.db-shm')
-    handler('change', 'unrelated.db')
-    await new Promise((r) => setTimeout(r, 40))
-    assert.deepEqual(heard, [], 'nothing probed for -shm or other files')
-    handler('change', 'chat.db-wal')
-    await new Promise((r) => setTimeout(r, 40))
-    assert.deepEqual(heard, [1])
+    await until(() => heard.length > 0)
+    assert.deepEqual([...new Set(heard)], [1])
   } finally {
-    db.close()
     off()
+    db.close()
   }
-  assert.equal(live.watching(), false, 'the last listener leaving stops the watch')
+  assert.equal(live.watching(), false, 'the last listener leaving stops it')
+})
+
+test('live: a chat.db put in the place of the one held open ends the stream', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'totem-live-'))
+  const file = join(dir, 'chat.db')
+  copyFileSync(fx.file, file)
+  let ended = false
+  const live = createLive({ file, everyMs: 5 })
+  const off = live.subscribe((e) => { if (e.error) ended = true })
+  try {
+    copyFileSync(fx.file, `${file}.new`)
+    renameSync(`${file}.new`, file)
+    await until(() => ended)
+    assert.equal(ended, true)
+    assert.equal(live.watching(), false)
+  } finally {
+    off()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('live: a chat.db that cannot be opened ends the stream instead of saying nothing', () => {
+  const heard = []
+  const off = createLive({ file: join(fx.home, 'nowhere.db') }).subscribe((e) => heard.push(e))
+  off()
+  assert.deepEqual(heard, [{ chats: [], error: true }])
 })
 
 test('live: the probe names chats with new rows and with updated read or edit dates', () => {
@@ -350,7 +378,7 @@ test('live: the probe names chats with new rows and with updated read or edit da
   }
 })
 
-test('react: helper missing, not the newest, confirmed, landed elsewhere, toggled off', async () => {
+test('react: helper missing, confirmed, landed elsewhere, toggled off', async () => {
   const { createReactor } = await import('./react.ts')
   const m = make()
   const newest = m.newestMessage(1)
@@ -365,11 +393,11 @@ test('react: helper missing, not the newest, confirmed, landed elsewhere, toggle
   const exec = (cmd, args, opts, cb) => {
     const script = { end(s) {
       calls.push({ args: args.slice(1), script: s })
-      if (/ready\(\)/.test(s)) return cb(null, '3 true\n', '')
+      if (/ready\(\)/.test(s)) return cb(null, '7 true\n', '')
       // Play Messages: a tapback row from me on `landOn` (else the newest).
       const target = landOn || newest.guid
-      const amt = { heart: 2000, thumbsUp: 2001 }[args[3]]
-      const mine = m.myTapback(1, target)
+      const amt = { heart: 2000, thumbsUp: 2001 }[args.at(-1)]
+      const mine = m.myTapback(1, target)?.code
       rowid++
       db.prepare("INSERT INTO message (ROWID, guid, handle_id, is_from_me, date, associated_message_type, associated_message_guid) VALUES (?,?,0,1,?,?,?)")
         .run(rowid, `R${rowid}`, ns('2026-11-05T00:00:00Z') + BigInt(rowid), mine === amt ? amt + 1000 : amt, `p:0/${target}`)
@@ -380,18 +408,173 @@ test('react: helper missing, not the newest, confirmed, landed elsewhere, toggle
   }
   const r = createReactor({ messages: m, platform: 'darwin', home: fx.home, exec, sleep: async () => {}, confirmMs: 2000 })
   try {
-    await assert.rejects(r.react({ chat: 1, messageId: 1, kind: 'love' }), (e: any) => e.code === 'not_newest')
     await assert.rejects(r.react({ chat: 1, messageId: newest.id, kind: 'wave' }), (e: any) => e.code === 'bad_kind')
     const ok = await r.react({ chat: 1, messageId: newest.id, kind: 'love' })
     assert.deepEqual(ok, { ok: true, removed: false, messageId: newest.id })
     const sent = calls.find((c) => c.args.length === 3)
-    assert.equal(sent.args[0], 'iMessage;-;+15550101001')
+    assert.equal(sent.args[0], newest.guid)
+    assert.match(sent.script, /reactTo\(/, 'by its id, the newest one too')
     assert.equal(sent.args[1], 'sms://open?groupid=%2B15550101001')
     assert.equal(sent.args[2], 'heart')
+    // A reply opens under the message it answers, so the newest message takes ⌘T when it is one.
+    db.prepare("UPDATE message SET thread_originator_guid = 'G1' WHERE ROWID = ?").run(newest.id)
     assert.equal((await r.react({ chat: 1, messageId: newest.id, kind: 'love' })).removed, true, 'the same tapback again takes it off')
+    assert.deepEqual(calls.at(-1).args, ['sms://open?groupid=%2B15550101001', 'heart'])
+    assert.match(calls.at(-1).script, /to return react\(/)
     landOn = 'G1'
     await assert.rejects(r.react({ chat: 1, messageId: newest.id, kind: 'like' }), (e: any) => e.code === 'wrong_message')
   } finally {
+    db.prepare('UPDATE message SET thread_originator_guid = NULL WHERE ROWID = ?').run(newest.id)
+    db.close()
+    rmSync(join(fx.home, 'Applications'), { recursive: true, force: true })
+  }
+})
+
+test('react: an older message is opened by its GUID, an older reply or an unsent one is refused', async () => {
+  const { createReactor } = await import('./react.ts')
+  mkdirSync(join(fx.home, 'Applications', 'Totem Tapback.app'), { recursive: true })
+  const m = make()
+  assert.notEqual(m.newestMessage(1).id, 1)
+  const db = new DatabaseSync(fx.file)
+  const added = []
+  const tap = (amt, assoc) => {
+    const id = 970 + added.length
+    added.push(id)
+    db.prepare('INSERT INTO message (ROWID, guid, handle_id, is_from_me, date, associated_message_type, associated_message_guid) VALUES (?,?,0,1,?,?,?)')
+      .run(id, `O${id}`, ns('2026-11-06T00:00:00Z') + BigInt(id), amt, assoc)
+    db.prepare('INSERT INTO chat_message_join VALUES (1, ?, ?)').run(id, ns('2026-11-06T00:00:00Z') + BigInt(id))
+  }
+  const sent = []
+  let refuse = false
+  const exec = (cmd, args, opts, cb) => ({ stdin: { end(s) {
+    if (/ready\(\)/.test(s)) return cb(null, '7 true\n', '')
+    sent.push({ args: args.slice(1), to: /reactTo\(/.test(s) })
+    if (refuse) return cb(new Error('x'), '', 'execution error: Totem Tapback got an error: Messages did not open that message by itself (no reply view) (-2700)')
+    const mine = m.myTapback(1, 'G1')
+    const part = /^p:(\d)/.exec(args[1])?.[1] || 0
+    tap(mine?.code === 2000 ? 3000 : 2000, `p:${part}/G1`)
+    cb(null, 'ok\n', '')
+  } } })
+  const r = createReactor({ messages: m, platform: 'darwin', home: fx.home, exec, sleep: async () => {}, confirmMs: 1000 })
+  try {
+    assert.deepEqual(await r.react({ chat: 1, messageId: 1, kind: 'love' }), { ok: true, removed: false, messageId: 1 })
+    const url = 'sms://open?groupid=%2B15550101001'
+    assert.deepEqual(sent.at(-1), { args: ['G1', url, 'heart'], to: true }, 'by its GUID, never the way that takes the newest message')
+    // His heart is on the caption (part 1), and only the first part can be reached.
+    tap(3000, 'p:0/G1')
+    tap(2000, 'p:1/G1')
+    await assert.rejects(r.react({ chat: 1, messageId: 1, kind: 'love' }), (e: any) => e.code === 'other_part')
+    assert.equal(sent.length, 1)
+    // A like put on and taken off the photo since: the caption still has the heart.
+    tap(2001, 'p:0/G1')
+    tap(3001, 'p:0/G1')
+    assert.deepEqual(m.myTapback(1, 'G1'), { code: 2000, part: 1 })
+    tap(3004, 'p:1/G1')
+    assert.deepEqual(m.myTapback(1, 'G1'), { code: 2000, part: 1 }, 'taking off another kind leaves it on')
+    tap(3000, 'p:1/G1')
+    assert.equal(m.myTapback(1, 'G1'), null)
+    refuse = true
+    await assert.rejects(r.react({ chat: 1, messageId: 1, kind: 'love' }), (e: any) => e.code === 'not_opened' && /no reaction was sent/.test(e.message))
+    const calls = sent.length
+    await assert.rejects(r.react({ chat: 1, messageId: 6, kind: 'love' }), (e: any) => e.code === 'older_reply')
+    await assert.rejects(r.react({ chat: 2, messageId: 1, kind: 'love' }), (e: any) => e.code === 'unknown_message', 'a message of another chat')
+    db.prepare('UPDATE message SET date_retracted = 5 WHERE ROWID = 1').run()
+    await assert.rejects(r.react({ chat: 1, messageId: 1, kind: 'love' }), (e: any) => e.code === 'unknown_message')
+    assert.equal(sent.length, calls, 'none of those reached the helper')
+  } finally {
+    db.prepare('UPDATE message SET date_retracted = 0 WHERE ROWID = 1').run()
+    for (const id of added) { db.prepare('DELETE FROM chat_message_join WHERE message_id = ?').run(id); db.prepare('DELETE FROM message WHERE ROWID = ?').run(id) }
+    db.close()
+    rmSync(join(fx.home, 'Applications'), { recursive: true, force: true })
+  }
+})
+
+test('the helper and Totem agree on its version', async () => {
+  const { HELPER_VERSION } = await import('./react.ts')
+  const script = readFileSync(new URL('./tapback-helper/TotemTapback.applescript', import.meta.url), 'utf8')
+  assert.equal(/on helperVersion\(\)\n\treturn "(\d+)"/.exec(script)?.[1], HELPER_VERSION, 'or every setup asks for a reinstall')
+})
+
+test('read receipt: only when asked, only where one can go, and only once Messages has it as read', async () => {
+  const { createReactor } = await import('./react.ts')
+  mkdirSync(join(fx.home, 'Applications', 'Totem Tapback.app'), { recursive: true })
+  const { createMessagesState } = await import('./state.ts')
+  const state = createMessagesState({ file: null })
+  const m = make(state)
+  const db = new DatabaseSync(fx.file)
+  const ran = []
+  let receipts = '1'
+  let marks = true
+  let readElsewhere = false
+  let broken = false
+  const exec = (cmd, args, opts, cb) => {
+    if (cmd === 'defaults') {
+      if (readElsewhere) db.exec('UPDATE message SET is_read = 1 WHERE ROWID IN (9, 10)')
+      if (receipts) cb(null, `${receipts}\n`, '')
+      else cb(new Error('does not exist'), '', 'The domain/default pair does not exist')
+      return {}
+    }
+    return { stdin: { end(s) {
+      if (/ready\(\)/.test(s)) return cb(null, '7 true\n', '')
+      ran.push({ args: args.slice(1), read: /markRead\(/.test(s) })
+      if (marks) db.exec('UPDATE message SET is_read = 1 WHERE ROWID IN (9, 10) OR ROWID >= 960')
+      // One more arrives while Messages is opening.
+      const late = 959 + ran.length
+      db.prepare("INSERT INTO message (ROWID, guid, text, handle_id, is_from_me, date, is_read) VALUES (?, ?, 'late', 1, 0, ?, 0)").run(late, `LATE${late}`, ns('2026-11-01T14:00:00Z'))
+      db.prepare('INSERT INTO chat_message_join VALUES (1, ?, ?)').run(late, ns('2026-11-01T14:00:00Z'))
+      if (broken) return cb(new Error('x'), '', 'execution error: Messages lost focus (-2700)')
+      cb(null, 'ok opened\n', '')
+    } } }
+  }
+  const r = createReactor({ messages: m, platform: 'darwin', home: fx.home, exec, sleep: async () => {}, confirmMs: 800 })
+  try {
+    state.markSeen('iMessage;-;+15550101001', 9999)
+    assert.equal(m.getChat(1).unread, 0)
+    assert.equal(m.getChat(1).receiptDue, true, 'read in Totem, and Messages was told nothing')
+    db.exec('UPDATE message SET is_read = 0 WHERE ROWID = 24')
+    assert.equal(m.getChat(2).receiptDue, undefined, 'a group has no receipts')
+    await assert.rejects(r.markRead({ chat: 2 }), (e: any) => e.code === 'nothing_due')
+    db.exec("UPDATE chat SET service_name = 'SMS' WHERE ROWID = 1")
+    await assert.rejects(r.markRead({ chat: 1 }), (e: any) => e.code === 'nothing_due')
+    db.exec("UPDATE chat SET service_name = 'iMessage' WHERE ROWID = 1")
+    receipts = '0'
+    await assert.rejects(r.markRead({ chat: 1 }), (e: any) => e.code === 'receipts_off')
+    const own = (v) => db.prepare('UPDATE chat SET properties = ? WHERE ROWID = 1').run(v === null ? null : writeBplist({ EnableReadReceiptForChat: v }))
+    own(false)
+    assert.equal(m.getChat(1).receiptDue, undefined, 'off for this conversation')
+    await assert.rejects(r.markRead({ chat: 1 }), (e: any) => e.code === 'nothing_due')
+    own(null)
+    receipts = null
+    await assert.rejects(r.markRead({ chat: 1 }), (e: any) => e.code === 'receipts_off', 'never set is off')
+    receipts = '1'
+    readElsewhere = true
+    await assert.rejects(r.markRead({ chat: 1 }), (e: any) => e.code === 'nothing_due', 'read on the phone just now')
+    readElsewhere = false
+    db.exec('UPDATE message SET is_read = 0 WHERE ROWID IN (9, 10)')
+    assert.equal(ran.length, 0, 'none of those opened Messages')
+    marks = false
+    await assert.rejects(r.markRead({ chat: 1 }), (e: any) => e.code === 'unconfirmed')
+    marks = true
+    assert.deepEqual(await r.markRead({ chat: 1 }), { ok: true })
+    assert.deepEqual(ran.at(-1), { args: ['sms://open?groupid=%2B15550101001'], read: true })
+    // An event nobody reads (a call, a shared location) leaves nothing to send.
+    db.exec('UPDATE message SET item_type = 6 WHERE ROWID = 960')
+    assert.ok(!m.unreadIn(1).includes(960))
+    // On for this conversation, though off for the rest.
+    receipts = '0'
+    db.exec('UPDATE message SET is_read = 0 WHERE ROWID IN (9, 10)')
+    own(true)
+    assert.deepEqual(await r.markRead({ chat: 1 }), { ok: true })
+    own(null)
+    receipts = '1'
+    // The helper failed after opening it: the receipt went, so it is not called a failure.
+    db.exec('UPDATE message SET is_read = 0 WHERE ROWID IN (9, 10)')
+    broken = true
+    assert.deepEqual(await r.markRead({ chat: 1 }), { ok: true })
+    marks = false
+    await assert.rejects(r.markRead({ chat: 1 }), /lost focus/)
+  } finally {
+    db.exec('DELETE FROM chat_message_join WHERE message_id BETWEEN 960 AND 969; DELETE FROM message WHERE ROWID BETWEEN 960 AND 969; UPDATE message SET is_read = 0 WHERE ROWID IN (9, 10); UPDATE message SET is_read = 1 WHERE ROWID = 24')
     db.close()
     rmSync(join(fx.home, 'Applications'), { recursive: true, force: true })
   }
@@ -451,10 +634,10 @@ test('react status: old helper, out of date, not allowed, ready, and a first rea
     const killed = Object.assign(new Error('Command failed: osascript -'), { killed: true })
     const slowReason = (await createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec: (cmd, args, opts, cb) => ({ stdin: { end() { cb(killed, '', '') } } }) }).status()).reason
     assert.match(slowReason, /did not answer within 15 s/)
-    assert.match((await status('3 false')).reason, /Accessibility/)
-    assert.deepEqual(await status('3 true'), { available: true })
+    assert.match((await status('7 false')).reason, /Accessibility/)
+    assert.deepEqual(await status('7 true'), { available: true })
     // A slow helper: the page's read comes back "checking" at once, then the answer is cached.
-    const slow = createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec: probe('3 true', 80) })
+    const slow = createReactor({ messages: make(), platform: 'darwin', home: fx.home, exec: probe('7 true', 80) })
     assert.equal((await slow.statusNow({ waitMs: 0 })).checking, true)
     await new Promise((r) => setTimeout(r, 120))
     assert.deepEqual(await slow.statusNow({ waitMs: 0 }), { available: true })
@@ -492,7 +675,7 @@ test('files: a photo or video whose original is in iCloud is shown from the pict
 test('react setup: installs a missing or old helper, never rebuilds a current one, and asks macOS for the grant', async () => {
   const { createReactor } = await import('./react.ts')
   const appDir = join(fx.home, 'Applications', 'Totem Tapback.app')
-  const rig = (first, installed = '3 false') => {
+  const rig = (first, installed = '7 false') => {
     let answer = first
     const ran = []
     const exec = (cmd, args, _opts, cb) => {
@@ -517,10 +700,10 @@ test('react setup: installs a missing or old helper, never rebuilds a current on
     assert.ok(fresh.ran.some((x) => /Privacy_Accessibility/.test(x)) && fresh.ran.includes('ask'))
 
     // Installed, current, not allowed: rebuilding it would lose its place in the list.
-    const current = rig('3 false')
+    const current = rig('7 false')
     assert.equal((await current.reactor.setup()).step, 'allow')
     assert.ok(!current.ran.includes('install.ts'))
-    current.says('3 true')
+    current.says('7 true')
     assert.equal((await current.reactor.setup()).available, true)
 
     const old = rig('2 true')
@@ -534,7 +717,7 @@ test('react setup: installs a missing or old helper, never rebuilds a current on
     assert.equal(waiting.step, 'waiting')
     assert.match(waiting.reason, /dialog/)
     // Once he answers it, the helper asks for its place on the list, which the dialog had held up.
-    held.says('3 false')
+    held.says('7 false')
     const asked = () => held.ran.filter((x) => x === 'ask').length
     assert.equal(asked(), 1)
     assert.equal((await held.reactor.status({ fresh: true })).step, 'allow')
@@ -557,7 +740,7 @@ test('react: a different tapback he made on his phone in another chat is not tak
   const newest = m.newestMessage(1)
   const db = new DatabaseSync(fx.file)
   const exec = (cmd, args, opts, cb) => ({ stdin: { end(s) {
-    if (/ready\(\)/.test(s)) return cb(null, '3 true\n', '')
+    if (/ready\(\)/.test(s)) return cb(null, '7 true\n', '')
     // Meanwhile, a 👍 from his phone in the group; Messages has not written ours yet.
     db.prepare("INSERT INTO message (ROWID, guid, handle_id, is_from_me, date, associated_message_type, associated_message_guid) VALUES (991, 'PHONE', 0, 1, ?, 2001, 'p:0/G8')").run(ns('2026-11-06T00:00:01Z'))
     db.prepare('INSERT INTO chat_message_join VALUES (2, 991, ?)').run(ns('2026-11-06T00:00:01Z'))
@@ -581,7 +764,7 @@ test('react: a tapback Messages put in another conversation is reported by name'
   const newest = m.newestMessage(1)
   const db = new DatabaseSync(fx.file)
   const exec = (cmd, args, opts, cb) => ({ stdin: { end(s) {
-    if (/ready\(\)/.test(s)) return cb(null, '3 true\n', '')
+    if (/ready\(\)/.test(s)) return cb(null, '7 true\n', '')
     // Messages opened the group instead and reacted to its newest message.
     db.prepare("INSERT INTO message (ROWID, guid, handle_id, is_from_me, date, associated_message_type, associated_message_guid) VALUES (990, 'WRONG', 0, 1, ?, 2000, 'p:0/G8')").run(ns('2026-11-06T00:00:00Z'))
     db.prepare('INSERT INTO chat_message_join VALUES (2, 990, ?)').run(ns('2026-11-06T00:00:00Z'))
@@ -613,4 +796,58 @@ test('send a file: confirmed by the row Messages writes, with its id', async () 
   assert.equal(out.recorded, true)
   assert.equal(out.messageId, 995)
   assert.equal(out.failed, false)
+})
+
+test('send: Messages not answering in time is checked in chat.db, and the words stay out of the error', async () => {
+  const { createApple } = await import('./index.ts')
+  const db = new DatabaseSync(fx.file)
+  let lands = true
+  const killed = Object.assign(new Error('Command failed: osascript - chat x  see you at 6'), { killed: true })
+  const exec = (cmd, args, opts, cb) => ({ stdin: { end() {
+    if (lands && !db.prepare('SELECT 1 FROM message WHERE ROWID = 997').get()) {
+      const at = BigInt(Date.now() - 978307200000) * 1_000_000n
+      db.prepare("INSERT INTO message (ROWID, guid, text, handle_id, is_from_me, date) VALUES (997, 'LATE1', 'see you at 6', 0, 1, ?)").run(at)
+      db.prepare('INSERT INTO chat_message_join VALUES (1, 997, ?)').run(at)
+    }
+    cb(killed, '', '')
+  } } })
+  const apple = createApple({ enabled: true, platform: 'darwin', home: fx.home, env: {}, exec })
+  const quick = { confirmMs: 2000, sleep: async () => {} }
+  try {
+    const out = await apple.send({ chat: 1, text: 'see you at 6', ...quick })
+    assert.equal(out.messageId, 997, 'it went after all')
+    await assert.rejects(apple.send({ chat: 2, text: 'see you at 6', ...quick }), (e: any) => e.code === 'timeout', 'the same words in another chat are not this one')
+    await assert.rejects(apple.send({ to: '+15550109999', text: 'see you at 6', ...quick }), (e: any) => e.code === 'timeout', 'nor when the recipient is new')
+    lands = false
+    await assert.rejects(apple.send({ chat: 1, text: 'and bring the ropes', ...quick }), (e: any) => e.code === 'timeout' && e.status === 504 && !/ropes|osascript/.test(e.message))
+  } finally {
+    db.exec('DELETE FROM chat_message_join WHERE message_id = 997; DELETE FROM message WHERE ROWID = 997')
+    db.close()
+  }
+})
+
+test('send: waits for the reaction helper to let go of Messages', async () => {
+  const { createApple } = await import('./index.ts')
+  const order = []
+  let letGo = null
+  const exec = (cmd, args, opts, cb) => ({ stdin: { end(s) {
+    if (/ready\(\)/.test(s)) return cb(null, '7 true\n', '')
+    if (/reactTo\(/.test(s)) { order.push('helper'); letGo = () => { order.push('let go'); cb(new Error('x'), '', 'Messages lost focus') }; return }
+    order.push('send')
+    cb(null, 'sent\n', '')
+  } } })
+  mkdirSync(join(fx.home, 'Applications', 'Totem Tapback.app'), { recursive: true })
+  try {
+    const apple = createApple({ enabled: true, platform: 'darwin', home: fx.home, env: {}, exec })
+    const reacting = apple.react({ chat: 1, messageId: make().newestMessage(1).id, kind: 'love' }).catch(() => {})
+    await until(() => !!letGo)
+    const sending = apple.send({ chat: 1, text: 'hi', confirmMs: 0 })
+    await new Promise((r) => setTimeout(r, 20))
+    assert.deepEqual(order, ['helper'])
+    letGo()
+    await Promise.all([reacting, sending])
+    assert.deepEqual(order, ['helper', 'let go', 'send'])
+  } finally {
+    rmSync(join(fx.home, 'Applications'), { recursive: true, force: true })
+  }
 })

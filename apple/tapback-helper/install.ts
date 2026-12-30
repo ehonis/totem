@@ -8,8 +8,8 @@
 //
 // macOS only. After installing, on the Mac itself (a Screen Sharing session will do):
 //   1. System Settings → Privacy & Security → Accessibility → + → ~/Applications/Totem Tapback.app
-//   2. The first reaction asks three times: Totem (node) may control Totem Tapback,
-//      and Totem Tapback may control System Events and Messages. Allow all three.
+//   2. macOS asks twice: Totem (node) may control Totem Tapback, and Totem Tapback
+//      may control System Events. Allow both.
 // Rebuilding changes the app's signature, so macOS asks for the Accessibility
 // grant again; there is no reason to rebuild unless this script changes.
 
@@ -73,17 +73,20 @@ function main() {
   execFileSync('plutil', ['-replace', 'CFBundleName', '-string', HELPER_NAME, plist])
   // No Dock icon: it is a background helper.
   execFileSync('plutil', ['-replace', 'LSUIElement', '-bool', 'YES', plist])
-  execFileSync('plutil', ['-replace', 'NSAppleEventsUsageDescription', '-string', 'Totem Tapback presses Messages’ Tapback buttons when you react from Totem.', plist])
+  execFileSync('plutil', ['-replace', 'NSAppleEventsUsageDescription', '-string', 'Totem Tapback presses Messages’ Tapback buttons when you react from Totem, and marks a conversation read when you send a read receipt.', plist])
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', staged], { stdio: 'inherit' })
   quitRunning(app)
   rmSync(app, { recursive: true, force: true })
   renameSync(staged, app)
   rmSync(stagingDir, { recursive: true, force: true })
+  // The rebuilt app has a new signature, so an old grant no longer counts, yet its
+  // switch would still look on. Clearing this app's own entry makes it read off.
+  try { execFileSync('tccutil', ['reset', 'Accessibility', HELPER_BUNDLE_ID], { stdio: 'ignore' }) } catch {}
   if (!process.argv.includes('--no-launch')) execFileSync('open', ['-g', app])
   console.log(`Installed ${app}.
 Next, on the Mac:
   1. System Settings → Privacy & Security → Accessibility → + → ${app}
-  2. React to a message from Totem once; allow the three prompts that follow.
+  2. React to a message from Totem once; allow the two prompts that follow.
 Totem shows the reaction buttons once the helper answers.`)
 }
 
