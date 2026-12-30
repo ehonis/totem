@@ -35,7 +35,13 @@ can text the owner writes these bytes, so every declared length is checked again
 it is walked, blobs over 2 MB are refused, and tests cover crafted lengths and random junk).
 Other iMessage-app balloons (polls, Apple Cash, Check In, games) show as a named placeholder. The card's picture is the message's `.pluginPayloadAttachment` file; Totem never
 fetches the page. Newer columns are read only when they exist, so older chat.db files still work.
-Contact pictures are `ZTHUMBNAILIMAGEDATA` (else `ZIMAGEDATA`) in Contacts, read on demand.
+Profile pictures come from the person's card in Contacts: `ZTHUMBNAILIMAGEDATA`, else `ZIMAGEDATA`, read on
+demand. Either holds the picture itself, or names a file under `.AddressBook-v22_SUPPORT/_EXTERNAL_DATA`.
+Someone with no picture on their card shows the one they share through iMessage (`apple/shared-photos.ts`,
+from `~/Library/Messages/NickNameCache`). A number not in Contacts shows a shared one only after you answered
+Messages' question about it, and a shared photo is matched on the whole number (`exactKey`), never the last ten
+digits, so a stranger can't pick a face here. These files are drawn from a small PNG in the
+cache, since a shared photo can be 11 MB.
 
 Live updates: `apple/live.ts` watches `~/Library/Messages` (not the WAL, which a checkpoint
 replaces; `-shm` changes, which our own reads make, are ignored) while a tab is open, and after a

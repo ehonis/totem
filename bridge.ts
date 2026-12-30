@@ -2986,10 +2986,11 @@ async function appleApi(req, res, path) {
         : apple.setPinned(match[1], body?.on !== false)
     return out ? send(res, 200, out) : send(res, 404, { error: 'No such conversation' })
   }
-  // Pictures: a contact's from Contacts, a group's own from Messages.
+  // Pictures: a person's (apple/contacts.ts), and a group's own from Messages.
   if ((m === 'GET' || m === 'HEAD') && sub === 'avatar') {
     const img = apple.contactPhoto(q.get('handle') || '')
-    if (!img) return send(res, 404, { error: 'No picture' })
+    if (!img || ('path' in img && !existsSync(img.path))) return send(res, 404, { error: 'No picture' })
+    if ('path' in img) return (apple.serveFile as any)(req, res, { path: img.path, avatar: true }, { name: 'picture' })
     res.writeHead(200, { 'content-type': img.mime, 'content-length': img.data.length, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" })
     return res.end(m === 'HEAD' ? undefined : img.data)
   }

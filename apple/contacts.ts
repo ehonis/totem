@@ -12,7 +12,8 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import type { SharedPhoto } from './shared-photos.ts'
 
 const DB_NAME = 'AddressBook-v22.abcddb'
 
@@ -29,9 +30,19 @@ export function handleKey(handle) {
   return phoneKey(h)
 }
 
+// The whole number, for what a last-ten-digits match is too loose for: "+44 555 010
+// 2001" and "+1 555 010 2001" are two people. Ten bare digits are read as +1.
+export function exactKey(handle) {
+  const h = String(handle || '').trim()
+  if (h.includes('@')) return h.toLowerCase()
+  const digits = h.replace(/\D/g, '')
+  return digits.length === 10 && !h.startsWith('+') ? `1${digits}` : digits
+}
+
 // A card's picture as Contacts stores it: ZTHUMBNAILIMAGEDATA is a one-byte
-// tag (0x01) and then a JPEG; a short blob with another tag is a reference to a
-// picture elsewhere, so ZIMAGEDATA (the full image) is the fallback.
+// tag (0x01) and then a JPEG. Core Data keeps a larger one in a file of its own,
+// and the column holds 0x02 and that file's name (externalFile). ZIMAGEDATA, the
+// full image, is stored the same two ways and is the fallback.
 export function imageFromBlob(blob) {
   if (!blob || blob.length < 64) return null
   let b = Buffer.isBuffer(blob) ? blob : Buffer.from(blob)
@@ -41,13 +52,22 @@ export function imageFromBlob(blob) {
   return null
 }
 
+// The file a 0x02 blob names, or null. The name is a UUID, so it cannot lead out of the folder.
+function externalFile(db, blob) {
+  if (!blob || blob[0] !== 0x02) return null
+  const name = /^[0-9A-F-]{36}/i.exec(Buffer.from(blob).toString('latin1', 1, 37))?.[0]
+  const path = name && join(dirname(db), '.AddressBook-v22_SUPPORT', '_EXTERNAL_DATA', name)
+  return path && existsSync(path) ? { path } : null
+}
+
 function readPhoto({ file, pk }) {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     const cols = new Set(db.prepare('PRAGMA table_info(ZABCDRECORD)').all().map((c) => c.name))
     for (const c of ['ZTHUMBNAILIMAGEDATA', 'ZIMAGEDATA']) {
       if (!cols.has(c)) continue
-      const img = imageFromBlob(db.prepare(`SELECT ${c} b FROM ZABCDRECORD WHERE Z_PK = ?`).get(pk)?.b)
+      const blob = db.prepare(`SELECT ${c} b FROM ZABCDRECORD WHERE Z_PK = ?`).get(pk)?.b
+      const img = imageFromBlob(blob) || externalFile(file, blob)
       if (img) return img
     }
     return null
@@ -89,10 +109,10 @@ function readOne(file) {
     // read when the picture is asked for.
     const cols = new Set(db.prepare('PRAGMA table_info(ZABCDRECORD)').all().map((c) => c.name))
     const picCols = ['ZTHUMBNAILIMAGEDATA', 'ZIMAGEDATA'].filter((c) => cols.has(c))
-    if (picCols.length) {
-      for (const r of db.prepare(`SELECT Z_PK id FROM ZABCDRECORD WHERE ${picCols.map((c) => `length(${c}) > 64`).join(' OR ')}`).all()) {
+    for (const c of picCols) {
+      for (const r of db.prepare(`SELECT Z_PK id, length(${c}) size, CASE WHEN substr(${c}, 1, 1) = x'02' THEN ${c} END ref FROM ZABCDRECORD WHERE ${c} IS NOT NULL`).all()) {
         const p = people.get(r.id)
-        if (p) Object.defineProperty(p, 'photoRef', { value: { file, pk: r.id }, enumerable: false })
+        if (p && !p.photoRef && (r.ref ? externalFile(file, r.ref) : Number(r.size) > 64)) Object.defineProperty(p, 'photoRef', { value: { file, pk: r.id }, enumerable: false })
       }
     }
     for (const r of db.prepare('SELECT ZOWNER owner, ZFULLNUMBER number, ZLABEL label FROM ZABCDPHONENUMBER').all()) {
@@ -109,16 +129,17 @@ function readOne(file) {
   }
 }
 
-export function createContacts({ root, ttlMs = 60_000, now = Date.now }: { root?: string; ttlMs?: number; now?: () => number } = {}) {
+export function createContacts({ root, shared, ttlMs = 60_000, now = Date.now }: { root?: string; shared?: { for: (key: string) => SharedPhoto | null }; ttlMs?: number; now?: () => number } = {}) {
   let cache = null
 
+  // A change sits in the -wal until Contacts folds it into the store.
   function stamp(files) {
-    return files.map((f) => { try { return statSync(f).mtimeMs } catch { return 0 } }).join(',')
+    return files.flatMap((f) => [f, `${f}-wal`]).map((f) => { try { return statSync(f).mtimeMs } catch { return 0 } }).join(',')
   }
 
   function load() {
-    const files = contactDatabases(root)
     if (cache && now() - cache.at < ttlMs) return cache
+    const files = contactDatabases(root)
     const mark = stamp(files)
     if (cache && cache.mark === mark) { cache.at = now(); return cache }
     // Merge on name plus any shared phone/email, so the same card read from two
@@ -145,6 +166,31 @@ export function createContacts({ root, ttlMs = 60_000, now = Date.now }: { root?
   }
   const personFor = (handle) => { const key = handleKey(handle); return key ? load().byHandle.get(key) || null : null }
 
+  // The photo someone shares through iMessage, under any number or address on their card.
+  function sharedBy(person) {
+    const found = shared ? [...person.phones.map((p) => p.number), ...person.emails.map((e) => e.address)].map((h) => shared.for(exactKey(h))).filter(Boolean) : []
+    return found.find((p) => p.answered) || found[0] || null
+  }
+  // A number on no card shows one only once the owner has answered Messages'
+  // question about it: a stranger does not get to pick a face here.
+  function sharedPhoto(person, handle) {
+    const own = person && sharedBy(person)
+    if (own) return own
+    const theirs = shared?.for(exactKey(handle))
+    return theirs?.answered ? theirs : null
+  }
+  function cardPhoto(person) {
+    if (!person?.photoRef) return null
+    const photos = load().photos
+    const known = photos.get(person)
+    if (known === undefined || (known?.path && !existsSync(known.path))) {
+      let img = null
+      try { img = readPhoto(person.photoRef) } catch { img = null }
+      photos.set(person, img)
+    }
+    return photos.get(person)
+  }
+
   return {
     available: () => contactDatabases(root).length > 0,
     count: () => load().people.length,
@@ -152,20 +198,14 @@ export function createContacts({ root, ttlMs = 60_000, now = Date.now }: { root?
       return personFor(handle)?.name || null
     },
     hasPhoto(handle) {
-      return !!personFor(handle)?.photoRef
+      const person = personFor(handle)
+      return !!(person?.photoRef || sharedPhoto(person, handle))
     },
-    // { data, mime } for the person behind a handle, or null. Kept until the
-    // Contacts stores change.
+    // The picture for the person behind a handle: their card's, else the one they
+    // share, as { data, mime } or { path }; or null.
     photoFor(handle) {
       const person = personFor(handle)
-      if (!person?.photoRef) return null
-      const photos = load().photos
-      if (!photos.has(person)) {
-        let img = null
-        try { img = readPhoto(person.photoRef) } catch { img = null }
-        photos.set(person, img)
-      }
-      return photos.get(person)
+      return cardPhoto(person) || sharedPhoto(person, handle)
     },
     search(query, { limit = 20 } = {}) {
       const q = String(query || '').trim().toLowerCase()
@@ -183,7 +223,7 @@ export function createContacts({ root, ttlMs = 60_000, now = Date.now }: { root?
         if (score) scored.push({ score, p })
       }
       scored.sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name))
-      return scored.slice(0, limit).map((s) => ({ ...s.p, photo: !!s.p.photoRef }))
+      return scored.slice(0, limit).map((s) => ({ ...s.p, photo: !!(s.p.photoRef || sharedBy(s.p)) }))
     },
   }
 }

@@ -677,7 +677,7 @@ export default function Thread({ chatId, summary, narrow, landOn = null, onBack,
           onReact={react} onMakeTask={makeTask} onClose={() => { menu.trigger?.focus?.(); setMenu(null) }}
         />
       )}
-      {replies?.guid && <Replies chatId={chatId} original={replies} isGroup={isGroup} onClose={() => setReplies(null)} onAuthError={onAuthError} />}
+      {replies?.guid && <Replies chatId={chatId} original={replies} people={people} isGroup={isGroup} onClose={() => setReplies(null)} onAuthError={onAuthError} />}
       {setup && <ReactionSetup initial={reactions} narrow={narrow} onReady={() => { void onRefreshStatus?.() }} onClose={closeSetup} onAuthError={onAuthError} />}
       {details && headerChat && <Details chat={headerChat} narrow={narrow} onClose={() => setDetails(false)} onAuthError={onAuthError} />}
     </div>

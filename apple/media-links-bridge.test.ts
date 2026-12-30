@@ -9,7 +9,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { removeTree, shadowCheckout, startBridge } from '../scripts/test-bridge.ts'
+import { writeKeyedArchive } from './bplist.ts'
 import { build, JPEG } from './testing/messages-home.ts'
 
 const SECRET = 'apple-links-bridge-test-secret'
@@ -22,9 +24,20 @@ before(async () => {
   mkdirSync(join(B.root, 'data'), { recursive: true })
   writeFileSync(join(B.root, 'data', 'auth.json'), '{}')
   B.home = build().home
+  // Sofia has no picture on her card, and shares one through iMessage.
+  const shared = join(B.home, 'Library', 'Messages', 'NickNameCache')
+  mkdirSync(shared)
+  writeFileSync(join(shared, 'sofia-ad'), JPEG)
+  const store = new DatabaseSync(join(shared, 'pendingNicknamesKeyStore.db'))
+  store.exec('CREATE TABLE kvtable (key TEXT, value BLOB)')
+  store.prepare('INSERT INTO kvtable VALUES (?, ?)').run('+15550101003', writeKeyedArchive({ ai: { imageFilePath: join(shared, 'sofia-ad') } }))
+  store.close()
+  const bin = join(B.root, 'data', 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'sips'), '#!/bin/sh\nfor out; do :; done\nprintf small > "$out"\n', { mode: 0o755 })
   const mac = join(B.root, 'data', 'mac.mjs')
   writeFileSync(mac, "Object.defineProperty(process, 'platform', { value: 'darwin' })\n")
-  Object.assign(B, await startBridge(B.root, { HOME: B.home, BRIDGE_SECRET: SECRET, AGENT_CWD: B.root, APPLE_ENABLED: 'true', NODE_OPTIONS: `--import ${mac}` }))
+  Object.assign(B, await startBridge(B.root, { HOME: B.home, PATH: `${bin}:${process.env.PATH}`, BRIDGE_SECRET: SECRET, AGENT_CWD: B.root, APPLE_ENABLED: 'true', NODE_OPTIONS: `--import ${mac}` }))
 })
 after(async () => {
   await B.stop?.()
@@ -45,6 +58,12 @@ test('a photo and a contact picture open from their signed links with no credent
   assert.equal((await get(`/api/apple/attachments/2?${signed}`, { method: 'HEAD' })).status, 200)
   const maya = 'avatar?handle=%2B15550101001'
   assert.equal((await get(`/api/apple/${maya}&exp=${exp}&sig=${sigs[maya]}`)).status, 200)
+
+  const crew = await (await get('/api/apple/chats/2', { headers: { authorization: `Bearer ${SECRET}` } })).json() as any
+  const sofia = 'avatar?handle=%2B15550101003'
+  const face = await get(`/api/apple/${sofia}&exp=${crew.mediaLinks.exp}&sig=${crew.mediaLinks.sigs[sofia]}`)
+  assert.equal(face.headers.get('content-type'), 'image/png')
+  assert.equal(await face.text(), 'small')
 
   for (const path of ['attachments/1', 'attachments/6', 'chats', 'chats/1', 'chats/2/photo', 'status', 'contacts?q=maya', 'attachments/2/', 'attachments/%32']) {
     assert.equal((await get(`/api/apple/${path}${path.includes('?') ? '&' : '?'}${signed}`)).status, 401, path)

@@ -11,12 +11,12 @@
 
 import { existsSync, realpathSync, accessSync, constants, mkdirSync, writeFileSync, readdirSync, statSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
-import { createContacts, handleKey } from './contacts.ts'
+import { createContacts, exactKey, handleKey } from './contacts.ts'
 import { createMessages } from './messages.ts'
 import { createPhotos } from './photos.ts'
+import { createSharedPhotos } from './shared-photos.ts'
 import { createSender, SendError, validHandle } from './send.ts'
 import { createLive } from './live.ts'
 import { createMedia } from './media.ts'
@@ -46,7 +46,8 @@ type HttpError = Error & { status?: number; code?: string }
 export function createApple({ enabled, platform = process.platform, home = homedir(), env = process.env, cacheDir = null, stateFile = null, exec }: { enabled?: boolean; platform?: string; home?: string; env?: Record<string, string | undefined>; cacheDir?: string | null; stateFile?: string | null; exec?: (...args: any[]) => any } = {}) {
   const on = !!enabled && platform === 'darwin'
   const paths = applePaths(home, env)
-  const contacts = createContacts({ root: paths.contacts })
+  const shared = createSharedPhotos({ dir: join(dirname(paths.messages), 'NickNameCache'), keyOf: exactKey })
+  const contacts = createContacts({ root: paths.contacts, shared })
   const state = createMessagesState({ file: stateFile })
   const messages = createMessages({ file: paths.messages, contacts, home, state })
   const live = createLive({ file: paths.messages })
