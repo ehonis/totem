@@ -103,6 +103,7 @@ import { createFleetHttpHandler, createFleetReportHandler, FLEET_REPORT_PATH } f
 import { createCollector as createFleetCollector } from './fleet/collect.ts'
 import { createTranscriber } from './chat/transcribe.ts'
 import { createThreadStore, validThreadId, validTaskRef, wakeOnOwnerMessage } from './chat/store.ts'
+import { createChatDrafts } from './chat/drafts.ts'
 import { createUploadHolds, createUploadStore, servedHeaders, textUploadIds, validUploadId } from './chat/uploads.ts'
 import { redactTokens } from './chat/redact.ts'
 import { readSnoozePresets, snoozePresetsError } from './chat/snooze-presets.ts'
@@ -9828,6 +9829,11 @@ const chatUploads = createUploadStore({
   maxBytes: Math.max(1, Number(process.env.CHAT_MAX_UPLOAD_MB) || 25) * 1024 * 1024,
   log,
 } as any)
+const pendingDraftReleases = new Set<string>()
+const chatDrafts = createChatDrafts(process.env.CHAT_DRAFTS_FILE || join(HERE, 'data', 'chat-drafts.json'), chatUploads.urlFor, async (id) => {
+  try { await stat(threadStore.file(id)); return true }
+  catch (e) { if (e.code === 'ENOENT') return false; throw e }
+})
 // Uploads a saved draft in some browser still holds (chat/uploads.ts), kept past the sweep.
 const uploadHolds = createUploadHolds({ file: process.env.UPLOAD_HOLDS_FILE || join(HERE, 'data', 'upload-holds.json') } as any)
 // The Files panel (chat/files.ts) lists and serves what agents saved, so a path
@@ -9851,6 +9857,7 @@ const connectionIcons = createConnectionIconStore({ file: process.env.CONNECTION
 async function keptUploadIds({ holds = true } = {}) {
   const ids = await projectStore.fileIds()
   for (const id of await connectionIcons.imageIds()) ids.add(id)
+  for (const id of await chatDrafts.uploads()) ids.add(id)
   if (holds) for (const id of await uploadHolds.ids()) ids.add(id)
   return ids
 }
@@ -9867,6 +9874,7 @@ const threadStore = createThreadStore({
   onDelete: async (thread) => {
     // Every way a chat goes (deleted, or a temporary chat expiring) ends its waits.
     analytics?.chatDeleted(thread)
+    if (thread?.id) await chatDrafts.removeThread(thread.id).catch((e) => log('chat: failed to remove draft', e.message))
     if (thread?.id) { try { await chatWaiter.cancelThread(thread.id, { awaitDelivery: false }) } catch (e) { log('waits: cancel on delete failed', e?.message || e) } }
     const ids = chatUploadIds(thread)
     if (ids.size) {
@@ -12977,6 +12985,20 @@ async function handleChatApi(req, res, path) {
       return send(res, e.status || 500, { error: e.status ? e.message : 'internal error' })
     }
   }
+  if (path === '/api/chat/drafts') {
+    res.setHeader('cache-control', 'no-store')
+    if (req.method === 'GET') return send(res, 200, await chatDrafts.get(new URL(req.url, 'http://x').searchParams.get('since')))
+    if (req.method === 'PUT') {
+      const result = await chatDrafts.put(await readJsonBody(req, 8_000_000))
+      if (pendingDraftReleases.size) {
+        const held = new Set(await chatDrafts.uploads())
+        const released = [...pendingDraftReleases].filter((id) => !held.has(id))
+        for (const id of released) pendingDraftReleases.delete(id)
+        await dropUnusedUploads(released)
+      }
+      return send(res, 200, result)
+    }
+  }
   if (req.method === 'POST' && path === '/api/chat/uploads') {
     const q = new URL(req.url, 'http://x').searchParams
     const buffer = await readRawBody(req, chatUploads.maxBytes)
@@ -12997,6 +13019,11 @@ async function handleChatApi(req, res, path) {
     const id = path.slice('/api/chat/uploads/'.length)
     // The draft removing its own file lets go of it first.
     if (validUploadId(id)) await uploadHolds.release([id])
+    // The tray can send DELETE before the snapshot dropping this upload arrives.
+    if ((await chatDrafts.uploads()).includes(id)) {
+      pendingDraftReleases.add(id)
+      return send(res, 200, { ok: false })
+    }
     // Only an attachment nobody sent yet: a sent one belongs to its thread, and
     // a project's file to its project.
     const used = (await threadUploadIds()).has(id) || (await keptUploadIds()).has(id)

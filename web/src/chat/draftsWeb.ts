@@ -4,8 +4,10 @@
 import { useSyncExternalStore } from 'react'
 import { createDraftStore, loadDrafts, hasContent, DRAFTS_STORAGE_KEY, LEGACY_DRAFTS_KEY } from './drafts'
 import { createUploadHolds, discardWithUndo, followChatList, openedDraft } from './draftsShared'
+import { startDraftExchange } from './draftSync'
+import { api } from '../api'
 import { deleteUpload, holdUploads } from './api'
-import { getState as chatState, subscribe as chatSubscribe, listAnswered, openProject, startTaskDraft } from './store'
+import { getState as chatState, subscribe as chatSubscribe, hasUnsent, listAnswered, openProject, startTaskDraft } from './store'
 import { taskHome } from '../work/state'
 import { pushError, pushToast } from '../toast'
 
@@ -117,7 +119,14 @@ export function startDraftSync() {
   if (started) return
   started = true
   holds.start()
+  const sync = startDraftExchange(drafts, api, !document.hidden, hasUnsent)
+  window.addEventListener('pagehide', () => sync.wake(false))
+  window.addEventListener('pageshow', () => sync.wake(!document.hidden))
+  window.addEventListener('online', () => sync.wake(!document.hidden))
   // A set that never reached the bridge (it was restarting) goes again when the page is back in front.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') holds.renew() })
+  document.addEventListener('visibilitychange', () => {
+    sync.wake(!document.hidden)
+    if (!document.hidden) holds.renew()
+  })
   followChatList(drafts, { subscribe: chatSubscribe, getState: chatState, listAnswered })
 }

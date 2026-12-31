@@ -123,6 +123,12 @@ it('a gone chat’s draft is dropped only after a list the bridge answered', () 
   chat.answered = 1
   chat.subs.forEach((fn) => fn())
   expect(Object.keys(s.get().drafts).sort()).toEqual(['here', 'new:home', 'running'])
+  s.saved('v1', s.get().drafts)
+  // The next list was already in flight before a draft arrived from another device.
+  s.receive('v2', { ...s.get().drafts, newchat: { ...s.get().drafts.here, key: 'newchat' } })
+  chat.answered++
+  chat.subs.forEach((fn) => fn())
+  expect(s.get().drafts.newchat.text).toBe('y')
 })
 
 describe('the panel’s rows', () => {

@@ -55,7 +55,7 @@ export interface ComposerHandle {
    * Put uploads in the box in place of what is there (a queued message being edited, a draft opened).
    * Those `own` says are the draft's alone are deleted when removed, as a fresh upload is.
    */
-  setAttachments: (list: Attachment[], own?: (a: Attachment) => boolean) => void
+  setAttachments: (list: Attachment[], own?: (a: Attachment) => boolean, keepPending?: boolean) => void
   focus: () => void
   /** Start the mic: voice mode falls back to this when the bridge has no realtime voice. */
   dictate: () => void
@@ -275,8 +275,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     }]))
   }, [])
 
-  const setAttachments = useCallback((list: Attachment[], own?: (a: Attachment) => boolean) => {
-    setDrafts([])
+  const setAttachments = useCallback((list: Attachment[], own?: (a: Attachment) => boolean, keepPending = false) => {
+    setDrafts((d) => keepPending ? d.filter((x) => x.status !== 'ready') : [])
     list.forEach((a) => addAttachment(a, !!own?.(a)))
   }, [addAttachment])
 

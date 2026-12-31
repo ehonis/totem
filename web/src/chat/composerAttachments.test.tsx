@@ -32,10 +32,13 @@ describe('onAttachmentsChange', () => {
 
   it('counts an upload still on its way, so the draft can say it stayed behind', () => {
     const onAttachmentsChange = vi.fn()
-    const { container } = render(<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} onAttachmentsChange={onAttachmentsChange} />)
+    const ref = createRef<ComposerHandle>()
+    const { container } = render(<Composer ref={ref} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} onAttachmentsChange={onAttachmentsChange} />)
     const input = container.querySelector<HTMLInputElement>('input[type=file]')!
     fireEvent.change(input, { target: { files: [new File(['x'], 'slow.pdf', { type: 'application/pdf' })] } })
     expect(onAttachmentsChange).toHaveBeenLastCalledWith([], 1)
+    act(() => ref.current!.setAttachments([file('phone')], undefined, true))
+    expect(onAttachmentsChange).toHaveBeenLastCalledWith([file('phone')], 1)
   })
 })
 

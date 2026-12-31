@@ -213,6 +213,7 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
   // remount, Undo). Files the bridge no longer has never enter it.
   const trayRef = useRef<Attachment[]>(NO_FILES)
   const unfinishedRef = useRef(0)
+  useLayoutEffect(() => () => drafts.uploading(null), [editing, slot])
   const editingRef = useRef(editing)
   editingRef.current = editing
   const missingRef = useRef(missing)
@@ -223,6 +224,7 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
     trayRef.current = list
     unfinishedRef.current = unfinished
     if (editingRef.current) { onEditFilesRef.current(list); return }
+    drafts.uploading(unfinished ? keyRef.current : null, atRef.current)
     writeTray(drafts, keyRef.current, list, missingRef.current, atRef.current)
   }, [])
   /** Put a queued message's files in the tray for editing. */
@@ -239,12 +241,14 @@ export function useChatDrafts({ activeId, active, scopeProject, draftTaskId, dra
     if (was.slot !== slot) { trayRef.current = NO_FILES; unfinishedRef.current = 0 }
     if (!slot || editing) return
     const moved = was.key !== draftKey
+    if (moved && drafts.isUploading(draftKey)) return
+    if (moved) drafts.uploading(null)
     if (!moved && sameFiles(trayFiles, trayRef.current)) return
     if (moved && unfinishedRef.current) pushToast('A file that hadn’t finished uploading wasn’t kept with that draft.', 'info')
     trayRef.current = trayFiles
-    unfinishedRef.current = 0
+    if (moved) unfinishedRef.current = 0
     // A file only this draft holds is deleted when he removes it from the tray.
-    composer.current?.setAttachments(trayFiles, ownedBy(drafts.get(), draftKey))
+    composer.current?.setAttachments(trayFiles, ownedBy(drafts.get(), draftKey), !moved)
   }, [draftKey, trayFiles, slot, editing]) // eslint-disable-line react-hooks/exhaustive-deps
   const removeMissing = () => drafts.write(draftKey, { attachments: draftFiles.filter((a) => !missing.has(a.id)) }, at)
 

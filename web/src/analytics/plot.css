@@ -1,0 +1,18 @@
+.an-plot { position: relative; touch-action: pan-y; }
+.an-plot svg { display: block; overflow: visible; }
+.an-plot text { fill: var(--muted); font-size: 12px; }
+.an-rule { stroke: var(--line); }
+.an-base { stroke: var(--line-strong); }
+.an-hatch { stroke: var(--line-strong); stroke-width: 1.5; }
+.an-gap-name { paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round; }
+.an-at { fill: color-mix(in srgb, var(--text) 9%, transparent); }
+.an-dot { stroke: var(--bg); stroke-width: 2; }
+.an-plot input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.an-plot:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.an-tip { position: absolute; top: 4px; z-index: 5; pointer-events: none; min-width: 130px; max-width: 50%; padding: 9px 12px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / .35); font-size: 13px; }
+.an-tip b { display: block; font-weight: 600; margin-bottom: 3px; }
+.an-tip i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.an-plot .an-tip p { margin: 0; display: flex; align-items: center; gap: 7px; line-height: 1.55; }
+.an-tip em { font-style: normal; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-tip-total { border-top: 1px solid var(--line-strong); margin-top: 4px !important; padding-top: 3px; }
+.an-tip-hint { color: var(--muted); }

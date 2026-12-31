@@ -202,3 +202,45 @@ test('a change that needs a memory or project that cannot be read is refused bef
   assert.equal(status(), 'accepted')
   assert.match(readFileSync(memory, 'utf8'), /a fictional note/)
 })
+
+test('draft snapshots require sign-in, serialize racing writers and keep their uploads', async () => {
+  const path = '/api/chat/drafts'
+  for (const method of ['GET', 'PUT']) assert.equal((await call(method, path, undefined, {})).status, 401)
+  const { body: initial } = await call('GET', path)
+  assert.deepEqual(initial.drafts, {})
+  const id = await upload('draft.txt')
+  const attachment = { id, name: 'draft.txt', kind: 'text', size: 4, mime: 'text/plain', url: 'https://example.org' }
+  const draft = { key: 'new:home', place: { kind: 'home' }, text: 'draft', createdAt: 1, updatedAt: 1, attachments: [attachment] }
+  const save = (text) => call('PUT', path, { version: initial.version, drafts: { [draft.key]: { ...draft, text } } })
+  const results = await Promise.all([save('one'), save('two')])
+  const won = results.filter((r) => r.body.saved)
+  assert.equal(won.length, 1)
+  const { body: latest } = await call('GET', path)
+  assert.equal(won[0].body.version, latest.version)
+  assert.deepEqual(results.find((r) => !r.body.saved).body, latest)
+  assert.deepEqual((await call('GET', path + '?since=' + latest.version)).body, { version: latest.version })
+  assert.match(latest.drafts[draft.key].attachments[0].url, /^\/api\/chat\/uploads\//)
+  assert.equal((await call('PUT', path, { version: latest.version, drafts: { broken: {} } })).status, 400)
+  assert.deepEqual((await call('GET', path)).body, latest)
+  assert.equal((await call('DELETE', '/api/chat/uploads/' + id)).body.ok, false)
+  assert.ok(stored(id))
+  assert.equal((await call('PUT', path, { version: latest.version, drafts: {} })).body.saved, true)
+  assert.equal(stored(id), false, 'the earlier removal completed after the snapshot let go')
+  assert.equal((await call('DELETE', '/api/chat/uploads/' + id)).body.ok, true)
+})
+
+test('a deleted chat loses its synced draft and an offline client cannot republish it', async () => {
+  const id = 'chatdraft01'
+  const path = '/api/chat/drafts'
+  const draft = { key: id, text: 'later', place: { kind: 'home' }, attachments: [], createdAt: 1, updatedAt: 1 }
+  const save = (version: string) => call('PUT', path, { version, drafts: { [id]: draft } })
+  assert.equal((await call('PUT', '/api/threads/' + id, { id, kind: 'regular', messages: [] })).status, 200)
+  const saved = await save((await call('GET', path)).body.version)
+  assert.deepEqual(saved.body.missing, [])
+  assert.equal((await call('DELETE', '/api/threads/' + id)).status, 200)
+  const stale = await save(saved.body.version)
+  assert.deepEqual(stale.body.drafts, {})
+  const retry = await save(stale.body.version)
+  assert.deepEqual(retry.body.missing, [id])
+  assert.deepEqual((await call('GET', path)).body.drafts, {})
+})

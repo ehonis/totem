@@ -10,8 +10,10 @@ import { hasContent } from '../../lib/chat/drafts'
 import { createAppDrafts, renewWhenActive } from '../../lib/chat/draftsApp'
 import { createUploadHolds, discardWithUndo, followChatList, openedDraft } from '../../lib/chat/draftsShared'
 import { deleteUpload, holdUploads } from '../../lib/chat/api'
-import { getState as chatState, subscribe as chatSubscribe, listAnswered, newId, openProject, startTaskDraft } from '../../lib/chat/store'
-import { getBaseUrl, subscribeConnection } from '../../lib/connection'
+import { getState as chatState, subscribe as chatSubscribe, hasUnsent, listAnswered, newId, openProject, startTaskDraft } from '../../lib/chat/store'
+import { startDraftExchange } from '../../lib/chat/draftSync'
+import { api } from '../../lib/api'
+import { getBaseUrl, getConnection, subscribeConnection } from '../../lib/connection'
 import { pushError } from '../../lib/toast'
 import { taskHome } from '../work/state'
 import { showUndo } from '../work/undoDock'
@@ -122,5 +124,17 @@ export function startDraftSync() {
   started = true
   holds.start()
   renewWhenActive(AppState, holds)
+  let exchange: ReturnType<typeof startDraftExchange> | undefined
+  let bound = ''
+  function connect() {
+    const base = getConnection().secret ? getBaseUrl() : ''
+    if (base === bound) return
+    exchange?.stop()
+    bound = base
+    exchange = base ? startDraftExchange(drafts, api, AppState.currentState !== 'background', hasUnsent) : undefined
+  }
+  subscribeConnection(connect)
+  connect()
+  AppState.addEventListener('change', (state) => exchange?.wake(state === 'active'))
   followChatList(drafts, { subscribe: chatSubscribe, getState: chatState, listAnswered })
 }

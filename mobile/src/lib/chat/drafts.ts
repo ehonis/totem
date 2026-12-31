@@ -26,11 +26,15 @@ export interface Draft {
   /** When the files last changed (a draft saved before this field: its `updatedAt`). Two tabs' copies merge words and files each by its own time. */
   filesAt?: number
   place: DraftPlace
+  placeAt?: number
   /** A temporary chat's draft (Home only). */
   temporary?: true
 }
 
+type Clock = Pick<Draft, 'createdAt' | 'updatedAt' | 'filesAt' | 'placeAt'>
 export interface DraftState {
+  /** Last bridge snapshot, without a second copy of the words and uploads. */
+  sync?: { version: string; clocks: Record<string, Clock>; removed?: Record<string, Clock> }
   drafts: Record<string, Draft>
   /** The new-chat draft each place's composer shows: a place key → a draft key. */
   current: Record<string, string>
@@ -79,6 +83,7 @@ function readDraft(key: string, d: any): Draft | null {
   const draft: Draft = {
     key, text: d.text, attachments: d.attachments.filter(isAttachment),
     createdAt: Number(d.createdAt) || 0, updatedAt: Number(d.updatedAt) || 0, place,
+    ...(Number(d.placeAt) > 0 ? { placeAt: Number(d.placeAt) } : {}),
     ...(Number(d.filesAt) > 0 ? { filesAt: Number(d.filesAt) } : {}),
     ...(d.temporary === true ? { temporary: true as const } : {}),
   }
@@ -109,6 +114,8 @@ export function readSaved(v2: string | null): DraftState | null {
     const raw = JSON.parse(v2)
     if (!raw || typeof raw.drafts !== 'object') return null
     const s = emptyDrafts()
+    if (typeof raw.sync?.version === 'string' && validClocks(raw.sync.clocks)
+      && (!raw.sync.removed || validClocks(raw.sync.removed))) s.sync = raw.sync
     for (const [key, d] of Object.entries(raw.drafts || {})) {
       const draft = readDraft(key, d)
       if (draft) s.drafts[key] = draft
@@ -163,7 +170,7 @@ export function foldLegacy(s: DraftState, legacy: string | null, was: string | n
   return next
 }
 
-export const serializeDrafts = (s: DraftState) => JSON.stringify({ v: 2, drafts: s.drafts, current: s.current })
+export const serializeDrafts = (s: DraftState) => JSON.stringify({ v: 2, drafts: s.drafts, current: s.current, sync: s.sync })
 
 /**
  * Another tab's save merged into this tab's drafts, three ways: `base` is what
@@ -175,37 +182,54 @@ export const serializeDrafts = (s: DraftState) => JSON.stringify({ v: 2, drafts:
  * keeps its own composers. `same` is whether the result is exactly the other
  * tab's save, so this tab has nothing to write back.
  */
-export function mergeDrafts(local: DraftState, incoming: DraftState, base: DraftState): { state: DraftState; same: boolean } {
+export function mergeDrafts(local: DraftState, incoming: DraftState, base: { drafts: Record<string, Clock> }): { state: DraftState; same: boolean } {
   const drafts: Record<string, Draft> = {}
   for (const key of new Set([...Object.keys(local.drafts), ...Object.keys(incoming.drafts)])) {
     const mine = local.drafts[key]
     const there = incoming.drafts[key]
     const was = base.drafts[key]
     let keep: Draft | undefined
-    if (mine && there) {
+    if (mine && there && sameClock(mine, was) && !sameClock(there, was)) keep = there
+    else if (mine && there && sameClock(there, was) && !sameClock(mine, was)) keep = mine
+    else if (mine && there) {
       // Words and files each from the copy that changed them last; a tie goes the same way in every tab.
       const words = later(mine, there, (d) => d.updatedAt, (d) => d.text)
       const files = later(mine, there, filesTime, (d) => d.attachments.map((a) => a.id).join(','))
-      keep = words === files ? words : { ...words, attachments: files.attachments, filesAt: filesTime(files) }
-    } else if (there) keep = !was || changedAt(there) > changedAt(was) ? there : undefined
-    else if (mine) keep = was && changedAt(mine) <= changedAt(was) ? undefined : mine
+      const location = later(mine, there, placeTime, (d) => placeKey(d.place, !!d.temporary))
+      keep = words === files && words === location ? words : {
+        ...words, attachments: files.attachments, filesAt: filesTime(files),
+        place: location.place, placeAt: placeTime(location), temporary: location.temporary,
+      }
+    } else if (there) keep = !was || there.createdAt !== was.createdAt || changedAt(there) > changedAt(was) ? there : undefined
+    else if (mine) keep = was && mine.createdAt === was.createdAt && changedAt(mine) <= changedAt(was) ? undefined : mine
     if (keep && hasContent(keep)) drafts[key] = keep
   }
   const keys = Object.keys(drafts)
   const same = keys.length === Object.keys(incoming.drafts).length && keys.every((k) => drafts[k] === incoming.drafts[k])
   const unchanged = keys.length === Object.keys(local.drafts).length && keys.every((k) => drafts[k] === local.drafts[k] || sameDraft(drafts[k], local.drafts[k]))
-  return { state: unchanged ? local : { ...local, drafts }, same }
+  let state = unchanged ? local : { ...local, drafts }
+  if (incoming.sync && incoming.sync !== local.sync) state = { ...state, sync: incoming.sync }
+  // A draft moved elsewhere on another device cannot be sent from its old place.
+  for (const [pk, key] of Object.entries(local.current)) {
+    const d = drafts[key]
+    if (d && placeKey(d.place, !!d.temporary) !== pk) {
+      const { [pk]: stale, ...current } = state.current
+      state = { ...state, current }
+    }
+  }
+  return { state, same }
 }
 
-const sameDraft = (a: Draft, b: Draft | undefined) => !!b && a.updatedAt === b.updatedAt && filesTime(a) === filesTime(b) && a.text === b.text && sameAttachments(a.attachments, b.attachments)
-const filesTime = (d: Draft) => d.filesAt ?? d.updatedAt
+const sameDraft = (a: Draft, b: Draft | undefined) => !!b && sameClock(a, b) && placeKey(a.place, !!a.temporary) === placeKey(b.place, !!b.temporary) && a.text === b.text && sameAttachments(a.attachments, b.attachments)
+const filesTime = (d: Clock) => d.filesAt ?? d.updatedAt
 /** Of two copies, the one changed later; on a tie the newer-made, then by `value`, else `b`. */
 function later(a: Draft, b: Draft, at: (d: Draft) => number, value: (d: Draft) => string) {
   if (at(a) !== at(b)) return at(a) > at(b) ? a : b
   if (a.createdAt !== b.createdAt) return a.createdAt > b.createdAt ? a : b
   return value(a) > value(b) ? a : b
 }
-const changedAt = (d: Draft) => Math.max(d.updatedAt, filesTime(d))
+const placeTime = (d: Clock) => d.placeAt ?? d.createdAt
+const changedAt = (d: Clock) => Math.max(d.updatedAt, filesTime(d), placeTime(d))
 /** A time after the draft's last change, even if the clock has stepped back (a machine waking). */
 const after = (d: Draft, now: number) => Math.max(now, changedAt(d) + 1)
 
@@ -264,12 +288,12 @@ export function moveDraft(s: DraftState, key: string, place: DraftPlace, tempora
   const drafts = { ...s.drafts }
   delete drafts[key]
   if (d) {
-    const moved: Draft = { ...d, key: newKey, place, updatedAt: after(d, now) }
+    const moved: Draft = { ...d, key: newKey, place, placeAt: after(d, now) }
     delete moved.temporary
     if (temporary && place.kind === 'home') moved.temporary = true
     drafts[newKey] = moved
   }
-  return { drafts, current }
+  return { ...s, drafts, current }
 }
 
 /**
@@ -332,6 +356,74 @@ export function draftPreview(d: Pick<Draft, 'text' | 'attachments'>) {
   return `${n} ${n === 1 ? 'attachment' : 'attachments'}`
 }
 
+const validClocks = (map: any) => map && typeof map === 'object' && !Array.isArray(map) && Object.values<any>(map).every((c) =>
+  Number.isFinite(c?.createdAt) && Number.isFinite(c.updatedAt) && Number.isFinite(c.filesAt) && Number.isFinite(c.placeAt))
+const generation = (d: Draft) => JSON.stringify([d.key, d.createdAt])
+const clockOf = (d: Draft): Clock => ({ createdAt: d.createdAt, updatedAt: d.updatedAt, filesAt: filesTime(d), placeAt: placeTime(d) })
+const sameClock = (a: Draft, b: Clock | undefined) => !!b && a.createdAt === b.createdAt && a.updatedAt === b.updatedAt && filesTime(a) === filesTime(b) && placeTime(a) === placeTime(b)
+
+export function needsDraftSave({ drafts, sync }: DraftState) {
+  return !!sync?.version && (!!sync.removed || Object.keys(sync.clocks).length !== Object.keys(drafts).length ||
+    Object.values(drafts).some((d) => !sameClock(d, sync.clocks[d.key])))
+}
+
+function withSnapshot(state: DraftState, version: string, remote: DraftState['drafts']): DraftState {
+  const clocks = Object.fromEntries(Object.values(remote).map((d) => [d.key, clockOf(d)]))
+  // Concurrent edits can tie to the millisecond. Keep the deterministic winner
+  // dirty when its value differs despite identical clocks.
+  for (const d of Object.values(state.drafts)) {
+    if (sameClock(d, clocks[d.key]) && !sameDraft(d, remote[d.key])) delete clocks[d.key]
+  }
+  return { ...state, sync: { version, clocks } }
+}
+
+type PendingUpload = { key: string; place: string }
+function rekeyIndependentDrafts(local: DraftState, remote: DraftState['drafts'], mint: () => string, uploading: PendingUpload | null) {
+  if (uploading && isNewChatKey(uploading.key) && !local.drafts[uploading.key] && remote[uploading.key]) {
+    uploading.key = 'new:' + mint()
+    local = { ...local, current: { ...local.current, [uploading.place]: uploading.key } }
+  }
+  const base = local.sync?.clocks || {}
+  for (const d of Object.values(local.drafts)) {
+    const other = remote[d.key]
+    if (!other || !isNewChatKey(d.key) || other.createdAt === d.createdAt) continue
+    if ((sameClock(d, base[d.key]) && uploading?.key !== d.key) || sameClock(other, base[d.key])) continue
+    const key = 'new:' + mint()
+    if (uploading?.key === d.key) uploading.key = key
+    const { [d.key]: old, ...rest } = local.drafts
+    const current = Object.fromEntries(Object.entries(local.current).map(([p, k]) => [p, k === d.key ? key : k]))
+    if (draftKeyAt(local, d.place, !!d.temporary) === d.key) current[placeKey(d.place, !!d.temporary)] = key
+    local = { ...local, current, drafts: { ...rest, [key]: { ...d, key } } }
+  }
+  return local
+}
+
+function reconcile(local: DraftState, version: string, remote: DraftState['drafts'], mint: () => string, uploading: PendingUpload | null) {
+  if (version === 'empty') return withSnapshot(local, version, remote)
+  local = rekeyIndependentDrafts(local, remote, mint, uploading)
+  const base = { ...local.sync?.clocks }
+  // A lost save reply may leave the server holding a draft we sent or
+  // discarded meanwhile. Only suppress the exact edits that left this device.
+  for (const d of Object.values(remote)) {
+    const gone = local.sync?.removed?.[generation(d)]
+    if (gone && !local.drafts[d.key] &&
+        d.updatedAt <= gone.updatedAt && filesTime(d) <= filesTime(gone) && placeTime(d) <= placeTime(gone)) base[d.key] = gone
+  }
+  const { state } = mergeDrafts(local, { drafts: remote, current: {} }, { drafts: base })
+  let next = withSnapshot(state, version, remote)
+  const filled = new Set<string>()
+  for (const d of listDrafts(next).sort((a, b) => changedAt(b) - changedAt(a))) {
+    const pk = placeKey(d.place, !!d.temporary)
+    const before = draftKeyAt(local, d.place, !!d.temporary)
+    if (before === uploading?.key || filled.has(pk) || (local.drafts[before] && next.drafts[before])) continue
+    if (remote[d.key] && !sameClock(remote[d.key], base[d.key])) {
+      next = showDraft(next, d.key)
+      filled.add(pk)
+    }
+  }
+  return next
+}
+
 export interface DraftStorage {
   /** Saves the serialized drafts; may throw (a full or blocked store). */
   save: (json: string) => void
@@ -357,6 +449,7 @@ export type DraftStore = ReturnType<typeof createDraftStore>
  */
 export function createDraftStore(initial: DraftState, io: DraftStorage) {
   let state = initial
+  let uploading: PendingUpload | null = null
   const subs = new Set<() => void>()
   let timer: ReturnType<typeof setTimeout> | null = null
   let saveFailed = false
@@ -391,6 +484,18 @@ export function createDraftStore(initial: DraftState, io: DraftStorage) {
   /** A new state; saved a beat later unless storage already holds it (another tab's save, taken whole). */
   function commit(next: DraftState, save = true) {
     if (next === state) return
+    // A send can race its first upload, even losing the HTTP reply on close.
+    // Remember what was removed until a bridge snapshot confirms the absence.
+    if (next.sync === state.sync && next.drafts !== state.drafts) {
+      for (const d of Object.values(state.drafts)) {
+        if (!next.drafts[d.key] && !sameClock(d, next.sync?.clocks[d.key])) {
+          next = { ...next, sync: {
+            version: next.sync?.version || '', clocks: next.sync?.clocks || {},
+            removed: { ...next.sync?.removed, [generation(d)]: clockOf(d) },
+          } }
+        }
+      }
+    }
     state = next
     if (save && !timer) timer = setTimeout(flush, io.delayMs ?? 300)
     subs.forEach((fn) => fn())
@@ -398,6 +503,20 @@ export function createDraftStore(initial: DraftState, io: DraftStorage) {
 
   return {
     get: () => state,
+    uploading(key: string | null, at?: { place: DraftPlace; temporary?: boolean }) {
+      uploading = key && at ? { key, place: placeKey(at.place, !!at.temporary) } : null
+    },
+    isUploading(key: string) { return uploading?.key === key },
+    receive(version: string, remote: DraftState['drafts']) { commit(reconcile(state, version, remote, io.mint, uploading)) },
+    saved(version: string, sent: DraftState['drafts'], missing: string[] = []) {
+      let next = state
+      for (const key of missing) {
+        if (sent[key] && sent[key] === next.drafts[key]) next = removeDraft(next, key).state
+      }
+      const accepted = { ...sent }
+      for (const key of missing) delete accepted[key]
+      commit(withSnapshot(next, version, accepted))
+    },
     subscribe(fn: () => void) { subs.add(fn); return () => { subs.delete(fn) } },
     flush,
     keyAt: (place: DraftPlace, temporary = false) => draftKeyAt(state, place, temporary),
@@ -437,7 +556,7 @@ export function createDraftStore(initial: DraftState, io: DraftStorage) {
       return r.removed
     },
     undo(d: Draft) {
-      const r = undoDiscard(state, d)
+      const r = undoDiscard(state, { ...d, updatedAt: after(d, io.now()) })
       commit(r.state)
       return r.ok
     },

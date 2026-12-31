@@ -130,6 +130,9 @@ export function followChatList(store: DraftStore, chat: {
     const answered = chat.listAnswered()
     if (!answered || answered === swept) return
     swept = answered
+    // A list can predate a new chat or omit an archived project. Once synced,
+    // only the bridge knows whether the chat was actually deleted.
+    if (store.get().sync?.version) return
     const s = chat.getState()
     const known = new Set(s.threads.map((t) => t.id))
     for (const d of Object.values(store.get().drafts)) {

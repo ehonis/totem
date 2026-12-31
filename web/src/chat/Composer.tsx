@@ -55,7 +55,7 @@ export interface ComposerHandle {
    * Put uploads in the box in place of what is there (a queued message being edited, a draft opened).
    * Those `own` says are the draft's alone are deleted when removed, as a fresh upload is.
    */
-  setAttachments: (list: Attachment[], own?: (a: Attachment) => boolean) => void
+  setAttachments: (list: Attachment[], own?: (a: Attachment) => boolean, keepPending?: boolean) => void
   focus: () => void
   /** Make the box the follow-up line (the task strip's Follow-up), when `subtask` is set. */
   startFollowUp: () => void
@@ -439,9 +439,9 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
     setDrafts([])
     return taken
   }, [release])
-  const setAttachments = useCallback((list: Attachment[], own?: (a: Attachment) => boolean) => {
-    release(draftsRef.current)
-    setDrafts([])
+  const setAttachments = useCallback((list: Attachment[], own?: (a: Attachment) => boolean, keepPending = false) => {
+    release(draftsRef.current.filter((d) => !keepPending || d.status === 'ready'))
+    setDrafts((d) => keepPending ? d.filter((x) => x.status !== 'ready') : [])
     list.forEach((a) => addAttachment(a, !!own?.(a)))
   }, [addAttachment, release])
 
