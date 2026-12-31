@@ -5,6 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ASK_MAX, checkStartPlan, createVoiceThreads, LAUNCH_MODEL, launchMessage, MAX_QUESTIONS, mergeWish, OUTWARD, projectRepo, projectsOf, safeBranch, saidYes, SAY, spokenSummary, STEER_MAX, steerRefused, T3_VOICE_TOOLS } from './t3-threads.ts'
+import { defaultModel, modelNamed, modelsOf, modelsOffered, projectsNamed, saysAnyModel, saysCancel, selectionOf, withoutRuledOut } from './t3-choices.ts'
 import { gatewayT3Call } from '../../todos/t3-lookup.ts'
 
 const ENV = 'e36bafe1-8d6e-476d-9a6e-b7ac1f84c02b'
@@ -19,7 +20,7 @@ const PLAN = { projectId: 'p-totem', title: 'Keep email on failed sign-in', bran
 const mcp = (body, isError = false) => ({ content: [{ type: 'text', text: JSON.stringify(body) }], ...(isError ? { isError } : {}) })
 const link = (title, id) => `[${title}](t3-thread://v2/${ENV}/${id})`
 
-function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answers = [], matches = null, noScope = false, canScope = undefined, t3 = {}, asking = () => false, otherQuestion = () => false, claimed = () => false, quiet = () => false, now = () => Date.now(), timeouts = undefined, onAsk = () => {}, merges = undefined, problems = undefined }: any = {}) {
+function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answers = [], matches = null, noScope = false, canScope = undefined, t3 = {}, asking = () => false, otherQuestion = () => false, claimed = () => false, quiet = () => false, now = () => Date.now(), timeouts = undefined, onAsk = () => {}, whenIdle = async (_s) => true, merges = undefined, problems = undefined }: any = {}) {
   const calls = []
   const said = []
   const asked = []
@@ -33,6 +34,8 @@ function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answe
     calls.push({ tool, args, opts })
     if (t3[tool]) return t3[tool](args)
     if (tool === 't3_project_list') return mcp({ projects: PROJECTS })
+    // One model to choose from: nothing to ask.
+    if (tool === 'orchestrator_capabilities') return mcp({ providers: [{ providerInstanceId: 'claudeAgent', driverKind: 'claudeAgent', canRunChildTask: true, models: [{ id: 'claude-opus-5-5', options: [{ id: 'effort', values: ['high'] }] }] }] })
     if (tool === 't3_thread_launch') return mcp({ threadId: 'mcp:launch:abc', link: link(args.title, 'mcp:launch:abc'), projectId: args.projectId })
     if (tool === 't3_thread_search') return mcp({ matches: matches ?? [{ threadId: 't-habits', title: 'Habits colours', link: link('Habits colours', 't-habits') }] })
     if (tool === 't3_thread_read') return mcp({ thread: { threadId: args.threadId, title: 'Habits colours', status: 'running' }, items: [{ type: 'assistant_message', text: 'Working on the colours.' }, { type: 'user_message', text: 'Make habits teal.' }] })
@@ -42,6 +45,7 @@ function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answe
   const speak = {
     available: async (s) => s === SAT,
     asking,
+    whenIdle,
     say: async (s, text, opts) => { said.push(text); sayOpts.push(opts); return true },
     // `claimed()`: another question took the speaker between the check and the ask.
     askQuestions: async (s, qs, opts) => {
@@ -82,8 +86,9 @@ function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answe
   return { threads, calls, said, sayOpts, asked, confirms, notes, audits, briefs, scopes, tools: () => calls.map((c) => c.tool) }
 }
 
+// The repo is named, so nothing is asked about it (the questions have their own tests below).
 const start = async (r, heard = 'start a thread to keep the email on the login page when sign in fails', extra = {}) => {
-  const out = await r.threads.begin({ action: 'start', heard, satellite: SAT, ...extra })
+  const out = await r.threads.begin({ action: 'start', heard: /totem|scratch/.test(heard) ? heard : `${heard}, in totem`, satellite: SAT, ...extra })
   await r.threads.settled()
   return out
 }
@@ -94,7 +99,7 @@ test('start: Opus scopes it, the speaker reads back project and branch, and a ye
   assert.equal(r.scopes.length, 1)
   assert.match(r.scopes[0], /p-totem: Totem/)
   assert.doesNotMatch(r.scopes[0], /p-old/, 'archived projects are not offered')
-  assert.equal(r.confirms[0], 'In Totem, on branch fix keep login email: It will keep your email in the login form after a failed sign-in. Shall I start it?')
+  assert.equal(r.confirms[0], 'In Totem with Opus 5.5, on branch fix keep login email: It will keep your email in the login form after a failed sign-in. Shall I start it?')
   const launch = r.calls.find((c) => c.tool === 't3_thread_launch').args
   assert.deepEqual(launch, {
     title: PLAN.title, message: launchMessage(PLAN), projectId: 'p-totem', clientRequestId: 'totem-voice-id-1',
@@ -107,7 +112,7 @@ test('start: Opus scopes it, the speaker reads back project and branch, and a ye
   assert.equal(r.sayOpts[0].exclusive, true, 'said holding the speaker, never over a question')
   assert.equal(r.sayOpts[0].when(), true, 'and checked again once it holds it')
   assert.match(r.briefs[0].markdown, /\nRequest: totem-voice-id-1\n/, 'the request id is kept before the launch is sent')
-  assert.match(r.briefs[0].markdown, /^# Keep email on failed sign-in\n\nProject: Totem\nBranch: fix\/keep-login-email/)
+  assert.match(r.briefs[0].markdown, /^# Keep email on failed sign-in\n\nProject: Totem\nModel: Opus 5\.5 \(claude-opus-5-5\)\nBranch: fix\/keep-login-email/)
   assert.match(r.notes[0], new RegExp(`Started T3 Code thread \\[Keep email on failed sign-in\\]\\(https://app\\.t3\\.codes/threads/${ENV}/mcp%3Alaunch%3Aabc\\)`))
   assert.match(r.notes[0], /Brief: \/outputs\/voice\/t3-briefs\/1\.md/)
   assert.equal(r.audits[0].action, 't3.thread.launch')
@@ -128,10 +133,10 @@ test('start: the read-back fits what HA will say, project and branch first, howe
   const r = rig({ scope: async () => JSON.stringify({ ...PLAN, branch: 'feat/keep-the-login-email-after-a-failed-sign-in-attempt', summary: 'It will do a great many careful things. '.repeat(7).trim() }) })
   await start(r)
   assert.ok(r.confirms[0].length <= ASK_MAX, String(r.confirms[0].length))
-  assert.match(r.confirms[0], /^In Totem, on branch feat keep the login email after a failed sign in attempt: It will/)
+  assert.match(r.confirms[0], /^In Totem with Opus 5\.5, on branch feat keep the login email after a failed sign in attempt: It will/)
   // Whole sentences while they fit, and the launch carries exactly what he heard.
   assert.match(r.confirms[0], /things\. Shall I start it\?$/)
-  const spoken = r.confirms[0].replace(/^In Totem, on branch [^:]+: /, '').replace(/ Shall I start it\?$/, '')
+  const spoken = r.confirms[0].replace(/^In Totem with Opus 5\.5, on branch [^:]+: /, '').replace(/ Shall I start it\?$/, '')
   const launch = r.calls.find((c) => c.tool === 't3_thread_launch').args
   assert.ok(launch.message.startsWith(`The owner asked for this by voice and approved it from this summary, read to him: "${spoken}"\n`))
   assert.match(r.briefs[0].markdown, new RegExp(`Approved from: ${spoken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`))
@@ -284,7 +289,7 @@ test('start: a vague request gets its questions asked out loud once, then is bri
     scope: async (_p, n) => (n === 0 ? JSON.stringify({ questions: ['Which project?', 'What should happen?'] }) : JSON.stringify(PLAN)),
     answers: [{ q1: ['Totem'], q2: ['keep the email'] }],
   })
-  await start(r, 'start a thread for the login thing')
+  await start(r, 'start a thread for the login thing in totem')
   assert.equal(r.asked[0].length, 2)
   assert.deepEqual(r.asked[0].map((q) => q.options), [[], []])
   assert.match(r.scopes[1], /Which project\? Totem/)
@@ -478,7 +483,7 @@ test('only start and steer: merge, deploy, interrupt and anything else are refus
   const r = rig()
   await start(r)
   for (const tool of r.tools()) assert.ok(T3_VOICE_TOOLS.includes(tool), tool)
-  assert.deepEqual([...T3_VOICE_TOOLS].sort(), ['t3_project_list', 't3_thread_launch', 't3_thread_read', 't3_thread_search', 't3_thread_send'])
+  assert.deepEqual([...T3_VOICE_TOOLS].sort(), ['orchestrator_capabilities', 't3_project_list', 't3_thread_launch', 't3_thread_read', 't3_thread_search', 't3_thread_send'])
 })
 
 test('a flow needs a speaker to confirm on, and one at a time per speaker', async () => {
@@ -491,9 +496,9 @@ test('a flow needs a speaker to confirm on, and one at a time per speaker', asyn
   assert.deepEqual(none.calls, [])
   let release
   const slow = rig({ scope: () => new Promise((resolve) => { release = () => resolve(JSON.stringify(PLAN)) }) })
-  assert.deepEqual(await slow.threads.begin({ action: 'start', heard: 'start one', satellite: SAT }), { ok: true })
+  assert.deepEqual(await slow.threads.begin({ action: 'start', heard: 'start one in totem', satellite: SAT }), { ok: true })
   assert.match((await slow.threads.begin({ action: 'start', heard: 'start two', satellite: SAT })).error, /already being scoped/)
-  await new Promise((resolve) => setImmediate(resolve))
+  while (!release) await new Promise((resolve) => setImmediate(resolve))
   release()
   await slow.threads.settled()
   assert.equal(slow.calls.filter((c) => c.tool === 't3_thread_launch').length, 1)
@@ -574,7 +579,7 @@ test('start: a fix he approves with "I\'ll merge it if it stays small" is handed
   const FIX = { ...PLAN, fix: true }
   const r = rig({ merges, scope: async () => JSON.stringify(FIX) })
   await start(r)
-  assert.equal(r.confirms[0], `In Totem, on branch fix keep login email: ${PLAN.summary} ${SAY.mergeOffer} Shall I start it?`)
+  assert.equal(r.confirms[0], `In Totem with Opus 5.5, on branch fix keep login email: ${PLAN.summary} ${SAY.mergeOffer} Shall I start it?`)
   assert.ok(r.confirms[0].length <= ASK_MAX)
   const launch = r.calls.find((c) => c.tool === 't3_thread_launch').args
   assert.match(launch.message, /Never merge, deploy, release, push to main, force-push or delete a branch\./, 'the thread is still told never to merge')
@@ -596,7 +601,7 @@ test('start: a fix he approves with "I\'ll merge it if it stays small" is handed
   assert.doesNotMatch(none.confirms[0], /merge/)
   // A project T3 Code knows no GitHub repository for: no offer, nothing recorded.
   const unknown = rig({ merges, scope: async () => JSON.stringify({ ...FIX, projectId: 'p-scratch' }) })
-  await start(unknown)
+  await start(unknown, 'start a thread in scratch to keep the email')
   assert.doesNotMatch(unknown.confirms[0], /merge/)
   // He said not to merge it: never offered (he hears it waits for him), and his yes records nothing.
   const held = rig({ merges, scope: async () => JSON.stringify(FIX) })
@@ -646,7 +651,7 @@ test('start: asking for a small fix to be merged is scoped as a fix, not refused
   ] as const) {
     for (const said of ['spin up a thread to fix the login error, and if it is small it can push to main', 'look into these errors, if it is a small fix it can go to main', 'fix it and ship it if it is small']) {
       const w = rig(opts as any)
-      await start(w, said)
+      await start(w, name === 'no repository' ? `${said}, in scratch` : said)
       assert.ok(w.confirms[0].includes(SAY.mergeWaits), `${name}: ${said}`)
       assert.ok(!w.confirms[0].includes(SAY.mergeOffer), `${name}: ${said}`)
     }
@@ -684,4 +689,253 @@ test('start: what woke him (recent alerts and CI failures) is in the scoping pro
   await start(broken)
   assert.doesNotMatch(broken.scopes[0], /Recent alerts/)
   assert.ok(broken.tools().includes('t3_thread_launch'))
+})
+
+// ---- which repo and which model -------------------------------------------------
+
+const efforts = (id, values = ['low', 'medium', 'high', 'xhigh', 'max']) => [{ id: 'serviceTier', values: ['default'] }, { id, values }]
+const CAPABILITIES = { providers: [
+  { providerInstanceId: 'codex', driverKind: 'codex', canRunChildTask: true, models: [
+    { id: 'gpt-6.3-astra', options: efforts('reasoningEffort'), favorite: true },
+    { id: 'gpt-6.2-sol', options: efforts('reasoningEffort'), favorite: true },
+    { id: 'gpt-6.1-terra', options: efforts('reasoningEffort') },
+  ] },
+  { providerInstanceId: 'cursor', driverKind: 'cursor', canRunChildTask: true, models: [{ id: 'default' }, { id: 'claude-opus-5-6', options: efforts('reasoning_effort') }, { id: 'grok-4.7', options: efforts('reasoning_effort', ['low', 'high']) }] },
+  { providerInstanceId: 'claudeAgent', driverKind: 'claudeAgent', canRunChildTask: true, models: [
+    { id: 'claude-opus-5-5', options: efforts('effort') },
+    { id: 'claude-opus-5-6', options: efforts('effort'), favorite: true },
+    { id: 'claude-sonnet-5-6', options: efforts('effort'), favorite: true },
+  ] },
+  { providerInstanceId: 'antigravity', driverKind: 'antigravity', canRunChildTask: true, models: [{ id: 'gemini-4-neon', options: efforts('thought_level') }, { id: 'gemini-pro-orchestrator' }] },
+  { providerInstanceId: 'off', driverKind: 'pi', canRunChildTask: false, models: [{ id: 'claude-fable-5-2' }] },
+] }
+const MODELS = modelsOf(CAPABILITIES)
+const REPOS = [
+  { id: 'p-totem', title: 'Totem', workspaceRoot: '/x/totem', repo: 'owner/totem-private' },
+  { id: 'p-home', title: 'totem-home', workspaceRoot: '/x/totem-home', repo: 'owner/totem-home' },
+  { id: 'p-trail', title: 'trailmap', workspaceRoot: '/x/trailmap', repo: 'owner/trailmap' },
+  { id: 'p-ticker', title: 'ticker', workspaceRoot: '/x/ticker', repo: '' },
+  { id: 'p-time', title: 'work-time', workspaceRoot: '/x/work-time', repo: '' },
+  { id: 'p-none', title: 'No project', workspaceRoot: '/x/projects', repo: '' },
+]
+const withModels = { orchestrator_capabilities: async () => mcp(CAPABILITIES) }
+const say = (sentence) => ({ choice: [sentence] })
+const begin = async (r, heard, earlier = []) => { await r.threads.begin({ action: 'start', heard, earlier, satellite: SAT }); await r.threads.settled(); return r.calls.find((c) => c.tool === 't3_thread_launch')?.args }
+const questions = (r) => r.asked.map((qs) => qs[0].question)
+
+test('the repo is read from his words: whole names, the longest one, and never a thing that shares one', () => {
+  const named = (t, opts = {}) => projectsNamed(t, REPOS, opts).map((p) => p.id)
+  for (const [said, ids] of [
+    ['start a thread in totem to fix the login page', ['p-totem']],
+    ["hey totem, start a thread to fix trail map's gym page", ['p-trail']],
+    ['totem start a thread for the totem app', ['p-totem']],
+    ['start a thread in totem home for the satellite', ['p-home']],
+    ['fix the totem home page', []],
+    ['fix totem home page in totem', ['p-totem']],
+    ['start a work time thread', ['p-time']],
+    ['start a thread to fix the ticker on the home page', []],
+    ['start a thread in the ticker repo', ['p-ticker']],
+    ['make a new project page', []],
+    ['move the login from totem to trailmap', ['p-totem', 'p-trail']],
+    ['start a thread to fix the login page', []],
+  ] as [string, string[]][]) assert.deepEqual(named(said).sort(), [...ids].sort(), said)
+  for (const [said, ids] of [['Totem.', ['p-totem']], ['the ticker', ['p-ticker']], ['uh totem home', ['p-home']], ['boo she dough', []], ['not totem', []]] as [string, string[]][]) assert.deepEqual(named(said, { answer: true }), ids, said)
+})
+
+test('the model is read from his words, only as a choice, and only one T3 Code can run', () => {
+  const pick = (t, opts = {}) => { const c = modelNamed(t, MODELS, opts); return c ? `${c.model.instanceId}/${c.model.model}${c.effort ? `/${c.effort}` : ''}` : null }
+  for (const [said, want] of [
+    ['start a thread in totem with opus to fix the login', 'claudeAgent/claude-opus-5-6'],
+    ['start an opus 5.5 thread in totem', 'claudeAgent/claude-opus-5-5'],
+    ['start a thread using claude opus on max to fix it', 'claudeAgent/claude-opus-5-6/max'],
+    ['have sol fix the login page', null],
+    ['get astra to fix the login page', 'codex/gpt-6.3-astra'],
+    ['fix the login with GPT 6.2 Sol at high effort', 'codex/gpt-6.2-sol/high'],
+    ['add a page with neon borders', null],
+    ['fix the connection problem with Neon', null],
+    ['use neon for the database', null],
+    ['start a thread with gemini neon to fix it', 'antigravity/gemini-4-neon'],
+    ['start a neon thread', 'antigravity/gemini-4-neon'],
+    ['tell the story of the opus', null],
+    ["fix it but don't use opus", null],
+    ['compare a thread with opus and with sonnet', null],
+    ['start a thread with fable', null],
+  ] as [string, string | null][]) assert.equal(pick(said), want, said)
+  for (const [said, want] of [
+    ['Opus.', 'claudeAgent/claude-opus-5-6'], ['soul', 'codex/gpt-6.2-sol'], ['uh, sonnet on extra high please', 'claudeAgent/claude-sonnet-5-6/xhigh'],
+    ['Opus 5 5', 'claudeAgent/claude-opus-5-5'], ['5.5 opus', 'claudeAgent/claude-opus-5-5'], ['use grok', 'cursor/grok-4.7'], ['not opus', null], ['purple', null], ['opus 9', null], ['Opus five point five', 'claudeAgent/claude-opus-5-5'], ['neon', 'antigravity/gemini-4-neon'], ['option 1, opus', 'claudeAgent/claude-opus-5-6'], ['GPT 6.1 Sol', null], ['GPT 6 2 Sol', 'codex/gpt-6.2-sol'],
+  ] as [string, string | null][]) assert.equal(pick(said, { answer: true }), want, said)
+  assert.deepEqual(modelsOffered(MODELS), ['Astra', 'Sol', 'Opus', 'Sonnet'], 'his favourites')
+  // An effort the model does not take is dropped, never sent.
+  assert.deepEqual(selectionOf(modelNamed('grok on max', MODELS, { answer: true })), { selection: { instanceId: 'cursor', model: 'grok-4.7', options: { reasoning_effort: 'high' } }, said: 'Grok 4.7' })
+  for (const t of ['never mind', 'No, cancel that.', 'stop', 'forget it', 'no', 'never mind, forget it', 'forget the whole thing', 'wait stop', "no don't start anything", 'nah', "cancel that, I'll do it later"]) assert.ok(saysCancel(t), t)
+  for (const t of ['totem', 'no the totem one', 'stop watch app']) assert.ok(!saysCancel(t), t)
+  for (const t of ['whatever', "I don't care", 'you pick', 'the default']) assert.ok(saysAnyModel(t), t)
+  for (const t of ['anything but opus', 'not opus', 'sonnet']) assert.ok(!saysAnyModel(t), t)
+  assert.deepEqual(modelsOf(null), [])
+  // A dated id is said without its date; a second login never comes before the main one.
+  const two = modelsOf({ providers: [
+    { providerInstanceId: 'claude_work', driverKind: 'claudeAgent', canRunChildTask: true, models: [{ id: 'claude-opus-5-6', favorite: true }] },
+    { providerInstanceId: 'claudeAgent', driverKind: 'claudeAgent', canRunChildTask: true, models: [{ id: 'claude-opus-5-6' }, { id: 'claude-haiku-4-5-20251001' }] },
+  ] })
+  assert.equal(modelNamed('with opus', two, { answer: true }).model.instanceId, 'claudeAgent')
+  assert.ok(two.some((m) => m.name === 'Haiku 4.5'))
+  // Two favourites of one family are no choice: every maker's own are offered.
+  assert.deepEqual(modelsOffered(modelsOf({ providers: [{ providerInstanceId: 'claudeAgent', driverKind: 'claudeAgent', canRunChildTask: true, models: [{ id: 'claude-opus-5-6', favorite: true }, { id: 'claude-opus-5-5', favorite: true }, { id: 'claude-sonnet-5-6' }] }] })), ['Opus', 'Sonnet'])
+  // A GPT with no name of its own.
+  const plain = modelsOf({ providers: [{ providerInstanceId: 'codex', driverKind: 'codex', canRunChildTask: true, models: [{ id: 'gpt-5.4' }, { id: 'gpt-6.2-sol' }] }] })
+  assert.deepEqual(modelsOffered(plain).sort(), ['GPT', 'Sol'])
+  assert.equal(modelNamed('GPT 5.4', plain, { answer: true }).model.name, 'GPT 5.4')
+  assert.equal(modelNamed('GPT 6.2 Sol', plain, { answer: true }).model.model, 'gpt-6.2-sol')
+  // A version Sol does not have is not the plain GPT that has it, and two names are no choice.
+  const both = modelsOf({ providers: [{ providerInstanceId: 'codex', driverKind: 'codex', canRunChildTask: true, models: [{ id: 'gpt-6.1' }, { id: 'gpt-6.2-sol' }] }, { providerInstanceId: 'claudeAgent', driverKind: 'claudeAgent', canRunChildTask: true, models: [{ id: 'claude-opus-5-6' }] }] })
+  for (const t of ['GPT 6.1 Sol', 'GPT 6 1 soul', 'GPT 6.1 or Opus', 'GPT 5.4 or Opus', 'GPT 5.4']) assert.equal(modelNamed(t, both, { answer: true }), null, t)
+  assert.equal(modelNamed('start a thread with GPT 6.1 Sol to fix it', both), null)
+  assert.equal(modelNamed('GPT 6.1', both, { answer: true }).model.model, 'gpt-6.1')
+  assert.deepEqual(modelsOffered(withoutRuledOut(both, ['anything but GPT 6.2 Sol'])).sort(), ['GPT', 'Opus'])
+  assert.deepEqual(withoutRuledOut(both, [], ['not opus', 'not sol', 'no GPT']), [])
+  assert.equal(withoutRuledOut(both, ['make the voice lane work without opus', 'there is no opus 5.6 in the picker']).length, 3, 'the work, not the choice')
+  // No Opus: the best of what is listed, never one that is not.
+  assert.equal(defaultModel(MODELS.filter((m) => m.instanceId === 'codex')).model, 'gpt-6.3-astra')
+  assert.equal(defaultModel([]), null)
+})
+
+test('start: with neither named, it asks which repo, then which model, and launches exactly those', async () => {
+  const waited = []
+  const r = rig({ t3: withModels, answers: [say('Totem'), say('Sol on max')], whenIdle: async (s) => { waited.push(r.asked.length); return true } })
+  const launch = await begin(r, 'start a thread to keep the email on the login page')
+  assert.deepEqual(waited, [0], 'the lane finishes its own answer before the first question, once')
+  assert.equal(questions(r)[0], 'Which repo: Totem or Scratch?')
+  assert.match(questions(r)[1], /^Which model: .*\bSol\b.*\?$/)
+  assert.equal(r.scopes.length, 1)
+  assert.doesNotMatch(r.scopes[0], /p-scratch/, 'only the repo he chose is offered to Opus')
+  assert.match(r.scopes[0], /never ask about either/)
+  assert.match(r.confirms[0], /^In Totem with Sol 6\.2 on max, on branch fix keep login email: /)
+  assert.deepEqual(launch.modelSelection, { instanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'max' } })
+  assert.equal(launch.projectId, 'p-totem')
+  assert.deepEqual(r.said, [SAY.scoping, SAY.started])
+  assert.match(r.briefs[0].markdown, /\nModel: Sol 6\.2 on max \(gpt-6\.2-sol\)\n/)
+  assert.equal(r.audits[0].detail.model, 'gpt-6.2-sol')
+  assert.match(r.notes[0], /in Totem with Sol 6\.2 on max on branch/)
+})
+
+test('start: what he already said is not asked again', async () => {
+  const both = rig({ t3: withModels })
+  const launch = await begin(both, 'start a thread in totem with sonnet to keep the email')
+  assert.deepEqual(both.asked, [])
+  assert.deepEqual(both.said, [SAY.started])
+  assert.deepEqual(launch.modelSelection, { instanceId: 'claudeAgent', model: 'claude-sonnet-5-6', options: { effort: 'high' } })
+  // One answer that names both.
+  const one = rig({ t3: withModels, answers: [say('totem with opus')] })
+  assert.equal((await begin(one, 'start a thread to keep the email')).modelSelection.model, 'claude-opus-5-6')
+  assert.equal(one.asked.length, 1)
+  // The rest of a request he began before; an unrelated earlier line never picks for him.
+  const rest = rig({ t3: withModels })
+  assert.equal((await begin(rest, 'with opus', ['start a thread in totem to keep the email'])).projectId, 'p-totem')
+  assert.deepEqual(rest.asked, [])
+  const stale = rig({ t3: withModels, answers: [say('totem')] })
+  await begin(stale, 'start a thread with opus to keep the email', ['how is scratch doing'])
+  assert.equal(stale.asked.length, 1)
+  const agent = rig({ t3: withModels, answers: [say('totem')] })
+  await begin(agent, 'spin up an agent with opus to keep the email', ['how is scratch doing'])
+  assert.equal(agent.asked.length, 1)
+})
+
+test('start: an answer that names no listed repo goes to Opus with the list; a model never does', async () => {
+  const r = rig({ t3: withModels, answers: [say('toe tum'), say('purple'), say('you pick')] })
+  const launch = await begin(r, 'start a thread to keep the email')
+  assert.match(r.scopes[0], /Asked which repo, he said, as heard: toe tum\n/)
+  assert.match(r.scopes[0], /p-totem[\s\S]*p-scratch/)
+  assert.match(questions(r)[2], /^I didn't catch the model\. Which model: /, 'asked once more')
+  assert.equal(launch.modelSelection.model, 'claude-opus-5-6', 'then the default, which he hears')
+  assert.match(r.confirms[0], /^In Totem with Opus 5\.6, on branch/)
+  // Never a third time.
+  const deaf = rig({ t3: withModels, answers: [say('purple'), say('orange')] })
+  assert.equal((await begin(deaf, 'start a thread in totem')).modelSelection.model, 'claude-opus-5-6')
+  assert.equal(deaf.asked.length, 2)
+  // Opus cannot move it out of the repo he chose.
+  const moved = rig({ t3: withModels, answers: [say('scratch')] })
+  assert.equal(await begin(moved, 'start a thread with opus'), undefined)
+  assert.deepEqual(moved.said, [SAY.scoping, SAY.cantScope])
+})
+
+test('start: calling it off, silence, a busy speaker or quiet hours at a question starts and scopes nothing', async () => {
+  for (const [name, opts, said] of [
+    ['cancel', { answers: [say('never mind')] }, SAY.declined],
+    ['cancel at the model', { answers: [say('totem'), say('cancel')] }, SAY.declined],
+    ['silence', { answers: [] }, SAY.unanswered],
+    ['taken', { claimed: () => true, answers: [say('totem')] }, SAY.speakerBusy],
+  ] as [string, any, string][]) {
+    const r = rig({ t3: withModels, ...opts })
+    assert.equal(await begin(r, 'start a thread to keep the email'), undefined, name)
+    assert.equal(r.scopes.length, 0, name)
+    assert.deepEqual(r.said, [said], name)
+  }
+  let clock = 0
+  const late = rig({ t3: { ...withModels, t3_project_list: async () => { clock += 10 * 60_000; return mcp({ projects: PROJECTS }) } }, now: () => clock, quiet: () => true })
+  await begin(late, 'start a thread to keep the email')
+  assert.deepEqual([late.asked, late.said], [[], []])
+  assert.match(late.notes[0], /quiet hours\. Nothing was started/)
+})
+
+test('start: without a model list from T3 Code the model is not asked, and he hears the fixed one', async () => {
+  const r = rig({ t3: { orchestrator_capabilities: async () => { throw new Error('no') } }, answers: [say('totem')] })
+  assert.deepEqual((await begin(r, 'start a thread to keep the email')).modelSelection, { instanceId: LAUNCH_MODEL.instanceId, model: LAUNCH_MODEL.model, options: { effort: 'high' } })
+  assert.equal(r.asked.length, 1)
+  assert.ok(r.confirms[0].startsWith(`${SAY.noModels} In Totem with Opus 5.5,`))
+})
+
+test('start: whatever else he says when asked is part of the request, a "do not merge" included', async () => {
+  const fix = { t3: withModels, merges: { approve: async () => {} }, scope: async () => JSON.stringify({ ...PLAN, fix: true }) }
+  const r = rig({ ...fix, answers: [say("Totem, but don't merge it"), say('Astra, and only on the phone app')] })
+  await begin(r, 'start a thread to fix the login error')
+  assert.ok(r.confirms[0].includes(SAY.mergeWaits) && !r.confirms[0].includes(SAY.mergeOffer))
+  assert.match(r.scopes[0], /as heard:\n- Totem, but don't merge it\n- Astra, and only on the phone app\n/)
+  // The same said to one of Opus's questions.
+  let runs = 0
+  const asked = rig({ ...fix, scope: async () => (runs++ ? JSON.stringify({ ...PLAN, fix: true }) : JSON.stringify({ questions: ['Which page?'] })), answers: [{ q1: ["the login page, and don't merge it"] }] })
+  await begin(asked, 'start a thread in totem with opus to fix the error')
+  assert.ok(asked.confirms[0].includes(SAY.mergeWaits) && !asked.confirms[0].includes(SAY.mergeOffer))
+})
+
+test('start: an effort said apart from the model is kept', async () => {
+  const r = rig({ t3: withModels, answers: [say('Astra')] })
+  assert.deepEqual((await begin(r, 'start a thread in totem at low effort to fix login')).modelSelection.options, { reasoningEffort: 'low' })
+  assert.match(r.confirms[0], /with Astra 6\.3 on low,/)
+  const max = rig({ t3: withModels, answers: [say('Astra')] })
+  assert.deepEqual((await begin(max, 'start a thread in totem on max to fix login')).modelSelection.options, { reasoningEffort: 'max' })
+  // Ruled out twice, Opus is not what he gets.
+  const not = rig({ t3: withModels, answers: [say('anything but Opus'), say('anything but Opus')] })
+  assert.equal((await begin(not, 'start a thread in totem to fix login')).modelSelection.model, 'gpt-6.3-astra')
+  assert.doesNotMatch(questions(not)[1], /Opus/)
+})
+
+test('start: a machine without Claude launches a model it has, and a speaker that never goes idle is asked nothing', async () => {
+  const codex = { orchestrator_capabilities: async () => mcp({ providers: CAPABILITIES.providers.filter((p) => p.providerInstanceId === 'codex') }) }
+  assert.equal((await begin(rig({ t3: codex, answers: [say('you pick')] }), 'start a thread in totem')).modelSelection.instanceId, 'codex')
+  // The one model there is, ruled out: nothing is started on it.
+  const opusOnly = { orchestrator_capabilities: async () => mcp({ providers: CAPABILITIES.providers.map((p) => ({ ...p, models: p.models.filter((m) => m.id.includes('opus')) })) }) }
+  const ruledOut = rig({ t3: opusOnly })
+  assert.equal(await begin(ruledOut, 'start a thread in totem with anything but opus'), undefined)
+  assert.deepEqual(ruledOut.said, [SAY.noneLeft])
+  // Before he is asked for a repo, and without the list too, where Opus is what would be used.
+  for (const t3 of [opusOnly, { orchestrator_capabilities: async () => { throw new Error('no') } }]) {
+    const r = rig({ t3 })
+    assert.equal(await begin(r, 'start a thread with anything but opus'), undefined)
+    assert.deepEqual([r.asked, r.said], [[], [SAY.noneLeft]])
+  }
+  const none = rig({ t3: { orchestrator_capabilities: async () => mcp({ providers: [] }) } })
+  assert.equal(await begin(none, 'start a thread in totem'), undefined)
+  assert.deepEqual(none.said, [SAY.noModel])
+  const busy = rig({ t3: withModels, answers: [say('totem')], whenIdle: async () => false })
+  assert.equal(await begin(busy, 'start a thread to keep the email'), undefined)
+  assert.deepEqual([busy.asked, busy.scopes, busy.said], [[], [], [SAY.speakerBusy]])
+  assert.equal(busy.sayOpts[0].idleOnly, true, 'and it does not talk over him')
+})
+
+test('start: long repo names are left out of the question, which HA would cut', async () => {
+  const projects = ['a', 'b', 'c', 'd', 'e'].map((c) => ({ id: `p-${c}`, title: c.repeat(110), workspaceRoot: `/x/${c}` }))
+  const r = rig({ t3: { ...withModels, t3_project_list: async () => mcp({ projects }) }, answers: [] })
+  await begin(r, 'start a thread to fix it')
+  assert.deepEqual(questions(r), ['Which repo should it go in?'])
 })

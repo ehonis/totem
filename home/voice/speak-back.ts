@@ -19,6 +19,7 @@ export const CONDENSE_OVER = 280       // longer replies, or ones with structure
 export const CONDENSE_MS = 6_000
 export const LONG_RUN_MS = 3 * 60_000  // past this, quiet hours hold the answer for the phone
 export const ASK_TRIES = 2
+export const IDLE_WAIT_MS = 20_000     // how long a first question waits for the speaker to finish talking
 export const DETAILS = 'The details are in Totem.'
 // HA's announce and start_conversation return only once the satellite has said it, and
 // SPOKEN_MAX of speech is about 25 s: far past the client's 15 s default.
@@ -241,6 +242,21 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     }
   }
 
+  /**
+   * Waits until the satellite has finished its own answer: HA drops a pipeline that is still
+   * speaking when it is asked something. True once idle, false past `timeoutMs`: he is talking
+   * to it, or it is gone, so nothing should be asked.
+   */
+  async function whenIdle(satellite, { timeoutMs = IDLE_WAIT_MS, pollMs = 250 }: { timeoutMs?: number; pollMs?: number } = {}) {
+    if (!await target(satellite).catch(() => null)) return false
+    const until = Date.now() + timeoutMs
+    while (!await target(satellite, true).catch(() => null)) {
+      if (Date.now() >= until) return false
+      await new Promise((resolve) => { setTimeout(resolve, pollMs) })
+    }
+    return true
+  }
+
   function progress(satellite, { signal, busy, searching, delayMs = 12_000 }) {
     let stopped = false
     let pending = Promise.resolve(false)
@@ -377,5 +393,5 @@ export function createSpeakBack({ home, homeReady = () => false, condense = null
     }
   }
 
-  return { available, say, progress, answer, askQuestions, hearAnswer, asking }
+  return { available, say, whenIdle, progress, answer, askQuestions, hearAnswer, asking }
 }
