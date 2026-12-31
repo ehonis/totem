@@ -93,8 +93,8 @@ reviews first, ten at a time.
 ### PRs per day
 
 Shown whether or not any repo is watched: every pull request the server's
-`gh` login authored and merged, in any repo it can see, as one stacked column per day split by
-repo. 14, 30 or 90 days. The line above it gives the total, the daily average, how many days
+`gh` login authored and merged, in any repo it can see, as daily lines by repo or group
+over 14, 30 or 90 days. The line above it gives the total, the daily average, how many days
 had a merge and the busiest day.
 
 - **Source**: GitHub search, `is:pr is:merged author:@me merged:<range>`
@@ -112,14 +112,15 @@ had a merge and the busiest day.
   the config file (`PUT /api/dev/shipped/hidden` with `{ "repo", "hidden" }`). Use it for a
   public mirror whose PRs repeat a private repo's.
 - **Groups**: Edit groups names sets of repos (Work, Side projects) and puts each repo in
-  at most one. Once a group exists, a switch picks how the chart splits: **Repos** (one colour
-  per repo, as above), **Groups** (one colour per group; an ungrouped repo keeps its own) or
-  **Both** (one segment per repo, shaded in its group's colour). In the group views the chips
-  sit under their group's name, the eight busiest groups or loose repos get a colour, and a
-  day's list prefixes each PR with its group. Groups are kept as `shippedGroups` in the config
-  file (`PUT /api/dev/shipped/groups` with `{ "groups": [{ "name", "repos" }] }`, replacing
+  at most one. **Groups** plots a line for each group and each ungrouped repo, with the
+  eight busiest in colour and the rest combined in grey. Hover over a day to see the total
+  and the repos behind each group. The chips sit under their group's name and the day's
+  list prefixes each PR with its group. **Groups** is the default when groups exist and
+  replaces the old **Both** view. A saved **Repos** choice still plots individual repos.
+  Groups are kept as `shippedGroups` in the config file
+  (`PUT /api/dev/shipped/groups` with `{ "groups": [{ "name", "repos" }] }`, replacing
   the list); the switch is per browser.
-- **A day's PRs**: click a column to list that day's PRs (title, repo, number, time merged).
+- **A day's PRs**: click a day to list that day's PRs (title, repo, number, time merged).
   Under the title goes the PR's one-liner when its body has one: orchestrated PRs open with
   one plain sentence ("Adds X so Y can Z"). It is the body's first non-empty line, with
   links and emphasis reduced to text, and nothing when that line is a heading, list item,

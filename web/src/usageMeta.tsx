@@ -130,9 +130,6 @@ interface ActivityChartProps {
   order?: string[]
   meta?: Record<string, any>
   unit?: string
-  // A click on a column; `picked` keeps that column lit after the pointer leaves.
-  onPick?: (index: number) => void
-  picked?: number | null
 }
 
 export function ActivityChart({
@@ -141,8 +138,6 @@ export function ActivityChart({
   order = CHANNEL_ORDER,
   meta = CHANNEL_META,
   unit = 'request',
-  onPick,
-  picked = null,
 }: ActivityChartProps) {
   const [hover, setHover] = useState<number | null>(null) // hovered column index, or null
   const tip = useTipPosition(hover, daily?.length || 0)
@@ -156,9 +151,8 @@ export function ActivityChart({
         {daily.map((d, i) => (
           <div
             key={d.date}
-            className={`activity-col${hover === i || picked === i ? ' is-hover' : ''}${onPick ? ' is-pickable' : ''}`}
+            className={`activity-col${hover === i ? ' is-hover' : ''}`}
             onMouseEnter={() => setHover(i)}
-            onClick={onPick ? () => onPick(i) : undefined}
           >
             <div
               className="activity-bar"

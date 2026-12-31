@@ -644,7 +644,22 @@ drafts swaps the text and the tray at once (the composer reports its tray throug
 `setAttachments`, marking the files only that draft holds so removing one deletes it). A
 file still uploading, or failed, when he leaves stays behind, and a toast says so.
 
-- **Storage.** localStorage `totem.chat.drafts.v2` (`{ drafts, current }`, `current` being
+- **Across devices** the web, desktop and iPhone share the drafts on one bridge.
+  `web/src/chat/draftSync.ts` checks `GET /api/chat/drafts?since=<version>` on opening,
+  returning to the foreground and every three seconds while active. An unchanged answer
+  contains only the version. Edits save after 300 ms and on leaving the foreground.
+  `PUT /api/chat/drafts` replaces the snapshot only if the version still matches.
+  A stale write gets the latest snapshot back for a three-way merge and retry.
+  `chat/drafts.ts` writes `data/chat-drafts.json` (`CHAT_DRAFTS_FILE`) atomically with
+  mode 0600. Drafts contain unsent text, including temporary chat drafts, so keep
+  this file private. Deleting or expiring a chat removes its draft.
+- **Offline edits** stay on the device. The local `sync` field keeps the bridge version
+  and each draft's last acknowledged times. A send or discard removes an unchanged
+  copy on the next sync. For concurrent changes, words, files and location each take
+  their latest edit, as between tabs. Two independently started new chats that used the
+  same place key keep separate rows. A newly received draft fills an
+  empty composer at its place. The open chat and selection stay local to each device.
+- **Storage.** localStorage `totem.chat.drafts.v2` (`{ drafts, current, sync }`, `current` being
   the draft each place's composer shows), written 300 ms after a change and at once on
   `pagehide`/`beforeunload`. The old text-only `totem.chat.drafts` is folded in and removed,
   each entry under its old key so it never lands in another draft: on a load only keys with no
@@ -658,8 +673,7 @@ file still uploading, or failed, when he leaves stays behind, and a toast says s
   clears nothing (a second old tab sending a draft only it had still reads as a send).
   Reverting this change therefore starts with no saved drafts. A draft with neither words nor files is dropped. A save that throws (a full
   store, a private window) leaves the drafts working in memory, with one toast saying so.
-- **Other tabs.** Two tabs in one browser share the drafts (the desktop app's webview has its
-  own storage, so it does not). Another tab's save arrives as a `storage` event and is merged
+- **Other tabs.** Two tabs in one browser also share the local record. Another tab's save arrives as a `storage` event and is merged
   three ways (`mergeDrafts`), against the event's `oldValue`, what that save replaced: a draft
   both have keeps the newer words and the newer files, each by its own time (`updatedAt`,
   `filesAt`, which only move forward even if the clock steps back); one only there is taken unless this tab removed it (the base
@@ -705,12 +719,12 @@ file still uploading, or failed, when he leaves stays behind, and a toast says s
   of their own (`new:refused-<id>`), leaving the composer alone.
   A follow-up (queue or steer) that fails after he moved to another chat goes back into the
   draft it came from. A new-chat draft's row gives way to the chat's row in the same render.
-- **Gone chats.** Each time the bridge answers with the chat list (`listAnswered`, never a
-  failed fetch), a chat's draft whose chat no longer exists (deleted, a temporary chat past
-  midnight) is dropped. Its uploads are left to their hold, which lapses. So the bridge never
-  answers a list that leaves a chat out by accident: a chats folder it cannot read fails the
-  request, and a chat whose file does not read is listed as `{ id, unreadable: true, title:
-  'Unreadable chat' }` (`summaries` in `chat/store.ts`).
+- **Gone chats** lose their drafts when the bridge deletes or expires the chat.
+  A new draft for an existing chat needs its thread file on the bridge. The client
+  keeps a follow-up local while the first message is still in the outbox. Once sync
+  is set up, a missing row in the chat list cannot delete a draft. A project may
+  be archived, or the list may predate a chat created on another device. Clients
+  on an older bridge still use the last successfully fetched list.
 - **A chat that cannot be read is not a new chat.** Only a missing file is (`rawRead` in
   `chat/store.ts`, and in `chat/projects.ts` for a project and its memory). Any other failed
   read fails the request, before anything is saved, and leaves the file as it is; deleting the
@@ -720,7 +734,7 @@ file still uploading, or failed, when he leaves stays behind, and a toast says s
   uses a day after it was made (`sweepOrphans`, every six hours). While any chat, project,
   connection icon or hold cannot be read, nothing is deleted as unused, by the sweep or
   otherwise: what it holds is not known, and the log says which one it was. A deleted chat's
-  files stay while another chat or a project uses them. A draft's uploads are held:
+  files stay while another chat, a project or a synced draft uses them. For local drafts,
   the browser names every id its drafts hold to `POST /api/chat/uploads/hold {ids}` when it
   starts and a second after that set changes, and again when the page is back in front if
   the last set never got through (`renew`); the bridge keeps each for 30 days from its last
@@ -728,15 +742,16 @@ file still uploading, or failed, when he leaves stays behind, and a toast says s
   `UPLOAD_HOLDS_FILE`, written atomically) through `keptUploadIds`. Deleting a chat ignores
   holds and releases those of the files it removes, since nearly every sent file was held
   while it was a draft. Holds are per id and never replaced wholesale,
-  because drafts live in each browser and another device's holds must stand. The answer
+  because another device may have pending edits. The answer
   names ids the bridge no longer has; such a file never enters the tray, is named over the
   composer ("… is no longer on the server and won't be sent", with Remove), and a send
   without it says so in a toast. `DELETE /api/chat/uploads/<id>` (a chip removed) lets go
-  of that id's hold first.
+  of that id's hold first. If the synced draft still names it, the bridge checks
+  again when the draft changes.
 
 ### On the iPhone
 
-The app keeps its drafts the same way, from the same files: `drafts.ts`, `draftsShared.ts`
+The app keeps its drafts the same way, from the same files: `drafts.ts`, `draftSync.ts`, `draftsShared.ts`
 and `refs.ts` in `mobile/src/lib/chat/` are the web's byte for byte
 (`mobile/src/features/chat/drafts.shared.test.ts`), so a change to the logic is made on the
 web and copied. The app's own side is storage, `mobile/src/lib/chat/draftsApp.ts` (tested by
@@ -751,7 +766,7 @@ same shared functions.
   `inactive` or `background`), since iOS may end it after. The app's own old text-only
   `totem.chat.drafts` is folded into the first bridge's record once and removed. A record
   that does not read is copied to `….bak` before it is first written over. The app is one JS
-  context, so nothing else writes the record: no merge, no `read`. Held uploads that never
+  context, so it needs no cross-tab merge. Held uploads that never
   reached the bridge go again when the app is back in front.
 - **Rows.** At the top of the drawer's chats (`ChatsNavDrafts.tsx`, handed to `ChatsNav`
   by the drawer like the Tasks face), under "Unsent", as T3 Code's app lists them: an amber

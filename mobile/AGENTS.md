@@ -76,9 +76,10 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   longer has it or the ask box): chats with a composer
   draft first, then the ones opened (`totem.chat.opened.v1`) or answered last. A chat with a draft
   stays out while settled, by the drawer's manual and automatic rules. Undo brings the draft back.
-- Saved drafts are the web's (docs/chat.md → Drafts → On the iPhone): `lib/chat/drafts.ts`, `draftsShared.ts` and
+- Saved drafts are the web's (docs/chat.md → Drafts → On the iPhone): `lib/chat/drafts.ts`, `draftSync.ts`, `draftsShared.ts` and
   `refs.ts` are the web's files byte for byte (`features/chat/drafts.shared.test.ts`): change the logic on the web
-  and copy it. `lib/chat/draftsApp.ts` is the app's storage (a record per bridge, saved as the app leaves the
+  and copy it. `appDrafts.ts` stops the old bridge's exchange on a connection change and refreshes on foreground.
+  The version and clocks for `/api/chat/drafts` travel with the local record. `lib/chat/draftsApp.ts` is the app's storage (a record per bridge, saved as the app leaves the
   foreground; tested by `draftsApp.test.ts`), one store in `features/chat/appDrafts.ts`, the chat screen's draft in
   `features/chat/useChatDrafts.ts`, the drawer's rows in `features/chat/ChatsNavDrafts.tsx`. A new way to write a
   draft goes through that store, never localStorage. `lib/chat/storeDrafts.test.ts` runs the real chat store in

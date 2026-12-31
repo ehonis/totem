@@ -1,45 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { getDevShipped, setDevShippedHidden, setDevShippedGroups, AuthError, type DevShipped, type DevShippedGroup, type DevShippedPull } from '../api'
-import { ActivityChart, relTime } from '../usageMeta'
+import { relTime } from '../usageMeta'
+import { Plot } from '../analytics/Charts'
+import { dayLabel } from '../analytics/range'
 import { pushToast } from '../toast'
 import { Hi, PlusIcon, TrashIcon, WarnIcon } from '../icons'
 import { readDevCache, writeDevCache } from '../devCache'
 import ChatAbout from '../chat/about/ChatAbout'
 import { shippedContext } from '../chat/about/context'
 
-// PRs per day: every PR the server's gh login authored and merged, in any repo,
-// one column per day split by repo. The busiest eight repos in the range get a
-// colour each and the rest share grey. A repo can be hidden (a public mirror that
-// repeats a private repo's PRs, say); that is kept in data/dev.json. A click on a
-// day lists its PRs. Repos can be put in named groups (Work, Side projects) and
-// the chart split by repo, by group, or by repo shaded in its group's colour.
-// docs/dev-tab.md → PRs per day.
-
 const RANGES = [14, 30, 90]
-// Eight categorical hues in a fixed order, checked for colour-blind separation on
-// the card surface. A ninth repo is never a new hue; it joins Other.
+// Checked for colour-blind separation on the card surface.
 const PALETTE = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
 const OTHER = '__other'
 const OTHER_COLOR = '#5d6475'
 
-type GroupBy = 'repo' | 'group' | 'both'
+type GroupBy = 'repo' | 'group'
 const GROUP_BY: { id: GroupBy; label: string; title: string }[] = [
-  { id: 'repo', label: 'Repos', title: 'One colour per repo' },
-  { id: 'group', label: 'Groups', title: 'One colour per group; ungrouped repos stand alone' },
-  { id: 'both', label: 'Both', title: 'One shade per repo, in its group’s colour' },
+  { id: 'repo', label: 'Repos', title: 'One line per repo' },
+  { id: 'group', label: 'Groups', title: 'One line per group and each ungrouped repo' },
 ]
 const groupKey = (name: string) => `g:${name}` // ':' never appears in owner/name
 
-// The nth repo of a group, lightened a step so stacked repos stay apart.
-const shade = (hex: string, i: number) => {
-  if (!i) return hex
-  const t = Math.min(0.6, i * 0.2)
-  const n = parseInt(hex.slice(1), 16)
-  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (255 - c) * t).toString(16).padStart(2, '0')).join('')
-}
-
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const repoName = (repo: string) => repo.split('/')[1] || repo
+const prCount = (n: number) => `${n} PR${n === 1 ? '' : 's'}`
 const fmtDay = (key: string) => {
   const [y, m, d] = key.split('-').map(Number)
   return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
@@ -50,7 +35,7 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
   const [data, setData] = useState<DevShipped | null>(() => readDevCache<DevShipped>('shipped:30'))
   const [hidden, setHidden] = useState<string[]>(() => data?.hidden || [])
   const [groups, setGroups] = useState<DevShippedGroup[]>(() => data?.groups || [])
-  const [groupBy, setGroupByState] = useState<GroupBy>(() => readDevCache<GroupBy>('shippedGroupBy') || 'repo')
+  const [groupBy, setGroupByState] = useState<GroupBy>(() => readDevCache<string>('shippedGroupBy') === 'repo' ? 'repo' : 'group')
   const [draft, setDraft] = useState<DevShippedGroup[] | null>(null)
   const [newGroup, setNewGroup] = useState('')
   const [saving, setSaving] = useState(false)
@@ -94,69 +79,52 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
     const repos = [...totals.keys()].sort((a, b) => totals.get(b)! - totals.get(a)! || a.localeCompare(b))
     const shown = repos.filter((r) => !hidden.includes(r))
 
-    // A unit is what gets a hue: a repo, or in the group views a group (an
-    // ungrouped repo is its own unit). The busiest eight units get one each.
     const groupOf = new Map<string, string>()
     for (const g of groups) for (const r of g.repos) groupOf.set(r, g.name)
     const by: GroupBy = groups.length ? groupBy : 'repo'
-    const unitOf = (repo: string) => (by !== 'repo' && groupOf.has(repo) ? groupKey(groupOf.get(repo)!) : repo)
-    const unitTotals = new Map<string, number>()
-    for (const r of shown) unitTotals.set(unitOf(r), (unitTotals.get(unitOf(r)) || 0) + totals.get(r)!)
-    const units = [...unitTotals.keys()].sort((a, b) => unitTotals.get(b)! - unitTotals.get(a)! || a.localeCompare(b))
-    const ranked = new Set(units.slice(0, PALETTE.length))
-    const unitColor = new Map(units.map((u, i) => [u, PALETTE[i] || OTHER_COLOR]))
-    const unitLabel = (u: string) => (u.startsWith('g:') ? u.slice(2) : repoName(u))
-
-    const order: string[] = []
-    const meta: Record<string, { label: string; color: string }> = {}
-    const colorOf = new Map<string, string>()
-    for (const u of units) {
-      if (!ranked.has(u)) continue
-      const members = shown.filter((r) => unitOf(r) === u)
-      if (by === 'both') {
-        members.forEach((r, i) => {
-          order.push(r)
-          meta[r] = { label: u === r ? repoName(r) : `${unitLabel(u)} · ${repoName(r)}`, color: shade(unitColor.get(u)!, i) }
-          colorOf.set(r, meta[r].color)
-        })
-      } else {
-        order.push(u)
-        meta[u] = { label: unitLabel(u), color: unitColor.get(u)! }
-        for (const r of members) colorOf.set(r, unitColor.get(u)!)
-      }
-    }
-    const overflow = shown.filter((r) => !ranked.has(unitOf(r)))
-    if (overflow.length) {
-      order.push(OTHER)
-      meta[OTHER] = { label: `${overflow.length} other repo${overflow.length === 1 ? '' : 's'}`, color: OTHER_COLOR }
-    }
-    const seriesOf = (repo: string) => (!ranked.has(unitOf(repo)) ? OTHER : by === 'both' ? repo : unitOf(repo))
+    const groupOrRepo = (repo: string) => (by !== 'repo' && groupOf.has(repo) ? groupKey(groupOf.get(repo)!) : repo)
+    const lineTotals = new Map<string, number>()
+    for (const r of shown) lineTotals.set(groupOrRepo(r), (lineTotals.get(groupOrRepo(r)) || 0) + totals.get(r)!)
+    const ranked = [...lineTotals.keys()]
+      .sort((a, b) => lineTotals.get(b)! - lineTotals.get(a)! || a.localeCompare(b))
+      .slice(0, PALETTE.length)
+    const lineColor = new Map(ranked.map((u, i) => [u, PALETTE[i]]))
+    const seriesOf = (repo: string) => lineColor.has(groupOrRepo(repo)) ? groupOrRepo(repo) : OTHER
+    const colorOf = new Map(shown.map((r) => [r, lineColor.get(groupOrRepo(r)) || OTHER_COLOR]))
+    const overflow = shown.filter((r) => seriesOf(r) === OTHER)
+    const lines = ranked.map((id) => ({
+      id, label: id.startsWith('g:') ? id.slice(2) : repoName(id), color: lineColor.get(id)!, values: keys.map(() => 0),
+    }))
+    if (overflow.length) lines.push({
+      id: OTHER, label: `${overflow.length} other repo${overflow.length === 1 ? '' : 's'}`, color: OTHER_COLOR, values: keys.map(() => 0),
+    })
+    const lineById = new Map(lines.map((line) => [line.id, line]))
 
     const visible = pulls.filter((p) => !hidden.includes(p.repo))
-    const daily = keys.map((date) => ({ date, count: 0, channels: {} as Record<string, number>, pulls: [] as typeof visible }))
+    const daily = keys.map((date) => ({ date, count: 0, repos: new Map<string, number>(), pulls: [] as typeof visible }))
     const index = new Map(keys.map((k, i) => [k, i]))
     for (const p of visible) {
-      const d = daily[index.get(p.day)!]
-      const id = seriesOf(p.repo)
+      const i = index.get(p.day)!
+      const d = daily[i]
+      lineById.get(seriesOf(p.repo))!.values[i]++
       d.count++
-      d.channels[id] = (d.channels[id] || 0) + 1
+      d.repos.set(p.repo, (d.repos.get(p.repo) || 0) + 1)
       d.pulls.push(p)
     }
     const busiest = daily.reduce((best, d) => (d.count > best.count ? d : best), daily[0])
     const activeDays = daily.filter((d) => d.count).length
 
-    // The legend: in the group views, each group with a PR in range heads its own repos.
-    const sections = by === 'repo' ? [] : groups
+    const legendGroups = by === 'repo' ? [] : groups
       .map((g) => ({
         name: g.name,
         repos: repos.filter((r) => groupOf.get(r) === g.name),
-        count: unitTotals.get(groupKey(g.name)) || 0,
-        color: unitColor.get(groupKey(g.name)) || OTHER_COLOR,
+        count: lineTotals.get(groupKey(g.name)) || 0,
+        color: lineColor.get(groupKey(g.name)) || OTHER_COLOR,
       }))
       .filter((sec) => sec.repos.length)
       .sort((a, b) => b.count - a.count)
     const loose = by === 'repo' ? repos : repos.filter((r) => !groupOf.has(r))
-    return { daily, order, meta, repos, totals, colorOf, groupOf, by, sections, loose, total: visible.length, busiest, activeDays }
+    return { daily, lines, seriesOf, repos, totals, colorOf, groupOf, by, legendGroups, loose, total: visible.length, busiest, activeDays }
   }, [data, days, hidden, groups, groupBy])
 
   const setGroupBy = (next: GroupBy) => { setGroupByState(next); writeDevCache('shippedGroupBy', next) }
@@ -221,6 +189,7 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
     )
   }
 
+  const singleLine = view?.lines.length === 1
   const day = view && picked != null ? view.daily[picked] : null
 
   return (
@@ -231,7 +200,7 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
           <div className="muted shipped-sub">
             {view
               ? <>
-                  <b>{view.total}</b> merged in {days} days · {(view.total / days).toFixed(1)} a day · {view.activeDays} active days
+                  <b>{view.total}</b> merged in {days} days · {(view.total / days).toFixed(1)} a day · {view.activeDays} active day{view.activeDays === 1 ? '' : 's'}
                   {view.busiest.count > 0 && <> · busiest {fmtDay(view.busiest.date)} ({view.busiest.count})</>}
                 </>
               : 'Pull requests you merged, in every repo'}
@@ -242,7 +211,7 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
           {groups.length > 0 && (
             <span className="cal-viewswitch" aria-label="Split the chart by">
               {GROUP_BY.map((g) => (
-                <button key={g.id} type="button" className={`seg${g.id === groupBy ? ' active' : ''}`} title={g.title} onClick={() => setGroupBy(g.id)}>{g.label}</button>
+                <button key={g.id} type="button" className={`seg${g.id === groupBy ? ' active' : ''}`} aria-pressed={g.id === groupBy} title={g.title} onClick={() => setGroupBy(g.id)}>{g.label}</button>
               ))}
             </span>
           )}
@@ -265,22 +234,33 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
         <div className="spinner">Searching GitHub…</div>
       ) : (
         <>
-          <ActivityChart
-            daily={view.daily}
-            order={view.order}
-            meta={view.meta}
-            unit="PR"
-            height={140}
-            picked={picked}
+          {view.total ? <Plot
+            key={days}
+            name="PRs per day"
+            kind="lines"
+            marks={view.lines}
+            firstLineOnTop
+            unit="PRs"
+            most={Math.max(...view.lines.flatMap((line) => line.values))}
+            names={view.daily.map((d) => singleLine ? fmtDay(d.date) : `${fmtDay(d.date)} · ${prCount(d.count)}`)}
+            axis={view.daily.map(({ date }, i) => i === days - 1 ? 'Today' : dayLabel(date, date))}
+            empty={() => '0 PRs'}
+            renderValues={(i) => view.lines.filter((line) => singleLine || line.values[i]).map((line) => (
+              <React.Fragment key={line.id}>
+                <p><i style={{ background: line.color }} /><span>{singleLine ? prCount(line.values[i]) : line.values[i]}</span><em>{line.label}</em></p>
+                {line.values[i] > 0 && (line.id.startsWith('g:') || line.id === OTHER) && <div className="shipped-breakdown muted">
+                  {[...view.daily[i].repos].filter(([repo]) => view.seriesOf(repo) === line.id)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([repo, count]) => `${repoName(repo)} ${count}`).join(' · ')}
+                </div>}
+              </React.Fragment>
+            ))}
+            picked={day ? picked : null}
             onPick={(i) => setPicked((p) => (p === i ? null : i))}
-          />
-          <div className="shipped-axis muted">
-            <span>{fmtDay(view.daily[0].date)}</span>
-            <span>Today</span>
-          </div>
+          /> : <div className="muted dev-none">{view.repos.length ? 'All repos hidden. Pick a repo below to show it.' : 'No PRs merged in this range.'}</div>}
 
           <div className="shipped-legend">
-            {view.sections.map((sec) => (
+            {view.legendGroups.map((sec) => (
               <div className="shipped-group" key={sec.name}>
                 <span className="shipped-group-name">
                   <span className="activity-tip-dot" style={{ background: sec.color }} />
@@ -290,7 +270,7 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
                 {sec.repos.map(repoKey)}
               </div>
             ))}
-            {view.sections.length > 0 && view.loose.length > 0
+            {view.legendGroups.length > 0 && view.loose.length > 0
               ? <div className="shipped-group"><span className="shipped-group-name muted">Ungrouped</span>{view.loose.map(repoKey)}</div>
               : view.loose.map(repoKey)}
           </div>
@@ -337,9 +317,9 @@ export default function ShippedCard({ onAuthError }: { onAuthError: () => void }
             </div>
           )}
 
-          {day ? (
+          {view.total > 0 && day ? (
             <div className="shipped-day">
-              <h3>{fmtDay(day.date)} · {day.count} PR{day.count === 1 ? '' : 's'}</h3>
+              <h3>{fmtDay(day.date)} · {prCount(day.count)}</h3>
               {day.pulls.length === 0 ? <div className="muted dev-none">Nothing merged.</div> : day.pulls.map((p: DevShippedPull) => (
                 <div className="dev-row shipped-pr" key={p.url}>
                   <span className="activity-tip-dot" style={{ background: view.colorOf.get(p.repo) || OTHER_COLOR }} />

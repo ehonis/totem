@@ -16,6 +16,7 @@ vi.mock('./store', () => ({
   getState: () => chat.state,
   subscribe: (fn: () => void) => { chat.subs.add(fn); return () => chat.subs.delete(fn) },
   listAnswered: () => chat.answered,
+  hasUnsent: () => false,
   openProject: vi.fn(),
   startTaskDraft: vi.fn(),
 }))

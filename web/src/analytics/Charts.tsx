@@ -4,6 +4,7 @@ import { useAnalytics } from './useReport'
 import { dayLabel, longDayLabel } from './range'
 import { fitting, HOURS, hourSpan, labelled, stretches } from './plot'
 import { REST_HUE, amount, amountOf, isWhole, recordedOn, ticks, type Line, type Report, type Value } from './report'
+import './plot.css'
 
 export interface Mark { id: string; label: string; color: string; values: Value[] }
 
@@ -38,6 +39,8 @@ interface PlotProps {
   axis: string[]
   /** What an empty value means on a day. */
   empty: (mark: Mark, i: number) => string
+  renderValues?: (i: number) => React.ReactNode
+  firstLineOnTop?: boolean
   /** Columns with nothing recorded at all. */
   unrecorded?: boolean[]
   /** The column still filling up. */
@@ -48,7 +51,7 @@ interface PlotProps {
   onPick?: (i: number) => void
 }
 
-function Plot({ name, marks, unit, kind = 'columns', names, axis, empty, unrecorded = [], running = null, height = 190, most, picked = null, onPick }: PlotProps) {
+export function Plot({ name, marks, unit, kind = 'columns', names, axis, empty, renderValues, firstLineOnTop, unrecorded = [], running = null, height = 190, most, picked = null, onPick }: PlotProps) {
   const [ref, width] = useWidth()
   const [at, setAt] = useState<number | null>(null)
   const hatch = useId()
@@ -113,7 +116,7 @@ function Plot({ name, marks, unit, kind = 'columns', names, axis, empty, unrecor
           const left = x(i) - bar / 2
           return <path key={m.id} fill={m.color} d={`M${left} ${bottom}v${r - h}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}v${h - r}z`} />
         })}</g>
-      }) : marks.map((m) => <g key={m.id} stroke={m.color} fill="none">
+      }) : (firstLineOnTop ? [...marks].reverse() : marks).map((m) => <g key={m.id} stroke={m.color} fill="none">
         <path strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" d={m.values.map((v, i) => v === null ? '' : `${m.values[i - 1] == null ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')} />
         {m.values.map((v, i) => v !== null && (i === shown || (m.values[i - 1] == null && m.values[i + 1] == null)) && <circle key={i} cx={x(i)} cy={y(v)} r="4" fill={m.color} className="an-dot" />)}
       </g>)}
@@ -126,13 +129,13 @@ function Plot({ name, marks, unit, kind = 'columns', names, axis, empty, unrecor
       onKeyDown={(e) => { if (e.key === 'Escape' && at !== null) { e.stopPropagation(); setAt(null) } else if (onPick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(shown ?? last) } }} />
     {at !== null && <div className="an-tip" style={x(at) > width / 2 ? { right: width - x(at) + step / 2 + 8 } : { left: x(at) + step / 2 + 8 }}>
       <b>{names[at]}</b>
-      {unrecorded[at] ? <p>Not recorded</p> : <>
+      {unrecorded[at] ? <p>Not recorded</p> : renderValues ? renderValues(at) : <>
         {marks.filter((m) => marks.length < 8 || m.values[at]).map((m) => <p key={m.id}>
           {marks.length > 1 && <i style={{ background: m.color }} />}<span>{m.values[at] === null ? empty(m, at) : marks.length > 1 ? amount(m.values[at], unit) : amountOf(m.values[at], unit)}</span>{marks.length > 1 && <em>{m.label}</em>}
         </p>)}
         {stacked && marks.length > 1 && <p className="an-tip-total"><span>{amount(sums[at], unit)}</span><em>In all</em></p>}
       </>}
-      {onPick && !unrecorded[at] && <p className="an-tip-hint">Click to list them</p>}
+      {onPick && !unrecorded[at] && !renderValues && <p className="an-tip-hint">Click to list them</p>}
     </div>}
   </div>
 }

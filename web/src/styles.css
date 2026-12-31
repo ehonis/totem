@@ -2090,12 +2090,12 @@ span.inbox-source::first-letter { text-transform: uppercase; }
 .dev-dot-success { background: var(--green); }
 .dev-dot-failure { background: var(--red); }
 .dev-dot-pending { background: var(--amber); }
-.shipped .activity-bars { gap: 1px; }
-.shipped .activity-col { min-width: 2px; }
-.activity-col.is-pickable { cursor: pointer; }
+.shipped .dev-card-actions { max-width: 100%; flex-wrap: wrap; }
+.shipped .an-plot { margin-top: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.shipped .an-dot { stroke: var(--bg-2); }
+.shipped-breakdown { margin: 0 0 4px 16px; max-width: 22em; font-size: 12px; overflow-wrap: anywhere; }
 .shipped-sub { font-size: 12.5px; margin-top: 2px; }
 .shipped-sub b { color: var(--text); font-weight: 600; }
-.shipped-axis { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; }
 .shipped-legend { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 10px; }
 .shipped-key { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; font-size: 12px; color: var(--text); }
 .shipped-key:hover { background: var(--bg-3); }
