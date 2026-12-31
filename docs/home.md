@@ -578,10 +578,11 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
+| `remember` | One dated line in the notes repo, when he asks for something to be remembered (below, Saving to memory) |
 | `play` | Brown noise and other sleep noises use `script.totem_brown_noise_on`. Rain and ocean sounds use `script.totem_rain_on` and `script.totem_ocean_on`. Music uses `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` with `enqueue: replace`. Stop runs `script.totem_brown_noise_off` and stops a separate music player when configured. All calls pass through the home service's allowlist and audit. |
 | `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads across the `t3code` connection’s machines (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
 | `hand_off` | A normal Totem chat opening with his words (below); the model gives only its title |
-| `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, I'll scope that and read it back to you." It launches and sends nothing itself |
+| `t3_thread` | Starts the scoped flow for a T3 Code thread, `start` or `steer` (below), and answers "Okay, setting that up. You'll hear it back before it starts." (a start) or "Okay, I'll scope that and read it back to you." (a steer). It launches and sends nothing itself |
 
 **Voice controls are narrower than an agent's** (`VOICE_CONTROL` in `home/voice/tools.ts`):
 light and switch `turn_on`/`turn_off`/`toggle`, `scene.turn_on`, `script.turn_on` of a named
@@ -737,11 +738,42 @@ Measured against a fake model that sends its first token after 360 ms (what the 
 command answers in about 0.42 s, a fact needing one tool in about 0.85 s. The lane itself
 adds about 3 ms.
 
+### Saving to memory (`home/voice/memory.ts`)
+
+"Remember that the spare key is with Sam", "add to my memory that I like oat milk" or "make a
+note that I changed the filter today" is the lane's `remember` tool: no hand-off and no agent,
+so it is saved within the answer, which says back what was kept.
+
+- **Where it goes.** The model words the line and picks a kind; the file comes from the code:
+  `fact` → `profile/facts.md`, `preference` → `profile/preferences.md` (both
+  `- YYYY-MM-DD | topic | text`), `event` → `events/YYYY-MM.md`
+  (`YYYY-MM-DD HH:MM TZ | voice | topic | reported | text`), dated in his time zone. At most 500
+  characters. Append only (`addBrainLine` in `bridge.ts`, behind the same path guards and
+  per-note queue as `writeBrainNote`), and a line already there is not written again.
+- **Never a secret.** What reads like a password (nearly any mention of one), PIN, API key,
+  door or garage code, or card, account or social security number is refused (`holdsSecret`,
+  checked on his own words as well as the model's), and the speaker says so in fixed words. It
+  goes by phrasing, so it is a net, not a proof, and it errs towards refusing. The Voice chat
+  still has what he said, as it does for every request, for 30 days.
+- **Not committed.** The line is written to the file, where agents and Search read it, and goes
+  into history with that note's next commit, like the lines Feed and `totem_write_note` add. Voice
+  makes no commit of its own: that would race the agents who work in the same repository.
+- **Never claimed when it did not happen.** When a save failed, or he asked for one that never
+  ran and the model still says it was kept, the code says what was done instead: "Task added.",
+  "I only saved part of that.", or "I didn't save that. Try saying it again."
+  (`asksToRemember`, `claimsRemembered`).
+- **Only on his word.** Once a tool has answered with words other people wrote (an invitation's
+  title), the line is saved only when he asked for something to be remembered, for the rest of
+  that conversation.
+- "Remember to call Sam" is a reminder or a task, not a memory. Each save is one `note.write`
+  line in the action log (channel `voice`) naming the note, not the words.
+
 ### T3 Code threads (`home/voice/t3-threads.ts`)
 
 "Start a thread to fix the login page" or "tell the habits thread to use the new colours"
 is the lane's `t3_thread` tool (`start` or `steer`), never a hand-off. The lane answers
-"Okay, I'll scope that and read it back to you." and the rest runs in the bridge after that
+"Okay, setting that up. You'll hear it back before it starts." (for a steer, "Okay, I'll scope
+that and read it back to you.") and the rest runs in the bridge after that
 answer, as code: no agent holds T3 Code's launch or send, and the gateway's voice guard
 above stays as it is.
 
@@ -757,8 +789,35 @@ above stays as it is.
   never swaps it; a timeout or a nonzero exit is a failure even with JSON in its output). Totem runs on one machine and T3 Code's projects may live on another, so it
   reads code only where it has it; for any other project the brief marks files and facts as
   assumed, and the launched thread checks them where the code is.
-- **Start**: the bridge lists T3 Code's projects (archived ones left out) and hands them to
-  Opus with his words (and his earlier words in the conversation). Opus answers JSON: a
+- **Which repo and which model** (`home/voice/t3-choices.ts`). A start needs both, and the
+  speaker asks for whichever he left out: "Which repo should it go in?" (the names are said
+  when there are five or fewer), then "Which model: Opus, Sonnet, Fable, Astra or Sol?".
+  - The repos are T3 Code's projects; the models are what `orchestrator_capabilities` says
+    that machine can run (his favourites are the ones offered, but any listed one can be named,
+    with a version: "Opus 5.5"). `HOME_VOICE_T3_ENVIRONMENT` decides which machine's.
+  - His request is read first, on whole names ("trail map" is trailmap, "totem home" is
+    totem-home): "start a thread in Bushido with Sonnet to…" is asked nothing. A name used as
+    an ordinary word is not a choice ("the ticker on the home page", "neon borders", "the problem
+    with Neon").
+  - "On max" or "at low effort" sets the effort when the model takes it, and it is never asked
+    for; otherwise high. "You pick" is Claude Code's Opus (his favourite one, else the newest), or
+    the best listed model on a machine without it. A name that is not made
+    out is asked once more, then the default is used, and he hears it in the read-back.
+  - "Anything but Opus" rules it out of the question and of the default (in the request itself,
+    "without Opus" may be the work, so it doesn't). When nothing else is left, he hears that and
+    nothing is started.
+  - An answer that names no listed repo ("boo she dough") goes to Opus with the list, to pick
+    the one it sounds like. A model is never picked by a model.
+  - Anything else he says there is part of the request: "Totem, but don't merge it" is never
+    offered the merge.
+  - The first question waits until the satellite has finished the lane's own answer
+    (`whenIdle` in `speak-back.ts`, 20 s at most, then nothing is started), since HA drops a
+    pipeline that is still speaking. "Never mind", silence, a busy speaker or quiet hours end it
+    with nothing started and nothing scoped. After a question he hears "Got it. I'll read it back once it's scoped."
+  - When T3 Code does not say which models it has, the model is not asked, `LAUNCH_MODEL` is
+    used, and the read-back says the list could not be read.
+- **Start**: the bridge hands the repo he chose (or the listed projects, archived ones left out,
+  when his answer matched none) to Opus with his words (and his earlier words in the conversation). Opus answers JSON: a
   project from the list, a title, a new branch and a full brief in the AGENTS.md hand-off
   shape (problem, repo and files, intended behaviour, acceptance, verification, confirmed vs
   assumed), `{"refused": true}` when he asked for something voice may not start (merge,
@@ -767,10 +826,10 @@ above stays as it is.
   listed project, a branch name that is lower-case words with at most one prefix and never
   `main`, an option, a path or a ref namespace such as `origin/…` or `refs/…` (`safeBranch`), a brief of real length, a spoken summary. The
   exact launch is then fixed: that project, a worktree from `origin/main` with
-  `startFromOrigin: true` on the branch, Opus at high effort (`claudeAgent`), full access,
+  `startFromOrigin: true` on the branch, the model and effort he chose, full access,
   one `clientRequestId`, in `HOME_VOICE_T3_ENVIRONMENT` when set.
 - **Read back, then a spoken yes.** The speaker says, in the bridge's own words first, the
-  project and the branch, then Opus's one- or two-sentence summary (cut to fit, at whole
+  project, the model and the branch, then Opus's one- or two-sentence summary (cut to fit, at whole
   sentences from the start while one fits, never a later sentence alone ("the U.S." is not a
   sentence end that lets the cut skip ahead), else at a word with "…", so the whole question stays under HA's
   400 characters with the "Sorry, I didn't catch that." of a second ask, `ASK_MAX`;

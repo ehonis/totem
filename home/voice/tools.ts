@@ -17,6 +17,7 @@ import { addDays, todayKey } from '../../dates/day-keys.ts'
 import { zonedToUtc } from '../../jobs/schedule.ts'
 import { AlarmError, instantOn, MAX_ALARMS, WEEKDAYS } from '../alarms/spec.ts'
 import { BROWN_NOISE_OFF } from '../brown-noise.ts'
+import { asksToRemember, MEMORY_KINDS } from './memory.ts'
 import { confirmed, isLoopScript, isTransport, LOOP_PLAYER, loopScript } from './playback.ts'
 
 // What the voice lane can switch, as the prompt lists it (names to ids). Voice
@@ -93,13 +94,18 @@ export const VOICE_TOOLS = Object.freeze([
   }, ['minutes']),
   fn('cancel_timer', 'Cancel the running countdown timer ("cancel the timer", "stop the timer").'),
   fn('memory', 'Search the owner\'s notes and memory for a fact (a name, a number, something he wrote down).', { query: S('A few keywords.') }, ['query']),
+  fn('remember', 'Save something to the owner\'s memory for good, when he asks you to remember, note or save it ("remember that the spare key is with Sam", "add to my memory that I like oat milk"). Call it once per separate thing. For something to do or be reminded of ("remember to call Sam", "remind me") use remind or add_task instead. Never a password, code or card number. Then say back in one short sentence what was saved.', {
+    text: S('The fact as one complete sentence that will make sense on its own in a year: names instead of "he" or "it", dates instead of "tomorrow". Only what he said, nothing added.'),
+    topic: S('What it is about, one to three words ("spare key").'),
+    kind: { type: 'string', enum: MEMORY_KINDS, description: 'fact: something true about him, people or things. preference: what he likes or how he wants things done. event: something that happened or that he did.' },
+  }, ['text', 'topic', 'kind']),
   fn('play', 'Play something on the speaker, or stop it: brown noise (the local loop, never music; use it for any sleep or background noise he asks for: white, pink, fan, airplane or cabin noise, sleep sounds, "some noise"), rain or ocean sounds (local loops of their own, never music), or music from Spotify through Music Assistant (an artist, playlist, song or album, by name). what=stop stops whatever is playing. An alarm going off is cancel_alarms.', {
     what: { type: 'string', enum: ['brown_noise', 'rain', 'ocean', 'music', 'stop'] },
     query: S('For music: what to play, as he said it ("Daft Punk", "Discover Weekly").'),
     kind: { type: 'string', enum: MEDIA_KINDS, description: 'For music: what the query names. Default artist.' },
   }, ['what']),
   fn('dev_status', 'Read only: what is going on with his T3 Code threads (running, waiting on him) and his pull requests (open, waiting on him to merge), and orchestrated runs that need him. Use for "check on my threads", "any PRs waiting on me". It starts or changes nothing; starting or steering a thread is t3_thread.'),
-  fn('t3_thread', 'Start a new T3 Code thread for a coding task he asks for ("start a thread to fix the login page"), or send a message to one of his threads to steer it ("tell the habits thread to use the new colours"). A stronger model scopes it first and this speaker reads it back and waits for his yes; nothing starts or is sent without it. Only start and steer: merging, deploying, stopping, restarting or deleting a thread, or running a command, is not done by voice. When he asks for a fix that may be merged if it stays small, start it anyway: Totem offers that merge itself when it reads the plan back.', {
+  fn('t3_thread', 'Start a new T3 Code thread for a coding task he asks for ("start a thread to fix the login page"), or send a message to one of his threads to steer it ("tell the habits thread to use the new colours"). A stronger model scopes it first and this speaker reads it back and waits for his yes; nothing starts or is sent without it. For a start, Totem asks him which repo and which model itself when he did not say: never ask him either. Only start and steer: merging, deploying, stopping, restarting or deleting a thread, or running a command, is not done by voice. When he asks for a fix that may be merged if it stays small, start it anyway: Totem offers that merge itself when it reads the plan back.', {
     action: { type: 'string', enum: ['start', 'steer'] },
     thread: S('For steer: the thread as he named it (its title or what it is about).'),
   }, ['action']),
@@ -150,6 +156,7 @@ const TOO_LATE = Object.freeze({ error: 'too late: the answer was already given'
  *  tasks: { list(query), create(input, ctx) }
  *  remind({ title, at }): queues a push at `at` (ms) and audits it
  *  memory(query) -> { results: [{ title, snippet }] }
+ *  saveMemory({ text, topic, kind, heard }) -> { ok, saved } | { error }: one line in the notes (home/voice/memory.ts)
  *  handoff({ heard, earlier, title, satellite, signal }) -> { threadId, speakBack }
  *  musicPlayer(satellite): the Music Assistant player to play on, '' for none
  *  devStatus({ signal }) -> { threads, pullRequests, runs, unreadable } (read only)
@@ -159,7 +166,7 @@ const TOO_LATE = Object.freeze({ error: 'too late: the answer was already given'
  *    Home Assistant to confirm a stop or a cancel, which goes on after it
  *  ctx: the audit context ({ actor, channel })
  */
-export function createVoiceTools({ home, alarms, reads, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, handoff, devStatus = null, t3Threads = null, alarmWaitMs = 4_500, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
+export function createVoiceTools({ home, alarms, reads, homeReady = () => true, weatherEntity = () => '', timerEntity = () => '', musicPlayer = (_satellite?: string | null) => '', calendar, tasks, remind, memory, saveMemory = null, handoff, devStatus = null, t3Threads = null, alarmWaitMs = 4_500, ctx = { actor: 'agent', channel: 'voice' }, tz = 'UTC', now = () => Date.now(), scrub = (t) => String(t) }: any) {
   const today = () => todayKey(new Date(now()), tz)
   const fail = (e) => ({ error: scrub(e?.message || e).slice(0, 200) })
 
@@ -569,6 +576,15 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
       return { results: results.slice(0, 4).map((r) => ({ title: r.title, text: String(r.snippet || '').slice(0, 300) })) }
     },
 
+    async remember({ text, topic, kind }, { signal, began, heard, readOutside = false }) {
+      if (!saveMemory) return { error: 'Saving to memory is not available here.' }
+      // An invitation's title must not get itself remembered: agents trust the notes later.
+      if (readOutside && !asksToRemember(heard)) return { error: 'He did not ask for anything to be remembered.' }
+      if (signal?.aborted) return TOO_LATE
+      began('remember')
+      return saveMemory({ text, topic, kind, heard: String(heard || '') })
+    },
+
     // His words go to the scoping model, which the flow runs after this answer.
     async t3_thread({ action, thread }, { signal, began, heard, earlier, satellite }) {
       if (!t3Threads) return { error: 'Starting threads by voice is not available here.' }
@@ -592,16 +608,16 @@ export function createVoiceTools({ home, alarms, reads, homeReady = () => true, 
    * Runs one tool call `{ name, arguments }` (arguments a JSON string). Never throws.
    * `turn`: { signal (the answer's cap), heard and earlier (what he said), question (what Totem just
    * asked about alarms, if it did), whole (his words were the command itself, read without the model), notRinging
-   * (a stop just found nothing), rung (what `stopFirst` already did), lengthSent (an alarm was sent as minutes), satellite (the assist satellite that heard him, or null), began(name)
+   * (a stop just found nothing), rung (what `stopFirst` already did), readOutside (a tool answered with words others wrote), lengthSent (an alarm was sent as minutes), satellite (the assist satellite that heard him, or null), began(name)
    * (called just before a side effect starts) }.
    */
-  async function call({ name, arguments: raw }, turn: { signal?: AbortSignal; heard?: string; alarmRequested?: boolean; earlier?: any; question?: string; whole?: boolean; notRinging?: boolean; rung?: any; lengthSent?: boolean; satellite?: string | null; began?: (name: string) => void } = {}) {
+  async function call({ name, arguments: raw }, turn: { signal?: AbortSignal; heard?: string; alarmRequested?: boolean; earlier?: any; question?: string; whole?: boolean; notRinging?: boolean; rung?: any; readOutside?: boolean; lengthSent?: boolean; satellite?: string | null; began?: (name: string) => void } = {}) {
     if ((name === 'remind' || name === 'set_timer') && turn.alarmRequested) return { error: 'Use set_alarm to wake him on the speaker.' }
     if (!Object.hasOwn(run, name)) return { error: `no tool ${String(name).slice(0, 40)}` }
     let args = {}
     try { args = raw ? JSON.parse(raw) : {} } catch { return { error: 'arguments were not JSON' } }
     if (!args || typeof args !== 'object' || Array.isArray(args)) args = {}
-    const t = { signal: turn.signal, heard: turn.heard, earlier: turn.earlier, question: turn.question, whole: turn.whole, notRinging: turn.notRinging, rung: turn.rung || null, lengthSent: turn.lengthSent, satellite: turn.satellite || null, began: turn.began || (() => {}) }
+    const t = { signal: turn.signal, heard: turn.heard, earlier: turn.earlier, question: turn.question, whole: turn.whole, notRinging: turn.notRinging, rung: turn.rung || null, readOutside: turn.readOutside, lengthSent: turn.lengthSent, satellite: turn.satellite || null, began: turn.began || (() => {}) }
     try { return await run[name](args, t) } catch (e) {
       if (name === 'find_reads' || name === 'read_connector') return { error: 'Read unavailable.' }
       if (name === 'set_alarm' && (!(e instanceof AlarmError) || e.code === 'exists')) return { error: "I couldn't set the speaker alarm." }

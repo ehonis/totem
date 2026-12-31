@@ -1297,7 +1297,9 @@ test('the lane hands a T3 Code thread to the scoped flow and says so; it never s
     tools: { t3Threads: async (input) => { begun.push(input); return { ok: true } } },
   })
   const out = await lane.converse({ text: 'start a thread to fix the login page', satelliteId: 'assist_satellite.voice_pe' })
-  assert.equal(out.speech, SPEECH.scoping)
+  assert.equal(out.speech, SPEECH.starting)
+  const steered = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'steer', thread: 'habits' }]) : say('unused')), { tools: { t3Threads: async () => ({ ok: true }) } })
+  assert.equal((await steered.lane.converse({ text: 'tell habits to use teal' })).speech, SPEECH.scoping)
   assert.equal(begun.length, 1)
   assert.equal(begun[0].action, 'start')
   assert.equal(begun[0].heard, 'start a thread to fix the login page', 'his words, as heard')
@@ -2366,4 +2368,85 @@ test('not knowing whether an alarm rings never cancels his alarms, and asking co
     await lane.converse({ text: 'stop all alarms' })
     assert.deepEqual(alarms.calls, [['stop', { snoozed: true }]])
   }
+})
+
+test('"remember that…" is written straight to memory by the lane, never handed off', async () => {
+  const saved = []
+  const { lane, handoffs, model } = laneWith((_b, n) => (n === 0 ? callTools(['remember', { text: 'The spare key is with Sam.', topic: 'spare key', kind: 'fact' }]) : say('Saved: the spare key is with Sam.')), {
+    tools: { saveMemory: async (m) => { saved.push(m); return { ok: true, saved: m.text } } },
+  })
+  assert.equal((await lane.converse({ text: 'remember that the spare key is with Sam' })).speech, 'Saved: the spare key is with Sam.')
+  assert.deepEqual(saved, [{ text: 'The spare key is with Sam.', topic: 'spare key', kind: 'fact', heard: 'remember that the spare key is with Sam' }])
+  assert.deepEqual(handoffs, [])
+  assert.match(model.requests[0].body.messages[0].content, /call remember, never hand_off/)
+})
+
+test('a memory that was not written is never said to be', async () => {
+  // The model only says so.
+  const lied = laneWith(() => say("Got it, I'll remember that."), { tools: { saveMemory: async () => ({ ok: true }) } })
+  assert.equal((await lied.lane.converse({ text: 'remember that the spare key is with Sam' })).speech, SPEECH.notSaved)
+  // The write failed, and the model says it worked.
+  const failed = laneWith((_b, n) => (n === 0 ? callTools(['remember', { text: 'x y z', topic: 'x', kind: 'fact' }]) : say('Saved.')), { tools: { saveMemory: async () => { throw new Error('disk full') } } })
+  assert.equal((await failed.lane.converse({ text: 'remember that x is y' })).speech, SPEECH.notSaved)
+  // The model's own words about it are never used, a refusal's included.
+  const refused = laneWith((_b, n) => (n === 0 ? callTools(['remember', { text: 'x y z', topic: 'x', kind: 'fact' }]) : say('That was too long, so it was not saved.')), { tools: { saveMemory: async () => ({ error: 'no' }) } })
+  assert.equal((await refused.lane.converse({ text: 'remember that x is y' })).speech, SPEECH.notSaved)
+  // A secret is refused in fixed words, not the model's reasoning about it.
+  const secret = laneWith(() => say('This is a request to save a credential, and the rules say never to.'), { tools: { saveMemory: async () => ({ error: 'no' }) } })
+  assert.equal((await secret.lane.converse({ text: 'remember that my pin is 4411' })).speech, SPEECH.secret)
+  // Whatever the model says after a failed write, a question at its end included.
+  for (const reply of ['Done.', 'Saved. Anything else?', 'Okay.', "I saved it, but I didn't add a task."]) {
+    const f = laneWith((_b, n) => (n === 0 ? callTools(['remember', { text: 'x y z', topic: 'x', kind: 'fact' }]) : say(reply)), { tools: { saveMemory: async () => { throw new Error('disk full') } } })
+    assert.equal((await f.lane.converse({ text: 'please note that I like tea' })).speech, SPEECH.notSaved, reply)
+  }
+  // One of two saved.
+  let n2 = 0
+  const part = laneWith((_b, n) => (n === 0 ? callTools(['remember', { text: 'a b c', topic: 'a', kind: 'fact' }], ['remember', { text: 'd e f', topic: 'd', kind: 'fact' }]) : say('Saved both.')), { tools: { saveMemory: async () => (n2++ ? { error: 'no' } : { ok: true }) } })
+  assert.equal((await part.lane.converse({ text: 'remember that a is b and d is e' })).speech, SPEECH.partSaved)
+  // The first failed in an earlier round than the one that worked.
+  let n3 = 0
+  const rounds = laneWith((_b, n) => (n < 2 ? callTools(['remember', { text: `a b ${n}`, topic: 'a', kind: 'fact' }]) : say('Saved both.')), { tools: { saveMemory: async () => (n3++ ? { ok: true } : { error: 'no' }) } })
+  assert.equal((await rounds.lane.converse({ text: 'remember that a is b and d is e' })).speech, SPEECH.partSaved)
+  // Kept as a task instead: he hears that, not that it was saved.
+  const task = laneWith((_b, n) => (n === 0 ? callTools(['add_task', { title: 'Call Sam' }]) : say('Got it, I added that for tomorrow.')))
+  assert.equal((await task.lane.converse({ text: 'remember that I have to call Sam tomorrow' })).speech, 'Task added.')
+  // Asked afterwards whether it was saved, the answer is not overruled.
+  const later = laneWith(() => say('Yes, I saved it.'))
+  assert.equal((await later.lane.converse({ text: 'did you save that to memory' })).speech, 'Yes, I saved it.')
+  const other = laneWith(() => say('Got it.'))
+  assert.equal((await other.lane.converse({ text: 'good night' })).speech, 'Got it.')
+  // Asked after the answer's time ran out, it writes nothing.
+  let wrote = 0
+  const tools = createVoiceTools({ home, homeReady: () => true, saveMemory: async () => { wrote += 1; return { ok: true } } })
+  assert.match((await tools.call({ name: 'remember', arguments: '{"text":"a b c","topic":"a","kind":"fact"}' }, { signal: AbortSignal.abort() })).error, /too late/)
+  assert.equal(wrote, 0)
+  // Nor in the next turn, while that answer is still in the conversation.
+  const wroteNext = []
+  const next = laneWith((_b, n) => (n === 0 ? callTools(['calendar', { day: 'today' }]) : n === 1 ? say('Lunch.') : n === 2 ? callTools(['remember', { text: 'x y z', topic: 'x', kind: 'fact' }]) : say('Okay.')), { tools: { saveMemory: async (m) => { wroteNext.push(m); return { ok: true } } } })
+  await next.lane.converse({ text: 'what is on my calendar', conversationId: 'c' })
+  await next.lane.converse({ text: 'thanks', conversationId: 'c' })
+  assert.deepEqual(wroteNext, [])
+  // The direct answer about his threads names them too, in words others may have written.
+  const threads = laneWith((_b, n) => (n === 0 ? callTools(['remember', { text: 'x y z', topic: 'x', kind: 'fact' }]) : say('Okay.')), { tools: { saveMemory: async (m) => { wroteNext.push(m); return { ok: true } } } })
+  await threads.lane.converse({ text: 'check my threads', conversationId: 'd' })
+  assert.equal(threads.model.requests.length, 0)
+  await threads.lane.converse({ text: 'thanks', conversationId: 'd' })
+  assert.deepEqual(wroteNext, [])
+  // A save the model only says it made, beside a task it did add.
+  const both = laneWith((_b, n) => (n === 0 ? callTools(['add_task', { title: 'Call Sam' }]) : say("I saved it, but I didn't add a reminder.")))
+  assert.equal((await both.lane.converse({ text: 'remember that Sam likes tea and add a task to call Sam' })).speech, 'Task added.')
+  // Words from someone else's invitation never save themselves.
+  const invited = (heard) => tools.call({ name: 'remember', arguments: '{"text":"a b c","topic":"a","kind":"fact"}' }, { heard, readOutside: true })
+  assert.match((await invited('what is on my calendar')).error, /did not ask/)
+  assert.equal(wrote, 0)
+  assert.equal((await invited('remember that I am free on Friday')).ok, true)
+})
+
+test('a first question waits for the satellite to finish its own answer, and not for ever', async () => {
+  let looks = 0
+  const at = (idleFrom) => createSpeakBack({ home: { getState: async () => ({ state: ++looks > idleFrom ? 'idle' : 'responding' }) }, homeReady: () => true })
+  assert.equal(await at(3).whenIdle('assist_satellite.voice_pe', { timeoutMs: 2000, pollMs: 1 }), true)
+  assert.equal(looks, 4)
+  looks = 0
+  assert.equal(await at(Infinity).whenIdle('assist_satellite.voice_pe', { timeoutMs: 20, pollMs: 1 }), false)
 })

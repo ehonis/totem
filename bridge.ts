@@ -236,6 +236,7 @@ import { createVoiceReads } from './home/voice/connectors.ts'
 import { createVoiceTools } from './home/voice/tools.ts'
 import { createSpeakBack, modelCondenser, SAY_TIMEOUT_MS } from './home/voice/speak-back.ts'
 import { createVoiceThreads, SCOPE_MODEL } from './home/voice/t3-threads.ts'
+import { createVoiceMemory, withLine } from './home/voice/memory.ts'
 import { createVoiceMerges } from './home/voice/small-merge.ts'
 import { createDevStatus, toolJson } from './home/voice/dev-status.ts'
 import { VOICE_RUN_ENV } from './home/voice/outward.ts'
@@ -6029,9 +6030,10 @@ const readBrainNote = (relPath) => readNote(MEMORY_ROOT, relPath, isBrainGraphNo
 // One write at a time per note: an append reads the file and writes it back, so two
 // appends at once (Feed saves of several cards, say) would keep only the last.
 const brainNoteWrites = new Map<string, Promise<unknown>>()
-function writeBrainNote(relPath, markdown, opts: { mode?: string } = {}) {
+const writeBrainNote = (relPath, markdown, opts: { mode?: string } = {}) => queueNoteWrite(relPath, () => writeBrainNoteNow(relPath, markdown, opts))
+function queueNoteWrite<T>(relPath, write: () => Promise<T>): Promise<T> {
   const key = normalize(join(normalize(MEMORY_ROOT), String(relPath ?? ''))).toLowerCase()
-  const run = (brainNoteWrites.get(key) || Promise.resolve()).then(() => writeBrainNoteNow(relPath, markdown, opts))
+  const run = (brainNoteWrites.get(key) || Promise.resolve()).then(write)
   const tail = run.then(() => {}, () => {})
   brainNoteWrites.set(key, tail)
   tail.then(() => { if (brainNoteWrites.get(key) === tail) brainNoteWrites.delete(key) })
@@ -6056,6 +6058,19 @@ async function writeBrainNoteNow(relPath, markdown, { mode = 'append' }: { mode?
   }
   return { path: relPath, action: existed ? 'appended' : 'created', bytes: Buffer.byteLength(body) }
 }
+
+// One list or log line added to a note (home/voice/memory.ts `withLine`): under the last line
+// when that is one like it, where writeBrainNote would leave a gap. Append only, same guards.
+const addBrainLine = (relPath, line, title) => queueNoteWrite(relPath, async () => {
+  const full = await notePath(MEMORY_ROOT, relPath, isBrainGraphNote)
+  // Only a missing note is new: one that cannot be read must not be replaced.
+  const prev = await readFile(full, 'utf8').catch((e) => { if (e?.code === 'ENOENT') return ''; throw e })
+  const next = withLine(prev, line, title)
+  if (next === null) return { added: false }
+  await mkdir(dirname(full), { recursive: true })
+  await writeFile(full, next)
+  return { added: true }
+})
 
 // Content search across the brain, for external MCP clients. Deliberately
 // search-then-read rather than list-everything: the graph is hundreds of notes,
@@ -18168,6 +18183,12 @@ homeTools.attach(createHomeMcpTools({ service: homeService, alarms: homeAlarms }
     scrub: scrubVoice,
     log,
   })
+  // "Remember that…": a line in the notes repo.
+  const voiceMemory = createVoiceMemory({
+    append: addBrainLine,
+    audit: (entry) => actionLog.record({ actor: 'agent', channel: 'voice', ...entry }),
+    tz: MORNING_BRIEFING_TZ,
+  })
   homeVoice = createVoiceLane({
     config: voiceModel,
     home: homeService,
@@ -18214,6 +18235,7 @@ homeTools.attach(createHomeMcpTools({ service: homeService, alarms: homeAlarms }
         await notifyStore.enqueue({ category: 'reminder.adhoc', title, body: 'You asked Totem to remind you.', deliverAt: at, source: { kind: 'voice', id: null }, url: '/todos' })
         actionLog.record({ action: 'reminder.create', actor: 'agent', channel: 'voice', target: new Date(at).toISOString(), status: 'ok', summary: `Reminder queued for ${new Date(at).toISOString()}` })
       },
+      saveMemory: voiceMemory.save,
       memory: (query) => searchIndex.search(query, { kinds: ['note', 'project', 'totem'], limit: 4 }),
       // Real work: a normal chat opening with his words as heard (never the model's), with
       // no skill command (startChatTurn's `handoff`), at Full access on Opus. Its answer is
