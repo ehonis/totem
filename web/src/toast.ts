@@ -83,9 +83,21 @@ const expiries = new Map<number, () => void>()
 
 /** The toast's button: the toast goes, not counting as expired, and its action runs. */
 export function runToastAction(t: Toast) {
+  if (!toasts.includes(t)) return
   expiries.delete(t.id)
   dismissToast(t.id)
   return t.action?.onClick()
+}
+
+/** Only the front card owns the shortcut. A hidden action might undo something unrelated. */
+export function handleToastUndo(e: KeyboardEvent): boolean {
+  const front = toasts[toasts.length - 1]
+  if (front?.action?.label !== 'Undo' || e.defaultPrevented || e.repeat || e.isComposing || e.keyCode === 229) return false
+  if (e.key.toLowerCase() !== 'z' || e.metaKey === e.ctrlKey || e.altKey || e.shiftKey) return false
+  if (e.target instanceof Element && e.target.closest('[data-shortcuts-off], [data-hotkey-capture]')) return false
+  e.preventDefault()
+  void runToastAction(front)
+  return true
 }
 
 export function dismissToast(id: number, notify = true) {

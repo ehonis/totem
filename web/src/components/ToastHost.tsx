@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useToasts, dismissToast, holdToasts, runToastAction, type Toast } from '../toast'
+import { useToasts, dismissToast, holdToasts, handleToastUndo, runToastAction, type Toast } from '../toast'
+import { isTypingTarget } from '../useShortcuts'
 import { Hi, XMarkIcon, ArrowUturnLeftIcon, ExclamationTriangleIcon, CheckCircleIcon, InformationCircleIcon } from '../icons'
 
 // Glyph per toast kind; errors default.
@@ -73,6 +74,7 @@ function Item({ t, index, open, offset, frontHeight, onHeight, top }: {
         {t.action && (
           <button
             className="flex-none inline-flex items-center gap-1 self-center px-2.5 py-1.5 min-h-[32px] bg-white/15 border-0 rounded-lg text-white text-[12px] font-semibold cursor-pointer hover:bg-white/25"
+            aria-keyshortcuts={index === 0 && t.action.label === 'Undo' ? 'Meta+Z Control+Z' : undefined}
             onClick={() => { void runToastAction(t) }}
           >
             {t.action.icon !== null && <Hi icon={t.action.icon || ArrowUturnLeftIcon} size={13} />} {t.action.label}
@@ -97,6 +99,14 @@ const PHONE = '(max-width: 720px)'
 // composer fills the bottom.
 export default function ToastHost() {
   const toasts = useToasts()
+  useEffect(() => {
+    const undo = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target) || (e.target instanceof Element && e.target.closest('[contenteditable]:not([contenteditable="false"])'))) return
+      handleToastUndo(e)
+    }
+    window.addEventListener('keydown', undo)
+    return () => window.removeEventListener('keydown', undo)
+  }, [])
   const [top, setTop] = useState(() => window.matchMedia(PHONE).matches)
   useEffect(() => {
     const mq = window.matchMedia(PHONE)

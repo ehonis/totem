@@ -24,7 +24,7 @@ import type { ApprovalDecision, Attachment, BrowserFrame, BrowserHandoff, ChatCa
 import type { RawInput } from './browserInput'
 import type { SnoozePresetSetting } from '../snooze/presets'
 import { isLoaded, mergeEarlier, mergeLatest, mergeSummary, PAGE_TURNS, summarize, type ThreadPage } from './history'
-import { placedAt, wokeAt, settledAt, settleFieldsOf, settleChange, unsettleChange, snoozeChange, wakeChange, ownerMessageChange, wakeDescription, type SettleFields } from './settle'
+import { placedAt, wokeAt, settledAt, createShelfSync, beforeSettle, settleChange, unsettleChange, snoozeChange, wakeChange, ownerMessageChange, wakeDescription, type SettleFields } from './settle'
 import { attentionOf } from './attention'
 import { plainRefs } from './refs'
 
@@ -46,6 +46,9 @@ export interface RunState {
   activity: string
   startedAt: number
   handle: StreamHandle | null
+  /** A local turn cannot take follow-ups until the bridge confirms its start. */
+  starting?: boolean
+  cancelPendingSend?: () => void
 }
 
 /** Reading a chat's window from the bridge: its latest, or an earlier page. */
@@ -237,7 +240,7 @@ export function useChat<T>(select: (s: ChatState) => T): T {
 // it lives here too, in localStorage, so a dropped connection on a plane can't
 // lose what he typed: a server sync keeps it, a reload keeps it, and the chat
 // shows it as "Not sent" with Retry. Cleared the moment `start` arrives.
-interface OutboxEntry { args: SendArgs; message: ChatMessage; thread: Omit<ChatThread, 'messages'>; at: number }
+interface OutboxEntry { args: SendArgs; message: ChatMessage; thread: Omit<ChatThread, 'messages'>; at: number; previousUserId?: string; stopped?: boolean }
 function readOutbox(): Record<string, OutboxEntry> {
   try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '{}') || {} } catch { return {} }
 }
@@ -255,7 +258,7 @@ function sameText(remote: string, sent: string, preview: boolean) {
 }
 
 /** Put unsent messages back onto the server's copy of their chats (or the chat itself, if the server never saw it). */
-function withOutbox(threads: ChatThread[], sending: Set<string> = new Set()): ChatThread[] {
+function withOutbox(threads: ChatThread[], sending: Set<string> = new Set(), summaries?: ChatThread[]): ChatThread[] {
   const box = readOutbox()
   const out = threads.slice()
   for (const [id, e] of Object.entries(box)) {
@@ -264,13 +267,32 @@ function withOutbox(threads: ChatThread[], sending: Set<string> = new Set()): Ch
     const i = out.findIndex((t) => t.id === id)
     if (i < 0) { out.push({ ...e.thread, messages: [unsent] } as ChatThread); continue }
     const t = out[i]
-    // It did get through (the response was what got lost): nothing to keep.
-    const lastUser = [...t.messages].reverse().find((m) => m.role === 'user')
-    const recent = !!lastUser && (lastUser.createdAt || 0) >= e.at - 60_000
-    // Or it got through as a `/compact` (Compact and send), or was queued behind a run (one of those, or the bridge's own idle compaction).
-    const queued = (t.queue || []).some((q) => !q.id.startsWith('local-') && (q.createdAt || 0) >= e.at - 60_000 && sameText(q.text, e.message.content, false))
+    // A loaded window keeps its local messages on refresh. Only the incoming
+    // summary can confirm delivery before the full page arrives.
+    const remote = summaries?.find((r) => r.id === id) ?? t
+    const lastUser = [...remote.messages].reverse().find((m) => m.role === 'user')
+    const recent = !!lastUser && !lastUser.unsent && lastUser.id !== e.message.id
+      && lastUser.id !== e.previousUserId && (lastUser.createdAt || 0) >= e.at - 60_000
+    // Previews show filenames, so two different uploads can have identical text.
+    const ids = (e.args.attachments || []).slice(0, 20) // startChatTurn keeps the first 20 uploads
+    const sameUploads = (files: Attachment[] = []) => files.length === ids.length && files.every((file, i) => file.id === ids[i])
+    const text = e.message.content.trim()
+    const sent = remote.summary ? plainRefs(text) : text
+    const received = recent && sameUploads(lastUser.attachments) && sameText(lastUser.content, sent, !!remote.summary)
+    const queued = (remote.queue || []).some((q) => !q.id.startsWith('local-') && !e.thread.queue?.some((old) => old.id === q.id)
+      && (q.createdAt || 0) >= e.at - 60_000 && q.text === text && sameUploads(q.attachments))
     const compacting = !!e.args.compactFirst && recent && isCompactionTurn(lastUser)
-    if ((recent && sameText(lastUser!.content, e.message.content, !!t.summary)) || compacting || queued) { outboxDrop(id); continue }
+    if (!e.stopped && (received || compacting || queued)) {
+      outboxDrop(id)
+      if (t.messages.some((m) => m.id === e.message.id)) {
+        const messages = t.messages.filter((m) => m.id !== e.message.id)
+        if (received && !messages.some((m) => m.id === lastUser.id)) {
+          messages.push({ ...e.message, id: lastUser.id, createdAt: lastUser.createdAt, sendError: undefined })
+        }
+        out[i] = { ...t, messages }
+      }
+      continue
+    }
     if (!t.messages.some((m) => m.id === e.message.id)) out[i] = { ...t, messages: [...t.messages.filter((m) => !m.unsent), unsent] }
   }
   return out
@@ -649,6 +671,7 @@ export function loadLatest(id: string, { fresh = false } = {}): Promise<void> {
   if (inflight) return fresh ? inflight.then(() => loadLatest(id)) : inflight
   const shown = state.threads.find((t) => t.id === id)
   if (!isLoaded(shown)) setLoad(id, { latest: 'loading', error: undefined })
+  const shelf = shelfSync.read()
   const job = (async () => {
     try {
       const page = await getThreadPage(id, { turns: PAGE_TURNS }) as ThreadPage
@@ -657,7 +680,7 @@ export function loadLatest(id: string, { fresh = false } = {}): Promise<void> {
       if (state.runs[id] && isLoaded(local)) { setLoad(id, { latest: undefined }); return }
       set((s) => {
         const existing = s.threads.find((t) => t.id === id)
-        const merged = mergeLatest(existing, page)
+        const merged = mergeLatest(existing, shelf.merge(existing, page))
         const rest = s.threads.filter((t) => t.id !== id)
         const loads = { ...s.loads }
         if (loads[id]) loads[id] = { ...loads[id], latest: undefined, error: undefined }
@@ -667,6 +690,7 @@ export function loadLatest(id: string, { fresh = false } = {}): Promise<void> {
       if (fail(e)) return
       setLoad(id, { latest: 'error', error: e?.status === 404 ? 'This chat is gone.' : networkText(e) })
     } finally {
+      shelf.finish()
       latestReads.delete(id)
     }
   })()
@@ -884,12 +908,16 @@ export function setProjectContext(threadId: string, on: boolean) {
 
 // --- settled and snoozed (settle.ts) ------------------------------------------------
 
-/** Write a settle/snooze change here and on the bridge. A cleared field goes as null (JSON drops undefined). */
-function writeSettle(id: string, change: SettleFields) {
+const shelfSync = createShelfSync()
+
+function writeSettle(id: string, change: SettleFields, { quiet = false } = {}) {
+  if ('settledOverride' in change && change.settledOverride !== 'settled') backInPlay(id)
   patchThread(id, (t) => ({ ...t, ...change }))
   const wire: Record<string, unknown> = { id }
   for (const [k, v] of Object.entries(change)) wire[k] = v ?? null
-  putThread(wire as any).catch(fail)
+  shelfSync.save(id, change, () => putThread(wire), e => {
+    if (!fail(e) && !quiet) pushError(`Couldn’t save the chat change. ${networkText(e)}`)
+  })
 }
 
 function undoable(id: string, text: string, before: SettleFields, onUndo?: () => void) {
@@ -903,7 +931,7 @@ function undoable(id: string, text: string, before: SettleFields, onUndo?: () =>
 export function settleThread(id: string, { onUndo }: { onUndo?: () => void } = {}): boolean {
   const t = state.threads.find((x) => x.id === id)
   if (!t || state.runs[id]) return false
-  const before = settleFieldsOf(t)
+  const before = beforeSettle(t, now(), state.prefs.autoSettleDays ?? 3, !!attentionOf(t, state.handoffs[id]), state.openedSettled)
   writeSettle(id, settleChange(now()))
   if (t.kind === 'temporary') settleGhost(id, threadTitle(t), before, onUndo)
   else undoable(id, `Settled “${threadTitle(t)}”`, before, onUndo)
@@ -930,7 +958,6 @@ function settleGhost(id: string, title: string, before: SettleFields, onUndo?: (
 export function unsettleThread(id: string) {
   const t = state.threads.find((x) => x.id === id)
   if (t) writeSettle(id, unsettleChange(now()))
-  backInPlay(id)
 }
 
 /** Off the shelf while open (un-settled, or written in): it keeps its place from now on (settle.ts keptOpenId). */
@@ -952,7 +979,7 @@ export function wakeOnOwnerMessage(id: string, answered = false) {
 export function snoozeThread(id: string, until: number) {
   const t = state.threads.find((x) => x.id === id)
   if (!t || until <= now()) return
-  const before = settleFieldsOf(t)
+  const before = { snoozedAt: t.snoozedAt, snoozedUntil: t.snoozedUntil }
   writeSettle(id, snoozeChange(until, now()))
   undoable(id, `Snoozed “${threadTitle(t)}” until ${wakeDescription(until, now())}`, before)
 }
@@ -965,14 +992,12 @@ export function wakeThread(id: string) {
 
 /** Clear a chat's "waiting on you" mark without replying. Opening the chat does this too (ChatView). */
 export function markRead(threadId: string) {
-  patchThread(threadId, (t) => ({ ...t, needsReply: undefined, keepUnread: undefined }))
-  putThread({ id: threadId, needsReply: false, keepUnread: false }).catch(fail)
+  writeSettle(threadId, { needsReply: false, keepUnread: false }, { quiet: true })
 }
 
 /** Put the mark back, to come back to the chat later. Unlike a finished reply, opening it doesn't clear this; replying or Mark as read does. */
 export function markUnread(threadId: string) {
-  patchThread(threadId, (t) => ({ ...t, needsReply: true, keepUnread: true }))
-  putThread({ id: threadId, needsReply: true, keepUnread: true }).catch(fail)
+  writeSettle(threadId, { needsReply: true, keepUnread: true })
 }
 
 /** Link a chat to one of the owner's tasks (Chats panel → Tasks), or unlink it with null. */
@@ -1273,6 +1298,7 @@ const STALE_READS = 6
  */
 export async function syncThreads(): Promise<boolean> {
   const asked = ++syncAsked
+  const shelf = shelfSync.read()
   try {
     if (!localStorage.getItem(MIGRATED)) {
       // One-time upload of chats that only ever lived in this browser.
@@ -1294,9 +1320,10 @@ export async function syncThreads(): Promise<boolean> {
       // Chats not kept go back to summaries first, so none of them is read again for nothing.
       const local = new Map(evictWindows(s.threads, kept).map((t) => [t.id, t]))
       let reads = 0
-      const merged = withOutbox((threads as ChatThread[]).map((remote) => {
-        const mine = local.get(remote.id)
-        if (mine && s.runs[remote.id]) return mine
+      const merged = withOutbox((threads as ChatThread[]).map((summary) => {
+        const mine = local.get(summary.id)
+        if (mine && s.runs[summary.id]) return mine
+        const remote = shelf.merge(mine, summary)
         const { thread, stale: changed } = mergeSummary(mine, remote)
         if (!changed) return thread
         // The open chat always reads again; others while few, else back to the fresh summary (its
@@ -1305,7 +1332,7 @@ export async function syncThreads(): Promise<boolean> {
         if (remote.id === s.activeId || reads < STALE_READS) { if (remote.id !== s.activeId) reads++; stale.push(remote.id); return thread }
         if (mine && (latestReads.has(mine.id) || earlierReads.has(mine.id) || mine.messages.some((m) => m.unsent))) return thread
         return remote
-      }), new Set(Object.keys(s.runs)))
+      }), new Set(Object.keys(s.runs)), threads)
       // A thread created here a moment ago may not have reached the bridge yet.
       for (const t of s.threads) if (s.runs[t.id] && !merged.some((m) => m.id === t.id)) merged.push(t)
       // A sync that changed nothing leaves the list and the handoffs as they were.
@@ -1317,6 +1344,8 @@ export async function syncThreads(): Promise<boolean> {
     fail(e)
     set({ loaded: true })
     return false
+  } finally {
+    shelf.finish()
   }
 }
 
@@ -1463,8 +1492,7 @@ export function setPinned(id: string, pinned: boolean) {
     writeSettle(id, { pinned, settledOverride: undefined, settledAt: undefined, snoozedUntil: undefined, snoozedAt: undefined })
     return
   }
-  patchThread(id, (t) => ({ ...t, pinned }))
-  putThread({ id, pinned }).catch(fail)
+  writeSettle(id, { pinned })
 }
 
 /** Who is in a group chat: totem ids. An empty list makes it a plain chat again. */
@@ -1491,6 +1519,7 @@ export async function removeThread(id: string) {
     delete runs[id]
     return { threads: s.threads.filter((t) => t.id !== id), runs, activeId: s.activeId === id ? null : s.activeId }
   })
+  await shelfSync.pending(id)
   await apiDeleteThread(id).catch(fail)
 }
 
@@ -1577,6 +1606,10 @@ function applyRunEvent(threadId: string, e: StreamEvent) {
           const kept = (live.parts || []).filter((p) => !(p.type === 'compaction' && p.id.startsWith('local-')))
           msgs[ai] = { ...e.assistantMessage, parts: kept.length ? kept : e.assistantMessage.parts, content: live.content || e.assistantMessage.content }
           if (msgs[ui]?.role === 'user') msgs[ui] = e.userMessage
+        } else if (msgs[ai]?.id === e.userMessage.id) {
+          // Retry saw this message in the summary before the stream reattached.
+          msgs[ai] = e.userMessage
+          msgs.push(e.assistantMessage)
         } else {
           msgs.push(e.userMessage, e.assistantMessage)
         }
@@ -1734,6 +1767,8 @@ export function send(input: SendInput): string {
   const kind: 'regular' | 'temporary' = projectId ? 'regular' : (thread ? (thread.kind === 'temporary' ? 'temporary' : 'regular') : input.kind || 'regular')
   // Chosen from the chat as the list has it: a summary's preview still names its last reply's account and model.
   const { provider, row, settings } = threadChoice(thread, { provider: input.provider, modelSettings: input.modelSettings, projectId })
+  // An earlier "yes" in the preview cannot confirm a second "yes" on Retry.
+  const previousUserId = [...(thread?.messages ?? [])].reverse().find((m) => m.role === 'user' && !m.unsent)?.id
   // Sent before the chat's window arrived: its preview is no part of the chat. The
   // new turn stands alone until the run ends and the window is read (history.ts).
   if (thread?.summary) {
@@ -1797,7 +1832,7 @@ export function send(input: SendInput): string {
   const unsentAs: ChatMessage = compactFirst
     ? { id: userMessage.id, role: 'user', content: input.text, createdAt: t0, ...(input.attachments?.length ? { attachments: input.attachments } : {}) }
     : userMessage
-  outboxPut(threadId, { args, message: unsentAs, thread: { ...meta, updatedAt: t0 }, at: t0 })
+  outboxPut(threadId, { args, previousUserId, message: unsentAs, thread: { ...meta, updatedAt: t0 }, at: t0 })
   const id = startRun(threadId, args, input.onRefused, input.onStarted)
   // Starting a turn wakes the chat (his message); a `$snooze` is that message's own, so it stays, as the bridge keeps it.
   if (snoozeUntil) patchThread(threadId, (t) => ({ ...t, snoozedUntil: snoozeUntil, snoozedAt: t0, snoozeHeld: true, unsettledAt: undefined }))
@@ -1811,6 +1846,8 @@ export async function retryUnsent(threadId: string, onRefused?: () => void) {
   await syncThreads() // maybe it reached the bridge after all
   const still = readOutbox()[threadId]
   if (!still) { resumeRuns(); return }
+  if (still.message.id !== e.message.id || state.runs[threadId]) return
+  if (still.stopped) { delete still.stopped; outboxPut(threadId, still) }
   patchThread(threadId, (t) => ({
     ...t,
     messages: [
@@ -1848,14 +1885,35 @@ function refusedSnooze(threadId: string, args: SendArgs, began: boolean): string
 }
 
 function startRun(threadId: string, args: SendArgs, onRefused?: () => void, onStarted?: () => void) {
-  setRun(threadId, { seq: 0, activity: '', startedAt: now() })
+  setRun(threadId, { starting: true, seq: 0, activity: '', startedAt: now() })
   // Replying (or regenerating, or editing) is what clears "waiting on you".
   wakeOnOwnerMessage(threadId, true)
+  void postTurn(threadId, args, onRefused, onStarted)
+  return threadId
+}
+
+async function postTurn(threadId: string, args: SendArgs, onRefused?: () => void, onStarted?: () => void) {
   let began = false
+  // The bridge clears unread and settled when this turn starts. A queued Undo
+  // landing afterwards would put those marks back.
+  const pending = shelfSync.pending(threadId)
+  if (pending) {
+    const cancelPendingSend = () => onError(new Error('Cancelled before sending'), true)
+    setRun(threadId, { cancelPendingSend })
+    await pending
+    if (state.runs[threadId]?.cancelPendingSend !== cancelPendingSend) return
+  }
   const handle = sendChat(args, (e) => {
-    if (e.type === 'start' && !began) { began = true; handleEvent(threadId, e); onStarted?.(); return }
+    if (e.type === 'start' && !began) {
+      began = true
+      setRun(threadId, { starting: false })
+      handleEvent(threadId, e)
+      onStarted?.()
+      return
+    }
     handleEvent(threadId, e)
-  }, (err: any) => {
+  }, onError)
+  function onError(err: any, stopped = false) {
     if (fail(err)) { setRun(threadId, null); return }
     // Never reached the bridge: the message stays, marked unsent, with Retry —
     // and with no empty reply bubble under it. (A 4xx is a real refusal, not a
@@ -1863,6 +1921,7 @@ function startRun(threadId: string, args: SendArgs, onRefused?: () => void, onSt
     const box = readOutbox()[threadId]
     if (box && !(err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429)) {
       const reason = navigator.onLine === false ? 'You were offline' : networkText(err)
+      if (stopped) box.stopped = true
       box.message.sendError = reason
       // A `$snooze` that never went is not snoozed: it would sit out of sight on the
       // Snoozed shelf with its Retry until it woke. It shows Not sent, and a retry
@@ -1899,8 +1958,8 @@ function startRun(threadId: string, args: SendArgs, onRefused?: () => void, onSt
     if (heldSnooze) pushError(`${heldSnooze}: ${err.message}`)
     // A refusal by the approval gate or another computer is said on the reply itself.
     else if (err.status !== 409 && !/^(APPROVAL_|HOST_)/.test(err.code || '')) pushError(err.message)
-  })
-  setRun(threadId, { handle })
+  }
+  setRun(threadId, { handle, cancelPendingSend: undefined })
   handle.done.then(() => {
     if (state.runs[threadId]?.handle === handle) {
       // Detached without an `end` — the connection dropped mid-run. The run is
@@ -1910,10 +1969,11 @@ function startRun(threadId: string, args: SendArgs, onRefused?: () => void, onSt
       if (seq > 0) watchRun(threadId, seq, startedAt)
     }
   })
-  return threadId
 }
 
 export function stop(threadId: string) {
+  const cancel = state.runs[threadId]?.cancelPendingSend
+  if (cancel) return cancel()
   stopChat(threadId).catch(fail)
 }
 
@@ -1923,7 +1983,7 @@ export function stop(threadId: string) {
  * (or was a skill, which cannot take one): the caller keeps the text.
  */
 export async function steer(threadId: string, text: string, attachments?: string[]): Promise<boolean> {
-  if (!state.runs[threadId] || (!text.trim() && !attachments?.length)) return false
+  if (!state.runs[threadId] || state.runs[threadId].starting || (!text.trim() && !attachments?.length)) return false
   try {
     await steerChat(threadId, text, attachments)
     wakeOnOwnerMessage(threadId)
@@ -1961,7 +2021,7 @@ function takeQueue(threadId: string, r: { queue: QueuedMessage[]; queueHeld: boo
  */
 export async function queueMessage(threadId: string, text: string, attachments: Attachment[] = [], host?: string | null): Promise<boolean> {
   const thread = state.threads.find((t) => t.id === threadId)
-  if (!thread || (!text.trim() && !attachments.length)) return false
+  if (!thread || state.runs[threadId]?.starting || (!text.trim() && !attachments.length)) return false
   const { provider, row, settings } = threadChoice(thread)
   const wire = wireModel(row?.driver || 'cursor', settings)
   // A computer picked for the chat goes with the message that waits (docs/agent-hosts.md).
@@ -1980,6 +2040,7 @@ export async function queueMessage(threadId: string, text: string, attachments: 
 
 /** Edit, remove, reorder, steer with or resume a thread's queue. False when it did not happen. */
 export async function updateQueue(threadId: string, change: Exclude<QueueAction, { action: 'add' }>): Promise<boolean> {
+  if (state.runs[threadId]?.starting && (change.action === 'resume' || change.action === 'steer')) return false
   try {
     takeQueue(threadId, await changeQueue(threadId, change))
     if (change.action === 'steer') wakeOnOwnerMessage(threadId)

@@ -84,6 +84,11 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padSt
 const accountOf = ({ baseUrl, secret }: { baseUrl: string; secret: string }) =>
   baseUrl && secret ? `${baseUrl}#${hex(nacl.hash(new TextEncoder().encode(secret)).subarray(0, 6))}` : ''
 let cacheAccount = accountOf(getConnection())
+/** A queued chat save must stay with the bridge where it was requested. */
+export function onCurrentBridge() {
+  const account = cacheAccount
+  return () => account === cacheAccount
+}
 httpCache.setAccount(cacheAccount)
 subscribeConnection(() => {
   const next = accountOf(getConnection())

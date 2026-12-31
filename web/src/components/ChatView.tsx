@@ -728,6 +728,7 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
   const contextShown = active && !empty ? contextSnapshot(latestContext(messages, choice.provider)) : null
   const composerEl = (
     <Composer
+      draftKey={draftKey}
       leftSlot={contextShown ? <ContextMeter s={contextShown} /> : null}
       compactSend={compactTokens != null ? { tokens: compactTokens, keep: keepHistory, onToggle: () => setKeepHistory((k) => !k) } : null}
       rightSlot={
@@ -747,8 +748,8 @@ export default function ChatView({ onAuthError, visible = true, onOpenMenu, pane
       answering={questionFlow?.answering}
       onSend={onSend}
       onStop={() => activeId && stop(activeId)}
-      onSteer={onSteerNow}
-      onQueue={empty ? undefined : onQueue}
+      onSteer={run?.starting ? undefined : onSteerNow}
+      onQueue={empty || run?.starting ? undefined : onQueue}
       followUp={followUp}
       queueEdit={editing ? { onSave: saveQueueEdit } : undefined}
       onResume={!busy && active?.queueHeld && queue.length && activeId ? () => { void updateQueue(activeId, { action: 'resume' }) } : undefined}

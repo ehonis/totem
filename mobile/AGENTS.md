@@ -208,7 +208,10 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   foot when the drawer is open, else on the chat screen (`<DockedUndo where="chat" />` in `ChatScreen.tsx`), because a
   closed drawer stays mounted off screen and a line there runs out unseen. The line's state is `features/work/undoDockState.ts`
   (pure, node-tested): the drawer says whether it is open (`setDrawerOpen`), and `dockOf` draws a chat line in the drawer's
-  foot while it is open, so the one line follows what he can see.
+  foot while it is open, so the one line follows what he can see. The stores share `createShelfSync`
+  in `settle.ts` to keep Settle and Undo saves in order and prevent overlapping reads from undoing them.
+  A reply waits for those saves before leaving the device. Stop cancels it while it waits, leaving Retry available.
+  Follow-ups stay in the composer until the bridge confirms that the first message started.
   Recent / By task at the top (`features/chat/chatsOrder.ts`, By task by default) is the app's alone; the web
   dropped the switch, its Working shelf and its chat cards, and always draws tasks with their chats.
   `lib/tasksnav/lists.ts` is the web's `tasksnav/lists.ts` byte for byte (`features/work/shared.test.ts`), and
