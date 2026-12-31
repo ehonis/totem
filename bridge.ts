@@ -18170,6 +18170,8 @@ homeTools.attach(createHomeMcpTools({ service: homeService, alarms: homeAlarms }
     merges: homeVoiceMerges,
     // The Dev tab's alerts from the last 12 hours: outside senders, CI newly failing, runners offline.
     problems: async () => (await devAlerts.list(50)).filter((a) => Date.now() - Date.parse(a.at) < 12 * 60 * 60_000),
+    // "Fix yourself": what was just said on the speaker, as evidence.
+    talk: () => createVoiceChat({ threads: threadStore }).recent(),
     // Inside the lane's 7 s: only whether a Claude account is set up, no health checks.
     canScope: async () => voiceScopeAccounts(await readProviderConfig()).length > 0,
     speak: homeSpeakBack,
@@ -18236,6 +18238,7 @@ homeTools.attach(createHomeMcpTools({ service: homeService, alarms: homeAlarms }
         actionLog.record({ action: 'reminder.create', actor: 'agent', channel: 'voice', target: new Date(at).toISOString(), status: 'ok', summary: `Reminder queued for ${new Date(at).toISOString()}` })
       },
       saveMemory: voiceMemory.save,
+      saidEarlier: () => createVoiceChat({ threads: threadStore }).recent({ limit: 20, days: 2 }),
       memory: (query) => searchIndex.search(query, { kinds: ['note', 'project', 'totem'], limit: 4 }),
       // Real work: a normal chat opening with his words as heard (never the model's), with
       // no skill command (startChatTurn's `handoff`), at Full access on Opus. Its answer is

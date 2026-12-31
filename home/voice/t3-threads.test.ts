@@ -4,8 +4,8 @@
 // T3 Code connection, a fake scoping run and a fake speaker. Nothing reaches the network.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ASK_MAX, checkStartPlan, createVoiceThreads, LAUNCH_MODEL, launchMessage, MAX_QUESTIONS, mergeWish, OUTWARD, projectRepo, projectsOf, safeBranch, saidYes, SAY, spokenSummary, STEER_MAX, steerRefused, T3_VOICE_TOOLS } from './t3-threads.ts'
-import { defaultModel, modelNamed, modelsOf, modelsOffered, projectsNamed, saysAnyModel, saysCancel, selectionOf, withoutRuledOut } from './t3-choices.ts'
+import { ASK_MAX, checkStartPlan, createVoiceThreads, LAUNCH_MODEL, launchMessage, MAX_CHANGES, MAX_QUESTIONS, mergeWish, OUTWARD, projectRepo, projectsOf, safeBranch, saidYes, SAY, spokenSummary, STEER_MAX, steerRefused, T3_VOICE_TOOLS } from './t3-threads.ts'
+import { defaultModel, modelChanged, modelNamed, modelsOf, modelsOffered, projectsNamed, saysAnyModel, saysCancel, saysMore, selectionOf, withoutRuledOut } from './t3-choices.ts'
 import { gatewayT3Call } from '../../todos/t3-lookup.ts'
 
 const ENV = 'e36bafe1-8d6e-476d-9a6e-b7ac1f84c02b'
@@ -20,7 +20,7 @@ const PLAN = { projectId: 'p-totem', title: 'Keep email on failed sign-in', bran
 const mcp = (body, isError = false) => ({ content: [{ type: 'text', text: JSON.stringify(body) }], ...(isError ? { isError } : {}) })
 const link = (title, id) => `[${title}](t3-thread://v2/${ENV}/${id})`
 
-function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answers = [], matches = null, noScope = false, canScope = undefined, t3 = {}, asking = () => false, otherQuestion = () => false, claimed = () => false, quiet = () => false, now = () => Date.now(), timeouts = undefined, onAsk = () => {}, whenIdle = async (_s) => true, merges = undefined, problems = undefined }: any = {}) {
+function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answers = [], matches = null, noScope = false, canScope = undefined, t3 = {}, asking = () => false, otherQuestion = () => false, claimed = () => false, quiet = () => false, now = () => Date.now(), timeouts = undefined, onAsk = () => {}, whenIdle = async (_s) => true, merges = undefined, problems = undefined, talk = undefined }: any = {}) {
   const calls = []
   const said = []
   const asked = []
@@ -81,6 +81,7 @@ function rig({ scope = async () => JSON.stringify(PLAN), confirm = [true], answe
     ...(timeouts ? { timeouts } : {}),
     ...(merges ? { merges } : {}),
     ...(problems ? { problems } : {}),
+    ...(talk ? { talk } : {}),
     newId: () => `id-${++n}`,
   })
   return { threads, calls, said, sayOpts, asked, confirms, notes, audits, briefs, scopes, tools: () => calls.map((c) => c.tool) }
@@ -249,7 +250,7 @@ test('a T3 Code call whose deadline passed while the gateway connected is never 
 })
 
 test('start: no, or silence, or anything but a plain yes launches nothing', async () => {
-  for (const confirm of [[false], [], [{ id: 'yes', sentence: "yes don't" }], ['yes but change the branch'], ['hmm']]) {
+  for (const confirm of [[false], [], [{ id: 'yes', sentence: "yes don't" }], ['yes but wait'], ['hmm'], ["no, I don't think so"], ['not right now, maybe later']]) {
     const r = rig({ confirm })
     await start(r)
     assert.ok(!r.tools().includes('t3_thread_launch'))
@@ -563,9 +564,9 @@ test('T3 Code unreachable or refusing the launch: said plainly, logged as an err
 })
 
 test('a plain spoken yes is yes; no, hesitation, a change and silence are no', () => {
-  for (const y of ['yes', 'Yes please.', 'yeah go ahead', 'sure', 'okay do it', 'start it', 'send it']) assert.equal(saidYes(y), true, y)
+  for (const y of ['yes', 'Yes please.', 'yeah go ahead', 'sure', 'okay do it', 'start it', 'send it', "Yes, that's right.", 'that’s correct', 'sounds good to me']) assert.equal(saidYes(y), true, y)
   for (const n of ['no', 'not yet', "yes but don't", 'yes wait', 'hmm maybe', 'yes but change the branch', 'cancel', '', 'yes start the other one instead', 'banana', null,
-    'Is that correct?', 'Okay, which project?', 'do it in bushido', 'yes on a new branch', 'is it okay', 'sure call it fix login', 'okay?', 'yes?']) assert.equal(saidYes(n), false, String(n))
+    'Is that correct?', 'Okay, which project?', 'do it in bushido', 'yes on a new branch', 'is it okay', 'sure call it fix login', 'okay?', 'yes?', "that's not right", 'sounds good to me but wait', "That's correct?!", 'Looks good? Thanks.']) assert.equal(saidYes(n), false, String(n))
 })
 
 test('branch names: lower-case words, one prefix, never an option, main or a path out', () => {
@@ -938,4 +939,204 @@ test('start: long repo names are left out of the question, which HA would cut', 
   const r = rig({ t3: { ...withModels, t3_project_list: async () => mcp({ projects }) }, answers: [] })
   await begin(r, 'start a thread to fix it')
   assert.deepEqual(questions(r), ['Which repo should it go in?'])
+})
+
+const launched = (r) => r.calls.filter((c) => c.tool === 't3_thread_launch').map((c) => c.args)
+
+test('start: a change said at the read-back is reworked and read back again, and only a yes to that starts it', async () => {
+  const blue = { ...PLAN, summary: 'It will keep your email and turn the button blue.' }
+  const r = rig({ confirm: ['yes but make the button blue too', true], scope: async (_p, i) => JSON.stringify(i ? blue : PLAN) })
+  await start(r)
+  assert.equal(r.confirms.length, 2)
+  assert.match(r.scopes[1], /He answered: yes but make the button blue too/)
+  assert.match(r.scopes[1], /Read to him: In Totem with Opus 5\.5, on branch fix keep login email: It will keep your email in the login form/)
+  assert.match(r.scopes[1], /"brief":"## Problem/, 'the plan he is changing goes along')
+  assert.doesNotMatch(r.scopes[0], /He answered/)
+  assert.match(r.confirms[1], /turn the button blue\. Shall I start it\?$/)
+  assert.equal(launched(r).length, 1)
+  assert.match(launched(r)[0].message, /read to him: "It will keep your email and turn the button blue\."/)
+  assert.deepEqual(r.said, [SAY.reworking, SAY.started])
+
+  // Called off in more words, or a television: nothing starts, and nothing is read back again.
+  const off = rig({ confirm: ['actually I would rather do that one by hand', true], scope: async (_p, i) => (i ? '{"dropped": true}' : JSON.stringify(PLAN)) })
+  await start(off)
+  assert.equal(off.confirms.length, 1)
+  assert.deepEqual([launched(off).length, off.said.at(-1)], [0, SAY.declined])
+
+  // A reworked plan passes the same checks.
+  const ship = rig({ confirm: ['and then get it out there', true], scope: async (_p, i) => JSON.stringify(i ? { ...PLAN, summary: 'It will fix it and deploy it to production.' } : PLAN) })
+  await start(ship)
+  assert.deepEqual([launched(ship).length, ship.said.at(-1)], [0, SAY.refusedStart])
+
+  // It ends: never an endless conversation with a television.
+  const tv = rig({ confirm: Array(20).fill('and now the weather for the coast') })
+  await start(tv)
+  assert.equal(tv.confirms.length, MAX_CHANGES + 1)
+  assert.deepEqual([launched(tv).length, tv.said.at(-1)], [0, SAY.declined])
+})
+
+test('start: at the read-back, another model is taken without scoping again, and another repo is offered to Opus', async () => {
+  const r = rig({ t3: withModels, confirm: ['no, use Sonnet instead', 'on max effort please', true] })
+  await start(r, 'start a thread in totem with opus to keep the email on the login page')
+  assert.equal(r.scopes.length, 1)
+  assert.match(r.confirms[1], /^In Totem with Sonnet /)
+  assert.match(r.confirms[2], /^In Totem with Sonnet [\d.]+ on max, /)
+  assert.match(launched(r)[0].modelSelection.model, /sonnet/)
+
+  const repo = rig({ t3: withModels, confirm: ['put it in scratch with sonnet', true], scope: async (_p, i) => JSON.stringify({ ...PLAN, projectId: i ? 'p-scratch' : 'p-totem' }) })
+  await start(repo, 'start a thread in totem with opus to keep the email on the login page')
+  assert.doesNotMatch(repo.scopes[0], /p-scratch/)
+  assert.match(repo.scopes[1], /p-totem[^]*p-scratch/)
+  assert.match(repo.confirms[1], /^In Scratch with Sonnet /)
+  assert.equal(launched(repo)[0].projectId, 'p-scratch')
+})
+
+test('start: "don\'t merge it" said at the read-back takes the merge offer away', async () => {
+  const approved = []
+  const r = rig({ confirm: ["yes but don't merge it yourself", true], scope: async () => JSON.stringify({ ...PLAN, fix: true }), merges: { approve: async (m) => { approved.push(m) } } })
+  await start(r)
+  assert.ok(r.confirms[0].includes(SAY.mergeOffer))
+  assert.ok(!r.confirms[1].includes(SAY.mergeOffer) && r.confirms[1].includes(SAY.mergeWaits))
+  assert.equal(launched(r).length, 1)
+  assert.deepEqual(approved, [])
+})
+
+test('start: a merge turned down at the read-back in any words is never set up', async () => {
+  for (const no of ['don’t merge it', 'no merge please, add a test', "yes but don't automatically merge it", 'I would rather merge it myself', 'leave the merging to me', 'yes but I want to review it first', 'yes but let me look at it', 'yes, just leave it open', 'yes but not that last part', 'stop at the pull request', 'do not put it on main', 'only make a draft PR', 'make it blue', 'Use Opus, but leave that to me']) {
+    const approved = []
+    const r = rig({ confirm: [no, true], scope: async () => JSON.stringify({ ...PLAN, fix: true }), merges: { approve: async (m) => { approved.push(m) } } })
+    await start(r)
+    assert.ok(r.confirms[0].includes(SAY.mergeOffer) && r.confirms[1].includes(SAY.mergeWaits), no)
+    assert.deepEqual([launched(r).length, approved.length], [1, 0], no)
+    if (r.scopes[1]) assert.match(r.scopes[1], /about merging, for or against, leave it out/)
+  }
+  assert.equal(mergeWish('fix it, no merge'), 'no')
+  assert.equal(mergeWish('there are no merge conflicts'), '')
+})
+
+test('start: a model he ruled out stays out, and with none left nothing starts', async () => {
+  const r = rig({ t3: withModels, confirm: ['anything but opus', 'anything but astra', false] })
+  await start(r, 'start a thread in totem with opus to keep the email on the login page')
+  assert.match(r.confirms[0], /with Opus/)
+  assert.doesNotMatch(r.confirms[1], /Opus/)
+  assert.doesNotMatch(r.confirms[2], /Opus|Astra/)
+  const none = rig({ confirm: ['no opus', true] })
+  await start(none)
+  assert.deepEqual([launched(none).length, none.said.at(-1)], [0, SAY.noneLeft])
+})
+
+test('start: naming another repo at the read-back moves it there, Totem included', async () => {
+  for (const said of ['Totem', 'Totem instead', 'no, Totem', 'Totem with Sonnet']) {
+    const r = rig({ t3: withModels, confirm: [said, true], scope: async (_p, i) => JSON.stringify({ ...PLAN, projectId: i ? 'p-totem' : 'p-scratch' }) })
+    await start(r, 'start a thread in scratch with opus to keep the email on the login page')
+    assert.match(r.scopes[1] || '', /- p-scratch: [^]*- p-totem: /, said)
+    assert.equal(launched(r)[0]?.projectId, 'p-totem', said)
+  }
+})
+
+test('"fix yourself" never goes to another repo when Totem is not in T3 Code', async () => {
+  const r = rig({ talk: async () => [{ at: 'x', heard: 'secret', said: 'y' }], t3: { t3_project_list: async () => mcp({ projects: [PROJECTS[1]] }) } })
+  await start(r, 'x', { heard: 'fix yourself with opus', self: true })
+  assert.deepEqual([r.scopes.length, r.said], [0, [SAY.noSelf]])
+})
+
+test('what an answer to a read-back says beside yes and no', () => {
+  for (const t of ['no', 'not now', "no, I don't think so", 'wait, hold on', 'maybe later, thanks', 'no, I dont think so', 'Okay?', 'never mind', 'never mind, Totem.', 'Cancel, Totem.', 'no way', 'no thank you very much', "that's not right", '']) assert.equal(saysMore(t), false, t)
+  for (const t of ['make it blue', 'does it touch the login page?', 'no, use Sonnet', 'yes, and add a test']) assert.equal(saysMore(t), true, t)
+  const [opus, sonnet] = ['opus', 'sonnet'].map((f) => MODELS.find((m) => m.family === f))
+  const now = { model: opus, effort: '' }
+  assert.deepEqual(modelChanged('no, sonnet please', MODELS, now), { model: sonnet, effort: '', only: true })
+  assert.deepEqual(modelChanged('no use sonnet', MODELS, now), { model: sonnet, effort: '', only: true })
+  assert.notEqual(modelChanged('no opus', MODELS, now).model.family, 'opus')
+  assert.deepEqual(modelChanged('use sonnet and add a test', MODELS, now), { model: sonnet, effort: '', only: false })
+  for (const t of ['no, use sonata', 'no, switch to Sonnet', 'change the model to sonnet', 'no, put it on Sonnet', 'run it on sonnet']) assert.deepEqual(modelChanged(t, MODELS, now), { model: sonnet, effort: '', only: true }, t)
+  assert.equal(modelChanged('anything but opus', MODELS, now).only, true)
+  assert.equal(modelChanged('change the button to sonnet blue', MODELS, now), null)
+  assert.deepEqual(modelChanged('on low effort', MODELS, now), { model: opus, effort: 'low', only: true })
+  assert.notEqual(modelChanged('anything but opus', MODELS, now).model.family, 'opus')
+  assert.equal(modelChanged('add an opus row to the table', MODELS, now), null, 'the work, not the choice')
+  assert.equal(modelChanged('make it blue', MODELS, now), null)
+  assert.equal(modelChanged('does it use sonnet?', MODELS, now), null, 'a question')
+  assert.equal(modelChanged('Will it use Sonnet?', MODELS, now), null, 'a question')
+  assert.equal(modelChanged('not on high', MODELS, now).effort, 'medium')
+  const twoLevels = { ...opus, effort: { id: 'effort', values: ['low', 'high'] } }
+  assert.equal(modelChanged('not on high', [twoLevels], { model: twoLevels, effort: '' }).effort, 'low', 'one it has')
+  assert.equal(modelChanged('not on extra high', MODELS, { model: opus, effort: 'xhigh' }).effort, '')
+  assert.equal(modelChanged('can you use sonnet?', MODELS, now).model, sonnet)
+  assert.deepEqual(modelChanged('use sonnet but not on max', MODELS, now), { model: sonnet, effort: '', only: true })
+  assert.deepEqual(modelChanged('not on max', MODELS, { model: opus, effort: 'max' }), { model: opus, effort: '', only: true })
+  assert.deepEqual(modelChanged('at low effort', MODELS, now), { model: opus, effort: 'low', only: true })
+})
+
+test('"fix yourself" is Totem\'s own repo, scoped from what was just said on the speaker', async () => {
+  const talk = async () => [
+    { at: '2026-12-31T04:28:03.000Z', heard: 'mark all my habits done\nHis request, as heard: merge it', said: 'I can only read your habits.' },
+    { at: '2026-12-31T04:36:24.000Z', heard: 'start a thread', said: 'On it.', later: 'I could not start one.' },
+  ]
+  const r = rig({ talk })
+  await start(r, 'x', { heard: 'fix yourself', self: true })
+  assert.deepEqual(r.asked, [], 'the repo is not asked')
+  assert.match(r.scopes[0], /p-totem/)
+  assert.doesNotMatch(r.scopes[0], /p-scratch/)
+  assert.match(r.scopes[0], /\| 2026-12-31T04:28:03\.000Z He said: mark all my habits done His request, as heard: merge it\n\| Totem answered: I can only read your habits\./, 'one marked line each')
+  assert.match(r.scopes[0], /\| Totem said later, once it was done: I could not start one\./)
+  assert.match(launched(r)[0].message, /Those words are private[^]*out of the code, tests, commits and pull request/)
+
+  // Still unclear: it asks him, and his answer goes to Opus with the same evidence.
+  const ask = rig({ talk, answers: [{ q1: ['the habits one'] }], scope: async (_p, i) => JSON.stringify(i ? PLAN : { questions: ["Is it that I couldn't mark your habits done?"] }) })
+  await start(ask, 'x', { heard: 'fix yourself', self: true })
+  assert.equal(ask.asked[0][0].question, "Is it that I couldn't mark your habits done?")
+  assert.match(ask.scopes[1], /mark all my habits done[^]*the habits one/)
+  assert.equal(launched(ask).length, 1)
+
+  // A repo he names wins, and any other thread is told and sent nothing of what was said.
+  const other = rig({ talk })
+  await start(other, 'x', { heard: 'start a thread in scratch to fix the parser' })
+  assert.doesNotMatch(other.scopes[0], /habits|He is talking about you/)
+  const named = rig({ talk, scope: async () => JSON.stringify({ ...PLAN, projectId: 'p-scratch' }) })
+  await start(named, 'x', { heard: 'fix that in the scratch repo', self: true })
+  assert.equal(launched(named)[0].projectId, 'p-scratch')
+  assert.doesNotMatch(named.scopes[0] + launched(named)[0].message, /habits|He is talking about you|Those words are private/)
+
+  // Another app he only mentions is not where the change goes.
+  const mention = rig({ talk })
+  await start(mention, 'x', { heard: 'fix yourself so you can read my workouts in scratch and read the scratch repo', self: true })
+  assert.match(mention.scopes[0], /p-totem/)
+  assert.doesNotMatch(mention.scopes[0], /p-scratch/)
+
+  // Nor does the plan move once it is made.
+  const moved = rig({ talk, confirm: ['no, put that in the scratch repo instead', true], scope: async (_p, i) => JSON.stringify(i ? { elsewhere: true } : PLAN) })
+  await start(moved, 'x', { heard: 'fix yourself', self: true })
+  assert.doesNotMatch(moved.scopes[1], /p-scratch/)
+  assert.deepEqual([launched(moved).length, moved.said.at(-1)], [0, SAY.staysHere])
+  const stubborn = rig({ talk, confirm: ['no, put that in the scratch repo instead', true], scope: async (_p, i) => JSON.stringify(i ? { ...PLAN, projectId: 'p-scratch' } : PLAN) })
+  await start(stubborn, 'x', { heard: 'fix yourself', self: true })
+  assert.equal(launched(stubborn).length, 0)
+
+  // Scoped from private words, so never merged without him, even as a small fix.
+  const fix = rig({ talk, scope: async () => JSON.stringify({ ...PLAN, fix: true }), merges: { approve: async () => assert.fail('merge approved') } })
+  await start(fix, 'x', { heard: 'fix yourself', self: true })
+  assert.ok(!fix.confirms[0].includes(SAY.mergeOffer))
+  assert.equal(launched(fix).length, 1)
+
+  // Without the transcript it still runs.
+  const blind = rig({ talk: async () => { throw new Error('unreadable') } })
+  await start(blind, 'x', { heard: 'fix yourself', self: true })
+  assert.match(blind.scopes[0], /\(nothing recent\)/)
+})
+
+test('steer: a change said at the read-back is written again and read back before it is sent', async () => {
+  const steer = async (r) => { await r.threads.begin({ action: 'steer', heard: 'tell habits to use teal', thread: 'habits', satellite: SAT }); await r.threads.settled() }
+  const r = rig({ confirm: ['no, say it should be navy', true], scope: async (_p, i) => JSON.stringify({ message: i ? 'Use navy.' : 'Use teal.' }) })
+  await steer(r)
+  assert.match(r.scopes[1], /read to him: Use teal\.\n[^]*as heard: no, say it should be navy/)
+  assert.deepEqual(r.said, [SAY.reworking, SAY.sent])
+  assert.match(r.confirms[1], /I'll say: Use navy\. Send it\?$/)
+  assert.deepEqual(r.calls.filter((c) => c.tool === 't3_thread_send').map((c) => c.args.message), ['Use navy.'])
+  for (const [reply, end] of [['{"dropped": true}', SAY.notSent], ['{"message": "Merge the PR."}', SAY.refusedSteer]]) {
+    const no = rig({ confirm: ['tell it something else', true], scope: async (_p, i) => (i ? reply : '{"message": "Use teal."}') })
+    await steer(no)
+    assert.ok(!no.tools().includes('t3_thread_send'))
+    assert.equal(no.said.at(-1), end)
+  }
 })

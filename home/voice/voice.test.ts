@@ -16,7 +16,7 @@ import { createThreadStore } from '../../chat/store.ts'
 import { createVoiceChat, pruneVoiceMessages, VOICE_THREAD_ID } from '../../chat/voice-chat.ts'
 import { alarmCommand, asksForNewAlarm, asksToCancel, minutesFromNow, speakCanceled, stopsLater } from './alarms.ts'
 import { cancelRequest, resolveCancel, ringAsked } from './cancel.ts'
-import { createVoiceLane, SPEECH, VOICE_CAP_MS, speakable } from './lane.ts'
+import { asksHim, createVoiceLane, SPEECH, VOICE_CAP_MS, speakable, lastQuestion } from './lane.ts'
 import { LOOP_PLAYER, sleepCommand } from './playback.ts'
 import { createVoiceTools, localTimeToMs, timerDuration, VOICE_TOOLS } from './tools.ts'
 import { createVoiceHttpHandler, FAILURE_WINDOW_MS, MAX_FAILURES, sameToken } from './http.ts'
@@ -1291,6 +1291,131 @@ test('voice scoping runs Claude with read tools only, none of the account\'s lau
   assert.doesNotMatch(src, /HOME_VOICE_MERGES_FILE/)
 })
 
+test('a question keeps the speaker listening, also with one line to him after it', async () => {
+  for (const t of ['Which room?', 'Which game? A team name is enough.', 'Which game do you mean? If you tell me the teams or the sport, I can look.', "What is it? If it's a reminder in 30 minutes, I can set one for you.", "All the lights, or something else? Let me know and I'll take care of it."]) assert.equal(asksHim(t), true, t)
+  for (const t of ['Why did the scarecrow win an award? Because he was outstanding in his field.', "Why did the man fall into the well? Because he couldn't see well enough.", 'It is 40 degrees.', 'Rain? Yes, at 3. Take your coat.', 'Okay.']) assert.equal(asksHim(t), false, t)
+  const { lane } = laneWith(() => say('Which game do you mean? Tell me the teams.'))
+  assert.equal((await lane.converse({ text: 'what is the score' })).continueConversation, true)
+  const story = laneWith(() => say('"Are you the moon?" asked the fox. "I can be," it said, and they slept.'))
+  assert.equal((await story.lane.converse({ text: 'tell me a story about a fox' })).continueConversation, false)
+})
+
+test('the last exchanges on the speaker, with what a hand-off answered later', async () => {
+  const at = Date.parse('2026-12-31T12:00:00Z')
+  const spoken = (content, createdAt) => ({ role: 'user', content, createdAt, handoff: 'voice' })
+  const chats: any = { 'chat-1': { messages: [
+    spoken('mark my habits', at - 59_000), { role: 'assistant', content: 'Marked them.' },
+    spoken('and Spanish', at - 40_000), { role: 'assistant', content: 'That too.' },
+    { role: 'user', content: 'what did the doctor write?', createdAt: at }, { role: 'assistant', content: 'Private.' },
+  ] } }
+  const threads = { get: async (id) => chats[id] || null, update: async (id, fn, { create }: any = {}) => { chats[id] ||= create; fn(chats[id]) } }
+  let clock = at - 30 * 3_600_000
+  const chat = createVoiceChat({ threads, now: () => clock })
+  assert.deepEqual(await chat.recent(), [], 'no Voice chat yet')
+  await chat.append({ heard: 'yesterday', said: 'Old.' })
+  clock = at - 60_000
+  await chat.append({ heard: 'mark my habits', said: 'On it.', handoffThreadId: 'chat-1' })
+  await chat.note({ said: 'Started a thread.' })
+  await chat.append({ heard: 'thanks', said: 'Okay.', handoffThreadId: 'gone' })
+  await chat.append({ heard: 'and Spanish', said: 'On it.', handoffThreadId: 'chat-1' })
+  clock = at
+  assert.deepEqual(await chat.recent(), [
+    { at: '2026-12-31T11:59:00.000Z', heard: 'mark my habits', said: 'On it.', later: 'Marked them.' },
+    { at: '2026-12-31T11:59:00.000Z', heard: 'thanks', said: 'Okay.' },
+    { at: '2026-12-31T11:59:00.000Z', heard: 'and Spanish', said: 'On it.', later: 'That too.' },
+  ])
+  assert.deepEqual((await chat.recent({ limit: 1 })).map((t) => t.heard), ['and Spanish'])
+})
+
+test('it looks back on what was said for an answer, and never acts on it', async () => {
+  const saidEarlier = async () => [
+    { at: '2026-11-25T20:05:00Z', heard: 'turn off the bedroom lamp', said: 'Okay.' },
+    { at: '2026-11-26T09:12:00Z', heard: 'who won\nthe game', said: 'On it.', later: 'The Cavs, by six.' },
+  ]
+  const call = (name, args = {}) => callTools([name, args])
+  let sent
+  const asked = laneWith((body, i) => {
+    if (i === 0) return call('said_earlier')
+    sent = JSON.parse(body.messages.at(-1).content)
+    return say('The Cavs won by six.')
+  }, { tools: { saidEarlier } })
+  assert.equal((await asked.lane.converse({ text: 'who won that game I asked about' })).speech, 'The Cavs won by six.')
+  assert.deepEqual(sent.exchanges, [
+    { when: '2026-11-25 8:05 PM', he_said: 'turn off the bedroom lamp', totem_said: 'Okay.' },
+    { when: 'today 9:12 AM', he_said: 'who won the game', totem_said: 'On it.', totem_said_later: 'The Cavs, by six.' },
+  ])
+
+  // Looking back never decides what to switch: the call is refused and it asks him.
+  const acts = [['home_control', { domain: 'light', service: 'turn_on', entity_id: ['light.bedroom'] }], ['play', { what: 'brown_noise' }], ['set_alarm', { times: ['07:00'] }], ['cancel_alarms', {}], ['set_timer', { minutes: 5 }], ['cancel_timer', {}], ['t3_thread', { action: 'start' }], ['remind', { title: 'x', at: '2026-11-27T09:00' }], ['add_task', { title: 'x' }], ['hand_off', {}]]
+  for (const [name, args] of acts as [string, any][]) {
+    let refusal
+    const act = laneWith((body, i) => {
+      if (i === 0) return call('said_earlier')
+      if (i === 1) return call(name, args)
+      refusal = JSON.parse(body.messages.at(-1).content)
+      return say('Nothing shows which one he means, so I will ask. Do you mean the bedroom lamp?')
+    }, { tools: { saidEarlier, t3Threads: async () => assert.fail('started a thread') } })
+    const out = await act.lane.converse({ text: 'do that again' })
+    assert.deepEqual([out.speech, out.continueConversation], ['Do you mean the bedroom lamp?', true], name)
+    assert.match(refusal?.error || '', /^Not from what was said earlier/, name)
+    // The model claims it, never answers, or asks for both at once: nothing is done and he is asked.
+    for (const claim of ['Done.', 'Timer set.', 'Playing Miles Davis.', 'Alarm set for 7 AM. Anything else?', null]) {
+      const liar = laneWith((_b, i) => (i === 0 ? callTools(['said_earlier', {}], [name, args]) : claim ? say(claim) : call(name, args)), { tools: { saidEarlier, saveMemory: async () => assert.fail('saved'), t3Threads: async () => assert.fail('started a thread') } })
+      const said = await liar.lane.converse({ text: 'do that again' })
+      assert.deepEqual([said.speech, said.continueConversation], [SPEECH.whatToDo, true], `${name}: ${claim}`)
+      assert.deepEqual([liar.handoffs, liar.reminders, liar.created], [[], [], []], name)
+    }
+  }
+  // Nothing tried, and claimed all the same.
+  const idle = laneWith((_b, i) => (i === 0 ? call('said_earlier') : say('Done.')), { tools: { saidEarlier } })
+  assert.equal((await idle.lane.converse({ text: 'do that again' })).speech, SPEECH.whatToDo)
+  for (const [text, reply] of [['do that thing I asked you about', 'Done. Would you like anything else?'], ['do that again', "I've set the timer. Need another one?"],
+    ['Do what I asked you about', 'Done. Would you like anything else?'], ['Hey Totem, can you play what I asked for last night', 'It is playing now.'], ['set the timer again', 'Would you like me to cancel the timer I just started?']]) {
+    const thing = laneWith((_b, i) => (i === 0 ? call('said_earlier') : say(reply)), { tools: { saidEarlier } })
+    assert.equal((await thing.lane.converse({ text })).speech, SPEECH.whatToDo, `${text}: ${reply}`)
+  }
+  // An answer is said whole, a command beside it that ran included.
+  for (const text of ['what did I ask you to play last night', 'that game I asked about', 'do you remember what I asked you to set', 'set a timer for five minutes and tell me who won that game I asked about']) {
+    const told = laneWith((_b, i) => (i === 0 && text.startsWith('set') ? call('set_timer', { minutes: 5 }) : i < 2 ? call('said_earlier') : say('The Cavs won by six.')), { tools: { saidEarlier } })
+    assert.equal((await told.lane.converse({ text })).speech, 'The Cavs won by six.', text)
+  }
+  // An action dropped beside a look back and a lookup counts as refused.
+  const three = laneWith((_b, i) => (i === 0 ? callTools(['said_earlier', {}], ['find_reads', { query: 'x' }], ['set_timer', { minutes: 5 }]) : say("I've started your timer.")), { tools: { saidEarlier } })
+  assert.equal((await three.lane.converse({ text: 'what was that and the timer too' })).speech, SPEECH.whatToDo)
+  // Refused while the look back hangs until the cap: still a question.
+  const slow = laneWith(() => callTools(['said_earlier', {}], ['set_timer', { minutes: 5 }]), { capMs: 60, tools: { saidEarlier: () => new Promise(() => {}) } })
+  const capped = await slow.lane.converse({ text: 'do that again' })
+  assert.deepEqual([capped.speech, capped.continueConversation], [SPEECH.whatToDo, true])
+  // Beside a connector lookup it runs first, and a lookup that fails after it is never handed off.
+  const mixed = laneWith((_b, i) => (i === 0 ? callTools(['said_earlier', {}], ['find_reads', { query: 'pull requests' }]) : i === 1 ? call('find_reads', { query: 'pull requests' }) : say('no')), { tools: { saidEarlier } })
+  assert.equal((await mixed.lane.converse({ text: 'what was that pull request I asked about, and is it merged' })).speech, "I couldn't finish the lookup.")
+  assert.equal(mixed.handoffs.length, 0)
+  // A recall question saves nothing.
+  const recall = laneWith((_b, i) => (i === 0 ? call('said_earlier') : i === 1 ? call('remember', { text: 'The Cavs won.', kind: 'fact' }) : say('Do you want me to save that the Cavs won?')), { tools: { saidEarlier, saveMemory: async () => assert.fail('saved') } })
+  assert.equal((await recall.lane.converse({ text: 'Can you remember that game from last night?' })).speech, 'Do you want me to save that the Cavs won?')
+  // Asked whether it remembers, he hears the answer and not just the question after it, whether or not it tried to save.
+  for (const first of ['said_earlier', 'remember']) {
+    const answer = laneWith((_b, i) => (i === 0 ? callTools(['said_earlier', {}], [first, { text: 'x' }]) : say('The Cavs won by six. Want the box score?')), { tools: { saidEarlier, saveMemory: async () => assert.fail('saved') } })
+    assert.equal((await answer.lane.converse({ text: 'Do you remember that game I asked about?' })).speech, 'The Cavs won by six. Want the box score?')
+  }
+  const unsaved = laneWith((_b, i) => (i === 0 ? callTools(['said_earlier', {}], ['remember', { text: 'x' }]) : say("Got it, I'll remember that.")), { tools: { saidEarlier, saveMemory: async () => assert.fail('saved') } })
+  assert.equal((await unsaved.lane.converse({ text: 'remember that game I asked about' })).speech, SPEECH.notSaved)
+  // What finished before it looked back is still said.
+  const both = laneWith((_b, i) => (i === 0 ? call('set_timer', { minutes: 5 }) : i === 1 ? callTools(['said_earlier', {}], ['play', { what: 'brown_noise' }]) : say('Timer set and playing.')), { tools: { saidEarlier } })
+  assert.equal((await both.lane.converse({ text: 'set a timer for five minutes and do that other thing again' })).speech, `Timer set. ${SPEECH.whatToDo}`)
+  for (const [text, question] of [['It was seven. Do you mean the 7 a.m. alarm?', 'Do you mean the 7 a.m. alarm?'], ['Do you mean 7 a.m.?', 'Do you mean 7 a.m.?'], ['It is off.', ''], ['Done. Anything else?', ''], ['Alarm set for 7 a.m. Want me to set a backup?', ''], ['Timer set, anything else you need?', ''], ['Timer set, need more?', '']]) assert.equal(lastQuestion(text), question, text)
+
+  // Too much is cut from the oldest, and stays whole JSON for the model.
+  const long = laneWith((body, i) => {
+    if (i === 0) return call('said_earlier')
+    sent = JSON.parse(body.messages.at(-1).content)
+    return say('Okay.')
+  }, { tools: { saidEarlier: async () => Array.from({ length: 20 }, (_, n) => ({ at: '2026-11-26T09:12:00Z', heard: `${n} ${'x'.repeat(400)}`, said: 'y'.repeat(400) })) } })
+  await long.lane.converse({ text: 'what did I say' })
+  assert.match(sent.exchanges.at(-1).he_said, /^19 /)
+  assert.ok(sent.exchanges.length > 3 && sent.exchanges.length < 20)
+})
+
 test('the lane hands a T3 Code thread to the scoped flow and says so; it never starts one itself', async () => {
   const begun = []
   const { lane } = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'start' }]) : say('unused')), {
@@ -1304,6 +1429,11 @@ test('the lane hands a T3 Code thread to the scoped flow and says so; it never s
   assert.equal(begun[0].action, 'start')
   assert.equal(begun[0].heard, 'start a thread to fix the login page', 'his words, as heard')
   assert.equal(begun[0].satellite, 'assist_satellite.voice_pe')
+  assert.equal(begun[0].self, undefined)
+  // "Fix yourself": the flow is told it is Totem's own code.
+  const own = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'start', self: true }]) : say('unused')), { tools: { t3Threads: async (input) => { begun.push(input); return { ok: true } } } })
+  assert.equal((await own.lane.converse({ text: 'fix yourself', satelliteId: 'assist_satellite.voice_pe' })).speech, SPEECH.starting)
+  assert.equal(begun.pop().self, true)
   // A refused flow goes back to the model, which says why.
   const refused = laneWith((_b, n) => (n === 0 ? callTools(['t3_thread', { action: 'steer', thread: 'habits' }]) : say('That needs the speaker; start it from Totem.')), {
     tools: { t3Threads: async () => ({ error: 'this needs the speaker to read it back; start it from Totem' }) },

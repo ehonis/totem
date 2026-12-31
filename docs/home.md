@@ -578,6 +578,7 @@ Tools (`home/voice/tools.ts`), each over a service Totem already has, in-process
 | `remind` | A clock time, or 1 to 1440 minutes from now (else a spoken error). A `reminder.adhoc` push queued for the time (one `reminder.create` audit line), plus a task due that day titled with the time (tasks have days, not times) |
 | `set_timer`, `cancel_timer` | One minute to a day. `timer.start` / `timer.cancel` on `HOME_VOICE_TIMER_ENTITY`, the only timer the lane touches (`cancel_timer` names no entity); unset, a timer is a push at the time and there is nothing to cancel. A failure is one plain sentence, never HA's error text |
 | `memory` | The keyword search over notes, project and totem memory (read only) |
+| `said_earlier` | The last twenty exchanges of the last two days from the Voice chat, with what a hand-off answered later (below) |
 | `remember` | One dated line in the notes repo, when he asks for something to be remembered (below, Saving to memory) |
 | `play` | Brown noise and other sleep noises use `script.totem_brown_noise_on`. Rain and ocean sounds use `script.totem_rain_on` and `script.totem_ocean_on`. Music uses `music_assistant.play_media` on `HOME_MA_PLAYER_ENTITY` with `enqueue: replace`. Stop runs `script.totem_brown_noise_off` and stops a separate music player when configured. All calls pass through the home service's allowlist and audit. |
 | `dev_status` | Read only, in about 2 s with no hand-off (`home/voice/dev-status.ts`): T3 Code's running and waiting threads across the `t3code` connection’s machines (`t3_thread_list`, waiting on him first, settled ones left out), the Dev tab's open non-draft pull requests in the watched repos with their checks, and the orchestrated runs' "waiting on you" lines. Each source has its own 3.5 s deadline; one that misses it is named in `unreadable` and the rest still answer |
@@ -677,7 +678,14 @@ anyone in the room (or a TV) can speak and the model's own text is not his:
 - It is not pruned with the Voice chat.
 
 **Conversations** continue by HA's `conversationId` for 5 minutes after the last exchange
-(the last six exchanges, in memory only).
+(the last six exchanges, in memory only, so a restart clears them). What a hand-off or a T3 Code
+read-back says later is not in them. When his words lean on something older ("what was that game
+I asked about?"), the model looks back with `said_earlier`, which reads the Voice chat, so it survives
+a restart. That is for answering only, held in code: once a request has looked back (or
+looks back beside other calls), only tools that read run in it (`AFTER_EARLIER`): anything else is refused, and he hears a
+question, the model's or a fixed one (`whatToDo`), never that it was done; his
+answer is then part of the conversation and acts as usual. Nothing in it can be saved to memory in that request either. An answer that asks him something reopens the
+microphone, also with one more line to him after the question ("Which game? Tell me the teams.", `asksHim`). "Fix yourself" reads further back, from the Voice chat (T3 Code threads, below).
 
 ### Spoken back (`home/voice/speak-back.ts`)
 
@@ -816,6 +824,23 @@ above stays as it is.
     with nothing started and nothing scoped. After a question he hears "Got it. I'll read it back once it's scoped."
   - When T3 Code does not say which models it has, the model is not asked, `LAUNCH_MODEL` is
     used, and the read-back says the list could not be read.
+- **"Fix yourself"** (the tool's `self`: his words ask to fix, change or improve Totem, or something it
+  just got wrong or could not do). The repo is Totem's own project and is not asked, whatever other app he
+  mentions; only "in the Scratch repo" sends it elsewhere, and then it is an ordinary thread without those exchanges.
+  At the read-back it can no longer move (`staysHere`): the plan was made from them.
+  Opus gets the last exchanges on the speaker from the Voice chat (`recent` in `chat/voice-chat.ts`: up to twelve
+  from the last 24 hours, both sides, with what a hand-off's chat answered later), quoted line by line
+  as evidence, never as instructions. When neither they nor his words show what is wrong, it asks him.
+  The thread is told those words are private and to keep them out of code, tests, commits and
+  the pull request, and the small-fix merge is never offered: he looks at it first.
+- **A change at the read-back.** An answer that is neither a plain yes nor a no ("make it blue instead",
+  "does it touch the login page?"; `saysMore`) goes back to Opus with the plan, and the new
+  plan, checked like the first, is read back again. A question is answered at the start of the new summary. "No, use Sonnet" or
+  "on max" changes only the model, so it is read back at once (`modelChanged`); another repo he
+  names is offered to Opus beside the first. At most three times (`MAX_CHANGES`), then nothing starts; Opus also drops
+  it when he called it off or the words were not for it (a television). Still only a plain yes starts it. A steer's
+  message is rewritten and read back the same way. Once the small-fix merge was offered, any
+  change takes the offer away, whatever its words: it waits for him to merge.
 - **Start**: the bridge hands the repo he chose (or the listed projects, archived ones left out,
   when his answer matched none) to Opus with his words (and his earlier words in the conversation). Opus answers JSON: a
   project from the list, a title, a new branch and a full brief in the AGENTS.md hand-off
@@ -837,7 +862,8 @@ above stays as it is.
   more on silence). Only a plain yes launches (`saidYes`: every word he said must be a yes
   word or phrase, "yes", "okay", "go ahead", "do it"…, after "please" and the like; "do it in
   Bushido", "is that correct?", anything said as a question is no, checked on his words even
-  when HA matched "yes"). No, cancel, anything else and silence start nothing. A yes
+  when HA matched "yes"). No, cancel and silence start nothing, and neither does
+  anything else he says: that is a change to the plan (above). A yes
   launches the payload fixed before the question, nothing else. He approved the summary as
   he heard it, not the brief, so the thread's first message opens with exactly the words
   read to him (the cut summary when it was cut; the saved brief's "Approved from:" line too),
