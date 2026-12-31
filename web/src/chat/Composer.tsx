@@ -1,7 +1,7 @@
 import React, { Suspense, forwardRef, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Hi } from '../icons'
 import { getChatCommands, subscribeChatCommands } from '../studio'
-import { pushError } from '../toast'
+import { handleToastUndo, pushError } from '../toast'
 import { useSettings } from '../settings'
 import { cutSelection, listEnter, listIndentLines, messageText } from './editor/markdown'
 import { deleteUpload, transcribe, uploadFile } from './api'
@@ -92,6 +92,7 @@ export interface ComposerProps {
   placeholder?: string
   /** Instead of the steer or queue hint: what a message does right now (declines a waiting approval). */
   busyPlaceholder?: string
+  draftKey?: string
   autoFocus?: boolean
   compact?: boolean
   allowCommands?: boolean
@@ -999,6 +1000,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(pro
           <div hidden={!swapped}>
           <Suspense fallback={null}>
             <PromptEditor
+              draftKey={props.draftKey}
+              onEmptyUndo={props.draftKey === undefined ? undefined : handleToastUndo}
               ref={ed}
               value={value}
               onChange={onChange}

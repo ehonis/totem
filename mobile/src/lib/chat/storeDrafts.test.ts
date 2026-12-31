@@ -24,6 +24,7 @@ const SOURCES = {
     export const peekThreadPage = () => undefined
     export const forgetCached = () => {}
     export const isAccountChanged = () => false
+    export const onCurrentBridge = () => () => true
     export const putThread = async () => ({})
     export const deleteThread = async () => ({})
     export const getChatModels = async () => ({ models: [] })

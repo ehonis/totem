@@ -5,6 +5,7 @@
 import React, { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type ReactNodeViewProps, type UseEditorOptions } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
+import { undoDepth, redoDepth } from '@tiptap/pm/history'
 import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { RefChip, type ChipInfo } from '../RefChip'
 import { plainRefs, type Ref } from '../refs'
@@ -49,6 +50,8 @@ export interface PromptEditorProps {
   onKeyDown?: (e: KeyboardEvent) => boolean
   /** True when the paste was taken as files or a long text. */
   onPaste?: (e: ClipboardEvent) => boolean
+  draftKey?: string
+  onEmptyUndo?: (e: KeyboardEvent) => boolean
   autoFocus?: boolean
   /** Format lists and code fences as they are typed (Settings → Chat). */
   markdown?: boolean
@@ -76,6 +79,7 @@ const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(function 
   const latest = useRef(props)
   latest.current = props
   const emitted = useRef(props.value)
+  const historyKey = useRef(props.draftKey)
   const refIds = useRef(new Set<string>())
   // Bumped whenever an outside value replaces the text, which strands any capture taken before.
   const resets = useRef(0)
@@ -98,7 +102,13 @@ const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(function 
       },
       // Return that commits an IME candidate never sends, even where ProseMirror
       // saw no composition (Safari sends keyCode 229 after compositionend).
-      handleKeyDown: (view, e) => !view.composing && !e.isComposing && e.keyCode !== 229 && !!latest.current.onKeyDown?.(e),
+      handleKeyDown: (view, e) => {
+        if (view.composing || e.isComposing || e.keyCode === 229) return false
+        // ProseMirror consumes Mod+Z even in the fresh composer focused after Settle.
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !undoDepth(view.state)
+          && !redoDepth(view.state) && latest.current.onEmptyUndo?.(e)) return true
+        return !!latest.current.onKeyDown?.(e)
+      },
       handlePaste: (view, e) => {
         if (latest.current.onPaste?.(e)) return true
         // Text from anywhere but this editor goes in as its plain text, so every line
@@ -177,13 +187,14 @@ const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(function 
 
   // A value set from outside (sent, put back, a draft switched in) replaces the text.
   useEffect(() => {
-    if (!editor || props.value === emitted.current) return
+    if (!editor || (props.value === emitted.current && props.draftKey === historyKey.current)) return
+    historyKey.current = props.draftKey
     emitted.current = props.value
     resets.current += 1
     reset(editor, props.value)
     refIds.current = docRefIds(editor.state.doc)
     latest.current.onCaret?.(props.value.length)
-  }, [editor, props.value])
+  }, [editor, props.value, props.draftKey])
 
   useEffect(() => { if (editor) refreshMentions(editor.view) }, [editor, props.known])
   // Never from another field he is typing in, nor while hidden behind the composer's

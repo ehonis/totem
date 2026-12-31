@@ -59,6 +59,12 @@ recorded, and the leader and sequence recorders, carry `data-hotkey-capture`, so
 pressed there is not also fired. Letters and digits are read from the key's position
 (`e.code`), so ⌥O on a Mac (which types "ø") is still `alt+o`. The Keyboard shortcuts switch turns hotkeys off with the leader.
 
+## Undo a notification
+
+While the front notification offers **Undo**, press **⌘Z** on Mac or **Ctrl+Z** on Windows.
+This works independently of the leader and hotkey settings. Text fields keep their own
+undo. The chat composer passes the shortcut through when it has no edits to undo or redo.
+
 ## In the message box
 
 The composer's own keys are not shortcuts (they never go through the leader or a hotkey), but

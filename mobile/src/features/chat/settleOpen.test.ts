@@ -23,7 +23,8 @@ const SOURCES = {
     export const peekThreadPage = () => undefined
     export const forgetCached = () => {}
     export const isAccountChanged = () => false
-    export const putThread = async (t) => { (globalThis.__fake.puts ||= []).push(t); return {} }
+    export const onCurrentBridge = () => () => !globalThis.__fake.switched
+    export const putThread = f('putThread', async (t) => { (globalThis.__fake.puts ||= []).push(t); return {} })
     export const deleteThread = async () => ({})
     export const getChatModels = async () => ({ models: [] })
     export const setProviderConfig = async () => ({})
@@ -37,7 +38,7 @@ const SOURCES = {
     export const getRuns = async () => ({ runs: [] })
     export const listProjects = async () => ({ projects: [] })
     export const peekProjects = () => undefined
-    export const stopChat = none, steerChat = none, decideApproval = none, changeQueue = none, getCapabilities = none, probeCapabilities = none,
+    export const stopChat = none, steerChat = none, decideApproval = none, changeQueue = f('changeQueue', none), getCapabilities = none, probeCapabilities = none,
       getProject = none, createProjectApi = none, patchProjectApi = none, archiveProjectApi = none, restoreProjectApi = none, putProjectMemory = none,
       addProjectFilesApi = none, removeProjectFilesApi = none, moveProjectMemoryApi = none, moveProjectFilesApi = none`,
 }
@@ -132,6 +133,92 @@ test('the drawer’s Undo line says what settled, un-settles it and brings him b
   undoLine().action.run()
   assert.equal(active(), 'a')
   assert.equal(store.getState().threads.find((t) => t.id === 'a').settledOverride, undefined)
+})
+
+test('Undo keeps a finished chat in play when the page still says settled', async () => {
+  open('a')
+  await store.loadThread('a')
+  const current = () => store.getState().threads.find(t => t.id === 'a')
+  current().doneAt = now
+  ops.settleThread('a')
+  const stale = current()
+  globalThis.__fake.getThreadPage = async () => ({ ...stale, history: { hasMore: false, before: null } })
+  undoLine().action.run()
+  await store.loadThread('a')
+  assert.equal(active(), 'a')
+  assert.equal(current().settledOverride, 'active')
+})
+
+for (const after of ['send', 'stop', 'switch account']) {
+  test(`a reply while Undo is saving — ${after}`, async () => {
+    const first = Promise.withResolvers()
+    const order = []
+    globalThis.__fake.putThread = t => { order.push(t.settledOverride); return first.promise }
+    globalThis.__fake.sendChat = () => { order.push('reply'); return { done: new Promise(() => {}), detach() {} } }
+    open('a')
+    const original = store.getState().threads.find(t => t.id === 'a')
+    original.doneAt = now
+    ops.settleThread('a')
+    undoLine().action.run()
+    store.send({ threadId: 'a', text: 'Follow up' })
+    if (after === 'send') {
+      globalThis.__fake.changeQueue = async () => { order.push('queue'); return { queue: [] } }
+      await store.queueMessage('a', 'Second')
+    }
+    if (after === 'stop') store.stop('a')
+    if (after === 'switch account') globalThis.__fake.switched = true
+    first.resolve({})
+    await new Promise(resolve => setImmediate(resolve))
+    if (after === 'send') assert.deepEqual(order, ['settled', 'active', 'reply'])
+    if (after === 'stop') {
+      assert.deepEqual(order, ['settled', 'active'])
+      assert.equal(store.hasUnsent('a'), true)
+      globalThis.__fake.getThreadSummaries = async () => ({ threads: [{ ...original, summary: true }] })
+      await store.retryUnsent('a')
+      assert.deepEqual(order, ['settled', 'active', 'reply'])
+    }
+    if (after === 'switch account') assert.deepEqual(order, ['settled'])
+    store.discardUnsent('a')
+  })
+}
+
+test('Retry sends repeated text when the summary still contains the previous message', async () => {
+  const original = store.getState().threads.find(t => t.id === 'a')
+  original.messages[0].createdAt = Date.now() - 1000
+  let sends = 0
+  globalThis.__fake.sendChat = (_, _event, onError) => {
+    if (++sends === 1) queueMicrotask(() => onError(new Error('Lost connection')))
+    return { done: new Promise(() => {}), detach() {} }
+  }
+  store.send({ threadId: 'a', text: original.messages[0].content })
+  await Promise.resolve()
+  globalThis.__fake.getThreadSummaries = async () => ({ threads: [{ ...original, summary: true }] })
+  await store.retryUnsent('a')
+  assert.equal(sends, 2)
+  store.discardUnsent('a')
+})
+
+test('Retry recognises an accepted reply even before the page refreshes', async () => {
+  let sends = 0
+  let disconnect
+  globalThis.__fake.sendChat = (_, _event, onError) => {
+    sends++
+    disconnect = onError
+    return { done: new Promise(() => {}), detach() {} }
+  }
+  open('a')
+  const original = store.getState().threads.find(t => t.id === 'a')
+  store.send({ threadId: 'a', text: 'Follow up' })
+  disconnect(new Error('Lost connection'))
+  assert.equal(store.hasUnsent('a'), true)
+  const received = { id: 'server-id', role: 'user', content: 'Follow up', createdAt: Date.now() }
+  globalThis.__fake.getThreadSummaries = async () => ({ threads: [{ ...original, summary: true, messages: [received] }] })
+  await store.retryUnsent('a')
+  assert.equal(sends, 1)
+  assert.equal(store.hasUnsent('a'), false)
+  const last = store.getState().threads.find(t => t.id === 'a').messages.at(-1)
+  assert.equal(last.id, 'server-id')
+  assert.ok(!last.unsent)
 })
 
 test('Undo from the scope’s new chat brings him back too', () => {

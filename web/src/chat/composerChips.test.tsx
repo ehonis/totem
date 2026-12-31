@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-libra
 import type { Editor } from '@tiptap/core'
 import type { Attachment } from './types'
 import type { ComposerHandle, ComposerProps } from './Composer'
+import { pushToast } from '../toast'
 import { setChatCommands } from '../studio'
 
 // The composer's inline attachment chips (#295) and the behaviour the editor
@@ -81,6 +82,25 @@ function afterChip(ed: Editor, n = 0) {
   ed.state.doc.descendants((node, pos) => { if (node.type.name === 'ref' && seen++ === n) found = pos + 1 })
   return found
 }
+
+it('lets the fresh composer undo the toast but keeps draft undo and redo history for the editor', async () => {
+  const { rerender } = render(<Harness draftKey="one" />)
+  const ed = await editor()
+  const onClick = vi.fn()
+  const notify = () => pushToast('Settled', 'info', { action: { label: 'Undo', onClick } })!
+  notify()
+  key(ed, { key: 'z', metaKey: true })
+  expect(onClick).toHaveBeenCalledTimes(1)
+  notify()
+  type(ed, 'draft')
+  key(ed, { key: 'z', ctrlKey: true })
+  expect(value).toBe('')
+  key(ed, { key: 'z', ctrlKey: true })
+  expect(onClick).toHaveBeenCalledTimes(1)
+  rerender(<Harness draftKey="two" />)
+  key(ed, { key: 'z', metaKey: true })
+  expect(onClick).toHaveBeenCalledTimes(2)
+})
 
 describe('pasting and attaching', () => {
   it('puts two pasted images at the caret, as two tray tiles and two chips with their sizes, in paste order', async () => {

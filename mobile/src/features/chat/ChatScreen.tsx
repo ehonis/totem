@@ -723,8 +723,8 @@ export default function ChatScreen() {
               answering={questionFlow?.answering}
               onSend={onSend}
               onStop={() => activeId && stop(activeId)}
-              onSteer={onSteerNow}
-              onQueue={empty ? undefined : onQueue}
+              onSteer={run?.starting ? undefined : onSteerNow}
+              onQueue={empty || run?.starting ? undefined : onQueue}
               followUp={followUp}
               queueEdit={editing ? { onSave: saveQueueEdit } : undefined}
               onResume={!busy && active?.queueHeld && queue.length && activeId ? () => { void updateQueue(activeId, { action: 'resume' }) } : undefined}

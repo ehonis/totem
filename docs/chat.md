@@ -2069,7 +2069,12 @@ Settling the open chat offers Undo on the app's Undo line (next bullet).
 
 - **Settle** (✓ on hover, the chat menu, or the leader shortcut `c s`) shelves a chat
   until the owner writes in it. Settling unpins it, ends its snooze, and clears
-  "waiting on you". A toast offers Undo. A running chat can't be settled.
+  "waiting on you". A running chat can't be settled.
+  On desktop and web, click **Undo** or press **⌘Z** (**Ctrl+Z** on Windows) while
+  the notification is in front. The shortcut works for any notification offering Undo.
+  Text fields keep their own undo history. A chat composer with no edits to undo or redo
+  lets the shortcut through. If a read chat would immediately settle again because its work is done, Undo
+  keeps it active until the next message.
 - **Settling the open chat moves on to the next one.** Settled by hand while it is open in
   the main view (a row's Settle chip, hover ✓ or "…" menu, the running-chats panel, the leader's
   `c s`; in the app a drawer row's swipe or menu, or the chat's title menu), the view opens the

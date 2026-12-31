@@ -147,6 +147,50 @@ const FIELDS = ['settledOverride', 'settledAt', 'unsettledAt', 'snoozedUntil', '
 
 export const settleFieldsOf = (t: ChatThread): SettleFields => Object.fromEntries(FIELDS.map((k) => [k, t[k]])) as SettleFields
 
+// The bridge cancels waits on Settle. Without the wait or the open view,
+// an already finished chat would immediately settle itself again.
+export function beforeSettle(t: ChatThread, now: number, autoDays: number, waiting: boolean, openedSettled: string | null) {
+  const before = settleFieldsOf(t)
+  if (openedSettled !== t.id && !before.settledOverride && settledAt({ ...t, waits: undefined }, now, autoDays, false, false, waiting)) {
+    before.settledOverride = 'active'
+  }
+  return before
+}
+
+/** A page opened by Undo, or an older list, can still say "settled" after Undo saves.
+ * Keep only the fields written during that read. Later reads take the bridge's values. */
+export function createShelfSync() {
+  type Changes = Map<string, SettleFields>
+  const pending = new Map<string, { done: Promise<unknown>; fields: SettleFields }>()
+  const reads = new Set<Changes>()
+
+  function read() {
+    const changed: Changes = new Map()
+    for (const [id, write] of pending) changed.set(id, write.fields)
+    reads.add(changed)
+    return {
+      merge<T extends ChatThread>(local: ChatThread | undefined, remote: T): T {
+        const fields = changed.get(remote.id)
+        if (!fields || !local) return remote
+        const keep = Object.keys(fields).map(k => [k, local[k as keyof SettleFields]])
+        return { ...remote, ...Object.fromEntries(keep) }
+      },
+      finish: () => reads.delete(changed),
+    }
+  }
+
+  function save(id: string, change: SettleFields, send: () => Promise<unknown>, report: (error: unknown) => void) {
+    for (const changed of reads) changed.set(id, { ...changed.get(id), ...change })
+    const prior = pending.get(id)
+    const done = (prior ? prior.done.then(send) : send()).catch(report).finally(() => {
+      if (pending.get(id)?.done === done) pending.delete(id)
+    })
+    pending.set(id, { done, fields: { ...prior?.fields, ...change } })
+  }
+
+  return { read, save, pending: (id: string) => pending.get(id)?.done }
+}
+
 /** Settling unpins, ends any snooze, and clears "waiting on you": it's done with. */
 export const settleChange = (now: number): SettleFields => ({ settledOverride: 'settled', settledAt: now, unsettledAt: undefined, snoozedUntil: undefined, snoozedAt: undefined, pinned: false, needsReply: undefined, keepUnread: undefined })
 
