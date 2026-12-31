@@ -14,6 +14,8 @@ const compact = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, 
 const GENERIC = new Set(['project', 'projects', 'noproject', 'home', 'repo', 'repos', 'app', 'code'])
 const ARTICLES = new Set(['the', 'a', 'an', 'this', 'that', 'each', 'every', 'some'])
 const REPO_WORDS = new Set(['repo', 'repository', 'project', 'app', 'codebase', 'folder'])
+const IN_WORDS = new Set(['in', 'into', 'on', 'to', 'for'])
+const CODE_WORDS = new Set(['repo', 'repository', 'project', 'codebase'])
 const PAGE_WORDS = new Set(['page', 'pages', 'screen', 'tab', 'button', 'view', 'icon'])
 const MAX_NAME_WORDS = 4
 
@@ -29,7 +31,7 @@ function namesOf(p) {
  * thing, not a repo ("the ticker on the home page"), unless "repo", "app" or "thread" follows it, and
  * the Totem he is talking to ("hey Totem, start…") does not count.
  */
-export function projectsNamed(text, projects, { answer = false } = {}) {
+export function projectsNamed(text, projects, { answer = false, asRepo = false } = {}) {
   const byName = new Map()
   for (const p of projects) for (const n of namesOf(p)) byName.set(n, [...(byName.get(n) || []), p])
   // A title belongs to its own project, even when another one's folder has that name.
@@ -41,6 +43,8 @@ export function projectsNamed(text, projects, { answer = false } = {}) {
       const hit = byName.get(said.slice(i, i + n).map(compact).join(''))
       if (!hit) continue
       const next = said[i + n]
+      // "Fix that in the Bushido repo"; "so you can read the Bushido repo" is no change to it.
+      if (asRepo && !(CODE_WORDS.has(next) && IN_WORDS.has(said[ARTICLES.has(said[i - 1]) ? i - 2 : i - 1]))) continue
       if (!answer && ARTICLES.has(said[i - 1]) && !REPO_WORDS.has(next) && next !== 'thread') continue
       // "Totem home page" is a page of Totem.
       if (!answer && n > 1 && PAGE_WORDS.has(next)) continue
@@ -166,7 +170,7 @@ export function modelNamed(text, models, { answer = false } = {}) {
     const version = String.raw`(?:\s+(\d+(?:[.\s]\d+)?))?`
     const brand = '(?:(?:the|a|an|claude|gpt|gemini|model)\\s+)*(?:(\\d+(?:[.\\s]\\d+)?)\\s+)?'
     const effort = `(?:\\s+(?:(?:on|at|with|and)\\s+)?(${EFFORT})(?:\\s+(?:effort|reasoning|thinking))?)?`
-    const end = '(?=\\s+(?:to|in|on|at|for|and|or|with|thread|agent|please|that|so|then)\\s|\\s*$)'
+    const end = '(?=\\s+(?:to|in|on|at|for|and|or|with|thread|agent|please|that|so|then|instead)\\s|\\s*$)'
     const tries = answer
       ? [new RegExp(` ${brand}${name}${version}${effort}(?=\\s|$)`)]
       : [
@@ -209,10 +213,56 @@ export function selectionOf({ model, effort = '' }) {
   }
 }
 
+/** The project that is Totem itself ("fix yourself"). */
+export const ownProjects = (projects) => projectsNamed('totem', projects, { answer: true })
+
 // ---- answers ------------------------------------------------------------------
 
+// Words that ask for nothing new by themselves: "not now", "no, I don't think so", "hold on".
+const SAYS_LITTLE = new Set("no nah nope not yes yeah yep okay ok sure but now later maybe thanks thank you today tonight tomorrow i i'd i'll don't do think so leave it that this one the right yet want to start send never mind cancel stop wait hold off on actually just please hey totem oh um uh hmm hm well what huh sorry pardon way very much that's correct good great fine perfect sounds looks to me dont".split(' '))
+const saidWords = (text) => String(text ?? '').toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}.'\s]/gu, ' ').replace(/\.(?!\d)/g, ' ').split(/\s+/).filter(Boolean)
+
+/** Whether his answer to a read-back changes the plan or asks about it, rather than turning it down. */
+export const saysMore = (text) => !saysCancel(text) && saidWords(text).some((w) => !SAYS_LITTLE.has(w))
+
+const MODEL_TALK = new Set('use using with at instead make rather go put run any anything except claude gpt gemini model effort extra xhigh max maximum high medium low and point one two three four five six seven eight nine'.split(' '))
+// "Switch to Sonnet", "change the model to Sonnet". "Change the button to …" is the work.
+const SWITCH = /\b(?:switch|change|swap|move)\s+(?:(?:it|that|this|over|the|model)\s+)*to\b/gi
+// "Not on max": an effort he does not want.
+const NOT_EFFORT = new RegExp(String.raw`\b(?:not|don['’]?t|no|without|never)\s+(?:(?:on|at|with|use|using|the|so)\s+)*(${EFFORT})\b(?:\s+(?:effort|reasoning|thinking))?`, 'gi')
+const REQUEST = /^\W*(?:(?:can|could|would|will) (?:you|we)|how about|what about)\b/i
+
+/** His answer to a read-back without the "no" that turns the plan down: "No, use Sonnet" is not "no Sonnet", which "no Opus" is. */
+export const withoutItsNo = (answer) => String(answer ?? '').replace(/^\s*(?:(?:no|nah|nope)\s*[,.!]+\s*|(?:no|nah|nope)\s+(?=(?:use|with|make|go|put)\b))+/i, '')
+
+/**
+ * What his answer to a read-back changes about the model: `{ model, effort, only }`, `{ none: true }` when he has
+ * ruled out all there is, or null when it says nothing of it. `only`: it changes nothing else, so the
+ * plan itself stands. `requests` and `answers` are what he said before, whose "not Opus" still holds.
+ */
+export function modelChanged(answer, models, { model, effort = '' }, { requests = [], answers = [] } = {}) {
+  const heard = withoutItsNo(answer)
+  // "Does it use Sonnet?" asks; "can you use Sonnet?" does not.
+  if (/\?\s*$/.test(heard) && !REQUEST.test(heard)) return null
+  const text = heard.replace(NOT_EFFORT, ' ').replace(SWITCH, 'use')
+  const out = [...heard.matchAll(NOT_EFFORT)].map((hit) => effortOf(hit[1]))
+  // Back to the default, or the nearest the model has when the default is what he turned down.
+  const kept = (m) => (!out.includes(effort || DEFAULT_EFFORT) ? effort
+    : !out.includes(DEFAULT_EFFORT) ? '' : ['medium', 'low', 'xhigh', 'max'].find((e) => !out.includes(e) && m.effort?.values?.includes(e)) || '')
+  const only = saidWords(text).every((w) => SAYS_LITTLE.has(w) || MODEL_TALK.has(w) || /^\d/.test(w) || models.some((m) => m.family === w || HEARD_AS[m.family]?.includes(w)))
+  const named = modelNamed(text, models) || (only ? modelNamed(text, models, { answer: true }) : null)
+  const level = effortNamed(text) || named?.effort || ''
+  if (named) return { model: named.model, effort: level || kept(named.model), only }
+  if (!withoutRuledOut([model], [], [text]).length) {
+    const left = withoutRuledOut(models, requests, [...answers.map(withoutItsNo), text])
+    return left.length ? { model: defaultModel(left), effort: level || kept(defaultModel(left)), only } : { none: true }
+  }
+  return level || kept(model) !== effort ? { model, effort: level || kept(model), only } : null
+}
+
 const CALLED_OFF = String.raw`(?:never\s?mind|cancel|stop|forget (?:it|about it|that|the whole thing|everything)|no|nope|nah|nothing|don['’]?t(?: (?:do|bother|start)(?: (?:it|that|anything))?)?)(?:\s+(?:it|that|this|please|thanks|thank you|the thread))*`
+// "Cancel, Totem" speaks to it; "no, Totem" is the repo.
 /** Whether he called it off instead of answering: that and nothing else, however often he says it. */
-export const saysCancel = (text) => new RegExp(String.raw`^(?:(?:oh|wait|actually|just|please|hey|totem|you know what)[\s,.]+)*${CALLED_OFF}(?:[\s,.!]+(?:(?:oh|wait|actually|just|please)[\s,.]+)*${CALLED_OFF})*(?:[\s,.!]+i['’]?ll do it (?:myself|later))?[\s.!]*$`, 'i').test(String(text ?? '').trim())
+export const saysCancel = (text) => new RegExp(String.raw`^(?:(?:oh|wait|actually|just|please|hey|totem|you know what)[\s,.]+)*${CALLED_OFF}(?:[\s,.!]+(?:(?:oh|wait|actually|just|please)[\s,.]+)*${CALLED_OFF})*(?:[\s,.!]+i['’]?ll do it (?:myself|later))?[\s.!]*$`, 'i').test(String(text ?? '').trim().replace(/\b(never\s?mind|cancel|stop|it|that|thanks)[\s,]+totem[\s.!]*$/i, '$1'))
 /** Whether he left the choice to Totem. "Anything but Opus" does not: it rules one out. */
 export const saysAnyModel = (text) => !/\b(?:but|except|other than|besides)\b/i.test(String(text ?? '')) && /\b(?:default|whatever|whichever|any(?:thing| of them| one| model)?|you (?:pick|choose|decide)|up to you|don['’]?t (?:care|mind|know)|doesn['’]?t matter|not sure|the (?:usual|best|same)|surprise me)\b/i.test(String(text ?? ''))

@@ -74,6 +74,28 @@ export function createVoiceChat({ threads, now = () => Date.now() }) {
     }, { create: create() })
   }
 
+  /**
+   * The last `limit` exchanges of the last `days`, oldest first: `{ at, heard, said, later }`, `later` being the
+   * answer a hand-off's chat ended with. Evidence for "fix yourself" (home/voice/t3-threads.ts), and what
+   * the speaker looks back on (`said_earlier`, home/voice/tools.ts).
+   */
+  async function recent({ limit = 12, days = 1 }: { limit?: number; days?: number } = {}) {
+    const messages = (await threads.get(VOICE_THREAD_ID))?.messages || []
+    const out = []
+    for (const [i, m] of messages.entries()) {
+      const reply = messages[i + 1]
+      if (m.role === 'user' && reply?.role === 'assistant' && now() - Number(m.createdAt) <= days * DAY_MS) out.push({ m, reply })
+    }
+    return Promise.all(out.slice(-limit).map(async ({ m, reply }) => {
+      const chat = reply.handoffThreadId ? await Promise.resolve(threads.get(reply.handoffThreadId)).catch(() => null) : null
+      // The reply to these words only: the same chat may go on with other things, typed ones too.
+      const turn = chat?.messages?.findIndex((x) => x.role === 'user' && x.handoff === 'voice' && x.content === m.content && Number(x.createdAt) >= Number(m.createdAt)) ?? -1
+      const answered = turn >= 0 ? chat.messages[turn + 1] : null
+      const later = answered?.role === 'assistant' ? answered.content || '' : ''
+      return { at: new Date(Number(m.createdAt)).toISOString(), heard: String(m.content), said: String(reply.content), ...(later ? { later: String(later) } : {}) }
+    }))
+  }
+
   /** Drops messages past the 30 days. Returns how many went (0 when there is no Voice chat). */
   async function prune(at = now()) {
     const current = await threads.get(VOICE_THREAD_ID)
@@ -83,5 +105,5 @@ export function createVoiceChat({ threads, now = () => Date.now() }) {
     return dropped
   }
 
-  return { append, note, prune }
+  return { append, note, recent, prune }
 }
