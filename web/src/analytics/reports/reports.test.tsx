@@ -31,7 +31,7 @@ describe('the groups', () => {
     const top = () => within(screen.getByRole('navigation', { name: 'Analytics' }))
     expect(top().getAllByRole('button').map((b) => b.textContent)).toEqual(['Overview', 'Work', 'AI', 'Health', 'Money', 'Machines'])
     expect(document.querySelector('.an-pages')).toBeNull()
-    for (const [group, first, pages] of [['Work', 'work', ['Summary', 'Activity', 'Development']], ['AI', 'agents', ['Summary', 'AI usage', 'MCP tools', 'CLIProxy']], ['Health', 'sleep', ['Sleep', 'Habits']]] as const) {
+    for (const [group, first, pages] of [['Work', 'work', ['Summary', 'Activity', 'Development']], ['AI', 'agents', ['Summary', 'AI usage', 'T3 Code', 'MCP tools', 'CLIProxy']], ['Health', 'sleep', ['Sleep', 'Habits']]] as const) {
       fireEvent.click(top().getByRole('button', { name: group }))
       expect(window.location.pathname).toBe(`/analytics/${first}`)
       const listed = within(screen.getByRole('navigation', { name: group })).getAllByRole('button')

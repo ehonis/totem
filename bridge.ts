@@ -28,6 +28,7 @@ import { createCliproxySource } from './cliproxy/source.ts'
 import { createCliproxyManager } from './cliproxy/manage.ts'
 import { createCliproxyHttpHandler } from './cliproxy/http.ts'
 import { createAnalyticsHandler } from './analytics/http.ts'
+import { readUsage } from './analytics/t3-source.ts'
 import { createHistory } from './analytics/history/index.ts'
 import { createAnalytics } from './analytics/index.ts'
 import { PAGE_CLIENTS, PAGE_IDS } from './web/src/analytics/pages.ts'
@@ -18008,6 +18009,7 @@ analytics = createAnalytics({
     activity: habitDays, habits: habitDays, sleep: habitDays,
     tasks: chatPlaces, 'work-pattern': chatPlaces,
     'ai-usage': usageAccounts, models: usageAccounts, cost: usageAccounts,
+    't3-code': (range) => readUsage(range, join(HERE, 'data', 't3-usage.json'), log),
     'agent-time': async () => ({ ...(await chatPlaces()), jobs: Object.fromEntries((await jobStore.list()).map((j) => [j.id, j.name])) }),
     proxy: quotaLogins, limits: quotaLogins,
     development: mergedPulls, shipped: mergedPulls,

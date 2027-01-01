@@ -94,7 +94,7 @@ test('settings links land on the pane that has the setting now', () => {
 
 test('Analytics links open the page and the dates they name, and CLIProxy’s live page stays its own', () => {
   const open = (url: string) => { const d = dest(url) as any; return d.kind === 'tab' ? resolveNav(d.tab) : resolveNav({ tab: d.kind, sub: d.sub, hash: d.hash, dates: d.dates }) }
-  for (const section of ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines']) {
+  for (const section of ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 't3-code', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines']) {
     assert.deepEqual(open('/analytics/' + section), { pathname: '/analytics', params: { section } })
   }
   assert.deepEqual(open('/analytics'), { pathname: '/analytics', params: { section: 'overview' } })

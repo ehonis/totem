@@ -179,6 +179,8 @@ export function comparison(report: Report, today: string): string {
   const { previous, range, coverage: { since } } = report
   if (!previous) {
     if (range.days === 1 && range.partial && since && since < range.from) return 'Today is compared once it is over.'
+    if (report.breakdowns.partial || report.breakdowns.comparisonFailed) return ''
+    if (report.breakdowns.comparisonMissing) return 'Some computers lack data for the full comparison period.'
     return since ? `No comparison: records begin ${dayLabel(since, today)}, too late for the days before these.` : ''
   }
   const lines = compared(report)
@@ -223,12 +225,14 @@ export const refusal = (report: Report) => REFUSED.exec(report.coverage.note ?? 
 export function unanswered(report: Report): string {
   const said = refusal(report)
   const [main] = report.series
+  if (report.breakdowns.partial === true || report.breakdowns.comparisonFailed) return said
   if (!said || !main?.values?.every((v) => v !== null)) return said
   return report.previous && main.previousTotal === null ? `${said.split(' did not answer')[0]} did not answer for every day before these, so there is no comparison.` : ''
 }
 
 /** The same figures with nothing set against them. */
 export function uncompared(report: Report): Report {
+  if (report.breakdowns.comparisonFailed) return { ...report, coverage: { ...report.coverage, note: null }, breakdowns: { ...report.breakdowns, comparisonFailed: false } }
   if (!report.previous) return report
   const plain = (rows: any[]) => rows.map((l) => l?.previousTotal === undefined ? l : { ...l, previousTotal: null })
   return { ...report, previous: null, series: plain(report.series), breakdowns: Object.fromEntries(Object.entries(report.breakdowns).map(([name, of]) => [name, Array.isArray(of) ? plain(of) : of])) }

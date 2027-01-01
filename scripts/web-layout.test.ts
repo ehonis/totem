@@ -1612,7 +1612,7 @@ test('no text overlaps or is cut off in any Analytics section', { skip: !executa
       for (const query of ['', '?range=90d', '?range=day', '?range=custom&from=2025-12-20&to=2026-01-08']) {
         await page.goto(`${served.url}analytics/overview${query}`)
         await page.waitForFunction(() => window.show)
-        for (const section of ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines']) {
+        for (const section of ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 't3-code', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines']) {
           for (const mode of query && !(query === '?range=day' && REPORTS.includes(section)) ? ['full'] : ['full', 'partly', 'nothing', 'never', 'outside', 'failed', 'loading', ...(['overview', 'work', 'dev'].includes(section) ? ['refused', 'half'] : [])]) {
             await page.evaluate(([s, m]) => window.show(s, m), [section, mode])
             await page.waitForFunction((m) => document.querySelector('.analytics') && (m === 'loading' || !document.querySelector('.an-waiting')), mode)

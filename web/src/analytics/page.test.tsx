@@ -754,3 +754,52 @@ describe('getting around', () => {
     expect(document.activeElement).toBe(section('Habits'))
   })
 })
+
+it('switches T3 measures and opens a day from the daily breakdown', async () => {
+  bridge()
+  open('/analytics/t3-code?range=week')
+  await settled()
+  expect(screen.getByText('Daily cost')).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('group', { name: 'Daily measure' })).getByText('Tokens'))
+  expect(screen.getByText('Daily tokens')).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('group', { name: 'Breakdown by' })).getByText('Day'))
+  fireEvent.click(within(screen.getByRole('table', { name: 'Breakdown' })).getByText('Jun 8'))
+  await settled()
+  expect(asked[asked.length - 1]).toBe('/api/analytics/t3-code?from=2026-06-08&to=2026-06-08&compare=previous')
+  expect(screen.queryByText('Daily tokens')).toBeNull()
+  expect(screen.getByText('Cost by type')).toBeTruthy()
+})
+
+it('offers a retry when only the offline computer might still have the selected day', async () => {
+  bridge('nothing', url => {
+    const r = answer(url, 'nothing')
+    r.coverage.since = TODAY
+    r.coverage.note = 'T3 Code did not answer in full.'
+    r.breakdowns.partial = true
+    return r
+  })
+  open('/analytics/t3-code?range=day&on=2026-06-08')
+  await settled()
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+})
+
+it('retries a failed comparison while keeping the selected T3 figures', async () => {
+  let first = true
+  bridge('full', url => {
+    const r = answer(url)
+    if (first) {
+      first = false
+      r.previous = null
+      r.coverage.note = 'T3 Code did not answer for the comparison period.'
+      r.breakdowns.comparisonFailed = true
+    }
+    return r
+  })
+  open('/analytics/t3-code?range=week')
+  await settled()
+  expect(screen.getByText('Cache savings')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await settled()
+  expect(asked).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+})

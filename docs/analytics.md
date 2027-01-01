@@ -19,7 +19,7 @@ on the first.
 | --- | --- |
 | **Overview** | what changed, and a line per section |
 | **Work** | **Summary** (`/analytics/work`): when you work with agents, what shipped, task pace; **Activity**; **Development** |
-| **AI** | **Summary** (`/analytics/agents`): chat cost at API prices, how long agents worked, which model gets which work, time lost to limits; **AI usage**; **MCP tools**; **CLIProxy**, once it is set up |
+| **AI** | **Summary** (`/analytics/agents`): chat cost at API prices, how long agents worked, which model gets which work, time lost to limits; **AI usage**; **T3 Code**; **MCP tools**; **CLIProxy**, once it is set up |
 | **Health** | **Sleep** (`/analytics/sleep`); **Habits** |
 | **Money** | spending by category and month (`/analytics/spending`) |
 | **Machines** | the fleet's power and cost, connectors that failed (`/analytics/machines`) |
@@ -105,6 +105,35 @@ Where things are, in `web/src/analytics/`:
 - `sections/`: one file each. To add one, write it with `useReport` and `Panel`, list it in
   `sections/index.ts` under its group, add its id to `SUB_TABS` in `web/src/router.ts`, and give `testing.ts` an
   answer for its API section so the state and layout tests cover it. Then add it to the app (below).
+
+## T3 Code usage
+
+Open **Analytics → AI → T3 Code** (`/analytics/t3-code?range=90d`). Switch the chart between
+cost and tokens. Under Breakdown, select Day and choose a date to see its models and totals.
+The arrows step through earlier or later days. The API estimate is what the work would cost at API
+rates. Subscription bills are separate. T3 can count CLI work started outside its app, including
+Totem chats, so adding this figure to Chat cost would count some work twice.
+
+To enable it, create `data/t3-usage.json` beside the bridge’s other data. For example,
+`{"hosts":["local","workstation"]}` reads the bridge computer and one SSH alias. List only the
+computers you trust, up to twelve. Remove the file to turn off reads. Totem reads the file on
+each request. No other T3 connection or ongoing sync is required.
+
+Each listed computer needs Node 22.18+ and a running T3 Code server on loopback with
+`~/.local/bin/t3` installed. Remote hosts need a POSIX shell, Node on PATH (Homebrew and nvm
+are also checked), and an SSH alias that the bridge service can use without prompts, with a
+known host key. The bridge runs `analytics/t3-read.ts` on that computer over standard input.
+The reader asks T3 for a one-minute `diagnostics:read` session, calls `server.getUsageSummary`
+in the owner’s time zone, then revokes the session. Its credential stays on that computer.
+The dashboard receives aggregate figures only. An unreachable host is flagged and the
+bridge log names it. The CLI’s `t3 usage cost` uses UTC, so its daily boundary can differ.
+
+History follows T3’s retention on each computer (92 days by default). The oldest partially
+retained day is left out. Longer ranges show the available days, flagging unequal coverage.
+The comparison needs the full period on every computer and leaves out today. An unpriced
+record still contributes tokens. Cache savings can be partial. Distinct session counts come
+from the selected period, never from adding days together. Shared sources are counted once
+using T3’s directory and physical source identities. The bridge understands usage contracts 4–6.
 
 ## The page on the iPhone
 
@@ -194,6 +223,7 @@ Behind the dashboard's sign-in, read-only. Every section answers in one shape:
 | `tools` (`&scope=interactive`, `automation` or `all`) | Calls, failures, average time; per tool its hours and sources | the assistant log and `data/tool-usage.jsonl` |
 | `activity` | Requests by who asked, background jobs as their own group, tasks, habits, events, terminal; hours | the assistant and activity logs, the task database, habits |
 | `habits` | Habits done, daily habits kept, each habit with weekday against weekend, metrics | `data/habits.json` |
+| `t3-code` | Tokens, sessions and API estimates by provider, day and model | T3 Code usage summaries |
 | `ai-usage` | Replies and tokens per account and model | the reply rollup |
 | `proxy` | Each login's highest quota reading per day | the kept history |
 | `limits` | Limits reached, and hours with no login of a provider left | the kept history |

@@ -33,7 +33,7 @@ const failing = (status?: number) => Object.assign(new Error('no'), { status })
 
 test('the phone and the dashboard work the figures out with the same code', () => {
   const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-  for (const file of ['insights.ts', 'pages.ts', 'plot.ts', 'range.ts', 'report.ts', 'summary.ts', 'reports/grids.ts']) {
+  for (const file of ['insights.ts', 'pages.ts', 'plot.ts', 'range.ts', 'report.ts', 'summary.ts', 'reports/grids.ts', 't3.ts']) {
     assert.equal(source(`../../lib/analytics/${file}`), source(`../../../../web/src/analytics/${file}`), file)
   }
 })
@@ -43,12 +43,13 @@ test('the pages and their order are the dashboard’s, and every section one nee
   const listed = [.../\n  analytics: \[([^\]]*)\]/.exec(router)![1].matchAll(/'([^']+)'/g)].map((m) => m[1])
   assert.deepEqual(PAGES.map((p) => p.id), listed)
   for (const p of PAGES) for (const s of p.needs) assert.ok(s in SECTIONS, `${p.id} needs ${s}`)
-  assert.deepEqual([...new Set(PAGES.flatMap((p) => p.needs))].sort(), [...FIRST_SECTIONS].sort())
+  assert.deepEqual([...new Set(PAGES.flatMap((p) => p.needs))].sort(), [...FIRST_SECTIONS, 't3-code'].sort())
 })
 
 test('a page the bridge has nothing for is left out, with its group when that is empty', () => {
   const all = new Set(FIRST_SECTIONS)
-  assert.deepEqual(offered(all, true).length, PAGES.length)
+  assert.ok(!offered(all, true).some(p => p.id === 't3-code'))
+  assert.equal(offered(new Set([...all, 't3-code']), true).length, PAGES.length)
   const without = new Set(FIRST_SECTIONS.filter((s) => s !== 'sleep' && s !== 'habits' && s !== 'spending'))
   assert.deepEqual(groupsOf(offered(without, false)).map((p) => p.group), ['Overview', 'Work', 'AI', 'Machines'])
   // One part of a page is enough for the page.
