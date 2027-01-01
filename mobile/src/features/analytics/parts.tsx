@@ -173,9 +173,9 @@ function Nothing({ what, report, state, never, start, nothing }: PanelProps & { 
   const some = report.dates.some((day) => recordedOn(report, day))
   const upper = `${what[0].toUpperCase()}${what.slice(1)}`
   // Not a quiet stretch of days: one nobody answered for.
-  if (unanswered(report) && (!since || report.range.to >= since) && (!some || gaps.length)) {
+  if (unanswered(report) && (report.breakdowns.partial === true || ((!since || report.range.to >= since) && (!some || gaps.length)))) {
     return <Note warn title={some ? `Not all ${what} loaded` : `${upper} didn’t load`}
-      text={`${unanswered(report)}${some ? ` ${gaps.join(' ')} ${nothing ? `On the other days, ${nothing[0].toLowerCase()}${nothing.slice(1)}` : 'There were none on the other days.'}` : ''}`}><Again retry={state.retry} loading={state.loading} /></Note>
+      text={`${unanswered(report)}${some && !report.breakdowns.partial ? ` ${gaps.join(' ')} ${nothing ? `On the other days, ${nothing[0].toLowerCase()}${nothing.slice(1)}` : 'There were none on the other days.'}` : ''}`}><Again retry={state.retry} loading={state.loading} /></Note>
   }
   if (kind === 'never') return <Note title={`No ${what} recorded yet`} text={never}>{start && <Btn title={start.title} onPress={start.onPress} style={st.button} />}</Note>
   if (kind === 'outside') {

@@ -41,7 +41,7 @@ export const DEFAULT_PRODUCTIVITY_APP = 'todos'
 
 const SUB_TABS: Record<string, readonly string[]> = {
   settings: SETTINGS_SECTIONS,
-  analytics: ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines'],
+  analytics: ['overview', 'work', 'activity', 'dev', 'agents', 'ai', 't3-code', 'tools', 'cliproxy', 'sleep', 'habits', 'spending', 'machines'],
   // Home's screens: /home/automations#<id> (the editor; `new` makes one),
   // /home/alarms (the alarm editor's place) and /home/admin (HA's own settings).
   home: ['automations', 'alarms', 'admin'],

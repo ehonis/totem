@@ -129,7 +129,7 @@
    (720px, below), and where four figures no longer fit beside each other (615px) and then three (460px).
    A report that comes to need more is caught by scripts/web-layout.test.ts, which draws each in every
    state at each of those. */
-.an-report[data-room=grid] { --room: 465px; }
+.an-report[data-room=grid] { --room: 485px; }
 .an-report[data-room=list] { --room: 450px; }
 .an-report[data-room=chart] { --room: 440px; }
 .an-report[data-room=split] { --room: 495px; }
@@ -256,3 +256,29 @@
   .an-dates .cal-viewswitch, .cal-viewswitch.an-choice { flex: 0 1 auto; flex-wrap: wrap; }
 }
 @media (max-width: 720px) { .an-body :is(.icon-btn, .btn, .seg), :is(.an-nav, .an-pages) button { min-height: 40px; } }
+
+.an-t3-top { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr); gap: 0 42px; }
+.an-t3-estimate { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
+.an-t3-estimate strong { font-size: 36px; letter-spacing: -.03em; font-weight: 600; }
+.an-t3-providers { margin: 20px 0 30px; display: grid; gap: 16px; }
+.an-t3 > div:not(.an-t3-top) .an-t3-providers { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: 36px; }
+.an-t3-providers > div > div, .an-t3-split li { display: flex; align-items: center; gap: 7px; }
+.an-t3-providers b { margin-left: auto; font-weight: 550; }
+.an-t3-providers i, .an-t3-split i { display: block; width: 9px; height: 9px; background: var(--text); border-radius: 2px; }
+.an-t3-providers i { flex: none; border-radius: 50%; }
+.an-t3-providers p { margin-top: 3px; }
+.an-t3 .an-figures strong { font-size: 21px; }
+.an-t3-split { margin-bottom: 28px; }
+.an-t3-split > div[aria-hidden] { display: flex; gap: 2px; border-radius: 4px; overflow: hidden; }
+.an-t3-split ul { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 10px 0 0; padding: 0; }
+.an-t3-split li { color: var(--muted); font-size: 13px; }
+.an-t3-split b { color: var(--text); font-weight: 500; }
+@container analytics (max-width: 810px) {
+  .an-t3-top { grid-template-columns: minmax(0, 1fr); }
+  .an-t3-providers { grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); column-gap: 28px; }
+}
+@container analytics (max-width: 480px) {
+  .an-t3 .an-grid { column-gap: 8px; }
+  .an-t3 .an-name { gap: 4px; }
+  .an-t3 .an-name i { display: none; }
+}

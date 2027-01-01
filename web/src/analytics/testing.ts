@@ -9,7 +9,7 @@ export type Mode = 'full' | 'nothing' | 'never' | 'outside' | 'partly' | 'refuse
 
 const FROM_GITHUB = ['development', 'shipped']
 /** Figures that belong to a day and not a moment, so today is left out of a comparison. */
-const BY_THE_DAY = ['habits', 'limits', 'agent-time', 'connectors', 'spending']
+const BY_THE_DAY = ['t3-code', 'habits', 'limits', 'agent-time', 'connectors', 'spending']
 const NOTES: Record<string, string> = {
   development: 'Repositories hidden on the Dev page are listed but left out of the total.',
   shipped: 'Pull requests you merged, whoever wrote them. Repositories hidden on the Dev page are left out.',
@@ -118,6 +118,22 @@ export function answer(url: string, as: Mode = 'full'): Report {
         metrics: [line('weight', 'Weight', 'kg', 75, { color: '#d29922' })],
       },
     }),
+    't3-code': () => {
+      const cost = line('cost', 'API estimate', 'usd', 1500)
+      const tokens = line('tokens', 'Processed tokens', 'tokens', 2e9)
+      const priced = line('priced', 'Priced records', 'records', 500)
+      const providers = same(['Claude Code', 'Codex', 'Antigravity', 'Grok Build'])
+      return {
+        series: [cost, tokens, priced, line('unpriced', 'Unpriced records', 'records', 5), line('savings', 'Cache savings', 'usd', 3700),
+          line('cached', 'Cached input', 'tokens', 1e9), line('input', 'Uncached input', 'tokens', 5e6), line('writes', 'Cache writes', 'tokens', 3e7), line('output', 'Output', 'tokens', 2e6)],
+        breakdowns: {
+          cost: split(cost, providers), tokens: split(tokens, providers), priced: split(priced, providers),
+          models: MODELS.map((label, i) => ({ id: label, label, provider: providers[i % 4][0], cost: 1000 / (i + 1), tokens: 5e8, priced: 40 })),
+          sessions: { 'Claude Code': 1500, Codex: 300, Antigravity: 50, 'Grok Build': 11 }, machines: 3, configured: 3,
+          types: { input: 50, cacheRead: 200, cacheWrite: 150, output: 35, other: 2 }, speed: { standard: 435, fast: 2 }, premium: 1, pricedCache: 500,
+        },
+      }
+    },
     'ai-usage': () => ({
       series: [line('replies', 'Replies', 'replies', 30), line('output', 'Tokens written', 'tokens', 90_000, late), line('input', 'Tokens read', 'tokens', 2_000_000, late), line('cached', 'Read from cache', 'tokens', 900_000, late), line('reasoning', 'Spent thinking', 'tokens', 20_000, late)],
       breakdowns: { accounts: [line('claude', 'Claude Code', 'replies', 20), line('codex', 'Codex', 'replies', 10)], outputByAccount: [line('claude', 'Claude Code', 'tokens', 60_000)], outputByModel: [line('claude-opus-5-6', 'claude-opus-5-6', 'tokens', 50_000)] },

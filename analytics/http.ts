@@ -15,7 +15,7 @@ export function createAnalyticsHandler({ analytics, tz, send, log = () => {}, no
 }) {
   /** False when the path is not a section's, for the caller to go on with. */
   return async (req: any, res: any, path: string) => {
-    const section = /^\/api\/analytics\/([a-z-]+)$/.exec(path)?.[1]
+    const section = /^\/api\/analytics\/([a-z0-9-]+)$/.exec(path)?.[1]
     if (req.method !== 'GET' || !section) return false
     if (section === 'sections') return send(req, res, 200, { sections: Object.keys(SECTIONS) })
     const query = new URL(req.url, 'http://x').searchParams

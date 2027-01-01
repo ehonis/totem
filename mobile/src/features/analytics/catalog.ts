@@ -2,7 +2,7 @@
 // this bridge can answer. Pure, so it is tested without the app.
 import type { SummaryId } from '../../lib/analytics/summary'
 
-export type PageId = SummaryId | 'overview' | 'work' | 'agents' | 'sleep' | 'spending' | 'machines'
+export type PageId = SummaryId | 't3-code' | 'overview' | 'work' | 'agents' | 'sleep' | 'spending' | 'machines'
 export type Group = 'Overview' | 'Work' | 'AI' | 'Health' | 'Money' | 'Machines'
 
 export interface Page {
@@ -22,6 +22,7 @@ export const PAGES: Page[] = [
   { id: 'dev', group: 'Work', label: 'Development', needs: ['development'] },
   { id: 'agents', group: 'AI', label: 'Summary', needs: ['cost', 'agent-time', 'models', 'limits'] },
   { id: 'ai', group: 'AI', label: 'AI usage', needs: ['ai-usage'] },
+  { id: 't3-code', group: 'AI', label: 'T3 Code', needs: ['t3-code'] },
   { id: 'tools', group: 'AI', label: 'MCP tools', needs: ['tools'] },
   { id: 'cliproxy', group: 'AI', label: 'CLIProxy', needs: ['proxy', 'limits'], proxyOnly: true },
   { id: 'sleep', group: 'Health', label: 'Sleep', needs: ['sleep'] },

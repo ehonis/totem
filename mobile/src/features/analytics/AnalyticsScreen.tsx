@@ -14,6 +14,7 @@ import { groupsOf, offered, pageFor, type PageId } from './catalog'
 import { Choice, DateBar, Groups } from './controls'
 import { paramsView, swiped, viewParams } from './dates'
 import { AnalyticsContext, read, useSections, useToday, type AnalyticsPage } from './page'
+import { T3Usage } from './pages/T3Usage'
 import { Agents, AiUsage, ProxyHistory, Tools } from './pages/Ai'
 import { Habits, Machines, Sleep, Spending } from './pages/Life'
 import { Overview } from './pages/Overview'
@@ -23,7 +24,7 @@ import { createReports } from './reports'
 import { SwipeDates } from './SwipeDates'
 
 const BODY: Record<PageId, () => React.ReactNode> = {
-  overview: Overview, work: Work, activity: Activity, dev: Development, agents: Agents, ai: AiUsage, tools: Tools,
+  overview: Overview, work: Work, activity: Activity, dev: Development, agents: Agents, ai: AiUsage, 't3-code': T3Usage, tools: Tools,
   cliproxy: ProxyHistory, sleep: Sleep, habits: Habits, spending: Spending, machines: Machines,
 }
 

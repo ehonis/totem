@@ -288,6 +288,8 @@ Use `npx expo install <pkg>` for dependencies so versions match the SDK.
   the arrows or a pull sideways. The section and the dates are the route's params (`section`, `range`, `on`, `from`, `to`,
   `compare`; `DATE_PARAMS` in `shell/routes.ts`), so `/analytics/<section>?…` links open here on their dates.
   `lib/analytics/` is the web's pure files byte for byte (`analytics.test.ts`): change them on the web and copy them.
+  AI → T3 Code uses the web’s `t3.ts` for daily cost and tokens, provider and model totals, cache savings and speed.
+  Tap a day in Breakdown to open it. The app only asks the bridge, never a T3 server directly.
   Everything reads through `useReport` (`page.ts`) and is drawn in a `Part`, which has every state and keeps its room.
   Answers stay out of the disk cache. Pages are offered by what the bridge lists (`catalog.ts`), so an older one hides
   what it lacks. A chart is one adjustable element for VoiceOver, with its figures as a list behind the table button.

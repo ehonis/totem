@@ -99,9 +99,9 @@ function Nothing({ what, report, state, never, nothing, titled }: { what: string
   const gaps = missing(report, today)
   const some = report.dates.some((day) => recordedOn(report, day))
   // Not a quiet stretch of days: one nobody answered for.
-  if (unanswered(report) && (!since || report.range.to >= since) && (!some || gaps.length)) {
+  if (unanswered(report) && (report.breakdowns.partial === true || ((!since || report.range.to >= since) && (!some || gaps.length)))) {
     return <div className="an-state" role="alert"><h2><WarnIcon size={15} />{some ? `Not all ${what} loaded` : `${what[0].toUpperCase()}${what.slice(1)} didn’t load`}</h2>
-      <p>{unanswered(report)}{some && ` ${gaps.join(' ')} ${nothing ? `On the other days, ${nothing[0].toLowerCase()}${nothing.slice(1)}` : 'There were none on the other days.'}`}</p>
+      <p>{unanswered(report)}{some && !report.breakdowns.partial && ` ${gaps.join(' ')} ${nothing ? `On the other days, ${nothing[0].toLowerCase()}${nothing.slice(1)}` : 'There were none on the other days.'}`}</p>
       <button className="btn" disabled={state.loading} onClick={state.retry}><Hi icon={ArrowPathIcon} size={15} />Try again</button></div>
   }
   if (kind === 'never') return <div className="an-state">{heading(`No ${what} recorded yet`)}<p>{never}</p></div>

@@ -5,6 +5,7 @@ import { Sleep } from '../reports/Sleep'
 import { Spending } from '../reports/Spending'
 import { Work } from '../reports/Work'
 import { Activity } from './Activity'
+import { T3Usage } from './T3Usage'
 import { AiUsage } from './AiUsage'
 import { Development } from './Development'
 import { Habits } from './Habits'
@@ -12,7 +13,7 @@ import { Overview } from './Overview'
 import { ProxyHistory } from './Proxy'
 import { Tools } from './Tools'
 
-export type SectionId = 'overview' | 'work' | 'activity' | 'dev' | 'agents' | 'ai' | 'tools' | 'cliproxy' | 'sleep' | 'habits' | 'spending' | 'machines'
+export type SectionId = 'overview' | 'work' | 'activity' | 'dev' | 'agents' | 'ai' | 't3-code' | 'tools' | 'cliproxy' | 'sleep' | 'habits' | 'spending' | 'machines'
 export type Group = 'Overview' | 'Work' | 'AI' | 'Health' | 'Money' | 'Machines'
 
 export interface AnalyticsSection { id: SectionId; group: Group; label: string; Section: React.ComponentType; proxyOnly?: boolean }
@@ -25,6 +26,7 @@ export const SECTIONS: AnalyticsSection[] = [
   { id: 'dev', group: 'Work', label: 'Development', Section: Development },
   { id: 'agents', group: 'AI', label: 'Summary', Section: Agents },
   { id: 'ai', group: 'AI', label: 'AI usage', Section: AiUsage },
+  { id: 't3-code', group: 'AI', label: 'T3 Code', Section: T3Usage },
   { id: 'tools', group: 'AI', label: 'MCP tools', Section: Tools },
   { id: 'cliproxy', group: 'AI', label: 'CLIProxy', Section: ProxyHistory, proxyOnly: true },
   { id: 'sleep', group: 'Health', label: 'Sleep', Section: Sleep },

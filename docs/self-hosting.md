@@ -597,6 +597,8 @@ Everything a running install creates is under `data/` and `secrets/`:
 - `data/todos.db`: tasks and lists (SQLite; backups before purges in `data/todo-backups/`), plus
   any goals and recommendations from before those features were removed
 - `data/journal/`: old voice journal entries, if any ([where the old data is](retired-data.md))
+- `data/t3-usage.json` lists trusted computers for [T3 Code usage](analytics.md#t3-code-usage).
+  Optional. Adding a remote computer lets the bridge run its read-only usage script there over SSH.
 - `data/analytics-history.db`: quota readings, page opens, alarm rings and daily run totals kept
   for Analytics, up to about 50 MB a year with a busy CLIProxy ([docs/analytics.md](analytics.md)).
   It cannot be rebuilt: the logs it reads have forgotten most of it. Copy its `-wal` file with it,
